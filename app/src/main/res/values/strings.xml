@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">LexiHunt</string>
+    <string name="tagline">Read deeply. Spot the hidden words.</string>
+    <string name="action_daily_hunt">Play Featured Passage</string>
+    <string name="action_random_wiki">Random Wikipedia</string>
+    <string name="action_paste_text">Paste Your Text</string>
+    <string name="action_hint">Hint</string>
+    <string name="action_shrink">Shrink</string>
+    <string name="action_restore">Full Text</string>
+    <string name="action_next_passage">Next Passage</string>
+    <string name="action_play_again">Replay</string>
+    <string name="action_start_puzzle">Start Puzzle</string>
+    <string name="label_sources">Passage Sources</string>
+    <string name="label_curated_packs">Curated Library</string>
+    <string name="label_target_words">Find These Words</string>
+    <string name="label_reading_settings">Reading Settings</string>
+    <string name="label_ad_preview">Ad Preview</string>
+    <string name="error_network_fallback">Offline or source unavailable — loaded a curated passage instead.</string>
+    <string name="error_text_too_short">Please paste at least 40 words so we can build a meaningful puzzle.</string>
+</resources>

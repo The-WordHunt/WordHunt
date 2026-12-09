@@ -1,0 +1,6 @@
+{
+  "name": "LexiHunt",
+  "description": "Discover hidden target words inside full-length Wikipedia articles, classic literature, research abstracts, news reports, and your own pasted passages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

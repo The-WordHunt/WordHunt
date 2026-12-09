@@ -1,0 +1,95 @@
+package com.example.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.example.ui.screens.GameScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.PasteTextScreen
+
+const val ROUTE_HOME = "home"
+const val ROUTE_GAME = "game"
+const val ROUTE_PASTE = "paste"
+
+@Composable
+fun LexiHuntApp(
+    viewModel: LexiHuntViewModel = viewModel()
+) {
+    val navController = rememberNavController()
+    val preferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
+    val recentCached by viewModel.recentCachedPassages.collectAsStateWithLifecycle()
+    val gameState by viewModel.gameState.collectAsStateWithLifecycle()
+    val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
+
+    NavHost(
+        navController = navController,
+        startDestination = ROUTE_HOME
+    ) {
+        composable(ROUTE_HOME) {
+            HomeScreen(
+                curatedPassages = viewModel.curatedPassages,
+                recentCachedPassages = recentCached,
+                preferences = preferences,
+                loadingState = loadingState,
+                onPlayPassage = { doc ->
+                    viewModel.startCuratedPassage(doc)
+                    navController.navigate(ROUTE_GAME)
+                },
+                onFetchSource = { source, topic ->
+                    viewModel.fetchAndStartSource(source, topic) {
+                        navController.navigate(ROUTE_GAME)
+                    }
+                },
+                onOpenPasteText = {
+                    navController.navigate(ROUTE_PASTE)
+                },
+                onUpdateFontSize = viewModel::setFontSize,
+                onUpdateUseSerif = viewModel::setUseSerif,
+                onUpdateDifficulty = viewModel::setDifficulty,
+                onUpdateDisplayMode = viewModel::setDisplayMode
+            )
+        }
+
+        composable(ROUTE_GAME) {
+            GameScreen(
+                gameState = gameState,
+                loadingState = loadingState,
+                preferences = preferences,
+                onBack = { navController.popBackStack() },
+                onWordTapped = viewModel::onWordTapped,
+                onUseHint = viewModel::onUseHint,
+                onShrinkPassage = viewModel::onShrinkPassage,
+                onRestoreFullText = viewModel::onRestoreFullText,
+                onNextPassage = viewModel::loadNextFromCurrentSource,
+                onReplayPassage = viewModel::replayCurrentPassage,
+                onDismissBanner = viewModel::dismissBanner,
+                onUpdateFontSize = viewModel::setFontSize,
+                onUpdateUseSerif = viewModel::setUseSerif,
+                onUpdateDifficulty = viewModel::setDifficulty,
+                onUpdateDisplayMode = viewModel::setDisplayMode
+            )
+        }
+
+        composable(ROUTE_PASTE) {
+            PasteTextScreen(
+                onBack = { navController.popBackStack() },
+                onStartCustomPuzzle = { title, body, onError ->
+                    viewModel.startCustomPassage(
+                        title = title,
+                        rawText = body,
+                        onReady = {
+                            navController.navigate(ROUTE_GAME) {
+                                popUpTo(ROUTE_HOME)
+                            }
+                        },
+                        onError = onError
+                    )
+                }
+            )
+        }
+    }
+}
