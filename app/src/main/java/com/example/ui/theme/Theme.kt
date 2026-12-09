@@ -1,41 +1,43 @@
 package com.example.ui.theme
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-private val LightColorScheme = lightColorScheme(
+// Playful Light-Only Palette: Crimson Red + Crisp Off-White / White + Teal/Gold Accents
+val TealAccent = Color(0xFF8FC1BE)
+val CoralAccent = Color(0xFFF2501D)
+val WarmTanAccent = Color(0xFFDDB98A)
+val WarmGoldAccent = Color(0xFFF7C52B)
+val SoftTileSurface = Color(0xFFF1F1EF)
+val InkDark = Color(0xFF1E1B16)
+
+private val AlwaysLightColorScheme = lightColorScheme(
     primary = CrimsonPrimary,
     onPrimary = Color.White,
     primaryContainer = CrimsonContainer,
     onPrimaryContainer = OnCrimsonContainer,
-    secondary = BurgundySecondary,
-    onSecondary = Color.White,
-    secondaryContainer = BurgundyContainer,
-    onSecondaryContainer = OnBurgundyContainer,
+    secondary = TealAccent,
+    onSecondary = InkDark,
+    secondaryContainer = FoundEmeraldContainer,
+    onSecondaryContainer = OnFoundEmeraldContainer,
     tertiary = AntiqueGold,
     onTertiary = Color.White,
     tertiaryContainer = HintGoldContainer,
     onTertiaryContainer = OnHintGoldContainer,
     background = OffWhiteBackground,
-    onBackground = EspressoInk,
+    onBackground = InkDark,
     surface = PaperSurface,
-    onSurface = EspressoInk,
-    surfaceVariant = ParchmentContainer,
+    onSurface = InkDark,
+    surfaceVariant = SoftTileSurface,
     onSurfaceVariant = MutedInk,
     surfaceContainerLowest = PaperSurface,
     surfaceContainerLow = OffWhiteBackground,
-    surfaceContainer = ParchmentContainer,
+    surfaceContainer = SoftTileSurface,
     surfaceContainerHigh = ParchmentHigh,
     outline = WarmOutline,
     outlineVariant = WarmOutlineSubtle,
@@ -45,58 +47,20 @@ private val LightColorScheme = lightColorScheme(
     onErrorContainer = OnErrorCrimsonContainer
 )
 
-private val DarkColorScheme = darkColorScheme(
-    primary = DarkPrimary,
-    onPrimary = DarkOnPrimary,
-    primaryContainer = DarkPrimaryContainer,
-    onPrimaryContainer = DarkOnPrimaryContainer,
-    secondary = CrimsonLight,
-    onSecondary = DarkOnPrimary,
-    secondaryContainer = DarkSurfaceVariant,
-    onSecondaryContainer = DarkText,
-    tertiary = Color(0xFFE9B44C),
-    onTertiary = Color(0xFF3E2600),
-    tertiaryContainer = Color(0xFF4C3300),
-    onTertiaryContainer = Color(0xFFFFDEA6),
-    background = DarkBackground,
-    onBackground = DarkText,
-    surface = DarkSurface,
-    onSurface = DarkText,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = DarkMutedText,
-    outline = DarkOutline,
-    outlineVariant = Color(0xFF3A2C2E),
-    error = Color(0xFFFF898C),
-    onError = Color(0xFF68000F),
-    errorContainer = Color(0xFF93001A),
-    onErrorContainer = Color(0xFFFFDAD9)
-)
-
 val LexiHuntShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(30.dp)
 )
 
 @Composable
 fun LexiHuntTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = AlwaysLightColorScheme,
         typography = LexiHuntTypography,
         shapes = LexiHuntShapes,
         content = content

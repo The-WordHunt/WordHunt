@@ -2,20 +2,16 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,21 +28,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.CrimsonContainer
-import com.example.ui.theme.EspressoInk
-import com.example.ui.theme.FoundEmeraldContainer
-import com.example.ui.theme.HintGoldContainer
-import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.CoralAccent
+import com.example.ui.theme.FredokaFontFamily
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.SoftTileSurface
+import com.example.ui.theme.TealAccent
+import com.example.ui.theme.WarmGoldAccent
 
 /**
- * Curved crimson top canvas matching the playful arc silhouette from the design reference,
- * transitioning smoothly into the warm off-white surface below.
+ * Matches the HTML `.head` + `.head::after` arch:
+ * Crimson header background with a smooth white/off-white upward-arching curve at the bottom.
  */
 @Composable
 fun CurvedCrimsonHeader(
     modifier: Modifier = Modifier,
-    curveDepth: Dp = 26.dp,
+    archHeight: Dp = 30.dp,
     headerColor: Color = MaterialTheme.colorScheme.primary,
+    sheetColor: Color = MaterialTheme.colorScheme.background,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
@@ -55,67 +53,65 @@ fun CurvedCrimsonHeader(
             .drawBehind {
                 val w = size.width
                 val h = size.height
-                val curvePx = curveDepth.toPx()
-                val path = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(w, 0f)
-                    lineTo(w, h - curvePx)
-                    quadraticTo(w * 0.5f, h + curvePx * 0.45f, 0f, h - curvePx)
+                val archPx = archHeight.toPx()
+
+                // Fill crimson header rectangle
+                drawRect(color = headerColor)
+
+                // Draw upward-rising sheet arch at the bottom (matching CSS border-radius: 50% 50% 0 0)
+                val archPath = Path().apply {
+                    moveTo(-w * 0.1f, h + 2f)
+                    lineTo(-w * 0.1f, h)
+                    quadraticTo(w * 0.5f, h - archPx * 1.9f, w * 1.1f, h)
+                    lineTo(w * 1.1f, h + 2f)
                     close()
                 }
-                drawPath(path = path, color = headerColor)
+                drawPath(path = archPath, color = sheetColor)
             }
-            .padding(bottom = curveDepth)
+            .padding(bottom = archHeight + 6.dp)
     ) {
         content()
     }
 }
 
 /**
- * Tactile outlined squircle button inspired by the double-ring outlined controls in the reference.
+ * Matches `.big` from the HTML:
+ * 84x84 chunky rounded squircle with 3dp ink border and crisp solid offset bottom lip.
  */
 @Composable
-fun TactileSquircleButton(
+fun ChunkyCenterButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.surface,
-    contentColor: Color = EspressoInk,
-    borderColor: Color = EspressoInk,
-    cornerRadius: Dp = 18.dp,
+    size: Dp = 84.dp,
+    cornerRadius: Dp = 30.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val alpha = if (enabled) 1f else 0.45f
     Box(
         modifier = modifier
-            .padding(end = 3.dp, bottom = 3.dp)
+            .size(size)
+            .padding(bottom = 5.dp)
     ) {
-        // Subtle tactile double-line offset rim
+        // Bottom offset ink lip
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .offset(x = 2.5.dp, y = 2.5.dp)
+                .offset(y = 5.dp)
                 .clip(RoundedCornerShape(cornerRadius))
-                .border(
-                    width = 1.5.dp,
-                    color = borderColor.copy(alpha = alpha * 0.85f),
-                    shape = RoundedCornerShape(cornerRadius)
-                )
+                .background(InkDark.copy(alpha = alpha))
         )
         Surface(
             shape = RoundedCornerShape(cornerRadius),
-            color = containerColor.copy(alpha = alpha),
-            contentColor = contentColor.copy(alpha = alpha),
-            border = BorderStroke(1.8.dp, borderColor.copy(alpha = alpha)),
+            color = Color.White,
+            contentColor = InkDark.copy(alpha = alpha),
+            border = BorderStroke(2.8.dp, InkDark.copy(alpha = alpha)),
             modifier = Modifier
                 .matchParentSize()
                 .clip(RoundedCornerShape(cornerRadius))
                 .clickable(enabled = enabled, onClick = onClick)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
+            Box(contentAlignment = Alignment.Center) {
                 content()
             }
         }
@@ -123,7 +119,59 @@ fun TactileSquircleButton(
 }
 
 /**
- * Floating timer pill straddling the curved crimson-to-off-white seam on the Game screen.
+ * Matches `.sq` from the HTML:
+ * 52x52 rounded-18dp soft side dock button (crimson active state or soft off-white inactive state).
+ */
+@Composable
+fun SoftSideDockButton(
+    onClick: () -> Unit,
+    isActive: Boolean = false,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val bg = if (isActive) MaterialTheme.colorScheme.primary else SoftTileSurface
+    val fg = if (isActive) Color.White else InkDark
+
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(18.dp),
+        color = bg,
+        contentColor = fg,
+        modifier = modifier.size(52.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+/**
+ * Matches `.back` from the HTML: 44x44 rounded-14dp button with 2dp ink border.
+ */
+@Composable
+fun HeaderBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White.copy(alpha = 0.22f),
+        contentColor = Color.White,
+        border = BorderStroke(1.8.dp, Color.White.copy(alpha = 0.85f)),
+        modifier = modifier.size(44.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+/**
+ * Matches `.tm` from the HTML: outlined pill timer badge sitting on the curved arch seam.
  */
 @Composable
 fun ArcTimerBadge(
@@ -132,81 +180,70 @@ fun ArcTimerBadge(
 ) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.6.dp, EspressoInk),
-        shadowElevation = 2.dp,
+        color = Color.White,
+        border = BorderStroke(2.dp, InkDark),
         modifier = modifier
     ) {
         Text(
             text = text,
-            fontFamily = PlusJakartaFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
-            color = EspressoInk,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            fontFamily = FredokaFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            color = InkDark,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
         )
     }
 }
 
+private data class TileSpec(
+    val ch: String,
+    val bg: Color,
+    val fg: Color,
+    val rot: Float,
+    val yOffset: Dp
+)
+
 /**
- * Playful tilted letter tiles spelling WORD HUNT in the curved crimson header.
+ * Matches `.logo` from the HTML: single row of playful tilted rounded letter tiles.
  */
 @Composable
 fun WordHuntTileLogo(modifier: Modifier = Modifier) {
-    val wordTiles = listOf(
-        Triple("W", Color.White, -5f),
-        Triple("O", FoundEmeraldContainer, 4f),
-        Triple("R", Color.White, -3f),
-        Triple("D", HintGoldContainer, 5f)
-    )
-    val huntTiles = listOf(
-        Triple("H", CrimsonContainer, -4f),
-        Triple("U", Color.White, 3f),
-        Triple("N", HintGoldContainer, -5f),
-        Triple("T", Color.White, 4f)
+    val tiles = listOf(
+        TileSpec("W", Color.White, InkDark, -6f, 0.dp),
+        TileSpec("O", TealAccent, InkDark, 3f, 2.dp),
+        TileSpec("R", Color.White, InkDark, -3f, 0.dp),
+        TileSpec("D", CoralAccent, Color.White, 5f, (-2).dp),
+        TileSpec("H", Color.White, InkDark, -4f, 1.dp),
+        TileSpec("U", WarmGoldAccent, InkDark, 4f, (-1).dp),
+        TileSpec("N", TealAccent, InkDark, -3f, 2.dp),
+        TileSpec("T", Color.White, InkDark, 5f, 0.dp)
     )
 
-    Column(
+    Row(
         modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            wordTiles.forEach { (ch, bg, rot) ->
-                LetterTile(letter = ch, background = bg, rotation = rot)
+        tiles.forEach { spec ->
+            Surface(
+                shape = RoundedCornerShape(11.dp),
+                color = spec.bg,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .size(width = 34.dp, height = 38.dp)
+                    .offset(y = spec.yOffset)
+                    .rotate(spec.rot)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = spec.ch,
+                        fontFamily = FredokaFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = spec.fg
+                    )
+                }
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            huntTiles.forEach { (ch, bg, rot) ->
-                LetterTile(letter = ch, background = bg, rotation = rot)
-            }
-        }
-    }
-}
-
-@Composable
-private fun LetterTile(
-    letter: String,
-    background: Color,
-    rotation: Float
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = background,
-        border = BorderStroke(1.5.dp, EspressoInk),
-        shadowElevation = 2.dp,
-        modifier = Modifier
-            .size(36.dp)
-            .rotate(rotation)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = letter,
-                fontFamily = PlusJakartaFontFamily,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 16.sp,
-                color = EspressoInk
-            )
         }
     }
 }

@@ -31,10 +31,9 @@ enum class PassageFontOption(
     val label: String,
     val subtitle: String
 ) {
+    FREDOKA("Fredoka", "Playful Rounded"),
     LORA("Lora", "Editorial Serif"),
-    MERRIWEATHER("Merriweather", "Classic Book"),
-    PLUS_JAKARTA("Plus Jakarta", "Clean Sans"),
-    DM_SANS("DM Sans", "Modern Minimal")
+    CAVEAT("Caveat", "Handwritten")
 }
 
 enum class WordClueKind(val tag: String, val fullName: String) {

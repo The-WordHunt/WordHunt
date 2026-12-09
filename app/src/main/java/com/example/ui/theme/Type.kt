@@ -9,6 +9,13 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.model.PassageFontOption
 
+val FredokaFontFamily = FontFamily(
+    Font(R.font.fredoka, FontWeight.Normal),
+    Font(R.font.fredoka, FontWeight.Medium),
+    Font(R.font.fredoka, FontWeight.SemiBold),
+    Font(R.font.fredoka, FontWeight.Bold)
+)
+
 val LoraFontFamily = FontFamily(
     Font(R.font.lora, FontWeight.Normal),
     Font(R.font.lora, FontWeight.Medium),
@@ -16,11 +23,10 @@ val LoraFontFamily = FontFamily(
     Font(R.font.lora, FontWeight.Bold)
 )
 
-val MerriweatherFontFamily = FontFamily(
-    Font(R.font.merriweather, FontWeight.Normal),
-    Font(R.font.merriweather, FontWeight.Medium),
-    Font(R.font.merriweather, FontWeight.SemiBold),
-    Font(R.font.merriweather, FontWeight.Bold)
+val CaveatFontFamily = FontFamily(
+    Font(R.font.caveat, FontWeight.Normal),
+    Font(R.font.caveat, FontWeight.Medium),
+    Font(R.font.caveat, FontWeight.Bold)
 )
 
 val PlusJakartaFontFamily = FontFamily(
@@ -30,95 +36,78 @@ val PlusJakartaFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
 
-val DmSansFontFamily = FontFamily(
-    Font(R.font.dm_sans, FontWeight.Normal),
-    Font(R.font.dm_sans, FontWeight.Medium),
-    Font(R.font.dm_sans, FontWeight.SemiBold),
-    Font(R.font.dm_sans, FontWeight.Bold)
-)
-
 fun PassageFontOption.toFontFamily(): FontFamily = when (this) {
+    PassageFontOption.FREDOKA -> FredokaFontFamily
     PassageFontOption.LORA -> LoraFontFamily
-    PassageFontOption.MERRIWEATHER -> MerriweatherFontFamily
-    PassageFontOption.PLUS_JAKARTA -> PlusJakartaFontFamily
-    PassageFontOption.DM_SANS -> DmSansFontFamily
+    PassageFontOption.CAVEAT -> CaveatFontFamily
 }
 
 val LexiHuntTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = FredokaFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.5).sp
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.2).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = FredokaFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.3).sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = LoraFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
+        fontSize = 22.sp,
         lineHeight = 28.sp
     ),
+    titleLarge = TextStyle(
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp
+    ),
     titleMedium = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = FredokaFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.1.sp
+        lineHeight = 22.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = FredokaFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
+        lineHeight = 20.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = LoraFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 18.sp,
-        lineHeight = 30.sp,
-        letterSpacing = 0.15.sp
+        lineHeight = 30.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = FredokaFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.15.sp
+        lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = FredokaFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.2.sp
+        lineHeight = 16.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = FredokaFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
+        lineHeight = 20.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = FredokaFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.4.sp
+        lineHeight = 16.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = FredokaFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.4.sp
+        lineHeight = 14.sp
     )
 )

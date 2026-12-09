@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pann – Playful Reading App</title>
+<meta name="claude:search" content="A playful, rounded mobile reading app UI in the style of a word-game app: bright yellow curved headers, white sheets, chunky letter tiles, teal and orange accents. Has a top-readers leaderboard home, a library grid, and a reader with chapter pills, a timer and tilted font-picker cards.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Lora:wght@400;600&family=Caveat:wght@500;700&display=swap">
+<style>
+:root{
+  --y:#F7C52B;--yd:#E3AC14;--teal:#8FC1BE;--org:#F2501D;--tan:#DDB98A;
+  --sheet:#FFFFFF;--ink:#1E1B16;--soft:#F1F1EF;--page:#8FC1BE;--mut:#8D857A;
+  --f:Fredoka,"Trebuchet MS",system-ui,sans-serif;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--sheet:#26221D;--ink:#F4EEE3;--soft:#383229;--page:#4E7471;--mut:#A89F92}}
+:root[data-theme="dark"]{--sheet:#26221D;--ink:#F4EEE3;--soft:#383229;--page:#4E7471;--mut:#A89F92}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{background:var(--page);font-family:var(--f);color:var(--ink);display:flex;justify-content:center;align-items:center}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.phone{position:relative;width:100%;max-width:400px;height:100%;max-height:820px;background:var(--sheet);display:flex;flex-direction:column;overflow:hidden}
+@media (min-width:500px){.phone{border-radius:44px;box-shadow:0 30px 60px rgba(0,0,0,.25)}}
+.screen{flex:1;overflow-y:auto}
+.hide{display:none!important}
+.head{background:var(--y);position:relative;padding:22px 22px 54px;text-align:center}
+.head::after{content:"";position:absolute;left:-10%;right:-10%;bottom:-1px;height:36px;background:var(--sheet);border-radius:50% 50% 0 0/100% 100% 0 0}
+.logo{display:flex;justify-content:center;gap:2px;margin-bottom:16px}
+.logo b{width:40px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600;background:#fff;color:var(--ink);box-shadow:0 3px 6px rgba(0,0,0,.12)}
+.logo b:nth-child(1){transform:rotate(-6deg)}.logo b:nth-child(2){background:var(--teal);transform:rotate(3deg) translateY(2px)}
+.logo b:nth-child(3){transform:rotate(-3deg)}.logo b:nth-child(4){background:var(--org);color:#fff;transform:rotate(6deg) translateY(-2px)}
+h1{font-size:22px;font-weight:700;color:#1E1B16}
+.podium{display:flex;justify-content:center;align-items:flex-end;gap:14px;margin-top:20px;color:#1E1B16}
+.pod{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:14px;font-weight:600}
+.av{position:relative;width:62px;height:62px;border-radius:50%;background:#fff;border:4px solid #fff;display:flex;align-items:center;justify-content:center;font-size:30px;box-shadow:0 4px 10px rgba(0,0,0,.15)}
+.pod.me .av{width:80px;height:80px;font-size:40px;border-color:#fff;box-shadow:0 0 0 4px #F9DB75,0 6px 14px rgba(0,0,0,.2)}
+.av i{position:absolute;bottom:-7px;width:22px;height:22px;border-radius:50%;background:#C9C9C9;color:#fff;font:700 11px/22px var(--f);font-style:normal;text-align:center;border:2px solid #fff}
+.pod.me .av i{background:var(--y);color:#7A5A00;width:26px;height:26px;line-height:26px}
+.pod .sc{background:rgba(0,0,0,.1);border-radius:99px;padding:2px 12px;font-size:13px}
+.rank{display:flex;align-items:center;gap:10px;background:rgba(0,0,0,.09);border-radius:99px;padding:5px 14px 5px 6px;margin-top:8px;font-weight:600;font-size:15px;color:#1E1B16;text-align:left}
+.rank .n{width:26px;height:26px;border-radius:50%;background:#fff;text-align:center;line-height:26px;font-size:13px}
+.rank .nm{flex:1}
+.rank.you{background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.1)}
+.body{padding:0 20px 18px;margin-top:-10px}
+.lab{font-size:13px;font-weight:600;color:var(--mut);margin:6px 0 10px}
+.cont{display:flex;gap:14px;align-items:center;background:var(--soft);border-radius:24px;padding:12px;cursor:pointer}
+.cover{flex:none;width:58px;height:74px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;color:#fff}
+.cont h3{font-size:17px;font-weight:600}
+.cont p{font-size:13px;color:var(--mut)}
+.pills{display:flex;gap:4px;margin-top:8px}
+.pills i{flex:1;height:8px;border-radius:9px;background:rgba(0,0,0,.1)}
+.pills i.on{background:var(--teal)}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:12px 22px 14px;background:var(--sheet)}
+.sq{width:52px;height:52px;border-radius:18px;background:var(--soft);display:flex;align-items:center;justify-content:center}
+.sq.on{background:var(--y);color:#1E1B16}
+.sq svg,.ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.big{width:84px;height:84px;border-radius:30px;border:3px solid var(--ink);background:var(--sheet);font-weight:600;font-size:15px;letter-spacing:.5px;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 0 -2px var(--sheet),0 6px 0 0 var(--ink);margin-bottom:6px}
+.big:active{transform:translateY(3px)}
+.chips{display:flex;gap:8px;overflow-x:auto;margin:6px 0 14px;padding-bottom:4px}
+.chip{flex:none;padding:8px 18px;border-radius:99px;background:var(--soft);font-weight:600;font-size:14px}
+.chip.on{background:var(--y);color:#1E1B16}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.bk{border-radius:24px;padding:14px;cursor:pointer;min-height:150px;display:flex;flex-direction:column;justify-content:space-between;color:#1E1B16}
+.bk .ab{font-size:44px;font-weight:700;line-height:1}
+.bk h4{font-size:15px;font-weight:600;line-height:1.2}
+.bk small{font-size:12px;opacity:.7}
+.bk em{align-self:flex-start;font-style:normal;font-size:11px;font-weight:700;background:#fff;border-radius:99px;padding:2px 9px}
+/* reader */
+.reader{position:absolute;inset:0;background:var(--sheet);z-index:10;display:flex;flex-direction:column}
+.rh{padding:18px 20px 52px;text-align:center}
+.top{display:flex;justify-content:space-between;align-items:center;color:#1E1B16;font-weight:600;font-size:14px}
+.back{width:44px;height:44px;border-radius:14px;background:var(--yd);border:2px solid #1E1B16;display:flex;align-items:center;justify-content:center;color:#1E1B16}
+.cp{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:10px 0 12px}
+.cp span{padding:6px 16px;border-radius:99px;background:rgba(255,255,255,.4);font-weight:600;font-size:13px;color:#1E1B16;min-width:62px}
+.cp span.on{background:#fff}
+.tm{display:inline-block;border:2px solid #1E1B16;background:var(--sheet);color:#1E1B16;border-radius:99px;padding:3px 16px;font-weight:600;font-size:14px;position:relative;z-index:2;margin-bottom:-14px}
+.rt{flex:1;overflow-y:auto;padding:6px 26px 24px;font-family:var(--rf,var(--f));font-size:var(--rs,19px);line-height:1.65}
+.rt h2{font-family:var(--f);font-size:1.3em;font-weight:700;margin-bottom:4px;line-height:1.2}
+.rt .meta{font-family:var(--f);font-size:13px;color:var(--mut);margin-bottom:18px}
+.rt p{margin-bottom:1em}
+.fs{position:absolute;left:0;right:0;bottom:0;background:var(--sheet);border-radius:32px 32px 0 0;padding:22px 18px 18px;box-shadow:0 -10px 30px rgba(0,0,0,.18);z-index:12}
+.fs h3{text-align:center;font-size:18px;margin-bottom:14px}
+.fc{display:flex;gap:10px;justify-content:center;padding:6px 0 16px}
+.card{flex:1;border-radius:22px;background:var(--sheet);border:2px solid var(--soft);padding:10px 6px;text-align:center;box-shadow:0 6px 14px rgba(0,0,0,.08);font-size:11px;color:var(--mut);transition:transform .2s}
+.card:nth-child(1){transform:rotate(-4deg)}.card:nth-child(3){transform:rotate(4deg)}
+.card b{display:block;font-size:34px;color:var(--ink);font-weight:500;margin:10px 0}
+.card.on{background:var(--teal);border-color:var(--teal);color:#fff;transform:scale(1.07) rotate(0)}
+.card.on b{color:#fff}
+.fb{display:flex;justify-content:space-between}
+.fb button{width:52px;height:52px;border-radius:16px;color:#fff;display:flex;align-items:center;justify-content:center}
+.toast{position:absolute;left:50%;top:70px;transform:translate(-50%,-140px);background:var(--teal);color:#fff;font-weight:700;padding:12px 22px;border-radius:99px;transition:transform .3s;z-index:30;box-shadow:0 6px 16px rgba(0,0,0,.2);white-space:nowrap}
+.toast.show{transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M9 7h6"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M7 17L17 7M8 7h9v9"/></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</defs></svg>
+
+<div class="phone">
+  <div class="screen" id="s-home">
+    <div class="head">
+      <div class="logo"><b>R</b><b>E</b><b>A</b><b>D</b></div>
+      <h1>Top Readers</h1>
+      <div class="podium">
+        <div class="pod"><div class="av">🦊<i>2</i></div>Meera<span class="sc">3412</span></div>
+        <div class="pod me"><div class="av">🐼<i>1</i></div>Aarav<span class="sc">3808</span></div>
+        <div class="pod"><div class="av">🐯<i>3</i></div>Kabir<span class="sc">3407</span></div>
+      </div>
+      <div style="margin-top:20px">
+        <div class="rank"><span class="n">4</span>🐸<span class="nm">Ishaan</span>3392</div>
+        <div class="rank you"><span class="n">5</span>🐱<span class="nm">You</span><span id="pg">3280</span></div>
+        <div class="rank"><span class="n">6</span>🐙<span class="nm">Tanvi</span>3006</div>
+      </div>
+    </div>
+    <div class="body">
+      <div class="lab">Continue reading</div>
+      <div class="cont" id="cont">
+        <div class="cover" style="background:var(--org)">Q</div>
+        <div style="flex:1"><h3>The Quiet Orchard</h3><p>Chapter 4 · 12 min left</p>
+          <div class="pills"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="screen hide" id="s-lib">
+    <div class="head" style="padding-bottom:50px">
+      <div class="logo" style="margin-bottom:10px"><b>R</b><b>E</b><b>A</b><b>D</b></div>
+      <h1>Library</h1>
+    </div>
+    <div class="body">
+      <div class="chips" id="chips"></div>
+      <div class="grid" id="grid"></div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <button class="sq" id="b-lib"><svg><use href="#i-book"/></svg></button>
+    <button class="big" id="b-read">READ</button>
+    <button class="sq on" id="b-home"><svg><use href="#i-home"/></svg></button>
+  </div>
+
+  <div class="reader hide" id="reader">
+    <div class="rh" style="background:var(--y)">
+      <div class="top"><button class="back" id="close"><svg class="ic"><use href="#i-back"/></svg></button><span>Total <b id="tot">14</b> min</span></div>
+      <div class="cp"><span>Ch. 3</span><span class="on">Ch. 4</span><span>Ch. 5</span><span style="background:rgba(0,0,0,.08)"></span><span style="background:rgba(0,0,0,.08)"></span></div>
+      <div class="tm" id="tm">00:00</div>
+    </div>
+    <style>.rh{position:relative}.rh::after{content:"";position:absolute;left:-10%;right:-10%;bottom:-1px;height:34px;background:var(--sheet);border-radius:50% 50% 0 0/100% 100% 0 0}</style>
+    <article class="rt" id="rt">
+      <h2>The Last Apples</h2>
+      <p class="meta">Chapter 4 · 12 min read</p>
+      <p>The orchard woke slowly that morning, the way old things do. Mist lay between the rows, and each tree stood in it like a patient thought waiting for someone to finish it.</p>
+      <p>Mira walked the length of the east fence with her hands in her pockets. She had come here to be useful, and instead had spent three days learning how to be quiet. It was harder than any work she had known.</p>
+      <p>“You listen with your feet first,” the old keeper had told her. At the time it sounded like nonsense. Now, on the wet grass, she could feel which branches had dropped their fruit and which still held on.</p>
+      <p>By noon the fog had thinned to gold. She sat beneath the oldest tree, took out the small notebook, and wrote one line: nothing here is in a hurry, and nothing here is late.</p>
+      <p>A wind moved through the leaves, and for a moment it sounded exactly like turning pages. She closed her eyes and let the chapter end the way the day was ending, without announcement.</p>
+      <p>When she opened them again, the last apples had begun to glow in the low light, red as small lanterns, and she understood that waiting had been the work all along.</p>
+    </article>
+    <div class="bar">
+      <button class="sq" id="fontb" style="font-weight:700;font-size:17px">Aa</button>
+      <button class="big" id="finish"><svg class="ic" style="width:28px;height:28px"><use href="#i-up"/></svg></button>
+      <button class="sq" id="sizeb" style="font-weight:700;font-size:17px">A+</button>
+    </div>
+    <div class="fs hide" id="fs">
+      <h3>Choose your font</h3>
+      <div class="fc" id="fc"></div>
+      <div class="fb"><button style="background:var(--org)" id="fx"><svg class="ic"><use href="#i-x"/></svg></button><button style="background:var(--teal)" id="fo"><svg class="ic"><use href="#i-ok"/></svg></button></div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+var $=function(s){return document.querySelector(s)};
+var books=[
+ {t:"The Quiet Orchard",a:"Ira Menon",c:"#F2501D",g:"Fiction",n:0,k:"#fff"},
+ {t:"Small Habits",a:"D. Rao",c:"#8FC1BE",g:"Self-help",n:1},
+ {t:"Letters from the Hills",a:"S. Kapoor",c:"#F7C52B",g:"Fiction",n:0},
+ {t:"A History of Rain",a:"J. Alvarez",c:"#DDB98A",g:"Non-fiction",n:1},
+ {t:"The Lantern Maker",a:"P. Joshi",c:"#F2501D",g:"Fiction",n:0,k:"#fff"},
+ {t:"Slow Mornings",a:"K. Bose",c:"#8FC1BE",g:"Self-help",n:0}
+];
+var fonts=[{n:"Fredoka",f:"Fredoka,sans-serif"},{n:"Lora",f:"Lora,Georgia,serif"},{n:"Caveat",f:"Caveat,cursive"}];
+var filter="All",fi=0,fprev=0,sizes=[17,19,22,25],si=1,sec=0,timer=null,pages=3280,tot=14;
+function renderLib(){
+  var gs=["All","Fiction","Non-fiction","Self-help"];
+  $('#chips').innerHTML=gs.map(function(g){return '<button class="chip'+(g===filter?' on':'')+'" data-f="'+g+'">'+g+'</button>'}).join('');
+  var list=books.filter(function(b){return filter==="All"||b.g===filter});
+  $('#grid').innerHTML=list.length?list.map(function(b){
+    return '<div class="bk" data-b="'+books.indexOf(b)+'" style="background:'+b.c+';'+(b.k?'color:#fff':'')+'"><div class="ab">'+b.t[0]+'</div><div><h4>'+b.t+'</h4><small>'+b.a+'</small></div>'+(b.n?'<em style="color:#1E1B16">NEW</em>':'')+'</div>'}).join(''):'<p class="lab">Is category me abhi koi book nahi hai.</p>';
+}
+function show(v){
+  $('#s-home').classList.toggle('hide',v!=='home');$('#s-lib').classList.toggle('hide',v!=='lib');
+  $('#b-home').classList.toggle('on',v==='home');$('#b-lib').classList.toggle('on',v==='lib');
+}
+function fmt(n){return (n<600?'0':'')+Math.floor(n/60)+':'+(n%60<10?'0':'')+n%60}
+function openR(){
+  $('#reader').classList.remove('hide');$('.rt').scrollTop=0;sec=0;$('#tm').textContent='00:00';
+  clearInterval(timer);timer=setInterval(function(){sec++;$('#tm').textContent=fmt(sec)},1000);
+}
+function closeR(){$('#reader').classList.add('hide');$('#fs').classList.add('hide');clearInterval(timer)}
+function applyF(){$('#rt').style.setProperty('--rf',fonts[fi].f)}
+function applyS(){$('#rt').style.setProperty('--rs',sizes[si]+'px')}
+function drawF(){
+  $('#fc').innerHTML=fonts.map(function(f,i){return '<button class="card'+(i===fi?' on':'')+'" data-fi="'+i+'">'+f.n+'<b style="font-family:'+f.f+'">Abc</b>Orchard</button>'}).join('');
+}
+function toast(m){var t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(function(){t.classList.remove('show')},1800)}
+document.addEventListener('click',function(e){
+  var f=e.target.closest('[data-f]'),b=e.target.closest('[data-b]'),c=e.target.closest('[data-fi]');
+  if(f){filter=f.dataset.f;renderLib()}
+  else if(b)openR();
+  else if(c){fi=+c.dataset.fi;applyF();drawF()}
+});
+$('#b-lib').onclick=function(){show('lib')};
+$('#b-home').onclick=function(){show('home')};
+$('#b-read').onclick=$('#cont').onclick=openR;
+$('#close').onclick=closeR;
+$('#fontb').onclick=function(){fprev=fi;drawF();$('#fs').classList.remove('hide')};
+$('#fo').onclick=function(){$('#fs').classList.add('hide')};
+$('#fx').onclick=function(){fi=fprev;applyF();$('#fs').classList.add('hide')};
+$('#sizeb').onclick=function(){si=(si+1)%sizes.length;applyS()};
+$('#finish').onclick=function(){
+  var m=Math.max(1,Math.round(sec/60));tot+=m;pages+=20;
+  $('#tot').textContent=tot;$('#pg').textContent=pages;
+  toast('+20 XP · Shabaash!');setTimeout(closeR,1000);
+};
+renderLib();applyF();applyS();
+</script>
+</body>
+</html>
