@@ -2,6 +2,7 @@ package com.example.domain.engine
 
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
+import com.example.domain.model.PassageTheme
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.domain.model.SentenceChunk
@@ -57,7 +58,7 @@ object PuzzleGenerator {
     )
 
     private val weakAdverbSuffixes = listOf("ingly", "edly", "fully", "lessly", "ously", "ally")
-    private val tokenSplitRegex = Regex("""([A-Za-z]+(?:['’-][A-Za-z]+)*|\d+|[^\sA-Za-z\d]+|\s+)""")
+    private val tokenSplitRegex = Regex("""([A-Za-z]+(?:['’][A-Za-z]+)*|\d+|[^\sA-Za-z\d]+|\s+)""")
 
     fun buildSession(
         document: PassageDocument,
@@ -73,6 +74,7 @@ object PuzzleGenerator {
         val targets = selectBrilliantStratifiedTargets(
             sentences = sentences,
             levelSpec = levelSpec,
+            theme = scopedDoc.theme,
             handcraftedClues = scopedDoc.handcraftedClues
         )
         val totalWords = sentences.sumOf { it.wordCount }
@@ -179,6 +181,7 @@ object PuzzleGenerator {
     private fun selectBrilliantStratifiedTargets(
         sentences: List<SentenceChunk>,
         levelSpec: LevelSpec,
+        theme: PassageTheme,
         handcraftedClues: Map<String, String>
     ): List<TargetWord> {
         val wordTokens = sentences.flatMap { it.tokens }.filter { it.isWord }
@@ -189,12 +192,17 @@ object PuzzleGenerator {
         val sentenceIndicesByNorm = mutableMapOf<String, MutableSet<Int>>()
         val capitalizedCountByNorm = mutableMapOf<String, Int>()
         val totalCountByNorm = mutableMapOf<String, Int>()
+        val isLoremMode = theme == PassageTheme.GIBBERISH
 
         wordTokens.forEachIndexed { wordPos, token ->
             val norm = token.normalizedWord
-            if (norm.length < levelSpec.minWordLength || norm.length > 15) return@forEachIndexed
-            if (norm in stopWords) return@forEachIndexed
-            if (token.text.contains('\'') || token.text.contains('’')) return@forEachIndexed
+            if (isLoremMode) {
+                if (norm !in handcraftedClues.keys) return@forEachIndexed
+            } else {
+                if (norm.length < levelSpec.minWordLength || norm.length > 15) return@forEachIndexed
+                if (norm in stopWords) return@forEachIndexed
+                if (token.text.contains('\'') || token.text.contains('’')) return@forEachIndexed
+            }
 
             positionsByNorm.getOrPut(norm) { mutableListOf() }.add(wordPos)
             firstDisplayByNorm.putIfAbsent(norm, token.text.lowercase(Locale.ROOT))
@@ -295,7 +303,11 @@ object PuzzleGenerator {
 
         // Guarantee top target pills do NOT mirror passage reading order
         val displayOrdered = scrambleTargetDisplayOrder(picked)
-        val allowedKinds = levelSpec.allowedClueKinds.ifEmpty { listOf(WordClueKind.DIRECT) }
+        val allowedKinds = if (isLoremMode) {
+            listOf(WordClueKind.JUMBLED)
+        } else {
+            levelSpec.allowedClueKinds.ifEmpty { listOf(WordClueKind.DIRECT) }
+        }
 
         return displayOrdered.mapIndexed { idx, cand ->
             val assignedKind = allowedKinds[idx % allowedKinds.size]
@@ -432,6 +444,22 @@ object PuzzleGenerator {
     }
 
     fun normalizeWord(raw: String): String {
-        return raw.lowercase(Locale.ROOT).filter { it.isLetter() }
+        val withoutPossessive = raw.lowercase(Locale.ROOT)
+            .replace(Regex("""['’]s$"""), "")
+            .replace(Regex("""['’]$"""), "")
+        return withoutPossessive.filter { it.isLetter() }
+    }
+
+    fun matchesTarget(targetNorm: String, tappedNorm: String): Boolean {
+        if (targetNorm.isEmpty() || tappedNorm.isEmpty()) return false
+        if (targetNorm == tappedNorm) return true
+        if (targetNorm.length >= 6 && tappedNorm.length >= 6) {
+            if (foldDiphthongs(targetNorm) == foldDiphthongs(tappedNorm)) return true
+        }
+        return false
+    }
+
+    private fun foldDiphthongs(word: String): String {
+        return word.replace("ae", "e").replace("oe", "e")
     }
 }

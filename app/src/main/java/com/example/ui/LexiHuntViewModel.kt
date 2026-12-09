@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.LexiHuntDatabase
 import com.example.data.local.PreferencesRepository
 import com.example.data.repository.PassageRepository
+import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.LevelSpec
@@ -76,9 +77,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _loadingState = MutableStateFlow(LoadingUiState())
     val loadingState: StateFlow<LoadingUiState> = _loadingState.asStateFlow()
 
+    private enum class PlayKind { JOURNEY, CUSTOM, LOREM }
+
     private var timerJob: Job? = null
     private var wrongFlashJob: Job? = null
-    private var lastWasJourneyMode: Boolean = true
+    private var lastPlayKind: PlayKind = PlayKind.JOURNEY
 
     fun setFontSize(sizeSp: Float) {
         viewModelScope.launch { prefsRepository.setFontSize(sizeSp) }
@@ -104,7 +107,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val prefs = readingPreferences.value
             val levelSpec = LevelSpec.forJourneyLevel(prefs.journeyLevel)
-            lastWasJourneyMode = true
+            lastPlayKind = PlayKind.JOURNEY
             _loadingState.value = LoadingUiState(
                 isLoading = true,
                 statusText = "Preparing Level ${levelSpec.levelNumber}..."
@@ -130,7 +133,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val prefs = readingPreferences.value
             val levelSpec = LevelSpec.forCustomDifficulty(prefs.customLevel, prefs.displayMode)
-            lastWasJourneyMode = false
+            lastPlayKind = PlayKind.CUSTOM
             _loadingState.value = LoadingUiState(
                 isLoading = true,
                 statusText = "Curating ${prefs.selectedTheme.shortLabel} passage..."
@@ -152,11 +155,35 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun playLoremScramble(onReady: () -> Unit) {
+        viewModelScope.launch {
+            val prefs = readingPreferences.value
+            val levelSpec = LevelSpec.forCustomDifficulty(prefs.customLevel, TargetDisplayMode.JUMBLED)
+            lastPlayKind = PlayKind.LOREM
+            _loadingState.value = LoadingUiState(
+                isLoading = true,
+                statusText = "Mixing Lorem Scramble..."
+            )
+            val fetched = passageRepository.fetchForThemeAndLevel(
+                theme = PassageTheme.GIBBERISH,
+                levelSpec = levelSpec
+            )
+            val session = passageRepository.buildEnrichedSession(
+                document = fetched.document,
+                levelSpec = levelSpec,
+                isJourneyMode = false
+            )
+            _loadingState.value = LoadingUiState(isLoading = false)
+            activateSession(session, fetched.statusNote)
+            onReady()
+        }
+    }
+
     fun playSpecificPassage(document: PassageDocument, onReady: () -> Unit) {
         viewModelScope.launch {
             val prefs = readingPreferences.value
             val levelSpec = LevelSpec.forCustomDifficulty(prefs.customLevel, prefs.displayMode)
-            lastWasJourneyMode = false
+            lastPlayKind = PlayKind.CUSTOM
             _loadingState.value = LoadingUiState(isLoading = true, statusText = "Building clues...")
             val session = passageRepository.buildEnrichedSession(
                 document = document,
@@ -185,10 +212,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun loadNextPassage() {
-        if (lastWasJourneyMode) {
-            playJourneyLevel {}
-        } else {
-            playCustomGame {}
+        when (lastPlayKind) {
+            PlayKind.JOURNEY -> playJourneyLevel {}
+            PlayKind.CUSTOM -> playCustomGame {}
+            PlayKind.LOREM -> playLoremScramble {}
         }
     }
 
@@ -220,7 +247,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
         val tappedNorm = token.normalizedWord
         val matchingIndex = session.targetWords.indexOfFirst {
-            !it.found && it.normalizedWord == tappedNorm
+            !it.found && PuzzleGenerator.matchesTarget(it.normalizedWord, tappedNorm)
         }
 
         if (matchingIndex != -1) {
@@ -258,7 +285,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             }
         } else {
             val alreadyFound = session.targetWords.any {
-                it.found && it.normalizedWord == tappedNorm
+                it.found && PuzzleGenerator.matchesTarget(it.normalizedWord, tappedNorm)
             }
             if (alreadyFound) return
 

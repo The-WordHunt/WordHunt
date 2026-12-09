@@ -8,6 +8,7 @@ import com.example.data.remote.GutendexRemoteSource
 import com.example.data.remote.OpenAlexRemoteSource
 import com.example.data.remote.WikiRemoteSource
 import com.example.data.remote.WordClueEnricher
+import com.example.domain.engine.LoremScrambleGenerator
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.LevelSpec
@@ -46,8 +47,12 @@ class PassageRepository(
         levelSpec: LevelSpec,
         excludeDocumentId: String? = null
     ): FetchResult {
+        if (theme == PassageTheme.GIBBERISH) {
+            return FetchResult(LoremScrambleGenerator.generateDocument(levelSpec))
+        }
+
         val effectiveTheme = if (theme == PassageTheme.MIXED) {
-            PassageTheme.entries.filter { it != PassageTheme.MIXED }.random()
+            PassageTheme.entries.filter { it != PassageTheme.MIXED && it != PassageTheme.GIBBERISH }.random()
         } else {
             theme
         }
@@ -91,6 +96,9 @@ class PassageRepository(
                 }
                 PassageTheme.MIXED -> {
                     wikiSource.fetchRandomPassage(simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme)
+                }
+                PassageTheme.GIBBERISH -> {
+                    LoremScrambleGenerator.generateDocument(levelSpec)
                 }
             }
         }

@@ -24,7 +24,8 @@ enum class PassageTheme(
     HISTORY("History & Artifacts", "History", listOf("ancient civilization", "archaeology", "silk road", "printing press", "maritime")),
     LITERATURE("Stories & Novels", "Literature", listOf("detective", "voyage", "library", "adventure", "mystery")),
     TECHNOLOGY("Technology & AI", "Tech", listOf("neural network", "cryptography", "typography", "robotics", "quantum")),
-    WORLD("Culture & Earth", "World", listOf("architecture", "geology", "glacier", "typography", "urban transit"))
+    WORLD("Culture & Earth", "World", listOf("architecture", "geology", "glacier", "typography", "urban transit")),
+    GIBBERISH("Lorem Scramble", "Lorem", listOf("lorem", "scramble", "gibberish"))
 }
 
 enum class PassageFontOption(

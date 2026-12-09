@@ -5,12 +5,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,8 +26,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,32 +36,43 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -67,27 +82,27 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.model.PassageFontOption
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.domain.model.ReadingPreferences
+import com.example.domain.model.SentenceChunk
 import com.example.domain.model.ShrinkLevel
 import com.example.domain.model.TargetWord
 import com.example.domain.model.WordClueKind
 import com.example.ui.GameUiState
 import com.example.ui.LoadingUiState
-import com.example.ui.components.ArcTimerBadge
-import com.example.ui.components.ChunkyCenterButton
-import com.example.ui.components.CurvedCrimsonHeader
-import com.example.ui.components.HeaderBackButton
-import com.example.ui.components.ReadingSettingsSheet
-import com.example.ui.components.SoftSideDockButton
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.CrimsonPrimary
 import com.example.ui.theme.ErrorCrimson
@@ -99,12 +114,15 @@ import com.example.ui.theme.HintGoldContainer
 import com.example.ui.theme.InkDark
 import com.example.ui.theme.OnFoundEmeraldContainer
 import com.example.ui.theme.SoftTileSurface
-import com.example.ui.theme.WarmGoldAccent
+import com.example.ui.theme.TealAccent
 import com.example.ui.theme.toFontFamily
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val TOKEN_ANNOTATION_TAG = "LEXI_TOKEN"
+private val PdfViewerCanvasBg = Color(0xFFE3E0DA)
+private val PdfSheetEdge = Color(0xFFD2CEC5)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GameScreen(
     gameState: GameUiState,
@@ -122,9 +140,27 @@ fun GameScreen(
     onUpdateFontOption: (PassageFontOption) -> Unit
 ) {
     val session = gameState.session
-    var showFontSheet by remember { mutableStateOf(false) }
-    var isTargetBankExpanded by remember { mutableStateOf(true) }
+    var showSettingsPopup by remember { mutableStateOf(false) }
+    var showIntroWordsPopup by remember { mutableStateOf(false) }
+    var lastIntroSessionSignature by remember { mutableStateOf<String?>(null) }
+    var zoomResetTrigger by remember { mutableStateOf(0) }
+    var currentScale by remember { mutableFloatStateOf(1f) }
+
     val haptic = LocalHapticFeedback.current
+
+    // Automatically open target words / clues pop-up whenever a fresh puzzle starts
+    val sessionSignature = remember(session?.document?.id, session?.targetWords?.firstOrNull()?.id) {
+        if (session == null) null else "${session.document.id}_${session.targetWords.joinToString(",") { it.id }}"
+    }
+
+    LaunchedEffect(sessionSignature) {
+        if (sessionSignature != null && sessionSignature != lastIntroSessionSignature) {
+            lastIntroSessionSignature = sessionSignature
+            if (!gameState.isCompleted) {
+                showIntroWordsPopup = true
+            }
+        }
+    }
 
     LaunchedEffect(gameState.lastFoundWord) {
         if (gameState.lastFoundWord != null) {
@@ -138,229 +174,155 @@ fun GameScreen(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            if (session != null) {
-                GameHtmlDockBar(
-                    isCompleted = gameState.isCompleted,
-                    onOpenFonts = { showFontSheet = true },
-                    onNextPassage = onNextPassage,
-                    onUseHint = onUseHint
-                )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PdfViewerCanvasBg)
+    ) {
+        if (session == null) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Select a passage to begin.", style = MaterialTheme.typography.bodyLarge, color = InkDark)
+            }
+        } else {
+            // Pure Distraction-Free Zoomable & Pannable PDF Pages
+            PdfStackedPagesViewer(
+                session = session,
+                preferences = preferences,
+                hintedSentenceIndex = gameState.hintedSentenceIndex,
+                wrongTokenId = gameState.wrongTokenId,
+                zoomResetTrigger = zoomResetTrigger,
+                onScaleChanged = { currentScale = it },
+                onWordTapped = onWordTapped,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Subtle temporary status banner if needed (e.g., offline notice or shrink confirmation)
+        AnimatedVisibility(
+            visible = gameState.statusBanner != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 66.dp, start = 20.dp, end = 20.dp)
+        ) {
+            gameState.statusBanner?.let { banner ->
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.White.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, PdfSheetEdge),
+                    shadowElevation = 4.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = banner,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDark,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        TextButton(
+                            onClick = onDismissBanner,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("OK", style = MaterialTheme.typography.labelSmall, color = CrimsonPrimary)
+                        }
+                    }
+                }
             }
         }
-    ) { innerPadding ->
-        if (session == null) {
+
+        // Floating Top-Left Back Arrow (only minimal corner chrome while reading)
+        FloatingCornerCircleButton(
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 14.dp, top = 12.dp)
+                .testTag("game_back_button")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
+                tint = InkDark,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        // Floating Top-Right Settings Gear (only minimal corner chrome while reading)
+        FloatingCornerCircleButton(
+            onClick = { showSettingsPopup = true },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(end = 14.dp, top = 12.dp)
+                .testTag("game_settings_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = "Words & Game Settings",
+                tint = InkDark,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        if (loadingState.isLoading) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .background(PdfViewerCanvasBg.copy(alpha = 0.88f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Select a passage to begin.", style = MaterialTheme.typography.bodyLarge)
-            }
-            return@Scaffold
-        }
-
-        val foundCount = session.targetWords.count { it.found }
-        val totalCount = session.targetWords.size
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding())
-                .widthIn(max = 720.dp)
-        ) {
-            // Top Crimson Header + White Upward Arch + Floating Timer Badge (HTML `.rh` + `.tm`)
-            Box(modifier = Modifier.fillMaxWidth()) {
-                CurvedCrimsonHeader(archHeight = 28.dp) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 18.dp)
-                            .padding(top = 10.dp, bottom = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Top Row: Back Button | Level & Score | Found + Next Passage + Collapse
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            HeaderBackButton(
-                                onClick = onBack,
-                                modifier = Modifier.testTag("game_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = if (session.isJourneyMode) {
-                                        "Level ${session.levelSpec.levelNumber}"
-                                    } else {
-                                        session.document.theme.shortLabel
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "$foundCount/$totalCount found · ${gameState.score} pts" +
-                                        if (gameState.streak >= 2) " · ${gameState.streak}x" else "",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.88f)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = { isTargetBankExpanded = !isTargetBankExpanded },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isTargetBankExpanded) {
-                                        Icons.Rounded.ExpandLess
-                                    } else {
-                                        Icons.Rounded.ExpandMore
-                                    },
-                                    contentDescription = if (isTargetBankExpanded) "Collapse clues" else "Expand clues",
-                                    tint = Color.White
-                                )
-                            }
-                        }
-
-                        // Target Word & Clue Pills (`.cp`)
-                        AnimatedVisibility(visible = isTargetBankExpanded) {
-                            val longClues = session.targetWords.filter {
-                                !it.found && (it.clueKind == WordClueKind.DEFINITION || it.clueKind == WordClueKind.CONTEXT || it.clueDisplay.length > 20)
-                            }
-                            val chipTargets = session.targetWords.filter { it !in longClues }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 175.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (chipTargets.isNotEmpty()) {
-                                    FlowRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        chipTargets.forEach { target ->
-                                            CrimsonHeaderWordPill(target = target)
-                                        }
-                                    }
-                                }
-                                longClues.forEach { target ->
-                                    CrimsonHeaderClueRow(target = target)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Centered Outlined Timer Pill straddling the arch seam (`.tm`)
-                ArcTimerBadge(
-                    text = formatElapsed(gameState.elapsedSeconds),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 2.dp)
-                )
-            }
-
-            AnimatedVisibility(
-                visible = gameState.statusBanner != null,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                gameState.statusBanner?.let { banner ->
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = SoftTileSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = banner,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = InkDark,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                onClick = onDismissBanner,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text(
-                                    text = "OK",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = CrimsonPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Crisp Light Reading Canvas (`.rt`)
-            val scrollState = rememberScrollState()
-            Box(modifier = Modifier.weight(1f)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 24.dp, vertical = 14.dp)
-                ) {
-                    PassageReadingArea(
-                        session = session,
-                        preferences = preferences,
-                        isCompleted = gameState.isCompleted,
-                        hintedSentenceIndex = gameState.hintedSentenceIndex,
-                        wrongTokenId = gameState.wrongTokenId,
-                        onWordTapped = onWordTapped,
-                        onShrinkPassage = onShrinkPassage,
-                        onRestoreFullText = onRestoreFullText
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
-                }
-
-                if (loadingState.isLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.88f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            color = CrimsonPrimary,
-                            strokeWidth = 3.dp
-                        )
-                    }
-                }
+                CircularProgressIndicator(color = CrimsonPrimary, strokeWidth = 3.dp)
             }
         }
     }
 
-    if (showFontSheet) {
-        ReadingSettingsSheet(
+    // Pop-up 1: Auto Target Words / Definitions Brief when game begins
+    if (showIntroWordsPopup && session != null && !loadingState.isLoading) {
+        TargetWordsIntroDialog(
+            session = session,
+            onDismiss = { showIntroWordsPopup = false }
+        )
+    }
+
+    // Pop-up 2: Settings Gear Pop-up (Words + Clues + Hint + Shrink + Next + Zoom Reset + Fonts)
+    if (showSettingsPopup && session != null) {
+        GameSettingsGearDialog(
+            gameState = gameState,
+            session = session,
             preferences = preferences,
-            onFontSizeChange = onUpdateFontSize,
+            currentScale = currentScale,
+            onDismiss = { showSettingsPopup = false },
+            onUseHint = {
+                onUseHint()
+                showSettingsPopup = false
+            },
+            onShrinkPassage = {
+                onShrinkPassage()
+                showSettingsPopup = false
+            },
+            onRestoreFullText = {
+                onRestoreFullText()
+                showSettingsPopup = false
+            },
+            onNextPassage = {
+                showSettingsPopup = false
+                onNextPassage()
+            },
+            onResetZoom = {
+                zoomResetTrigger++
+                showSettingsPopup = false
+            },
             onFontOptionChange = onUpdateFontOption,
-            onDismiss = { showFontSheet = false }
+            onFontSizeChange = onUpdateFontSize
         )
     }
 
@@ -369,171 +331,66 @@ fun GameScreen(
             gameState = gameState,
             session = session,
             onNextPassage = onNextPassage,
-            onReplay = onReplayPassage,
+            onReplay = {
+                lastIntroSessionSignature = null
+                onReplayPassage()
+            },
             onBackToLibrary = onBack
         )
     }
 }
 
-/**
- * Matches HTML `#reader .bar`:
- * Left = `Aa` Tilted Font Picker, Center = Chunky NEXT passage button, Right = Hint lightbulb.
- */
 @Composable
-private fun GameHtmlDockBar(
-    isCompleted: Boolean,
-    onOpenFonts: () -> Unit,
-    onNextPassage: () -> Unit,
-    onUseHint: () -> Unit
+private fun FloatingCornerCircleButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SoftSideDockButton(
-            onClick = onOpenFonts,
-            modifier = Modifier.testTag("game_settings_button")
-        ) {
-            Text(
-                text = "Aa",
-                fontFamily = FredokaFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
-                color = InkDark
-            )
-        }
-
-        ChunkyCenterButton(
-            onClick = onNextPassage,
-            modifier = Modifier.testTag("next_passage_button")
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = stringResource(R.string.action_next_passage),
-                    tint = CrimsonPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Text(
-                    text = "NEXT",
-                    fontFamily = FredokaFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    letterSpacing = 0.5.sp,
-                    color = InkDark
-                )
-            }
-        }
-
-        SoftSideDockButton(
-            onClick = onUseHint,
-            enabled = !isCompleted,
-            modifier = Modifier.testTag("hint_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Lightbulb,
-                contentDescription = stringResource(R.string.action_hint),
-                tint = AntiqueGold,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun CrimsonHeaderWordPill(target: TargetWord) {
-    val bgColor = if (target.found) Color.White else Color.White.copy(alpha = 0.25f)
-    val textColor = if (target.found) InkDark else Color.White
-
     Surface(
-        shape = RoundedCornerShape(50),
-        color = bgColor,
-        border = if (target.found) BorderStroke(1.4.dp, InkDark) else null
+        onClick = onClick,
+        shape = CircleShape,
+        color = Color.White.copy(alpha = 0.90f),
+        contentColor = InkDark,
+        border = BorderStroke(1.dp, Color.Black.copy(alpha = 0.12f)),
+        shadowElevation = 4.dp,
+        modifier = modifier.size(48.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            if (target.found) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = "Found",
-                    tint = FoundEmerald,
-                    modifier = Modifier.size(14.dp)
-                )
-            } else if (target.clueKind != WordClueKind.DIRECT) {
-                Text(
-                    text = target.clueKind.tag,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = WarmGoldAccent
-                )
-            }
-            Text(
-                text = if (target.found) target.word.uppercase() else target.clueDisplay,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = textColor,
-                textDecoration = if (target.found) TextDecoration.LineThrough else TextDecoration.None
-            )
+        Box(contentAlignment = Alignment.Center) {
+            content()
         }
     }
 }
 
 @Composable
-private fun CrimsonHeaderClueRow(target: TargetWord) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color.White.copy(alpha = 0.18f),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = WarmGoldAccent
-            ) {
-                Text(
-                    text = target.clueKind.tag,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = InkDark,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                )
-            }
-            Text(
-                text = target.clueDisplay,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun PassageReadingArea(
+private fun PdfStackedPagesViewer(
     session: PuzzleSession,
     preferences: ReadingPreferences,
-    isCompleted: Boolean,
     hintedSentenceIndex: Int?,
     wrongTokenId: String?,
+    zoomResetTrigger: Int,
+    onScaleChanged: (Float) -> Unit,
     onWordTapped: (PassageToken) -> Unit,
-    onShrinkPassage: () -> Unit,
-    onRestoreFullText: () -> Unit
+    modifier: Modifier = Modifier
 ) {
+    var scale by remember(session.document.id, session.shrinkLevel) { mutableFloatStateOf(1f) }
+    var panX by remember(session.document.id, session.shrinkLevel) { mutableFloatStateOf(0f) }
+    var panY by remember(session.document.id, session.shrinkLevel) { mutableFloatStateOf(0f) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    var contentSize by remember { mutableStateOf(IntSize.Zero) }
+
+    LaunchedEffect(zoomResetTrigger) {
+        if (zoomResetTrigger > 0) {
+            scale = 1f
+            panX = 0f
+            panY = 0f
+            onScaleChanged(1f)
+        }
+    }
+
+    val pdfPages = remember(session.visibleSentences) {
+        splitSentencesIntoPdfPages(session.visibleSentences, targetWordsPerPage = 185)
+    }
+
     val foundNormWords = remember(session.targetWords) {
         session.targetWords.filter { it.found }.map { it.normalizedWord }.toSet()
     }
@@ -544,11 +401,141 @@ private fun PassageReadingArea(
             .associateBy { it.id }
     }
 
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    fun clampPan(rawX: Float, rawY: Float, targetScale: Float): Offset {
+        val scaledW = contentSize.width * targetScale
+        val scaledH = contentSize.height * targetScale
+        val clampedX = if (scaledW <= viewportSize.width) {
+            (viewportSize.width - scaledW) / 2f
+        } else {
+            rawX.coerceIn(viewportSize.width - scaledW, 0f)
+        }
+        val clampedY = if (scaledH <= viewportSize.height) {
+            0f
+        } else {
+            rawY.coerceIn(viewportSize.height - scaledH, 0f)
+        }
+        return Offset(clampedX, clampedY)
+    }
 
-    val annotatedPassage: AnnotatedString = remember(
-        session.visibleSentences,
+    fun applyZoomAround(centroid: Offset, targetScale: Float, panDelta: Offset = Offset.Zero) {
+        val clampedScale = targetScale.coerceIn(1f, 2.8f)
+        val factor = clampedScale / scale
+        val nextX = centroid.x - (centroid.x - panX) * factor + panDelta.x
+        val nextY = centroid.y - (centroid.y - panY) * factor + panDelta.y
+        val clamped = clampPan(nextX, nextY, clampedScale)
+        scale = clampedScale
+        panX = clamped.x
+        panY = clamped.y
+        onScaleChanged(clampedScale)
+    }
+
+    LaunchedEffect(viewportSize, contentSize, scale) {
+        if (viewportSize != IntSize.Zero && contentSize != IntSize.Zero) {
+            val clamped = clampPan(panX, panY, scale)
+            panX = clamped.x
+            panY = clamped.y
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .onSizeChanged { viewportSize = it }
+            .pointerInput(session.document.id, session.shrinkLevel) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var pastTouchSlop = false
+                    var totalPan = Offset.Zero
+                    var totalZoom = 1f
+                    val touchSlop = viewConfiguration.touchSlop
+
+                    do {
+                        val event = awaitPointerEvent()
+                        val canceled = event.changes.any { it.isConsumed }
+                        if (!canceled) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val pointerCount = event.changes.count { it.pressed }
+
+                            if (!pastTouchSlop) {
+                                totalZoom *= zoomChange
+                                totalPan += panChange
+                                val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                                val zoomMotion = abs(1f - totalZoom) * centroidSize
+                                if (pointerCount > 1 || zoomMotion > touchSlop || totalPan.getDistance() > touchSlop) {
+                                    pastTouchSlop = true
+                                }
+                            }
+
+                            if (pastTouchSlop) {
+                                val centroid = event.calculateCentroid(useCurrent = false)
+                                if (centroid != Offset.Unspecified) {
+                                    applyZoomAround(centroid, scale * zoomChange, panChange)
+                                } else {
+                                    val clamped = clampPan(panX + panChange.x, panY + panChange.y, scale)
+                                    panX = clamped.x
+                                    panY = clamped.y
+                                }
+                                event.changes.forEach {
+                                    if (it.positionChanged()) it.consume()
+                                }
+                            }
+                        }
+                    } while (!canceled && event.changes.any { it.pressed })
+                }
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                .onSizeChanged { contentSize = it }
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = panX
+                    translationY = panY
+                }
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(top = 64.dp, bottom = 24.dp, start = 14.dp, end = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            pdfPages.forEachIndexed { pageIndex, pageSentences ->
+                PdfSinglePageSheet(
+                    title = if (pageIndex == 0) session.document.title else null,
+                    sentences = pageSentences,
+                    foundNormWords = foundNormWords,
+                    tokenLookup = tokenLookup,
+                    hintedSentenceIndex = hintedSentenceIndex,
+                    wrongTokenId = wrongTokenId,
+                    preferences = preferences,
+                    onWordTapped = onWordTapped,
+                    modifier = Modifier.widthIn(max = 680.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfSinglePageSheet(
+    title: String?,
+    sentences: List<SentenceChunk>,
+    foundNormWords: Set<String>,
+    tokenLookup: Map<String, PassageToken>,
+    hintedSentenceIndex: Int?,
+    wrongTokenId: String?,
+    preferences: ReadingPreferences,
+    onWordTapped: (PassageToken) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+
+    val annotatedPage: AnnotatedString = remember(
+        sentences,
         foundNormWords,
         hintedSentenceIndex,
         wrongTokenId
@@ -557,7 +544,7 @@ private fun PassageReadingArea(
             var lastParagraphIdx = -1
             var lastSentenceIdx = -1
 
-            session.visibleSentences.forEach { sentence ->
+            sentences.forEach { sentence ->
                 if (lastParagraphIdx != -1) {
                     if (sentence.paragraphIndex != lastParagraphIdx) {
                         append("\n\n")
@@ -580,7 +567,9 @@ private fun PassageReadingArea(
                 val isHintedSentence = sentence.index == hintedSentenceIndex
                 sentence.tokens.forEach { token ->
                     if (token.isWord) {
-                        val isFound = token.normalizedWord in foundNormWords
+                        val isFound = foundNormWords.any {
+                            PuzzleGenerator.matchesTarget(it, token.normalizedWord)
+                        }
                         val isWrong = token.id == wrongTokenId
 
                         val spanStyle = when {
@@ -622,123 +611,522 @@ private fun PassageReadingArea(
 
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = Color.White,
+        border = BorderStroke(0.8.dp, PdfSheetEdge),
+        shadowElevation = 4.dp,
+        modifier = modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 26.dp, vertical = 30.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = if (session.shrinkLevel == ShrinkLevel.FULL) {
-                    "${session.document.theme.shortLabel} · ${session.visibleWordCount} words"
-                } else {
-                    "${session.visibleWordCount}/${session.fullWordCount}w · ${session.shrinkLevel.label}"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = mutedColor
-            )
+            if (title != null) {
+                Text(
+                    text = title,
+                    fontFamily = preferences.fontOption.toFontFamily(),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (preferences.fontSizeSp + 4f).sp,
+                    lineHeight = ((preferences.fontSizeSp + 4f) * 1.25f).sp,
+                    color = InkDark
+                )
+            }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (session.shrinkLevel != ShrinkLevel.FULL) {
-                    Surface(
-                        onClick = onRestoreFullText,
-                        shape = RoundedCornerShape(50),
-                        color = SoftTileSurface,
-                        modifier = Modifier.testTag("restore_full_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.UnfoldMore,
-                                contentDescription = stringResource(R.string.action_restore),
-                                tint = CrimsonPrimary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Full text",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CrimsonPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
+            Text(
+                text = annotatedPage,
+                fontFamily = preferences.fontOption.toFontFamily(),
+                fontSize = preferences.fontSizeSp.sp,
+                lineHeight = (preferences.fontSizeSp * 1.56f).sp,
+                textAlign = TextAlign.Justify,
+                color = InkDark,
+                onTextLayout = { layout -> textLayoutResult = layout },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("passage_interactive_text")
+                    .pointerInput(annotatedPage) {
+                        detectTapGestures { tapOffset ->
+                            val layout = textLayoutResult ?: return@detectTapGestures
+                            val charIndex = layout.getOffsetForPosition(tapOffset)
+                            val annotation = annotatedPage
+                                .getStringAnnotations(TOKEN_ANNOTATION_TAG, charIndex, charIndex)
+                                .firstOrNull()
+                            if (annotation != null) {
+                                tokenLookup[annotation.item]?.let(onWordTapped)
+                            }
                         }
+                    }
+            )
+        }
+    }
+}
+
+private fun splitSentencesIntoPdfPages(
+    sentences: List<SentenceChunk>,
+    targetWordsPerPage: Int = 185
+): List<List<SentenceChunk>> {
+    if (sentences.isEmpty()) return emptyList()
+    val paragraphs = sentences.groupBy { it.paragraphIndex }.values.toList()
+    val pages = mutableListOf<MutableList<SentenceChunk>>()
+    var currentPage = mutableListOf<SentenceChunk>()
+    var currentWords = 0
+
+    for (paraSentences in paragraphs) {
+        val paraWords = paraSentences.sumOf { it.wordCount }
+        if (currentPage.isNotEmpty() && currentWords >= 105 && currentWords + paraWords > targetWordsPerPage + 25) {
+            pages.add(currentPage)
+            currentPage = mutableListOf()
+            currentWords = 0
+        }
+        currentPage.addAll(paraSentences)
+        currentWords += paraWords
+    }
+    if (currentPage.isNotEmpty()) {
+        pages.add(currentPage)
+    }
+    return pages
+}
+
+@Composable
+private fun TargetWordsIntroDialog(
+    session: PuzzleSession,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = Color.White,
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp)
+                .testTag("target_intro_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (session.isJourneyMode) {
+                                "Level ${session.levelSpec.levelNumber} · ${session.levelSpec.tierName}"
+                            } else {
+                                session.document.theme.label
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CrimsonPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Words to Hunt (${session.targetWords.size})",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = InkDark
+                        )
                     }
                 }
 
-                if (session.shrinkLevel != ShrinkLevel.FOCUSED && !isCompleted) {
-                    Surface(
-                        onClick = onShrinkPassage,
-                        shape = RoundedCornerShape(50),
-                        color = SoftTileSurface,
-                        modifier = Modifier.testTag("shrink_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Compress,
-                                contentDescription = stringResource(R.string.action_shrink),
-                                tint = mutedColor,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = if (session.shrinkLevel == ShrinkLevel.FULL) "Shrink · Ad" else "Shrink+",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = InkDark
-                            )
-                        }
+                Text(
+                    text = "Memorize or note these clues, then tap the matching words directly inside the reading page. Open the top-right gear anytime to view them again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    session.targetWords.forEach { target ->
+                        TargetWordPopupRow(target = target)
                     }
+                }
+
+                Button(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonPrimary,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("start_reading_button")
+                ) {
+                    Text(
+                        text = "Start Reading",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
+    }
+}
 
-        Text(
-            text = session.document.title,
-            style = MaterialTheme.typography.headlineMedium,
-            color = InkDark
-        )
+@Composable
+private fun GameSettingsGearDialog(
+    gameState: GameUiState,
+    session: PuzzleSession,
+    preferences: ReadingPreferences,
+    currentScale: Float,
+    onDismiss: () -> Unit,
+    onUseHint: () -> Unit,
+    onShrinkPassage: () -> Unit,
+    onRestoreFullText: () -> Unit,
+    onNextPassage: () -> Unit,
+    onResetZoom: () -> Unit,
+    onFontOptionChange: (PassageFontOption) -> Unit,
+    onFontSizeChange: (Float) -> Unit
+) {
+    val foundCount = session.targetWords.count { it.found }
+    val totalCount = session.targetWords.size
 
-        HorizontalDivider(
-            thickness = 2.dp,
-            color = CrimsonPrimary,
-            modifier = Modifier.width(36.dp)
-        )
-
-        Spacer(modifier = Modifier.height(2.dp))
-
-        Text(
-            text = annotatedPassage,
-            fontFamily = preferences.fontOption.toFontFamily(),
-            fontSize = preferences.fontSizeSp.sp,
-            lineHeight = (preferences.fontSizeSp * 1.68f).sp,
-            color = InkDark,
-            onTextLayout = { layout -> textLayoutResult = layout },
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = Color.White,
+            shadowElevation = 14.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("passage_interactive_text")
-                .pointerInput(annotatedPassage) {
-                    detectTapGestures { tapOffset ->
-                        val layout = textLayoutResult ?: return@detectTapGestures
-                        val charIndex = layout.getOffsetForPosition(tapOffset)
-                        val annotation = annotatedPassage
-                            .getStringAnnotations(TOKEN_ANNOTATION_TAG, charIndex, charIndex)
-                            .firstOrNull()
-                        if (annotation != null) {
-                            tokenLookup[annotation.item]?.let(onWordTapped)
+                .padding(horizontal = 18.dp, vertical = 20.dp)
+                .widthIn(max = 540.dp)
+                .testTag("settings_popup_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 640.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Header Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (session.isJourneyMode) {
+                                "Level ${session.levelSpec.levelNumber}"
+                            } else {
+                                session.document.theme.label
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = InkDark
+                        )
+                        Text(
+                            text = "$foundCount/$totalCount found · ${gameState.score} pts · ${formatElapsed(gameState.elapsedSeconds)} · ${session.visibleWordCount}w",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = InkDark
+                        )
+                    }
+                }
+
+                // Target Words & Definitions Section
+                Text(
+                    text = "TARGET WORDS & CLUES",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    session.targetWords.forEach { target ->
+                        TargetWordPopupRow(target = target)
+                    }
+                }
+
+                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+                // Helper Actions: Hint, Shrink · Ad / Full Text, Next Passage, Reset Zoom
+                Text(
+                    text = "TOOLS & ACTIONS",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PopupActionTile(
+                        icon = Icons.Rounded.Lightbulb,
+                        label = "Hint",
+                        tint = AntiqueGold,
+                        enabled = !gameState.isCompleted,
+                        onClick = onUseHint,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("hint_button")
+                    )
+
+                    if (session.shrinkLevel != ShrinkLevel.FOCUSED) {
+                        PopupActionTile(
+                            icon = Icons.Rounded.Compress,
+                            label = if (session.shrinkLevel == ShrinkLevel.FULL) "Shrink · Ad" else "Shrink+",
+                            tint = CrimsonPrimary,
+                            enabled = !gameState.isCompleted,
+                            onClick = onShrinkPassage,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("shrink_button")
+                        )
+                    } else {
+                        PopupActionTile(
+                            icon = Icons.Rounded.UnfoldMore,
+                            label = "Full Text",
+                            tint = CrimsonPrimary,
+                            onClick = onRestoreFullText,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("restore_full_button")
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (session.shrinkLevel == ShrinkLevel.CONDENSED) {
+                        PopupActionTile(
+                            icon = Icons.Rounded.UnfoldMore,
+                            label = "Restore Full",
+                            tint = CrimsonPrimary,
+                            onClick = onRestoreFullText,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("restore_full_button")
+                        )
+                    }
+
+                    if (currentScale > 1.04f) {
+                        PopupActionTile(
+                            icon = Icons.Rounded.ZoomOutMap,
+                            label = "Reset ${(currentScale * 100).roundToInt()}%",
+                            tint = InkDark,
+                            onClick = onResetZoom,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pdf_zoom_reset_button")
+                        )
+                    }
+
+                    PopupActionTile(
+                        icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                        label = "Next Passage",
+                        tint = CrimsonPrimary,
+                        onClick = onNextPassage,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("next_passage_button")
+                    )
+                }
+
+                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+                // Typography & Text Size inside the Gear pop-up
+                Text(
+                    text = "PAGE FONT & SIZE",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PassageFontOption.entries.forEach { option ->
+                        val selected = preferences.fontOption == option
+                        Surface(
+                            onClick = { onFontOptionChange(option) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) TealAccent else SoftTileSurface,
+                            border = if (selected) BorderStroke(1.5.dp, InkDark) else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("font_card_${option.name.lowercase()}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Abc",
+                                    fontFamily = option.toFontFamily(),
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = InkDark
+                                )
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = InkDark
+                                )
+                            }
                         }
                     }
                 }
-        )
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Text size",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${preferences.fontSizeSp.toInt()} px",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CrimsonPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Slider(
+                        value = preferences.fontSizeSp,
+                        onValueChange = onFontSizeChange,
+                        valueRange = 14f..22f,
+                        steps = 7,
+                        colors = SliderDefaults.colors(
+                            thumbColor = CrimsonPrimary,
+                            activeTrackColor = CrimsonPrimary
+                        ),
+                        modifier = Modifier.testTag("font_size_slider")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TargetWordPopupRow(target: TargetWord) {
+    val bg = if (target.found) FoundEmeraldContainer else SoftTileSurface
+    val textColor = if (target.found) OnFoundEmeraldContainer else InkDark
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (target.found) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Found",
+                    tint = FoundEmerald,
+                    modifier = Modifier.size(18.dp)
+                )
+            } else {
+                Surface(
+                    shape = CircleShape,
+                    color = CrimsonPrimary.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        text = target.clueKind.tag,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CrimsonPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = if (target.found) target.word.uppercase() else target.clueDisplay,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (target.found || target.clueKind == WordClueKind.DIRECT || target.clueKind == WordClueKind.JUMBLED || target.clueKind == WordClueKind.BLANKS) {
+                    FontWeight.SemiBold
+                } else {
+                    FontWeight.Normal
+                },
+                color = textColor,
+                textDecoration = if (target.found) TextDecoration.LineThrough else TextDecoration.None,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PopupActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        color = SoftTileSurface,
+        modifier = modifier.heightIn(min = 48.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (enabled) tint else tint.copy(alpha = 0.35f),
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (enabled) InkDark else InkDark.copy(alpha = 0.4f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
