@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "LexiHunt"
+rootProject.name = "WordHunt"
 
 include(":app")

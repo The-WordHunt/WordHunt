@@ -1,13 +1,13 @@
 package com.example.domain.engine
 
-import com.example.domain.model.Difficulty
+import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.domain.model.SentenceChunk
 import com.example.domain.model.ShrinkLevel
-import com.example.domain.model.TargetDisplayMode
 import com.example.domain.model.TargetWord
+import com.example.domain.model.WordClueKind
 import java.util.Locale
 
 object PuzzleGenerator {
@@ -56,28 +56,34 @@ object PuzzleGenerator {
         "written", "wrong", "wrote", "years", "yesterday", "young", "yourself"
     )
 
+    private val weakAdverbSuffixes = listOf("ingly", "edly", "fully", "lessly", "ously", "ally")
     private val tokenSplitRegex = Regex("""([A-Za-z]+(?:['’-][A-Za-z]+)*|\d+|[^\sA-Za-z\d]+|\s+)""")
 
     fun buildSession(
         document: PassageDocument,
-        difficulty: Difficulty,
-        displayMode: TargetDisplayMode
+        levelSpec: LevelSpec,
+        isJourneyMode: Boolean
     ): PuzzleSession {
-        val sentences = tokenizePassage(document.cleanedBody)
-        val targets = selectTargetWords(
+        val cappedBody = TextCleaner.cleanCustomText(document.cleanedBody, maxWords = levelSpec.maxPassageWords)
+        val scopedDoc = document.copy(
+            cleanedBody = cappedBody,
+            wordCount = TextCleaner.countWords(cappedBody)
+        )
+        val sentences = tokenizePassage(cappedBody)
+        val targets = selectBrilliantStratifiedTargets(
             sentences = sentences,
-            difficulty = difficulty,
-            handcraftedClues = document.handcraftedClues
+            levelSpec = levelSpec,
+            handcraftedClues = scopedDoc.handcraftedClues
         )
         val totalWords = sentences.sumOf { it.wordCount }
         return PuzzleSession(
-            document = document,
+            document = scopedDoc,
             allSentences = sentences,
             visibleSentences = sentences,
             targetWords = targets,
             shrinkLevel = ShrinkLevel.FULL,
-            difficulty = difficulty,
-            displayMode = displayMode,
+            levelSpec = levelSpec,
+            isJourneyMode = isJourneyMode,
             fullWordCount = totalWords,
             visibleWordCount = totalWords
         )
@@ -145,7 +151,6 @@ object PuzzleGenerator {
                 val prevWord = current.toString().trimEnd('.', '!', '?').substringAfterLast(' ')
                 val isAbbreviation = prevWord.length <= 2 && prevWord.all { it.isLetter() }
                 if (nextIsQuoteOrSpace && !isAbbreviation && current.length > 20) {
-                    // Include trailing closing quote if present
                     if (i + 1 < paragraph.length && (paragraph[i + 1] == '"' || paragraph[i + 1] == '”')) {
                         i++
                         current.append(paragraph[i])
@@ -162,80 +167,201 @@ object PuzzleGenerator {
         return results
     }
 
-    private fun selectTargetWords(
+    private data class CandidateInfo(
+        val normalized: String,
+        val displayWord: String,
+        val rootKey: String,
+        val score: Int,
+        val positions: List<Int>,
+        val sentenceIndices: Set<Int>
+    )
+
+    private fun selectBrilliantStratifiedTargets(
         sentences: List<SentenceChunk>,
-        difficulty: Difficulty,
+        levelSpec: LevelSpec,
         handcraftedClues: Map<String, String>
     ): List<TargetWord> {
-        val allWordTokens = sentences.flatMap { it.tokens }.filter { it.isWord }
-        val frequencyByNorm = mutableMapOf<String, Int>()
+        val wordTokens = sentences.flatMap { it.tokens }.filter { it.isWord }
+        if (wordTokens.isEmpty()) return emptyList()
+
+        val positionsByNorm = mutableMapOf<String, MutableList<Int>>()
         val firstDisplayByNorm = mutableMapOf<String, String>()
         val sentenceIndicesByNorm = mutableMapOf<String, MutableSet<Int>>()
+        val capitalizedCountByNorm = mutableMapOf<String, Int>()
+        val totalCountByNorm = mutableMapOf<String, Int>()
 
-        for (token in allWordTokens) {
+        wordTokens.forEachIndexed { wordPos, token ->
             val norm = token.normalizedWord
-            if (norm.length < difficulty.minWordLength || norm.length > 16) continue
-            if (norm in stopWords) continue
-            if (token.text.contains('\'') || token.text.contains('’')) continue
-            // Skip capitalized proper nouns mid-sentence when easier options exist, unless handcrafted
-            frequencyByNorm[norm] = (frequencyByNorm[norm] ?: 0) + 1
+            if (norm.length < levelSpec.minWordLength || norm.length > 15) return@forEachIndexed
+            if (norm in stopWords) return@forEachIndexed
+            if (token.text.contains('\'') || token.text.contains('’')) return@forEachIndexed
+
+            positionsByNorm.getOrPut(norm) { mutableListOf() }.add(wordPos)
             firstDisplayByNorm.putIfAbsent(norm, token.text.lowercase(Locale.ROOT))
             sentenceIndicesByNorm.getOrPut(norm) { mutableSetOf() }.add(token.sentenceIndex)
-        }
-
-        // Prioritize handcrafted clues if available, then score candidates for rich vocabulary & spread
-        val rankedCandidates = frequencyByNorm.keys.sortedWith(
-            compareByDescending<String> { norm ->
-                val isHandcrafted = handcraftedClues.containsKey(norm)
-                val freq = frequencyByNorm[norm] ?: 1
-                val lenScore = norm.length.coerceIn(5, 11)
-                val spreadBonus = if (freq in 1..2) 12 else 4
-                val handcraftedBonus = if (isHandcrafted) 50 else 0
-                handcraftedBonus + lenScore * 2 + spreadBonus
-            }
-        )
-
-        val picked = mutableListOf<String>()
-        val usedStems = mutableSetOf<String>()
-        val usedSentenceBuckets = mutableMapOf<Int, Int>()
-
-        for (candidate in rankedCandidates) {
-            if (picked.size >= difficulty.targetCount) break
-            val stem = candidate.take(5)
-            if (stem in usedStems && rankedCandidates.size > difficulty.targetCount * 2) continue
-
-            val sIndices = sentenceIndicesByNorm[candidate].orEmpty()
-            val primarySentence = sIndices.firstOrNull() ?: 0
-            val countInSentence = usedSentenceBuckets[primarySentence] ?: 0
-            // Spread targets across sentences so Shrink has meaningful filler vs essential sentences
-            if (countInSentence >= 2 && sentences.size >= 5) continue
-
-            picked.add(candidate)
-            usedStems.add(stem)
-            usedSentenceBuckets[primarySentence] = countInSentence + 1
-        }
-
-        // Second pass if we still need more words
-        if (picked.size < difficulty.targetCount) {
-            for (candidate in rankedCandidates) {
-                if (picked.size >= difficulty.targetCount) break
-                if (candidate !in picked) picked.add(candidate)
+            totalCountByNorm[norm] = (totalCountByNorm[norm] ?: 0) + 1
+            if (token.text.firstOrNull()?.isUpperCase() == true) {
+                capitalizedCountByNorm[norm] = (capitalizedCountByNorm[norm] ?: 0) + 1
             }
         }
 
-        return picked.mapIndexed { idx, norm ->
-            val displayWord = firstDisplayByNorm[norm] ?: norm
-            val sIndices = sentenceIndicesByNorm[norm]?.toSet() ?: emptySet()
-            val clue = handcraftedClues[norm] ?: buildContextClue(sentences, norm, displayWord)
+        // Build candidate scores & root groups (if observe & observation both exist, pick the single best one)
+        val bestPerRoot = mutableMapOf<String, CandidateInfo>()
+        for (norm in positionsByNorm.keys) {
+            val positions = positionsByNorm[norm].orEmpty()
+            val freq = totalCountByNorm[norm] ?: 1
+            val capCount = capitalizedCountByNorm[norm] ?: 0
+            val isHandcrafted = handcraftedClues.containsKey(norm)
+
+            // Brilliancy scoring: favor rich 6-11 letter words, unique/rare occurrences, non-proper nouns, non-filler adverbs
+            val lengthScore = when (norm.length) {
+                in 6..10 -> 20
+                5 -> 13
+                in 11..12 -> 15
+                else -> 8
+            }
+            val uniquenessScore = when (freq) {
+                1 -> 18
+                2 -> 12
+                3 -> 5
+                else -> -8
+            }
+            val properNounPenalty = if (capCount == freq && !isHandcrafted) -14 else 0
+            val adverbPenalty = if (weakAdverbSuffixes.any { norm.endsWith(it) }) -8 else 0
+            val handcraftedBonus = if (isHandcrafted) 40 else 0
+
+            val totalScore = lengthScore + uniquenessScore + properNounPenalty + adverbPenalty + handcraftedBonus
+            val root = canonicalRoot(norm)
+            val candidate = CandidateInfo(
+                normalized = norm,
+                displayWord = firstDisplayByNorm[norm] ?: norm,
+                rootKey = root,
+                score = totalScore,
+                positions = positions,
+                sentenceIndices = sentenceIndicesByNorm[norm]?.toSet() ?: emptySet()
+            )
+
+            val existing = bestPerRoot[root]
+            if (existing == null || candidate.score > existing.score) {
+                bestPerRoot[root] = candidate
+            }
+        }
+
+        val candidates = bestPerRoot.values.sortedByDescending { it.score }
+        val targetCount = levelSpec.targetWordCount
+        val totalWordPositions = wordTokens.size.coerceAtLeast(1)
+        val minSpacing = (totalWordPositions / (targetCount * 3)).coerceIn(8, 22)
+
+        val picked = mutableListOf<CandidateInfo>()
+        val pickedPositions = mutableListOf<Int>()
+
+        // Pass 1: Stratified zone sampling (split passage into N equal zones from start to end)
+        for (zoneIdx in 0 until targetCount) {
+            val zoneStart = (zoneIdx * totalWordPositions) / targetCount
+            val zoneEnd = ((zoneIdx + 1) * totalWordPositions) / targetCount
+
+            val bestInZone = candidates
+                .filter { cand ->
+                    cand !in picked &&
+                        cand.positions.any { pos ->
+                            pos in zoneStart..zoneEnd &&
+                                pickedPositions.all { kotlin.math.abs(it - pos) >= minSpacing }
+                        }
+                }
+                .maxByOrNull { it.score }
+
+            if (bestInZone != null) {
+                val chosenPos = bestInZone.positions.first { it in zoneStart..zoneEnd }
+                picked.add(bestInZone)
+                pickedPositions.add(chosenPos)
+            }
+        }
+
+        // Pass 2: Fill remaining slots preferring candidates farthest from already-picked positions
+        if (picked.size < targetCount) {
+            val remainingPool = candidates.filter { it !in picked }
+            for (cand in remainingPool) {
+                if (picked.size >= targetCount) break
+                val bestPos = cand.positions.maxByOrNull { pos ->
+                    if (pickedPositions.isEmpty()) pos else pickedPositions.minOf { kotlin.math.abs(it - pos) }
+                } ?: continue
+                val distanceOk = pickedPositions.all { kotlin.math.abs(it - bestPos) >= (minSpacing / 2).coerceAtLeast(4) }
+                if (distanceOk || remainingPool.size <= targetCount) {
+                    picked.add(cand)
+                    pickedPositions.add(bestPos)
+                }
+            }
+        }
+
+        // Order targets spatially by first appearance or mixed shuffle?
+        // Shuffling display order prevents players from simply reading top-to-bottom in exact list order!
+        val displayOrdered = picked.shuffled()
+        val allowedKinds = levelSpec.allowedClueKinds.ifEmpty { listOf(WordClueKind.DIRECT) }
+
+        return displayOrdered.mapIndexed { idx, cand ->
+            val assignedKind = allowedKinds[idx % allowedKinds.size]
+            val blanked = buildBlankedWord(cand.displayWord)
+            val jumbled = scrambleWord(cand.displayWord)
+            val fallbackClue = handcraftedClues[cand.normalized]
+                ?: buildContextClue(sentences, cand.normalized, cand.displayWord)
+            val initialDisplay = when (assignedKind) {
+                WordClueKind.DIRECT -> cand.displayWord.replaceFirstChar { it.uppercaseChar() }
+                WordClueKind.BLANKS -> blanked
+                WordClueKind.JUMBLED -> jumbled
+                WordClueKind.CONTEXT -> fallbackClue
+                else -> cand.displayWord.replaceFirstChar { it.uppercaseChar() }
+            }
+
             TargetWord(
-                id = "target_${idx}_$norm",
-                word = displayWord.replaceFirstChar { it.uppercaseChar() },
-                normalizedWord = norm,
-                blankedDisplay = buildBlankedWord(displayWord),
-                contextClue = clue,
-                sentenceIndices = sIndices
+                id = "target_${idx}_${cand.normalized}",
+                word = cand.displayWord.replaceFirstChar { it.uppercaseChar() },
+                normalizedWord = cand.normalized,
+                blankedDisplay = blanked,
+                jumbledDisplay = jumbled,
+                contextClue = fallbackClue,
+                clueKind = assignedKind,
+                clueDisplay = initialDisplay,
+                sentenceIndices = cand.sentenceIndices
             )
         }
+    }
+
+    /**
+     * Groups morphological siblings (e.g., observe / observed / observation) into one root key
+     * so we pick the single best representative rather than dropping both or duplicating both.
+     */
+    fun canonicalRoot(word: String): String {
+        var stem = word.lowercase(Locale.ROOT)
+        val suffixes = listOf(
+            "ations", "ation", "ments", "ment", "ness", "ingly", "ities", "ity",
+            "ables", "ible", "able", "ings", "ing", "edly", "ers", "ors", "ies",
+            "ous", "ive", "ally", "ed", "es", "ly", "er", "or", "al", "s"
+        )
+        for (suffix in suffixes) {
+            if (stem.length - suffix.length >= 4 && stem.endsWith(suffix)) {
+                stem = stem.dropLast(suffix.length)
+                break
+            }
+        }
+        return stem.take(6)
+    }
+
+    fun scrambleWord(word: String): String {
+        val chars = word.uppercase(Locale.ROOT).toCharArray()
+        if (chars.size <= 3) return chars.joinToString(" ")
+        val original = String(chars)
+        val list = chars.toMutableList()
+        var attempts = 0
+        do {
+            list.shuffle()
+            attempts++
+        } while (list.joinToString("") == original && attempts < 8)
+        if (list.joinToString("") == original) {
+            val temp = list[0]
+            list[0] = list[list.lastIndex]
+            list[list.lastIndex] = temp
+        }
+        return list.joinToString(" ")
     }
 
     private fun buildBlankedWord(word: String): String {

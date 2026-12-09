@@ -35,12 +35,18 @@ fun LexiHuntApp(
                 recentCachedPassages = recentCached,
                 preferences = preferences,
                 loadingState = loadingState,
-                onPlayPassage = { doc ->
-                    viewModel.startCuratedPassage(doc)
-                    navController.navigate(ROUTE_GAME)
+                onPlayJourney = {
+                    viewModel.playJourneyLevel {
+                        navController.navigate(ROUTE_GAME)
+                    }
                 },
-                onFetchSource = { source, topic ->
-                    viewModel.fetchAndStartSource(source, topic) {
+                onPlayCustom = {
+                    viewModel.playCustomGame {
+                        navController.navigate(ROUTE_GAME)
+                    }
+                },
+                onPlaySpecificPassage = { doc ->
+                    viewModel.playSpecificPassage(doc) {
                         navController.navigate(ROUTE_GAME)
                     }
                 },
@@ -48,8 +54,9 @@ fun LexiHuntApp(
                     navController.navigate(ROUTE_PASTE)
                 },
                 onUpdateFontSize = viewModel::setFontSize,
-                onUpdateUseSerif = viewModel::setUseSerif,
-                onUpdateDifficulty = viewModel::setDifficulty,
+                onUpdateFontOption = viewModel::setFontOption,
+                onUpdateCustomLevel = viewModel::setCustomLevel,
+                onUpdateTheme = viewModel::setTheme,
                 onUpdateDisplayMode = viewModel::setDisplayMode
             )
         }
@@ -64,13 +71,11 @@ fun LexiHuntApp(
                 onUseHint = viewModel::onUseHint,
                 onShrinkPassage = viewModel::onShrinkPassage,
                 onRestoreFullText = viewModel::onRestoreFullText,
-                onNextPassage = viewModel::loadNextFromCurrentSource,
+                onNextPassage = viewModel::loadNextPassage,
                 onReplayPassage = viewModel::replayCurrentPassage,
                 onDismissBanner = viewModel::dismissBanner,
                 onUpdateFontSize = viewModel::setFontSize,
-                onUpdateUseSerif = viewModel::setUseSerif,
-                onUpdateDifficulty = viewModel::setDifficulty,
-                onUpdateDisplayMode = viewModel::setDisplayMode
+                onUpdateFontOption = viewModel::setFontOption
             )
         }
 
@@ -78,7 +83,7 @@ fun LexiHuntApp(
             PasteTextScreen(
                 onBack = { navController.popBackStack() },
                 onStartCustomPuzzle = { title, body, onError ->
-                    viewModel.startCustomPassage(
+                    viewModel.startCustomTextPassage(
                         title = title,
                         rawText = body,
                         onReady = {

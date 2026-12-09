@@ -7,12 +7,20 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.domain.model.PassageFontOption
 
 val LoraFontFamily = FontFamily(
     Font(R.font.lora, FontWeight.Normal),
     Font(R.font.lora, FontWeight.Medium),
     Font(R.font.lora, FontWeight.SemiBold),
     Font(R.font.lora, FontWeight.Bold)
+)
+
+val MerriweatherFontFamily = FontFamily(
+    Font(R.font.merriweather, FontWeight.Normal),
+    Font(R.font.merriweather, FontWeight.Medium),
+    Font(R.font.merriweather, FontWeight.SemiBold),
+    Font(R.font.merriweather, FontWeight.Bold)
 )
 
 val PlusJakartaFontFamily = FontFamily(
@@ -22,20 +30,34 @@ val PlusJakartaFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
 
+val DmSansFontFamily = FontFamily(
+    Font(R.font.dm_sans, FontWeight.Normal),
+    Font(R.font.dm_sans, FontWeight.Medium),
+    Font(R.font.dm_sans, FontWeight.SemiBold),
+    Font(R.font.dm_sans, FontWeight.Bold)
+)
+
+fun PassageFontOption.toFontFamily(): FontFamily = when (this) {
+    PassageFontOption.LORA -> LoraFontFamily
+    PassageFontOption.MERRIWEATHER -> MerriweatherFontFamily
+    PassageFontOption.PLUS_JAKARTA -> PlusJakartaFontFamily
+    PassageFontOption.DM_SANS -> DmSansFontFamily
+}
+
 val LexiHuntTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = LoraFontFamily,
+        fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 34.sp,
-        lineHeight = 42.sp,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
         letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = LoraFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = PlusJakartaFontFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.2).sp
+        lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp
     ),
     titleLarge = TextStyle(
         fontFamily = LoraFontFamily,

@@ -12,6 +12,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageSource
+import com.example.domain.model.PassageTheme
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "cached_passages")
@@ -20,6 +21,7 @@ data class CachedPassageEntity(
     val title: String,
     val subtitle: String,
     val sourceName: String,
+    val themeName: String = PassageTheme.MIXED.name,
     val cleanedBody: String,
     val wordCount: Int,
     val sourceUrl: String?,
@@ -27,11 +29,13 @@ data class CachedPassageEntity(
 ) {
     fun toDomain(): PassageDocument {
         val source = runCatching { PassageSource.valueOf(sourceName) }.getOrDefault(PassageSource.CURATED)
+        val theme = runCatching { PassageTheme.valueOf(themeName) }.getOrDefault(PassageTheme.MIXED)
         return PassageDocument(
             id = id,
             title = title,
             subtitle = subtitle,
             source = source,
+            theme = theme,
             cleanedBody = cleanedBody,
             wordCount = wordCount,
             sourceUrl = sourceUrl
@@ -45,6 +49,7 @@ data class CachedPassageEntity(
                 title = doc.title,
                 subtitle = doc.subtitle,
                 sourceName = doc.source.name,
+                themeName = doc.theme.name,
                 cleanedBody = doc.cleanedBody,
                 wordCount = doc.wordCount,
                 sourceUrl = doc.sourceUrl
@@ -58,14 +63,17 @@ interface PassageCacheDao {
     @Query("SELECT * FROM cached_passages ORDER BY cachedAtMillis DESC LIMIT 20")
     fun observeRecentPassages(): Flow<List<CachedPassageEntity>>
 
-    @Query("SELECT * FROM cached_passages WHERE sourceName = :sourceName ORDER BY cachedAtMillis DESC LIMIT 1")
-    suspend fun getLatestBySource(sourceName: String): CachedPassageEntity?
+    @Query("SELECT * FROM cached_passages WHERE themeName = :themeName ORDER BY cachedAtMillis DESC LIMIT 1")
+    suspend fun getLatestByTheme(themeName: String): CachedPassageEntity?
+
+    @Query("SELECT * FROM cached_passages ORDER BY RANDOM() LIMIT 1")
+    suspend fun getAnyRandomCached(): CachedPassageEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPassage(entity: CachedPassageEntity)
 }
 
-@Database(entities = [CachedPassageEntity::class], version = 1, exportSchema = false)
+@Database(entities = [CachedPassageEntity::class], version = 2, exportSchema = false)
 abstract class LexiHuntDatabase : RoomDatabase() {
     abstract fun passageCacheDao(): PassageCacheDao
 
@@ -78,8 +86,8 @@ abstract class LexiHuntDatabase : RoomDatabase() {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     LexiHuntDatabase::class.java,
-                    "lexihunt_cache.db"
-                ).build().also { INSTANCE = it }
+                    "wordhunt_cache.db"
+                ).fallbackToDestructiveMigration().build().also { INSTANCE = it }
             }
         }
     }

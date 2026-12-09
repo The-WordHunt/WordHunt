@@ -34,20 +34,16 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,7 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -78,27 +74,31 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.domain.model.Difficulty
+import com.example.domain.model.PassageFontOption
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.ShrinkLevel
-import com.example.domain.model.TargetDisplayMode
 import com.example.domain.model.TargetWord
+import com.example.domain.model.WordClueKind
 import com.example.ui.GameUiState
 import com.example.ui.LoadingUiState
+import com.example.ui.components.ArcTimerBadge
+import com.example.ui.components.CurvedCrimsonHeader
 import com.example.ui.components.ReadingSettingsSheet
+import com.example.ui.components.TactileSquircleButton
 import com.example.ui.theme.ErrorCrimson
 import com.example.ui.theme.ErrorCrimsonContainer
+import com.example.ui.theme.EspressoInk
 import com.example.ui.theme.FoundEmerald
 import com.example.ui.theme.FoundEmeraldContainer
 import com.example.ui.theme.HintGoldContainer
-import com.example.ui.theme.LoraFontFamily
 import com.example.ui.theme.OnFoundEmeraldContainer
-import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.toFontFamily
 
 private const val TOKEN_ANNOTATION_TAG = "LEXI_TOKEN"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GameScreen(
     gameState: GameUiState,
@@ -113,12 +113,10 @@ fun GameScreen(
     onReplayPassage: () -> Unit,
     onDismissBanner: () -> Unit,
     onUpdateFontSize: (Float) -> Unit,
-    onUpdateUseSerif: (Boolean) -> Unit,
-    onUpdateDifficulty: (Difficulty) -> Unit,
-    onUpdateDisplayMode: (TargetDisplayMode) -> Unit
+    onUpdateFontOption: (PassageFontOption) -> Unit
 ) {
     val session = gameState.session
-    var showSettingsSheet by remember { mutableStateOf(false) }
+    var showFontSheet by remember { mutableStateOf(false) }
     var isTargetBankExpanded by remember { mutableStateOf(true) }
     val haptic = LocalHapticFeedback.current
 
@@ -136,16 +134,9 @@ fun GameScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            MinimalGameTopBar(
-                sourceLabel = session?.document?.source?.badge ?: "LexiHunt",
-                onBack = onBack,
-                onOpenSettings = { showSettingsSheet = true }
-            )
-        },
         bottomBar = {
             if (session != null) {
-                MinimalBottomBar(
+                GameTactileBottomBar(
                     shrinkLevel = session.shrinkLevel,
                     isCompleted = gameState.isCompleted,
                     onUseHint = onUseHint,
@@ -168,20 +159,142 @@ fun GameScreen(
             return@Scaffold
         }
 
+        val foundCount = session.targetWords.count { it.found }
+        val totalCount = session.targetWords.size
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .widthIn(max = 700.dp)
+                .padding(bottom = innerPadding.calculateBottomPadding())
+                .widthIn(max = 720.dp)
         ) {
-            MinimalStickyTargets(
-                session = session,
-                score = gameState.score,
-                streak = gameState.streak,
-                elapsedSeconds = gameState.elapsedSeconds,
-                expanded = isTargetBankExpanded,
-                onToggleExpand = { isTargetBankExpanded = !isTargetBankExpanded }
-            )
+            // Curved Crimson Header + Floating Timer Pill straddling the curved arc seam!
+            Box(modifier = Modifier.fillMaxWidth()) {
+                CurvedCrimsonHeader(curveDepth = 26.dp) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 8.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Top Row: Tactile Back Button | Level / Score | Total & Font Button
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            TactileSquircleButton(
+                                onClick = onBack,
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("game_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = EspressoInk,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = if (session.isJourneyMode) {
+                                        "LEVEL ${session.levelSpec.levelNumber}"
+                                    } else {
+                                        session.document.theme.shortLabel.uppercase()
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${gameState.score} pts" + if (gameState.streak >= 2) " · ${gameState.streak}x" else "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.85f)
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "$foundCount/$totalCount",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                IconButton(
+                                    onClick = { showFontSheet = true },
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .testTag("game_settings_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FontDownload,
+                                        contentDescription = stringResource(R.string.label_reading_settings),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { isTargetBankExpanded = !isTargetBankExpanded },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isTargetBankExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = if (isTargetBankExpanded) "Collapse clues" else "Expand clues",
+                                        tint = Color.White
+                                    )
+                                }
+                            }
+                        }
+
+                        // Target Words / Clues Pills inside Crimson Header
+                        AnimatedVisibility(visible = isTargetBankExpanded) {
+                            val longClues = session.targetWords.filter {
+                                !it.found && (it.clueKind == WordClueKind.DEFINITION || it.clueKind == WordClueKind.CONTEXT || it.clueDisplay.length > 20)
+                            }
+                            val chipTargets = session.targetWords.filter { it !in longClues }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 175.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (chipTargets.isNotEmpty()) {
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        chipTargets.forEach { target ->
+                                            CrimsonHeaderWordPill(target = target)
+                                        }
+                                    }
+                                }
+                                longClues.forEach { target ->
+                                    CrimsonHeaderClueRow(target = target)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Timer Pill straddling the curved arc seam just like the screenshot's "01:09" badge
+                ArcTimerBadge(
+                    text = formatElapsed(gameState.elapsedSeconds),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 2.dp)
+                )
+            }
 
             AnimatedVisibility(
                 visible = gameState.statusBanner != null,
@@ -192,15 +305,14 @@ fun GameScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                            .padding(horizontal = 24.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = banner,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(
@@ -213,22 +325,23 @@ fun GameScreen(
                 }
             }
 
+            // Off-White Full-Length Reading Canvas
             val scrollState = rememberScrollState()
             Box(modifier = Modifier.weight(1f)) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(scrollState)
-                        .padding(horizontal = 24.dp, vertical = 20.dp)
+                        .padding(horizontal = 24.dp, vertical = 14.dp)
                 ) {
-                    MinimalPassageProse(
+                    PassageReadingArea(
                         session = session,
                         preferences = preferences,
                         hintedSentenceIndex = gameState.hintedSentenceIndex,
                         wrongTokenId = gameState.wrongTokenId,
                         onWordTapped = onWordTapped
                     )
-                    Spacer(modifier = Modifier.height(28.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
                 }
 
                 if (loadingState.isLoading) {
@@ -248,19 +361,17 @@ fun GameScreen(
         }
     }
 
-    if (showSettingsSheet) {
+    if (showFontSheet) {
         ReadingSettingsSheet(
             preferences = preferences,
             onFontSizeChange = onUpdateFontSize,
-            onUseSerifChange = onUpdateUseSerif,
-            onDifficultyChange = onUpdateDifficulty,
-            onDisplayModeChange = onUpdateDisplayMode,
-            onDismiss = { showSettingsSheet = false }
+            onFontOptionChange = onUpdateFontOption,
+            onDismiss = { showFontSheet = false }
         )
     }
 
     if (gameState.isCompleted && session != null) {
-        MinimalVictoryDialog(
+        VictoryDialog(
             gameState = gameState,
             session = session,
             onNextPassage = onNextPassage,
@@ -271,184 +382,14 @@ fun GameScreen(
 }
 
 @Composable
-private fun MinimalGameTopBar(
-    sourceLabel: String,
-    onBack: () -> Unit,
-    onOpenSettings: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("game_back_button")
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back to library",
-                tint = MaterialTheme.colorScheme.onBackground
-            )
-        }
-
-        Text(
-            text = sourceLabel.uppercase(),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold
-        )
-
-        IconButton(
-            onClick = onOpenSettings,
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("game_settings_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Tune,
-                contentDescription = stringResource(R.string.label_reading_settings),
-                tint = MaterialTheme.colorScheme.onBackground
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun MinimalStickyTargets(
-    session: PuzzleSession,
-    score: Int,
-    streak: Int,
-    elapsedSeconds: Int,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit
-) {
-    val foundCount = session.targetWords.count { it.found }
-    val totalCount = session.targetWords.size.coerceAtLeast(1)
-    val progress = foundCount.toFloat() / totalCount.toFloat()
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "$foundCount/$totalCount found",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "$score pts",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (streak >= 2) {
-                    Text(
-                        text = "${streak}x",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = formatElapsed(elapsedSeconds),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                IconButton(
-                    onClick = onToggleExpand,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (expanded) "Collapse target words" else "Expand target words",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        LinearProgressIndicator(
-            progress = { progress },
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.5.dp)
-                .clip(CircleShape)
-        )
-
-        AnimatedVisibility(visible = expanded) {
-            if (session.displayMode == TargetDisplayMode.CLUES) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 140.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    session.targetWords.forEach { target ->
-                        MinimalClueRow(target = target)
-                    }
-                }
-            } else {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    session.targetWords.forEach { target ->
-                        MinimalWordPill(
-                            target = target,
-                            displayMode = session.displayMode
-                        )
-                    }
-                }
-            }
-        }
-    }
-    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-}
-
-@Composable
-private fun MinimalWordPill(
-    target: TargetWord,
-    displayMode: TargetDisplayMode
-) {
-    val labelText = when {
-        target.found -> target.word
-        displayMode == TargetDisplayMode.BLANKS -> target.blankedDisplay
-        else -> target.word
-    }
+private fun CrimsonHeaderWordPill(target: TargetWord) {
+    val bgColor = if (target.found) Color.White else Color.White.copy(alpha = 0.22f)
+    val textColor = if (target.found) EspressoInk else Color.White
 
     Surface(
         shape = CircleShape,
-        color = if (target.found) FoundEmeraldContainer else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (target.found) FoundEmerald.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
-        )
+        color = bgColor,
+        border = if (target.found) BorderStroke(1.2.dp, EspressoInk) else null
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -462,12 +403,20 @@ private fun MinimalWordPill(
                     tint = FoundEmerald,
                     modifier = Modifier.size(14.dp)
                 )
+            } else if (target.clueKind != WordClueKind.DIRECT) {
+                Text(
+                    text = target.clueKind.tag,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = HintGoldContainer
+                )
             }
             Text(
-                text = labelText,
+                text = if (target.found) target.word.uppercase() else target.clueDisplay,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (target.found) FontWeight.Normal else FontWeight.SemiBold,
-                color = if (target.found) OnFoundEmeraldContainer else MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                color = textColor,
                 textDecoration = if (target.found) TextDecoration.LineThrough else TextDecoration.None
             )
         }
@@ -475,31 +424,43 @@ private fun MinimalWordPill(
 }
 
 @Composable
-private fun MinimalClueRow(target: TargetWord) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+private fun CrimsonHeaderClueRow(target: TargetWord) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color.White.copy(alpha = 0.16f),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(if (target.found) FoundEmerald else MaterialTheme.colorScheme.primary)
-        )
-        Text(
-            text = if (target.found) "${target.word} — ${target.contextClue}" else target.contextClue,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (target.found) OnFoundEmeraldContainer else MaterialTheme.colorScheme.onSurface,
-            textDecoration = if (target.found) TextDecoration.LineThrough else TextDecoration.None
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = HintGoldContainer
+            ) {
+                Text(
+                    text = target.clueKind.tag,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = EspressoInk,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+            Text(
+                text = target.clueDisplay,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
 @Composable
-private fun MinimalPassageProse(
+private fun PassageReadingArea(
     session: PuzzleSession,
     preferences: ReadingPreferences,
     hintedSentenceIndex: Int?,
@@ -539,7 +500,7 @@ private fun MinimalPassageProse(
                     if (sentence.index > lastSentenceIdx + 1) {
                         withStyle(
                             SpanStyle(
-                                color = primaryColor.copy(alpha = 0.7f),
+                                color = primaryColor.copy(alpha = 0.72f),
                                 fontStyle = FontStyle.Italic,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -596,18 +557,16 @@ private fun MinimalPassageProse(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = if (session.shrinkLevel == ShrinkLevel.FULL) {
-                "${session.document.subtitle} · ${session.visibleWordCount} words"
+                "${session.document.theme.shortLabel} · ${session.visibleWordCount} words"
             } else {
                 "${session.visibleWordCount}/${session.fullWordCount} words · ${session.shrinkLevel.label}"
             },
             style = MaterialTheme.typography.bodySmall,
-            color = mutedColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = mutedColor
         )
 
         Text(
@@ -626,7 +585,7 @@ private fun MinimalPassageProse(
 
         Text(
             text = annotatedPassage,
-            fontFamily = if (preferences.useSerif) LoraFontFamily else PlusJakartaFontFamily,
+            fontFamily = preferences.fontOption.toFontFamily(),
             fontSize = preferences.fontSizeSp.sp,
             lineHeight = (preferences.fontSizeSp * 1.72f).sp,
             color = MaterialTheme.colorScheme.onBackground,
@@ -651,7 +610,7 @@ private fun MinimalPassageProse(
 }
 
 @Composable
-private fun MinimalBottomBar(
+private fun GameTactileBottomBar(
     shrinkLevel: ShrinkLevel,
     isCompleted: Boolean,
     onUseHint: () -> Unit,
@@ -659,87 +618,99 @@ private fun MinimalBottomBar(
     onRestoreFull: () -> Unit,
     onNextPassage: () -> Unit
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-        Row(
+        TactileSquircleButton(
+            onClick = onUseHint,
+            enabled = !isCompleted,
+            containerColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(54.dp)
+                .testTag("hint_button")
         ) {
-            OutlinedButton(
-                onClick = onUseHint,
-                enabled = !isCompleted,
-                shape = CircleShape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("hint_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lightbulb,
-                    contentDescription = stringResource(R.string.action_hint),
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.action_hint), maxLines = 1)
-            }
+            Icon(
+                imageVector = Icons.Rounded.Lightbulb,
+                contentDescription = stringResource(R.string.action_hint),
+                tint = MaterialTheme.colorScheme.tertiary
+            )
+        }
 
-            if (shrinkLevel == ShrinkLevel.FOCUSED) {
-                OutlinedButton(
-                    onClick = onRestoreFull,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("restore_full_button")
+        if (shrinkLevel == ShrinkLevel.FOCUSED) {
+            TactileSquircleButton(
+                onClick = onRestoreFull,
+                containerColor = MaterialTheme.colorScheme.surface,
+                cornerRadius = 20.dp,
+                modifier = Modifier
+                    .width(164.dp)
+                    .height(58.dp)
+                    .testTag("restore_full_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Rounded.UnfoldMore, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_restore), maxLines = 1)
+                    Icon(
+                        imageVector = Icons.Rounded.UnfoldMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.action_restore),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoInk
+                    )
                 }
-            } else {
-                Button(
-                    onClick = onShrink,
-                    enabled = !isCompleted,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("shrink_button")
+            }
+        } else {
+            TactileSquircleButton(
+                onClick = onShrink,
+                enabled = !isCompleted,
+                containerColor = MaterialTheme.colorScheme.surface,
+                cornerRadius = 20.dp,
+                modifier = Modifier
+                    .width(164.dp)
+                    .height(58.dp)
+                    .testTag("shrink_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Compress,
                         contentDescription = stringResource(R.string.action_shrink),
-                        modifier = Modifier.size(18.dp)
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (shrinkLevel == ShrinkLevel.FULL) "Shrink · Ad" else "Shrink More",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = if (shrinkLevel == ShrinkLevel.FULL) "Shrink · Ad" else "Shrink+",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoInk
                     )
                 }
             }
+        }
 
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             if (shrinkLevel == ShrinkLevel.CONDENSED) {
-                IconButton(
+                TactileSquircleButton(
                     onClick = onRestoreFull,
+                    containerColor = MaterialTheme.colorScheme.surface,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(54.dp)
                         .testTag("restore_icon_button")
                 ) {
                     Icon(
@@ -750,16 +721,17 @@ private fun MinimalBottomBar(
                 }
             }
 
-            IconButton(
+            TactileSquircleButton(
                 onClick = onNextPassage,
+                containerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(54.dp)
                     .testTag("next_passage_button")
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = stringResource(R.string.action_next_passage),
-                    tint = MaterialTheme.colorScheme.onBackground
+                    tint = EspressoInk
                 )
             }
         }
@@ -767,7 +739,7 @@ private fun MinimalBottomBar(
 }
 
 @Composable
-private fun MinimalVictoryDialog(
+private fun VictoryDialog(
     gameState: GameUiState,
     session: PuzzleSession,
     onNextPassage: () -> Unit,
@@ -782,13 +754,17 @@ private fun MinimalVictoryDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Text(
-                text = "Passage Completed",
+                text = if (session.isJourneyMode) {
+                    "Level ${session.levelSpec.levelNumber} Cleared!"
+                } else {
+                    "Passage Completed!"
+                },
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "All ${session.targetWords.size} words found in \"${session.document.title}\".",
                     style = MaterialTheme.typography.bodyMedium,
@@ -803,13 +779,21 @@ private fun MinimalVictoryDialog(
             }
         },
         confirmButton = {
-            Button(
+            TactileSquircleButton(
                 onClick = onNextPassage,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                modifier = Modifier.testTag("victory_next_button")
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+                borderColor = EspressoInk,
+                cornerRadius = 14.dp,
+                modifier = Modifier
+                    .height(44.dp)
+                    .testTag("victory_next_button")
             ) {
-                Text(stringResource(R.string.action_next_passage))
+                Text(
+                    text = if (session.isJourneyMode) "Next Level" else "Next Passage",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White
+                )
             }
         },
         dismissButton = {
@@ -824,7 +808,7 @@ private fun MinimalVictoryDialog(
                     onClick = onBackToLibrary,
                     modifier = Modifier.testTag("victory_library_button")
                 ) {
-                    Text("Library")
+                    Text("Home")
                 }
             }
         }

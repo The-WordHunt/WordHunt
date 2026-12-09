@@ -6,12 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.LexiHuntDatabase
 import com.example.data.local.PreferencesRepository
 import com.example.data.repository.PassageRepository
-import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
 import com.example.domain.engine.TextCleaner
-import com.example.domain.model.Difficulty
+import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
-import com.example.domain.model.PassageSource
+import com.example.domain.model.PassageFontOption
+import com.example.domain.model.PassageTheme
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.domain.model.ReadingPreferences
@@ -45,8 +45,7 @@ data class GameUiState(
 
 data class LoadingUiState(
     val isLoading: Boolean = false,
-    val loadingSource: PassageSource? = null,
-    val errorMessage: String? = null
+    val statusText: String = "Preparing passage..."
 )
 
 class LexiHuntViewModel(application: Application) : AndroidViewModel(application) {
@@ -79,59 +78,98 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     private var timerJob: Job? = null
     private var wrongFlashJob: Job? = null
-    private var lastSourceUsed: PassageSource = PassageSource.CURATED
-    private var lastTopicUsed: String? = null
+    private var lastWasJourneyMode: Boolean = true
 
     fun setFontSize(sizeSp: Float) {
         viewModelScope.launch { prefsRepository.setFontSize(sizeSp) }
     }
 
-    fun setUseSerif(useSerif: Boolean) {
-        viewModelScope.launch { prefsRepository.setUseSerif(useSerif) }
+    fun setFontOption(option: PassageFontOption) {
+        viewModelScope.launch { prefsRepository.setFontOption(option) }
     }
 
-    fun setDifficulty(difficulty: Difficulty) {
-        viewModelScope.launch { prefsRepository.setDifficulty(difficulty) }
-        val active = _gameState.value.session
-        if (active != null && !_gameState.value.isCompleted && _gameState.value.mistakes == 0 && _gameState.value.score == 0) {
-            startSessionWithDocument(active.document, difficulty = difficulty)
-        }
+    fun setCustomLevel(level: Int) {
+        viewModelScope.launch { prefsRepository.setCustomLevel(level) }
+    }
+
+    fun setTheme(theme: PassageTheme) {
+        viewModelScope.launch { prefsRepository.setTheme(theme) }
     }
 
     fun setDisplayMode(mode: TargetDisplayMode) {
         viewModelScope.launch { prefsRepository.setDisplayMode(mode) }
-        _gameState.update { state ->
-            val currentSession = state.session ?: return@update state
-            state.copy(session = currentSession.copy(displayMode = mode))
-        }
     }
 
-    fun startCuratedPassage(document: PassageDocument) {
-        lastSourceUsed = document.source
-        lastTopicUsed = null
-        startSessionWithDocument(document)
-    }
-
-    fun fetchAndStartSource(
-        source: PassageSource,
-        topicQuery: String? = null,
-        onReady: () -> Unit
-    ) {
+    fun playJourneyLevel(onReady: () -> Unit) {
         viewModelScope.launch {
-            lastSourceUsed = source
-            lastTopicUsed = topicQuery?.takeIf { it.isNotBlank() }
-            _loadingState.value = LoadingUiState(isLoading = true, loadingSource = source)
-            val result = passageRepository.fetchFromSource(source, topicQuery)
-            _loadingState.value = LoadingUiState(isLoading = false)
-            startSessionWithDocument(
-                document = result.document,
-                statusBanner = result.statusNote
+            val prefs = readingPreferences.value
+            val levelSpec = LevelSpec.forJourneyLevel(prefs.journeyLevel)
+            lastWasJourneyMode = true
+            _loadingState.value = LoadingUiState(
+                isLoading = true,
+                statusText = "Preparing Level ${levelSpec.levelNumber}..."
             )
+            val currentDocId = _gameState.value.session?.document?.id
+            val fetched = passageRepository.fetchForThemeAndLevel(
+                theme = PassageTheme.MIXED,
+                levelSpec = levelSpec,
+                excludeDocumentId = currentDocId
+            )
+            val session = passageRepository.buildEnrichedSession(
+                document = fetched.document,
+                levelSpec = levelSpec,
+                isJourneyMode = true
+            )
+            _loadingState.value = LoadingUiState(isLoading = false)
+            activateSession(session, fetched.statusNote)
             onReady()
         }
     }
 
-    fun startCustomPassage(
+    fun playCustomGame(onReady: () -> Unit) {
+        viewModelScope.launch {
+            val prefs = readingPreferences.value
+            val levelSpec = LevelSpec.forCustomDifficulty(prefs.customLevel, prefs.displayMode)
+            lastWasJourneyMode = false
+            _loadingState.value = LoadingUiState(
+                isLoading = true,
+                statusText = "Curating ${prefs.selectedTheme.shortLabel} passage..."
+            )
+            val currentDocId = _gameState.value.session?.document?.id
+            val fetched = passageRepository.fetchForThemeAndLevel(
+                theme = prefs.selectedTheme,
+                levelSpec = levelSpec,
+                excludeDocumentId = currentDocId
+            )
+            val session = passageRepository.buildEnrichedSession(
+                document = fetched.document,
+                levelSpec = levelSpec,
+                isJourneyMode = false
+            )
+            _loadingState.value = LoadingUiState(isLoading = false)
+            activateSession(session, fetched.statusNote)
+            onReady()
+        }
+    }
+
+    fun playSpecificPassage(document: PassageDocument, onReady: () -> Unit) {
+        viewModelScope.launch {
+            val prefs = readingPreferences.value
+            val levelSpec = LevelSpec.forCustomDifficulty(prefs.customLevel, prefs.displayMode)
+            lastWasJourneyMode = false
+            _loadingState.value = LoadingUiState(isLoading = true, statusText = "Building clues...")
+            val session = passageRepository.buildEnrichedSession(
+                document = document,
+                levelSpec = levelSpec,
+                isJourneyMode = false
+            )
+            _loadingState.value = LoadingUiState(isLoading = false)
+            activateSession(session, null)
+            onReady()
+        }
+    }
+
+    fun startCustomTextPassage(
         title: String,
         rawText: String,
         onReady: () -> Unit,
@@ -139,43 +177,34 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     ) {
         val wordCount = TextCleaner.countWords(rawText)
         if (wordCount < 40) {
-            onError("Please paste at least 40 words so we can pick enough target words.")
+            onError("Please paste at least 40 words so we can build a meaningful puzzle.")
             return
         }
         val doc = passageRepository.createCustomDocument(title, rawText)
-        lastSourceUsed = PassageSource.CUSTOM
-        lastTopicUsed = null
-        startSessionWithDocument(doc)
-        onReady()
+        playSpecificPassage(doc, onReady)
     }
 
-    fun loadNextFromCurrentSource() {
-        val currentDoc = _gameState.value.session?.document
-        if (lastSourceUsed == PassageSource.CURATED || lastSourceUsed == PassageSource.CUSTOM) {
-            val pool = curatedPassages.filter { it.id != currentDoc?.id }
-            val next = pool.randomOrNull() ?: curatedPassages.first()
-            startCuratedPassage(next)
+    fun loadNextPassage() {
+        if (lastWasJourneyMode) {
+            playJourneyLevel {}
         } else {
-            fetchAndStartSource(lastSourceUsed, lastTopicUsed) {}
+            playCustomGame {}
         }
     }
 
     fun replayCurrentPassage() {
-        val doc = _gameState.value.session?.document ?: return
-        startSessionWithDocument(doc)
+        val session = _gameState.value.session ?: return
+        viewModelScope.launch {
+            val rebuilt = passageRepository.buildEnrichedSession(
+                document = session.document,
+                levelSpec = session.levelSpec,
+                isJourneyMode = session.isJourneyMode
+            )
+            activateSession(rebuilt, null)
+        }
     }
 
-    private fun startSessionWithDocument(
-        document: PassageDocument,
-        difficulty: Difficulty = readingPreferences.value.difficulty,
-        displayMode: TargetDisplayMode = readingPreferences.value.displayMode,
-        statusBanner: String? = null
-    ) {
-        val session = PuzzleGenerator.buildSession(
-            document = document,
-            difficulty = difficulty,
-            displayMode = displayMode
-        )
+    private fun activateSession(session: PuzzleSession, statusBanner: String?) {
         _gameState.value = GameUiState(
             session = session,
             statusBanner = statusBanner
@@ -223,9 +252,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             }
             if (allDone) {
                 timerJob?.cancel()
+                viewModelScope.launch {
+                    prefsRepository.recordPuzzleSolved(isJourneyMode = session.isJourneyMode)
+                }
             }
         } else {
-            // Ignore accidental re-tap on an already found target word
             val alreadyFound = session.targetWords.any {
                 it.found && it.normalizedWord == tappedNorm
             }
@@ -255,7 +286,6 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         if (currentState.isCompleted) return
 
         val nextTarget = session.targetWords.firstOrNull { !it.found } ?: return
-        // Prefer a sentence currently visible in the passage
         val visibleSentenceIds = session.visibleSentences.map { it.index }.toSet()
         val hintSentence = nextTarget.sentenceIndices.firstOrNull { it in visibleSentenceIds }
             ?: nextTarget.sentenceIndices.firstOrNull()
@@ -279,7 +309,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 session = shrunkSession,
                 shrinkCount = it.shrinkCount + 1,
-                statusBanner = "Condensed to ${shrunkSession.visibleWordCount} words — all remaining target words preserved."
+                statusBanner = "Condensed to ${shrunkSession.visibleWordCount} words — all remaining targets preserved."
             )
         }
     }
@@ -300,10 +330,6 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     fun dismissBanner() {
         _gameState.update { it.copy(statusBanner = null) }
-    }
-
-    fun clearLoadingError() {
-        _loadingState.update { it.copy(errorMessage = null) }
     }
 
     private fun startTimer() {

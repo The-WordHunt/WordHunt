@@ -5,10 +5,16 @@ import com.example.data.local.CuratedPassages
 import com.example.data.local.PassageCacheDao
 import com.example.data.remote.ArxivRemoteSource
 import com.example.data.remote.GutendexRemoteSource
+import com.example.data.remote.OpenAlexRemoteSource
 import com.example.data.remote.WikiRemoteSource
+import com.example.data.remote.WordClueEnricher
+import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.TextCleaner
+import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageSource
+import com.example.domain.model.PassageTheme
+import com.example.domain.model.PuzzleSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -22,38 +28,67 @@ class PassageRepository(
     private val cacheDao: PassageCacheDao,
     private val wikiSource: WikiRemoteSource = WikiRemoteSource(),
     private val gutendexSource: GutendexRemoteSource = GutendexRemoteSource(),
-    private val arxivSource: ArxivRemoteSource = ArxivRemoteSource()
+    private val openAlexSource: OpenAlexRemoteSource = OpenAlexRemoteSource(),
+    private val arxivSource: ArxivRemoteSource = ArxivRemoteSource(),
+    private val clueEnricher: WordClueEnricher = WordClueEnricher()
 ) {
     val recentCachedPassages: Flow<List<PassageDocument>> =
         cacheDao.observeRecentPassages().map { list -> list.map { it.toDomain() } }
 
     fun getCuratedPassages(): List<PassageDocument> = CuratedPassages.all
 
-    fun getCuratedById(id: String): PassageDocument {
-        return CuratedPassages.all.firstOrNull { it.id == id } ?: CuratedPassages.all.first()
-    }
-
-    suspend fun fetchFromSource(
-        source: PassageSource,
-        topicQuery: String? = null
+    /**
+     * Silently selects and fetches an appropriate passage for the requested theme & level
+     * without exposing API source names to the player.
+     */
+    suspend fun fetchForThemeAndLevel(
+        theme: PassageTheme,
+        levelSpec: LevelSpec,
+        excludeDocumentId: String? = null
     ): FetchResult {
-        if (source == PassageSource.CURATED) {
-            return FetchResult(CuratedPassages.all.random())
+        val effectiveTheme = if (theme == PassageTheme.MIXED) {
+            PassageTheme.entries.filter { it != PassageTheme.MIXED }.random()
+        } else {
+            theme
         }
 
+        val keyword = effectiveTheme.keywords.random()
         val remoteAttempt = runCatching {
-            when (source) {
-                PassageSource.WIKIPEDIA -> {
-                    if (topicQuery.isNullOrBlank()) wikiSource.fetchRandomPassage(isNews = false)
-                    else wikiSource.searchTopicPassage(topicQuery, isNews = false)
+            when (effectiveTheme) {
+                PassageTheme.LITERATURE -> {
+                    if (levelSpec.levelNumber % 2 == 0) {
+                        gutendexSource.fetchClassicExcerpt(keyword, effectiveTheme)
+                    } else {
+                        wikiSource.searchTopicPassage(keyword, simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme)
+                    }
                 }
-                PassageSource.NEWS -> {
-                    if (topicQuery.isNullOrBlank()) wikiSource.fetchRandomPassage(isNews = true)
-                    else wikiSource.searchTopicPassage(topicQuery, isNews = true)
+                PassageTheme.ASTRONOMY, PassageTheme.BIOLOGY, PassageTheme.TECHNOLOGY -> {
+                    when {
+                        levelSpec.isSimpleLanguagePreferred -> {
+                            wikiSource.searchTopicPassage(keyword, simpleEnglish = true, theme = effectiveTheme)
+                        }
+                        levelSpec.targetWordCount >= 7 -> {
+                            runCatching { openAlexSource.fetchOpenAccessAbstract(keyword, effectiveTheme) }
+                                .getOrElse { arxivSource.fetchResearchAbstract(keyword, effectiveTheme) }
+                        }
+                        else -> {
+                            wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
+                        }
+                    }
                 }
-                PassageSource.LITERATURE -> gutendexSource.fetchClassicExcerpt(topicQuery)
-                PassageSource.RESEARCH -> arxivSource.fetchResearchAbstract(topicQuery)
-                PassageSource.CURATED, PassageSource.CUSTOM -> CuratedPassages.all.random()
+                PassageTheme.HISTORY -> {
+                    wikiSource.searchTopicPassage(keyword, simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme)
+                }
+                PassageTheme.WORLD -> {
+                    if (levelSpec.levelNumber % 3 == 0) {
+                        wikiSource.fetchRandomPassage(isNews = true, theme = effectiveTheme)
+                    } else {
+                        wikiSource.searchTopicPassage(keyword, simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme)
+                    }
+                }
+                PassageTheme.MIXED -> {
+                    wikiSource.fetchRandomPassage(simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme)
+                }
             }
         }
 
@@ -62,25 +97,44 @@ class PassageRepository(
             return FetchResult(doc)
         }
 
-        // Fallback to cached passage from the same source, then curated pack of matching type
-        val cached = cacheDao.getLatestBySource(source.name)?.toDomain()
+        // Offline fallback: prefer matching theme from cache or curated library
+        val cached = cacheDao.getLatestByTheme(effectiveTheme.name)?.toDomain()
+            ?.takeIf { it.id != excludeDocumentId }
         if (cached != null) {
             return FetchResult(
                 document = cached,
                 usedFallback = true,
-                statusNote = "Live fetch unavailable — loaded your cached ${source.label} passage."
+                statusNote = "Offline mode — loaded a saved ${effectiveTheme.shortLabel} passage."
             )
         }
 
-        val curatedMatch = CuratedPassages.all
-            .filter { it.source == source }
-            .randomOrNull() ?: CuratedPassages.all.random()
+        val curatedPool = CuratedPassages.all.filter { it.id != excludeDocumentId }
+        val themeMatch = curatedPool.filter { it.theme == effectiveTheme }.randomOrNull()
+            ?: curatedPool.randomOrNull()
+            ?: CuratedPassages.all.first()
 
         return FetchResult(
-            document = curatedMatch,
+            document = themeMatch,
             usedFallback = true,
-            statusNote = "Network unavailable — loaded a curated ${source.label} passage."
+            statusNote = "Offline mode — loaded a curated ${themeMatch.theme.shortLabel} passage."
         )
+    }
+
+    suspend fun buildEnrichedSession(
+        document: PassageDocument,
+        levelSpec: LevelSpec,
+        isJourneyMode: Boolean
+    ): PuzzleSession {
+        val baseSession = PuzzleGenerator.buildSession(
+            document = document,
+            levelSpec = levelSpec,
+            isJourneyMode = isJourneyMode
+        )
+        val enrichedTargets = clueEnricher.enrichTargets(
+            targets = baseSession.targetWords,
+            handcraftedClues = document.handcraftedClues
+        )
+        return baseSession.copy(targetWords = enrichedTargets)
     }
 
     fun createCustomDocument(titleInput: String, rawBody: String): PassageDocument {
@@ -90,8 +144,9 @@ class PassageRepository(
         return PassageDocument(
             id = "custom_${System.currentTimeMillis()}",
             title = cleanTitle,
-            subtitle = "Pasted Text • $count words",
+            subtitle = "Pasted Passage • $count words",
             source = PassageSource.CUSTOM,
+            theme = PassageTheme.MIXED,
             cleanedBody = cleaned,
             wordCount = count
         )

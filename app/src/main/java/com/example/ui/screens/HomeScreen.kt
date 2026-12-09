@@ -1,12 +1,13 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,174 +21,288 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Newspaper
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.domain.model.Difficulty
+import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
-import com.example.domain.model.PassageSource
+import com.example.domain.model.PassageFontOption
+import com.example.domain.model.PassageTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.TargetDisplayMode
 import com.example.ui.LoadingUiState
+import com.example.ui.components.CurvedCrimsonHeader
 import com.example.ui.components.ReadingSettingsSheet
-import com.example.ui.components.TopicSearchSheet
+import com.example.ui.components.TactileSquircleButton
+import com.example.ui.components.WordHuntTileLogo
+import com.example.ui.theme.EspressoInk
+import com.example.ui.theme.FoundEmerald
+import com.example.ui.theme.FoundEmeraldContainer
+import com.example.ui.theme.HintGoldContainer
+import com.example.ui.theme.OnHintGoldContainer
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     curatedPassages: List<PassageDocument>,
     recentCachedPassages: List<PassageDocument>,
     preferences: ReadingPreferences,
     loadingState: LoadingUiState,
-    onPlayPassage: (PassageDocument) -> Unit,
-    onFetchSource: (PassageSource, String?) -> Unit,
+    onPlayJourney: () -> Unit,
+    onPlayCustom: () -> Unit,
+    onPlaySpecificPassage: (PassageDocument) -> Unit,
     onOpenPasteText: () -> Unit,
     onUpdateFontSize: (Float) -> Unit,
-    onUpdateUseSerif: (Boolean) -> Unit,
-    onUpdateDifficulty: (Difficulty) -> Unit,
+    onUpdateFontOption: (PassageFontOption) -> Unit,
+    onUpdateCustomLevel: (Int) -> Unit,
+    onUpdateTheme: (PassageTheme) -> Unit,
     onUpdateDisplayMode: (TargetDisplayMode) -> Unit
 ) {
-    var showSettingsSheet by remember { mutableStateOf(false) }
-    var activeTopicSheetSource by remember { mutableStateOf<PassageSource?>(null) }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Level Journey, 1 = Custom Play
+    var showFontSheet by remember { mutableStateOf(false) }
 
-    val featuredPassage = remember(curatedPassages) {
-        curatedPassages.firstOrNull()
+    val journeySpec = remember(preferences.journeyLevel) {
+        LevelSpec.forJourneyLevel(preferences.journeyLevel)
+    }
+    val customSpec = remember(preferences.customLevel, preferences.displayMode) {
+        LevelSpec.forCustomDifficulty(preferences.customLevel, preferences.displayMode)
     }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            MinimalMasthead(onOpenSettings = { showSettingsSheet = true })
+        bottomBar = {
+            HomeBottomPlayDock(
+                isJourneyTab = selectedTab == 0,
+                onSwitchTab = { selectedTab = if (selectedTab == 0) 1 else 0 },
+                onPlay = { if (selectedTab == 0) onPlayJourney() else onPlayCustom() },
+                onOpenFonts = { showFontSheet = true }
+            )
         }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 660.dp)
+                    .widthIn(max = 680.dp)
                     .align(Alignment.TopCenter),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(28.dp)
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                if (featuredPassage != null) {
-                    item {
-                        MinimalFeaturedSection(
-                            featured = featuredPassage,
-                            onPlay = { onPlayPassage(featuredPassage) }
-                        )
+                // Top Curved Crimson Zone inspired by screenshot
+                item {
+                    CurvedCrimsonHeader(curveDepth = 28.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 24.dp, vertical = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            WordHuntTileLogo()
+
+                            // Mode Switcher Pills inside Curved Crimson Arc
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.18f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    HomeTabPill(
+                                        label = "Level Journey",
+                                        selected = selectedTab == 0,
+                                        onClick = { selectedTab = 0 },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("tab_level_journey")
+                                    )
+                                    HomeTabPill(
+                                        label = "Custom Play",
+                                        selected = selectedTab == 1,
+                                        onClick = { selectedTab = 1 },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("tab_custom_play")
+                                    )
+                                }
+                            }
+
+                            if (selectedTab == 0) {
+                                // Journey Level + Streak Hero Summary
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "LEVEL ${journeySpec.levelNumber}",
+                                        style = MaterialTheme.typography.displayLarge,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = "${journeySpec.tierName} Tier · ${journeySpec.targetWordCount} words · ~${journeySpec.maxPassageWords}w passage",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.9f)
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = HintGoldContainer
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.LocalFireDepartment,
+                                                    contentDescription = "Streak",
+                                                    tint = OnHintGoldContainer,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = "${preferences.streakDays} Day Streak",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = OnHintGoldContainer
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.White.copy(alpha = 0.2f)
+                                        ) {
+                                            Text(
+                                                text = "${preferences.totalSolved} Solved",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                // Custom Play Hero Summary
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = preferences.selectedTheme.label,
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = "Level ${customSpec.levelNumber} (${customSpec.tierName}) · ${customSpec.targetWordCount} words · ${preferences.displayMode.label}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.9f)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                item {
-                    MinimalPreferencesBar(
-                        preferences = preferences,
-                        onDisplayModeChange = onUpdateDisplayMode,
-                        onDifficultyChange = onUpdateDifficulty
-                    )
-                }
-
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MinimalSectionLabel(text = "EXPLORE SOURCES")
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            MinimalSourceTile(
-                                title = PassageSource.WIKIPEDIA.label,
-                                caption = "Encyclopedia",
-                                icon = Icons.Rounded.Public,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("source_card_wikipedia"),
-                                onClick = { activeTopicSheetSource = PassageSource.WIKIPEDIA }
-                            )
-                            MinimalSourceTile(
-                                title = PassageSource.LITERATURE.label,
-                                caption = "Public Domain",
-                                icon = Icons.AutoMirrored.Rounded.MenuBook,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("source_card_literature"),
-                                onClick = { activeTopicSheetSource = PassageSource.LITERATURE }
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            MinimalSourceTile(
-                                title = PassageSource.RESEARCH.label,
-                                caption = "arXiv Papers",
-                                icon = Icons.Rounded.Science,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("source_card_research"),
-                                onClick = { activeTopicSheetSource = PassageSource.RESEARCH }
-                            )
-                            MinimalSourceTile(
-                                title = PassageSource.NEWS.label,
-                                caption = "Wikinews",
-                                icon = Icons.Rounded.Newspaper,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("source_card_news"),
-                                onClick = { activeTopicSheetSource = PassageSource.NEWS }
-                            )
-                        }
-                        MinimalPasteActionRow(onClick = onOpenPasteText)
-                    }
-                }
-
-                if (recentCachedPassages.isNotEmpty()) {
+                if (selectedTab == 0) {
+                    // JOURNEY LADDER (1 to 500+ Procedural Levels)
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MinimalSectionLabel(text = "RECENTLY FETCHED")
-                            Spacer(modifier = Modifier.height(2.dp))
-                            recentCachedPassages.take(3).forEachIndexed { idx, doc ->
-                                MinimalPassageRow(
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "ENDLESS LEVEL LADDER (1–500+)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold
+                            )
+                            val startLvl = (preferences.journeyLevel - 1).coerceAtLeast(1)
+                            val ladderLevels = (startLvl..(startLvl + 5)).toList()
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(vertical = 4.dp)
+                            ) {
+                                items(ladderLevels) { lvl ->
+                                    val isDone = lvl < preferences.journeyLevel
+                                    val isCurrent = lvl == preferences.journeyLevel
+                                    LevelLadderChip(
+                                        level = lvl,
+                                        isCompleted = isDone,
+                                        isCurrent = isCurrent
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Unlocks across levels: Direct words → Missing letters & Jumbled → Synonyms, Antonyms, Definitions & Rhymes.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Paste Text quick entry + Offline starter list
+                    item {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            PasteRowCard(onClick = onOpenPasteText)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "QUICK READS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold
+                            )
+                            val quickList = (recentCachedPassages + curatedPassages).distinctBy { it.id }.take(5)
+                            quickList.forEachIndexed { idx, doc ->
+                                QuickPassageRow(
                                     document = doc,
-                                    onClick = { onPlayPassage(doc) }
+                                    onClick = { onPlaySpecificPassage(doc) }
                                 )
-                                if (idx < minOf(recentCachedPassages.size, 3) - 1) {
+                                if (idx < quickList.lastIndex) {
                                     HorizontalDivider(
                                         thickness = 0.5.dp,
                                         color = MaterialTheme.colorScheme.outlineVariant
@@ -196,30 +311,104 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
+                } else {
+                    // CUSTOM PLAY CONFIGURATION
+                    item {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            // 1. Theme Picker
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "CHOOSE THEME",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    PassageTheme.entries.forEach { theme ->
+                                        val selected = preferences.selectedTheme == theme
+                                        MinimalChoiceChip(
+                                            label = theme.shortLabel,
+                                            selected = selected,
+                                            onClick = { onUpdateTheme(theme) },
+                                            modifier = Modifier.testTag("theme_chip_${theme.name.lowercase()}")
+                                        )
+                                    }
+                                }
+                            }
 
-                item {
-                    MinimalSectionLabel(text = "CURATED LIBRARY")
-                }
+                            // 2. Player-Set Level (1..10)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "SET YOUR LEVEL",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Level ${preferences.customLevel} · ${customSpec.tierName}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Slider(
+                                    value = preferences.customLevel.toFloat(),
+                                    onValueChange = { onUpdateCustomLevel(it.toInt()) },
+                                    valueRange = 1f..10f,
+                                    steps = 8,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = MaterialTheme.colorScheme.primary,
+                                        activeTrackColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    modifier = Modifier.testTag("custom_level_slider")
+                                )
+                                Text(
+                                    text = "${customSpec.targetWordCount} hidden words inside up to ${customSpec.maxPassageWords} words",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
 
-                itemsIndexed(curatedPassages, key = { _, doc -> doc.id }) { index, doc ->
-                    Column {
-                        MinimalPassageRow(
-                            document = doc,
-                            onClick = { onPlayPassage(doc) }
-                        )
-                        if (index < curatedPassages.lastIndex) {
-                            HorizontalDivider(
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
+                            // 3. Word Clue Mode
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "CLUE STYLE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    TargetDisplayMode.entries.forEach { mode ->
+                                        val selected = preferences.displayMode == mode
+                                        MinimalChoiceChip(
+                                            label = mode.label,
+                                            selected = selected,
+                                            onClick = { onUpdateDisplayMode(mode) },
+                                            modifier = Modifier.testTag("clue_mode_${mode.name.lowercase()}")
+                                        )
+                                    }
+                                }
+                            }
+
+                            PasteRowCard(onClick = onOpenPasteText)
                         }
                     }
                 }
 
-                item {
-                    Spacer(modifier = Modifier.navigationBarsPadding().height(12.dp))
-                }
+                item { Spacer(modifier = Modifier.height(16.dp)) }
             }
 
             if (loadingState.isLoading) {
@@ -239,7 +428,7 @@ fun HomeScreen(
                             strokeWidth = 2.5.dp
                         )
                         Text(
-                            text = "Fetching ${loadingState.loadingSource?.label ?: "passage"}…",
+                            text = loadingState.statusText,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onBackground
                         )
@@ -249,186 +438,172 @@ fun HomeScreen(
         }
     }
 
-    if (showSettingsSheet) {
+    if (showFontSheet) {
         ReadingSettingsSheet(
             preferences = preferences,
             onFontSizeChange = onUpdateFontSize,
-            onUseSerifChange = onUpdateUseSerif,
-            onDifficultyChange = onUpdateDifficulty,
-            onDisplayModeChange = onUpdateDisplayMode,
-            onDismiss = { showSettingsSheet = false }
-        )
-    }
-
-    activeTopicSheetSource?.let { selectedSource ->
-        TopicSearchSheet(
-            source = selectedSource,
-            onLaunchRandom = {
-                activeTopicSheetSource = null
-                onFetchSource(selectedSource, null)
-            },
-            onLaunchTopic = { topic ->
-                activeTopicSheetSource = null
-                onFetchSource(selectedSource, topic)
-            },
-            onDismiss = { activeTopicSheetSource = null }
+            onFontOptionChange = onUpdateFontOption,
+            onDismiss = { showFontSheet = false }
         )
     }
 }
 
 @Composable
-private fun MinimalMasthead(onOpenSettings: () -> Unit) {
+private fun HomeBottomPlayDock(
+    isJourneyTab: Boolean,
+    onSwitchTab: () -> Unit,
+    onPlay: () -> Unit,
+    onOpenFonts: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .navigationBarsPadding()
+            .padding(horizontal = 28.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        }
-
-        IconButton(
-            onClick = onOpenSettings,
+        TactileSquircleButton(
+            onClick = onSwitchTab,
+            containerColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier
-                .size(48.dp)
-                .testTag("home_settings_button")
+                .size(54.dp)
+                .testTag("dock_switch_mode_button")
         ) {
             Icon(
                 imageVector = Icons.Rounded.Tune,
-                contentDescription = stringResource(R.string.label_reading_settings),
-                tint = MaterialTheme.colorScheme.onBackground
-            )
-        }
-    }
-}
-
-@Composable
-private fun MinimalFeaturedSection(
-    featured: PassageDocument,
-    onPlay: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Image(
-            painter = painterResource(id = R.drawable.img_editorial_hero),
-            contentDescription = "LexiHunt reading artwork",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(124.dp)
-                .clip(RoundedCornerShape(14.dp))
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "FEATURED PASSAGE",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = featured.title,
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp),
-                    lineHeight = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp)
-                ),
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = "${featured.subtitle} · ${featured.wordCount} words",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                contentDescription = if (isJourneyTab) "Custom Play" else "Level Journey",
+                tint = EspressoInk
             )
         }
 
-        Button(
+        TactileSquircleButton(
             onClick = onPlay,
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary
-            ),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            cornerRadius = 20.dp,
             modifier = Modifier
-                .height(48.dp)
+                .width(124.dp)
+                .height(60.dp)
                 .testTag("play_featured_button")
         ) {
-            Text(
-                text = "Start Reading",
-                style = MaterialTheme.typography.labelLarge
-            )
-            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = stringResource(R.string.action_play),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = EspressoInk
+                )
+            }
+        }
+
+        TactileSquircleButton(
+            onClick = onOpenFonts,
+            containerColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .size(54.dp)
+                .testTag("home_settings_button")
+        ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                imageVector = Icons.Rounded.FontDownload,
+                contentDescription = stringResource(R.string.label_reading_settings),
+                tint = EspressoInk
             )
         }
     }
 }
 
 @Composable
-private fun MinimalPreferencesBar(
-    preferences: ReadingPreferences,
-    onDisplayModeChange: (TargetDisplayMode) -> Unit,
-    onDifficultyChange: (Difficulty) -> Unit
+private fun HomeTabPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        MinimalSectionLabel(text = "PUZZLE STYLE")
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TargetDisplayMode.entries.forEach { mode ->
-                val selected = preferences.displayMode == mode
-                MinimalSegmentedPill(
-                    label = when (mode) {
-                        TargetDisplayMode.DIRECT -> "Words"
-                        TargetDisplayMode.BLANKS -> "Blanks"
-                        TargetDisplayMode.CLUES -> "Clues"
-                    },
-                    selected = selected,
-                    onClick = { onDisplayModeChange(mode) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("quick_mode_${mode.name.lowercase()}")
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Difficulty.entries.forEach { diff ->
-                val selected = preferences.difficulty == diff
-                MinimalSegmentedPill(
-                    label = "${diff.label} · ${diff.targetCount}",
-                    selected = selected,
-                    onClick = { onDifficultyChange(diff) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("quick_diff_${diff.name.lowercase()}")
-                )
-            }
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) Color.White else Color.Transparent,
+        modifier = modifier.height(38.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f),
+                maxLines = 1
+            )
         }
     }
 }
 
 @Composable
-private fun MinimalSegmentedPill(
+private fun LevelLadderChip(
+    level: Int,
+    isCompleted: Boolean,
+    isCurrent: Boolean
+) {
+    val bg = when {
+        isCurrent -> MaterialTheme.colorScheme.primary
+        isCompleted -> FoundEmeraldContainer
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val border = when {
+        isCurrent -> EspressoInk
+        isCompleted -> FoundEmerald.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val textColor = when {
+        isCurrent -> Color.White
+        isCompleted -> FoundEmerald
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        border = BorderStroke(if (isCurrent) 1.6.dp else 1.dp, border)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            when {
+                isCompleted -> Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Solved",
+                    tint = textColor,
+                    modifier = Modifier.size(15.dp)
+                )
+                !isCurrent -> Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = "Upcoming",
+                    tint = textColor.copy(alpha = 0.7f),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = "Lv $level",
+                style = MaterialTheme.typography.labelLarge,
+                color = textColor,
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun MinimalChoiceChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -442,109 +617,56 @@ private fun MinimalSegmentedPill(
             width = 1.dp,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
         ),
-        modifier = modifier.height(40.dp)
+        modifier = modifier.height(38.dp)
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
             )
         }
     }
 }
 
 @Composable
-private fun MinimalSourceTile(
-    title: String,
-    caption: String,
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
+private fun PasteRowCard(onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = caption,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MinimalPasteActionRow(onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("paste_text_button")
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.ContentPaste,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
+                tint = MaterialTheme.colorScheme.primary
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.action_paste_text),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.titleSmall
                 )
                 Text(
-                    text = "Play with your own article or notes",
+                    text = "Turn any pasted article or story into a puzzle",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
         }
     }
 }
 
 @Composable
-private fun MinimalPassageRow(
+private fun QuickPassageRow(
     document: PassageDocument,
     onClick: () -> Unit
 ) {
@@ -553,17 +675,17 @@ private fun MinimalPassageRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 14.dp, horizontal = 4.dp)
+            .padding(vertical = 12.dp, horizontal = 4.dp)
             .testTag("passage_card_${document.id}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
-                text = "${document.source.badge.uppercase()} · ${document.wordCount} WORDS",
+                text = "${document.theme.shortLabel.uppercase()} · ${document.wordCount} WORDS",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -574,29 +696,11 @@ private fun MinimalPassageRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = document.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-            contentDescription = "Open ${document.title}",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp)
+            imageVector = Icons.Rounded.PlayArrow,
+            contentDescription = "Play ${document.title}",
+            tint = MaterialTheme.colorScheme.primary
         )
     }
-}
-
-@Composable
-private fun MinimalSectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontWeight = FontWeight.Bold
-    )
 }
