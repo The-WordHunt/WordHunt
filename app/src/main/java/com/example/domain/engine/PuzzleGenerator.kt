@@ -293,9 +293,8 @@ object PuzzleGenerator {
             }
         }
 
-        // Order targets spatially by first appearance or mixed shuffle?
-        // Shuffling display order prevents players from simply reading top-to-bottom in exact list order!
-        val displayOrdered = picked.shuffled()
+        // Guarantee top target pills do NOT mirror passage reading order
+        val displayOrdered = scrambleTargetDisplayOrder(picked)
         val allowedKinds = levelSpec.allowedClueKinds.ifEmpty { listOf(WordClueKind.DIRECT) }
 
         return displayOrdered.mapIndexed { idx, cand ->
@@ -324,6 +323,37 @@ object PuzzleGenerator {
                 sentenceIndices = cand.sentenceIndices
             )
         }
+    }
+
+    private fun scrambleTargetDisplayOrder(picked: List<CandidateInfo>): List<CandidateInfo> {
+        if (picked.size <= 1) return picked
+        val asc = picked.sortedBy { it.positions.minOrNull() ?: 0 }
+        if (asc.size == 2) return listOf(asc[1], asc[0])
+
+        val minInversions = (asc.size / 2).coerceAtLeast(1)
+        repeat(60) {
+            val candidate = asc.shuffled()
+            val posList = candidate.map { it.positions.minOrNull() ?: 0 }
+            val firstMoved = posList.first() != (asc.first().positions.minOrNull() ?: 0)
+            val lastMoved = posList.last() != (asc.last().positions.minOrNull() ?: 0)
+            val hasThreeAsc = posList.windowed(3).any { (a, b, c) -> a < b && b < c }
+            val inversions = posList.zipWithNext().count { (a, b) -> a > b }
+            if (firstMoved && lastMoved && !hasThreeAsc && inversions >= minInversions) {
+                return candidate
+            }
+        }
+
+        // Deterministic zigzag fallback (interleave high & low positions so never sequential)
+        val result = mutableListOf<CandidateInfo>()
+        var left = 0
+        var right = asc.lastIndex
+        while (left <= right) {
+            result.add(asc[right])
+            if (left < right) result.add(asc[left])
+            left++
+            right--
+        }
+        return result
     }
 
     /**

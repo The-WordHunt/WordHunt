@@ -80,7 +80,7 @@ data class LevelSpec(
                     levelNumber = safeLevel,
                     targetWordCount = 4,
                     minWordLength = 5,
-                    maxPassageWords = 140,
+                    maxPassageWords = 320,
                     allowedClueKinds = listOf(WordClueKind.DIRECT, WordClueKind.DIRECT, WordClueKind.BLANKS),
                     tierName = "Warmup",
                     isSimpleLanguagePreferred = true
@@ -89,7 +89,7 @@ data class LevelSpec(
                     levelNumber = safeLevel,
                     targetWordCount = 5,
                     minWordLength = 5,
-                    maxPassageWords = 200,
+                    maxPassageWords = 380,
                     allowedClueKinds = listOf(
                         WordClueKind.DIRECT,
                         WordClueKind.BLANKS,
@@ -103,7 +103,7 @@ data class LevelSpec(
                     levelNumber = safeLevel,
                     targetWordCount = 6,
                     minWordLength = 5,
-                    maxPassageWords = 280,
+                    maxPassageWords = 460,
                     allowedClueKinds = listOf(
                         WordClueKind.DIRECT,
                         WordClueKind.JUMBLED,
@@ -119,7 +119,7 @@ data class LevelSpec(
                     levelNumber = safeLevel,
                     targetWordCount = 8,
                     minWordLength = 6,
-                    maxPassageWords = 380,
+                    maxPassageWords = 540,
                     allowedClueKinds = listOf(
                         WordClueKind.JUMBLED,
                         WordClueKind.SYNONYM,
@@ -135,7 +135,7 @@ data class LevelSpec(
                     levelNumber = safeLevel,
                     targetWordCount = 10,
                     minWordLength = 6,
-                    maxPassageWords = 500,
+                    maxPassageWords = 650,
                     allowedClueKinds = listOf(
                         WordClueKind.SYNONYM,
                         WordClueKind.ANTONYM,
@@ -160,10 +160,10 @@ data class LevelSpec(
                 else -> 10
             }
             val maxPassageWords = when {
-                lvl <= 2 -> 150
-                lvl <= 5 -> 250
-                lvl <= 8 -> 380
-                else -> 520
+                lvl <= 2 -> 320
+                lvl <= 5 -> 440
+                lvl <= 8 -> 540
+                else -> 650
             }
             val minLen = if (lvl >= 7) 6 else 5
             val allowedKinds = when (displayMode) {

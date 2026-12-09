@@ -67,9 +67,11 @@ class PassageRepository(
                         levelSpec.isSimpleLanguagePreferred -> {
                             wikiSource.searchTopicPassage(keyword, simpleEnglish = true, theme = effectiveTheme)
                         }
-                        levelSpec.targetWordCount >= 7 -> {
+                        levelSpec.targetWordCount >= 8 && levelSpec.levelNumber % 3 == 0 -> {
                             runCatching { openAlexSource.fetchOpenAccessAbstract(keyword, effectiveTheme) }
-                                .getOrElse { arxivSource.fetchResearchAbstract(keyword, effectiveTheme) }
+                                .getOrElse {
+                                    wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
+                                }
                         }
                         else -> {
                             wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
@@ -81,7 +83,8 @@ class PassageRepository(
                 }
                 PassageTheme.WORLD -> {
                     if (levelSpec.levelNumber % 3 == 0) {
-                        wikiSource.fetchRandomPassage(isNews = true, theme = effectiveTheme)
+                        runCatching { wikiSource.fetchRandomPassage(isNews = true, theme = effectiveTheme) }
+                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme) }
                     } else {
                         wikiSource.searchTopicPassage(keyword, simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme)
                     }

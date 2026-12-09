@@ -105,4 +105,38 @@ class PuzzleEngineTest {
         }
         assertEquals(ShrinkLevel.FOCUSED, focused.shrinkLevel)
     }
+
+    @Test
+    fun textCleaner_removesUrlsDomainsAndMarkdownLinks() {
+        val raw = """
+            Scientists at https://observatory.example.org/deep-space discovered a bright nebula (www.space-news.com/article).
+            Read [the full survey](https://arxiv.org/abs/2401.12345) or check doi:10.1038/s41586-024-0001 for details.
+            Additional observations from the southern array confirmed silicate dust grains along the spiral rim.
+        """.trimIndent()
+
+        val cleaned = TextCleaner.cleanCustomText(raw)
+        assertFalse(cleaned.contains("https://"))
+        assertFalse(cleaned.contains("www."))
+        assertFalse(cleaned.contains("doi:"))
+        assertTrue(cleaned.contains("the full survey"))
+        assertTrue(cleaned.contains("silicate dust grains"))
+    }
+
+    @Test
+    fun puzzleGenerator_neverListsTargetsInExactReadingOrder() {
+        val doc = CuratedPassages.all.first()
+        repeat(10) {
+            val session = PuzzleGenerator.buildSession(
+                document = doc,
+                levelSpec = LevelSpec.forCustomDifficulty(6, TargetDisplayMode.DIRECT),
+                isJourneyMode = false
+            )
+            val allTokens = session.allSentences.flatMap { it.tokens }.filter { it.isWord }
+            val firstPositions = session.targetWords.map { target ->
+                allTokens.indexOfFirst { it.normalizedWord == target.normalizedWord }
+            }
+            val strictlyAscending = firstPositions.zipWithNext().all { (a, b) -> a < b }
+            assertFalse("Targets should never be strictly in passage reading order: $firstPositions", strictlyAscending)
+        }
+    }
 }

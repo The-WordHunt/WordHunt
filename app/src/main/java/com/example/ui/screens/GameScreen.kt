@@ -30,12 +30,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -143,11 +143,9 @@ fun GameScreen(
         bottomBar = {
             if (session != null) {
                 GameHtmlDockBar(
-                    shrinkLevel = session.shrinkLevel,
                     isCompleted = gameState.isCompleted,
                     onOpenFonts = { showFontSheet = true },
-                    onShrink = onShrinkPassage,
-                    onRestoreFull = onRestoreFullText,
+                    onNextPassage = onNextPassage,
                     onUseHint = onUseHint
                 )
             }
@@ -221,37 +219,19 @@ fun GameScreen(
                                 )
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            IconButton(
+                                onClick = { isTargetBankExpanded = !isTargetBankExpanded },
+                                modifier = Modifier.size(48.dp)
                             ) {
-                                IconButton(
-                                    onClick = onNextPassage,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("next_passage_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = stringResource(R.string.action_next_passage),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { isTargetBankExpanded = !isTargetBankExpanded },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isTargetBankExpanded) {
-                                            Icons.Rounded.ExpandLess
-                                        } else {
-                                            Icons.Rounded.ExpandMore
-                                        },
-                                        contentDescription = if (isTargetBankExpanded) "Collapse clues" else "Expand clues",
-                                        tint = Color.White
-                                    )
-                                }
+                                Icon(
+                                    imageVector = if (isTargetBankExpanded) {
+                                        Icons.Rounded.ExpandLess
+                                    } else {
+                                        Icons.Rounded.ExpandMore
+                                    },
+                                    contentDescription = if (isTargetBankExpanded) "Collapse clues" else "Expand clues",
+                                    tint = Color.White
+                                )
                             }
                         }
 
@@ -348,9 +328,11 @@ fun GameScreen(
                     PassageReadingArea(
                         session = session,
                         preferences = preferences,
+                        isCompleted = gameState.isCompleted,
                         hintedSentenceIndex = gameState.hintedSentenceIndex,
                         wrongTokenId = gameState.wrongTokenId,
                         onWordTapped = onWordTapped,
+                        onShrinkPassage = onShrinkPassage,
                         onRestoreFullText = onRestoreFullText
                     )
                     Spacer(modifier = Modifier.height(24.dp))
@@ -395,15 +377,13 @@ fun GameScreen(
 
 /**
  * Matches HTML `#reader .bar`:
- * Left = `Aa` Tilted Font Picker button, Center = Chunky Shrink / Restore button, Right = Hint button.
+ * Left = `Aa` Tilted Font Picker, Center = Chunky NEXT passage button, Right = Hint lightbulb.
  */
 @Composable
 private fun GameHtmlDockBar(
-    shrinkLevel: ShrinkLevel,
     isCompleted: Boolean,
     onOpenFonts: () -> Unit,
-    onShrink: () -> Unit,
-    onRestoreFull: () -> Unit,
+    onNextPassage: () -> Unit,
     onUseHint: () -> Unit
 ) {
     Row(
@@ -428,57 +408,25 @@ private fun GameHtmlDockBar(
             )
         }
 
-        if (shrinkLevel == ShrinkLevel.FOCUSED) {
-            ChunkyCenterButton(
-                onClick = onRestoreFull,
-                modifier = Modifier.testTag("restore_full_button")
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.UnfoldMore,
-                        contentDescription = stringResource(R.string.action_restore),
-                        tint = CrimsonPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = "FULL",
-                        fontFamily = FredokaFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = InkDark
-                    )
-                }
-            }
-        } else {
-            ChunkyCenterButton(
-                onClick = onShrink,
-                enabled = !isCompleted,
-                modifier = Modifier.testTag("shrink_button")
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.Compress,
-                        contentDescription = stringResource(R.string.action_shrink),
-                        tint = CrimsonPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = if (shrinkLevel == ShrinkLevel.FULL) "SHRINK" else "SHRINK+",
-                        fontFamily = FredokaFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = InkDark
-                    )
-                    if (shrinkLevel == ShrinkLevel.FULL) {
-                        Text(
-                            text = "AD",
-                            fontFamily = FredokaFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 9.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+        ChunkyCenterButton(
+            onClick = onNextPassage,
+            modifier = Modifier.testTag("next_passage_button")
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = stringResource(R.string.action_next_passage),
+                    tint = CrimsonPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "NEXT",
+                    fontFamily = FredokaFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.5.sp,
+                    color = InkDark
+                )
             }
         }
 
@@ -579,9 +527,11 @@ private fun CrimsonHeaderClueRow(target: TargetWord) {
 private fun PassageReadingArea(
     session: PuzzleSession,
     preferences: ReadingPreferences,
+    isCompleted: Boolean,
     hintedSentenceIndex: Int?,
     wrongTokenId: String?,
     onWordTapped: (PassageToken) -> Unit,
+    onShrinkPassage: () -> Unit,
     onRestoreFullText: () -> Unit
 ) {
     val foundNormWords = remember(session.targetWords) {
@@ -685,26 +635,69 @@ private fun PassageReadingArea(
                 text = if (session.shrinkLevel == ShrinkLevel.FULL) {
                     "${session.document.theme.shortLabel} · ${session.visibleWordCount} words"
                 } else {
-                    "${session.visibleWordCount}/${session.fullWordCount} words · ${session.shrinkLevel.label}"
+                    "${session.visibleWordCount}/${session.fullWordCount}w · ${session.shrinkLevel.label}"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = mutedColor
             )
 
-            if (session.shrinkLevel != ShrinkLevel.FULL) {
-                Surface(
-                    onClick = onRestoreFullText,
-                    shape = RoundedCornerShape(50),
-                    color = SoftTileSurface,
-                    modifier = Modifier.testTag("restore_pill_button")
-                ) {
-                    Text(
-                        text = "Restore full",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CrimsonPrimary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (session.shrinkLevel != ShrinkLevel.FULL) {
+                    Surface(
+                        onClick = onRestoreFullText,
+                        shape = RoundedCornerShape(50),
+                        color = SoftTileSurface,
+                        modifier = Modifier.testTag("restore_full_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.UnfoldMore,
+                                contentDescription = stringResource(R.string.action_restore),
+                                tint = CrimsonPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Full text",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CrimsonPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (session.shrinkLevel != ShrinkLevel.FOCUSED && !isCompleted) {
+                    Surface(
+                        onClick = onShrinkPassage,
+                        shape = RoundedCornerShape(50),
+                        color = SoftTileSurface,
+                        modifier = Modifier.testTag("shrink_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Compress,
+                                contentDescription = stringResource(R.string.action_shrink),
+                                tint = mutedColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (session.shrinkLevel == ShrinkLevel.FULL) "Shrink · Ad" else "Shrink+",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkDark
+                            )
+                        }
+                    }
                 }
             }
         }

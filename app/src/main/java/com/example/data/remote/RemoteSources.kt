@@ -53,7 +53,7 @@ class WikiRemoteSource(
                 .addQueryParameter("action", "query")
                 .addQueryParameter("generator", "random")
                 .addQueryParameter("grnnamespace", "0")
-                .addQueryParameter("grnlimit", "4")
+                .addQueryParameter("grnlimit", "8")
                 .addQueryParameter("prop", "extracts|info")
                 .addQueryParameter("explaintext", "1")
                 .addQueryParameter("exsectionformat", "plain")
@@ -85,7 +85,7 @@ class WikiRemoteSource(
             .addQueryParameter("action", "query")
             .addQueryParameter("generator", "search")
             .addQueryParameter("gsrsearch", query.trim())
-            .addQueryParameter("gsrlimit", "5")
+            .addQueryParameter("gsrlimit", "8")
             .addQueryParameter("prop", "extracts|info")
             .addQueryParameter("explaintext", "1")
             .addQueryParameter("exsectionformat", "plain")
@@ -118,9 +118,9 @@ class WikiRemoteSource(
             val fullUrl = page.optString("fullurl").takeIf { it.isNotBlank() }
             if (title.isBlank() || extract.isBlank()) continue
 
-            val cleaned = TextCleaner.cleanWikiExtract(extract, maxWords = 520)
+            val cleaned = TextCleaner.cleanWikiExtract(extract, maxWords = 650)
             val wordCount = TextCleaner.countWords(cleaned)
-            if (wordCount >= 100) {
+            if (wordCount >= 170) {
                 candidates.add(
                     PassageDocument(
                         id = "${sourceType.name.lowercase()}_${key}_${System.currentTimeMillis()}",
@@ -135,7 +135,9 @@ class WikiRemoteSource(
                 )
             }
         }
-        return candidates.randomOrNull()
+        val substantial = candidates.filter { it.wordCount >= 240 }
+        val pool = if (substantial.isNotEmpty()) substantial else candidates
+        return pool.sortedByDescending { it.wordCount }.take(3).randomOrNull()
     }
 
     private fun executeGet(url: String): String {
@@ -182,12 +184,12 @@ class GutendexRemoteSource(
             }
 
             val rawChunk = runCatching {
-                executeGetLimited(textUrl, maxBytes = 65_000)
+                executeGetLimited(textUrl, maxBytes = 120_000)
             }.getOrNull() ?: continue
 
-            val cleaned = TextCleaner.cleanGutenbergExcerpt(rawChunk, maxWords = 480)
+            val cleaned = TextCleaner.cleanGutenbergExcerpt(rawChunk, maxWords = 620)
             val wordCount = TextCleaner.countWords(cleaned)
-            if (wordCount >= 100) {
+            if (wordCount >= 220) {
                 val bookId = book.optInt("id", idx)
                 return@withContext PassageDocument(
                     id = "novel_${bookId}_${System.currentTimeMillis()}",
@@ -268,7 +270,7 @@ class OpenAlexRemoteSource(
             val reconstructed = reconstructAbstract(inverted)
             val cleaned = TextCleaner.cleanArxivAbstract(reconstructed)
             val wordCount = TextCleaner.countWords(cleaned)
-            if (title.isNotBlank() && wordCount >= 95 && wordCount <= 500) {
+            if (title.isNotBlank() && wordCount in 180..620) {
                 return@withContext PassageDocument(
                     id = "oa_${work.optString("id").hashCode()}_${System.currentTimeMillis()}",
                     title = title,
@@ -335,8 +337,8 @@ class ArxivRemoteSource(
         }
 
         val entries = parseAtomEntries(xml)
-        val eligible = entries.filter { TextCleaner.countWords(it.abstractText) >= 95 }
-        val chosen = eligible.randomOrNull() ?: entries.firstOrNull()
+        val eligible = entries.filter { TextCleaner.countWords(it.abstractText) >= 180 }
+        val chosen = eligible.randomOrNull() ?: entries.maxByOrNull { TextCleaner.countWords(it.abstractText) }
             ?: error("No arXiv abstracts found.")
 
         val cleaned = TextCleaner.cleanArxivAbstract(chosen.abstractText)

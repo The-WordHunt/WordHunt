@@ -3,42 +3,94 @@ package com.example.domain.engine
 object TextCleaner {
 
     private val wikiHeadingRegex = Regex("""(?m)^\s*={2,6}\s*.*?\s*={2,6}\s*$""")
-    private val citationBracketRegex = Regex("""\[\s*(?:\d+|[a-zA-Z]|citation needed|note \d+|update|clarification needed|edit|better source needed)\s*]""", RegexOption.IGNORE_CASE)
+    private val citationBracketRegex = Regex(
+        """\[\s*(?:\d+|[a-zA-Z]|citation needed|note \d+|update|clarification needed|edit|better source needed|dead link|permanent dead link)\s*]""",
+        RegexOption.IGNORE_CASE
+    )
+    private val markdownLinkRegex = Regex("""\[([^\]\n]+)\]\(\s*(?:https?://|ftp://|www\.)[^\s)]+\s*\)""", RegexOption.IGNORE_CASE)
+    private val latexHrefRegex = Regex("""\\href\{[^}]*\}\{([^}]*)\}""")
+    private val latexUrlRegex = Regex("""\\url\{[^}]*\}""")
     private val latexCommandRegex = Regex("""\\(?:cite|ref|label|emph|textbf|textit)\{([^}]*)\}""")
     private val inlineMathRegex = Regex("""\$([^$]{1,40})\$""")
+
+    private val fullUrlRegex = Regex("""(?:https?|ftp)://\S+""", RegexOption.IGNORE_CASE)
+    private val wwwUrlRegex = Regex("""\bwww\.[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:/\S*)?""", RegexOption.IGNORE_CASE)
+    private val bareDomainPathRegex = Regex("""\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|org|net|edu|gov|io|co|uk|de|fr|info)/\S*""", RegexOption.IGNORE_CASE)
+    private val bareDomainOnlyRegex = Regex("""\b[A-Za-z0-9-]+\.(?:com|org|net|edu|gov|io)\b""", RegexOption.IGNORE_CASE)
+    private val doiOrArxivRegex = Regex("""\b(?:doi\s*:\s*\S+|arXiv\s*:\s*\S+)""", RegexOption.IGNORE_CASE)
+    private val emailRegex = Regex("""\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b""")
+    private val emptyParensRegex = Regex("""\(\s*[,;:.\-]*\s*\)|\[\s*[,;:.\-]*\s*]""")
+
     private val multiSpaceRegex = Regex("""[ \t]{2,}""")
+    private val spaceBeforePunctRegex = Regex("""\s+([,.;:!?])""")
     private val multiNewlineRegex = Regex("""\n{3,}""")
 
-    fun cleanWikiExtract(rawText: String, maxWords: Int = 520): String {
-        var cleaned = rawText
+    fun stripLinksAndNoise(text: String): String {
+        var result = text
             .replace("\r\n", "\n")
-            .replace(wikiHeadingRegex, "\n")
+            .replace(markdownLinkRegex, "$1")
+            .replace(latexHrefRegex, "$1")
+            .replace(latexUrlRegex, "")
+            .replace(latexCommandRegex, "$1")
+            .replace(inlineMathRegex, "$1")
             .replace(citationBracketRegex, "")
+            .replace(fullUrlRegex, "")
+            .replace(wwwUrlRegex, "")
+            .replace(bareDomainPathRegex, "")
+            .replace(bareDomainOnlyRegex, "")
+            .replace(doiOrArxivRegex, "")
+            .replace(emailRegex, "")
+            .replace(emptyParensRegex, "")
 
-        val filteredParagraphs = cleaned
+        result = result
+            .replace(Regex("""(?m)^\s*(?:Available at|See also|Source|Sources|URL|Link|Read more)\s*:\s*$""", RegexOption.IGNORE_CASE), "")
+            .replace(spaceBeforePunctRegex, "$1")
+            .replace(multiSpaceRegex, " ")
+            .replace(multiNewlineRegex, "\n\n")
+            .trim()
+
+        return result
+    }
+
+    fun cleanWikiExtract(rawText: String, maxWords: Int = 650): String {
+        val cleaned = stripLinksAndNoise(
+            rawText
+                .replace("\r\n", "\n")
+                .replace(wikiHeadingRegex, "\n")
+        )
+
+        val rawParagraphs = cleaned
             .split(Regex("""\n{2,}"""))
             .map { it.trim() }
             .filter { paragraph ->
                 if (paragraph.isBlank()) return@filter false
                 val words = paragraph.split(Regex("""\s+"""))
-                // Drop standalone heading-like lines that lack terminal punctuation and are short
                 val looksLikeHeading = words.size <= 7 &&
                     !paragraph.endsWith(".") &&
                     !paragraph.endsWith("!") &&
                     !paragraph.endsWith("?") &&
                     !paragraph.endsWith("\"")
-                val isWikiBoilerplate = paragraph.startsWith("See also", ignoreCase = true) ||
+                val isBoilerplate = paragraph.startsWith("See also", ignoreCase = true) ||
                     paragraph.startsWith("References", ignoreCase = true) ||
                     paragraph.startsWith("External links", ignoreCase = true) ||
                     paragraph.startsWith("Further reading", ignoreCase = true) ||
-                    paragraph.startsWith("Notes", ignoreCase = true)
-                !looksLikeHeading && !isWikiBoilerplate
+                    paragraph.startsWith("Further information", ignoreCase = true) ||
+                    paragraph.startsWith("Main article", ignoreCase = true) ||
+                    paragraph.startsWith("Notes", ignoreCase = true) ||
+                    paragraph.startsWith("Sources", ignoreCase = true) ||
+                    paragraph.startsWith("Related news", ignoreCase = true) ||
+                    paragraph.startsWith("Have an opinion", ignoreCase = true) ||
+                    paragraph.startsWith("Archived from", ignoreCase = true) ||
+                    paragraph.startsWith("Retrieved ", ignoreCase = true) ||
+                    paragraph.startsWith("Category:", ignoreCase = true)
+                !looksLikeHeading && !isBoilerplate && words.size >= 8
             }
 
-        return capToCompleteSentences(filteredParagraphs.joinToString("\n\n"), maxWords)
+        val mergedParagraphs = mergeShortParagraphs(rawParagraphs, minParaWords = 45)
+        return capToCompleteSentences(mergedParagraphs.joinToString("\n\n"), maxWords)
     }
 
-    fun cleanGutenbergExcerpt(rawStreamText: String, maxWords: Int = 480): String {
+    fun cleanGutenbergExcerpt(rawStreamText: String, maxWords: Int = 620): String {
         val normalized = rawStreamText.replace("\r\n", "\n")
         val startMarkerIdx = normalized.indexOf("*** START OF")
         val bodyAfterHeader = if (startMarkerIdx != -1) {
@@ -55,45 +107,40 @@ object TextCleaner {
             bodyAfterHeader
         }
 
-        // Skip table of contents / chapter headings at the very start until we hit substantial prose
         val paragraphs = trimmedBody
             .split(Regex("""\n\s*\n"""))
             .map { para ->
-                para.replace('\n', ' ')
-                    .replace(multiSpaceRegex, " ")
-                    .trim()
+                stripLinksAndNoise(para.replace('\n', ' '))
             }
             .filter { para ->
-                val wordCount = para.split(Regex("""\s+""")).size
-                wordCount >= 18 && !para.uppercase().startsWith("CHAPTER") &&
+                val wordCount = countWords(para)
+                wordCount >= 22 &&
+                    !para.uppercase().startsWith("CHAPTER") &&
                     !para.uppercase().startsWith("CONTENTS") &&
-                    !para.startsWith("Illustration", ignoreCase = true)
+                    !para.startsWith("Illustration", ignoreCase = true) &&
+                    !para.contains("Project Gutenberg", ignoreCase = true) &&
+                    !para.contains("Transcriber", ignoreCase = true)
             }
 
-        val selected = if (paragraphs.size > 2) paragraphs.drop(1).take(5) else paragraphs.take(4)
-        val joined = selected.joinToString("\n\n")
-        return capToCompleteSentences(joined, maxWords)
+        val selected = if (paragraphs.size > 3) paragraphs.drop(1).take(8) else paragraphs.take(6)
+        val merged = mergeShortParagraphs(selected, minParaWords = 50)
+        return capToCompleteSentences(merged.joinToString("\n\n"), maxWords)
     }
 
     fun cleanArxivAbstract(rawAbstract: String): String {
-        val cleaned = rawAbstract
-            .replace("\r\n", "\n")
-            .replace('\n', ' ')
-            .replace(latexCommandRegex, "$1")
-            .replace(inlineMathRegex, "$1")
-            .replace(multiSpaceRegex, " ")
-            .trim()
-        return cleaned
+        return stripLinksAndNoise(
+            rawAbstract
+                .replace("\r\n", "\n")
+                .replace('\n', ' ')
+        )
     }
 
-    fun cleanCustomText(rawText: String, maxWords: Int = 650): String {
-        val cleaned = rawText
-            .replace("\r\n", "\n")
-            .replace(wikiHeadingRegex, "\n")
-            .replace(citationBracketRegex, "")
-            .replace(multiSpaceRegex, " ")
-            .replace(multiNewlineRegex, "\n\n")
-            .trim()
+    fun cleanCustomText(rawText: String, maxWords: Int = 680): String {
+        val cleaned = stripLinksAndNoise(
+            rawText
+                .replace("\r\n", "\n")
+                .replace(wikiHeadingRegex, "\n")
+        )
         return capToCompleteSentences(cleaned, maxWords)
     }
 
@@ -102,6 +149,31 @@ object TextCleaner {
         return text.trim().split(Regex("""\s+""")).count { token ->
             token.any { it.isLetterOrDigit() }
         }
+    }
+
+    private fun mergeShortParagraphs(paragraphs: List<String>, minParaWords: Int): List<String> {
+        if (paragraphs.size <= 1) return paragraphs
+        val merged = mutableListOf<String>()
+        val buffer = StringBuilder()
+
+        for (para in paragraphs) {
+            if (buffer.isEmpty()) {
+                buffer.append(para)
+            } else {
+                val currentWords = countWords(buffer.toString())
+                if (currentWords < minParaWords) {
+                    buffer.append(' ').append(para)
+                } else {
+                    merged.add(buffer.toString())
+                    buffer.clear()
+                    buffer.append(para)
+                }
+            }
+        }
+        if (buffer.isNotEmpty()) {
+            merged.add(buffer.toString())
+        }
+        return merged
     }
 
     private fun capToCompleteSentences(text: String, maxWords: Int): String {
@@ -116,13 +188,13 @@ object TextCleaner {
             if (accumulatedWords + paraWords <= maxWords) {
                 resultParagraphs.add(para)
                 accumulatedWords += paraWords
-            } else if (resultParagraphs.isEmpty()) {
-                // Keep at least first few complete sentences of the first paragraph
+            } else {
+                // Fill remaining budget cleanly up to maxWords with complete sentences
                 val sentences = para.split(Regex("""(?<=[.!?])\s+"""))
                 val builder = StringBuilder()
                 for (sentence in sentences) {
                     val sWords = countWords(sentence)
-                    if (accumulatedWords + sWords <= maxWords || builder.isEmpty()) {
+                    if (accumulatedWords + sWords <= maxWords || resultParagraphs.isEmpty() && builder.isEmpty()) {
                         if (builder.isNotEmpty()) builder.append(' ')
                         builder.append(sentence)
                         accumulatedWords += sWords
@@ -131,8 +203,6 @@ object TextCleaner {
                     }
                 }
                 if (builder.isNotEmpty()) resultParagraphs.add(builder.toString())
-                break
-            } else {
                 break
             }
         }
