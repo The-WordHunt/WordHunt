@@ -20,26 +20,20 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Newspaper
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,8 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -99,9 +91,7 @@ fun HomeScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            MastheadHeader(
-                onOpenSettings = { showSettingsSheet = true }
-            )
+            MinimalMasthead(onOpenSettings = { showSettingsSheet = true })
         }
     ) { innerPadding ->
         Box(
@@ -112,54 +102,48 @@ fun HomeScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 680.dp)
+                    .widthIn(max = 660.dp)
                     .align(Alignment.TopCenter),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(28.dp)
             ) {
-                // Hero Featured Passage Card
                 if (featuredPassage != null) {
                     item {
-                        HeroEditorialCard(
+                        MinimalFeaturedSection(
                             featured = featuredPassage,
                             onPlay = { onPlayPassage(featuredPassage) }
                         )
                     }
                 }
 
-                // Quick Puzzle Mode & Difficulty Bar
                 item {
-                    QuickConfigStrip(
+                    MinimalPreferencesBar(
                         preferences = preferences,
                         onDisplayModeChange = onUpdateDisplayMode,
                         onDifficultyChange = onUpdateDifficulty
                     )
                 }
 
-                // Live Sources Explorer (Wikipedia, Classic Novels, Research, Newsroom)
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeading(
-                            title = stringResource(R.string.label_sources),
-                            subtitle = "Live full-length passages cleaned for word hunting"
-                        )
+                        MinimalSectionLabel(text = "EXPLORE SOURCES")
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            SourceTileCard(
-                                source = PassageSource.WIKIPEDIA,
+                            MinimalSourceTile(
+                                title = PassageSource.WIKIPEDIA.label,
+                                caption = "Encyclopedia",
                                 icon = Icons.Rounded.Public,
-                                accentLabel = "Articles",
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("source_card_wikipedia"),
                                 onClick = { activeTopicSheetSource = PassageSource.WIKIPEDIA }
                             )
-                            SourceTileCard(
-                                source = PassageSource.LITERATURE,
+                            MinimalSourceTile(
+                                title = PassageSource.LITERATURE.label,
+                                caption = "Public Domain",
                                 icon = Icons.AutoMirrored.Rounded.MenuBook,
-                                accentLabel = "Gutenberg",
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("source_card_literature"),
@@ -168,64 +152,69 @@ fun HomeScreen(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            SourceTileCard(
-                                source = PassageSource.RESEARCH,
+                            MinimalSourceTile(
+                                title = PassageSource.RESEARCH.label,
+                                caption = "arXiv Papers",
                                 icon = Icons.Rounded.Science,
-                                accentLabel = "arXiv",
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("source_card_research"),
                                 onClick = { activeTopicSheetSource = PassageSource.RESEARCH }
                             )
-                            SourceTileCard(
-                                source = PassageSource.NEWS,
+                            MinimalSourceTile(
+                                title = PassageSource.NEWS.label,
+                                caption = "Wikinews",
                                 icon = Icons.Rounded.Newspaper,
-                                accentLabel = "Dispatches",
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("source_card_news"),
                                 onClick = { activeTopicSheetSource = PassageSource.NEWS }
                             )
                         }
+                        MinimalPasteActionRow(onClick = onOpenPasteText)
                     }
                 }
 
-                // Paste Your Own Text Card
-                item {
-                    PasteOwnTextCard(onClick = onOpenPasteText)
-                }
-
-                // Recently Cached Live Passages
                 if (recentCachedPassages.isNotEmpty()) {
                     item {
-                        SectionHeading(
-                            title = "Recently Fetched",
-                            subtitle = "Saved on device for instant offline replay"
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MinimalSectionLabel(text = "RECENTLY FETCHED")
+                            Spacer(modifier = Modifier.height(2.dp))
+                            recentCachedPassages.take(3).forEachIndexed { idx, doc ->
+                                MinimalPassageRow(
+                                    document = doc,
+                                    onClick = { onPlayPassage(doc) }
+                                )
+                                if (idx < minOf(recentCachedPassages.size, 3) - 1) {
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                }
+                            }
+                        }
                     }
-                    items(recentCachedPassages.take(4), key = { "cached_${it.id}" }) { doc ->
-                        PassageListCard(
+                }
+
+                item {
+                    MinimalSectionLabel(text = "CURATED LIBRARY")
+                }
+
+                itemsIndexed(curatedPassages, key = { _, doc -> doc.id }) { index, doc ->
+                    Column {
+                        MinimalPassageRow(
                             document = doc,
                             onClick = { onPlayPassage(doc) }
                         )
+                        if (index < curatedPassages.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                        }
                     }
-                }
-
-                // Curated Offline Starter Library
-                item {
-                    SectionHeading(
-                        title = stringResource(R.string.label_curated_packs),
-                        subtitle = "Stories, novels, journalism, science & encyclopedia"
-                    )
-                }
-
-                items(curatedPassages, key = { it.id }) { doc ->
-                    PassageListCard(
-                        document = doc,
-                        onClick = { onPlayPassage(doc) }
-                    )
                 }
 
                 item {
@@ -237,32 +226,23 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.85f))
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.9f))
                         .clickable(enabled = false) {},
                     contentAlignment = Alignment.Center
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 4.dp,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 32.dp, vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = "Fetching ${loadingState.loadingSource?.label ?: "passage"}...",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = "Stripping headings & citations for clean reading",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 2.5.dp
+                        )
+                        Text(
+                            text = "Fetching ${loadingState.loadingSource?.label ?: "passage"}…",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
                     }
                 }
             }
@@ -297,288 +277,220 @@ fun HomeScreen(
 }
 
 @Composable
-private fun MastheadHeader(onOpenSettings: () -> Unit) {
-    Column(
+private fun MinimalMasthead(onOpenSettings: () -> Unit) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = stringResource(R.string.tagline),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            IconButton(
-                onClick = onOpenSettings,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .testTag("home_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = stringResource(R.string.label_reading_settings),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
         }
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
+
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("home_settings_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = stringResource(R.string.label_reading_settings),
+                tint = MaterialTheme.colorScheme.onBackground
+            )
+        }
     }
 }
 
 @Composable
-private fun HeroEditorialCard(
+private fun MinimalFeaturedSection(
     featured: PassageDocument,
     onPlay: () -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(155.dp)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_editorial_hero),
-                    contentDescription = "Editorial reading illustration",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                                )
-                            )
-                        )
-                )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(14.dp)
-                ) {
-                    Text(
-                        text = "FEATURED PASSAGE",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Image(
+            painter = painterResource(id = R.drawable.img_editorial_hero),
+            contentDescription = "LexiHunt reading artwork",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(124.dp)
+                .clip(RoundedCornerShape(14.dp))
+        )
 
-            Column(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = featured.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${featured.subtitle} • ${featured.wordCount} words",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Button(
-                    onClick = onPlay,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("play_featured_button")
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.action_daily_hunt),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "FEATURED PASSAGE",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = featured.title,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    lineHeight = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp)
+                ),
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = "${featured.subtitle} · ${featured.wordCount} words",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Button(
+            onClick = onPlay,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary
+            ),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("play_featured_button")
+        ) {
+            Text(
+                text = "Start Reading",
+                style = MaterialTheme.typography.labelLarge
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun QuickConfigStrip(
+private fun MinimalPreferencesBar(
     preferences: ReadingPreferences,
     onDisplayModeChange: (TargetDisplayMode) -> Unit,
     onDifficultyChange: (Difficulty) -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        MinimalSectionLabel(text = "PUZZLE STYLE")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "Target Clue Format",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TargetDisplayMode.entries.forEach { mode ->
-                    val selected = preferences.displayMode == mode
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onDisplayModeChange(mode) },
-                        label = {
-                            Text(
-                                text = when (mode) {
-                                    TargetDisplayMode.DIRECT -> "Words"
-                                    TargetDisplayMode.BLANKS -> "Blanks"
-                                    TargetDisplayMode.CLUES -> "Clues"
-                                },
-                                maxLines = 1
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_mode_${mode.name.lowercase()}")
-                    )
-                }
+            TargetDisplayMode.entries.forEach { mode ->
+                val selected = preferences.displayMode == mode
+                MinimalSegmentedPill(
+                    label = when (mode) {
+                        TargetDisplayMode.DIRECT -> "Words"
+                        TargetDisplayMode.BLANKS -> "Blanks"
+                        TargetDisplayMode.CLUES -> "Clues"
+                    },
+                    selected = selected,
+                    onClick = { onDisplayModeChange(mode) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_mode_${mode.name.lowercase()}")
+                )
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Difficulty.entries.forEach { diff ->
-                    val selected = preferences.difficulty == diff
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onDifficultyChange(diff) },
-                        label = { Text("${diff.label} · ${diff.targetCount}") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_diff_${diff.name.lowercase()}")
-                    )
-                }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Difficulty.entries.forEach { diff ->
+                val selected = preferences.difficulty == diff
+                MinimalSegmentedPill(
+                    label = "${diff.label} · ${diff.targetCount}",
+                    selected = selected,
+                    onClick = { onDifficultyChange(diff) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_diff_${diff.name.lowercase()}")
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SourceTileCard(
-    source: PassageSource,
+private fun MinimalSegmentedPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = modifier.height(40.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun MinimalSourceTile(
+    title: String,
+    caption: String,
     icon: ImageVector,
-    accentLabel: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Card(
+    Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = source.label,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                Text(
-                    text = accentLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = source.label,
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = source.description,
+                    text = caption,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -586,14 +498,12 @@ private fun SourceTileCard(
 }
 
 @Composable
-private fun PasteOwnTextCard(onClick: () -> Unit) {
-    Card(
+private fun MinimalPasteActionRow(onClick: () -> Unit) {
+    Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("paste_text_button")
@@ -601,139 +511,92 @@ private fun PasteOwnTextCard(onClick: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentPaste,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-            }
+            Icon(
+                imageVector = Icons.Rounded.ContentPaste,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.action_paste_text),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Drop in any article, book excerpt, or essay to hunt words instantly",
+                    text = "Play with your own article or notes",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Icon(
-                imageVector = Icons.Rounded.EditNote,
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
             )
         }
     }
 }
 
 @Composable
-private fun PassageListCard(
+private fun MinimalPassageRow(
     document: PassageDocument,
     onClick: () -> Unit
 ) {
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("passage_card_${document.id}")
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 14.dp, horizontal = 4.dp)
+            .testTag("passage_card_${document.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.size(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Article,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = document.source.badge.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                    Text(
-                        text = "${document.wordCount} words",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    text = document.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = document.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = "Play ${document.title}",
-                tint = MaterialTheme.colorScheme.primary
+            Text(
+                text = "${document.source.badge.uppercase()} · ${document.wordCount} WORDS",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = document.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = document.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+            contentDescription = "Open ${document.title}",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
 @Composable
-private fun SectionHeading(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+private fun MinimalSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.Bold
+    )
 }

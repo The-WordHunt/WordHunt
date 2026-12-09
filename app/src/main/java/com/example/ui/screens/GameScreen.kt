@@ -30,9 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -62,7 +61,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -97,7 +95,6 @@ import com.example.ui.theme.FoundEmeraldContainer
 import com.example.ui.theme.HintGoldContainer
 import com.example.ui.theme.LoraFontFamily
 import com.example.ui.theme.OnFoundEmeraldContainer
-import com.example.ui.theme.OnHintGoldContainer
 import com.example.ui.theme.PlusJakartaFontFamily
 
 private const val TOKEN_ANNOTATION_TAG = "LEXI_TOKEN"
@@ -140,8 +137,7 @@ fun GameScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            GameTopBar(
-                title = session?.document?.title ?: "Passage",
+            MinimalGameTopBar(
                 sourceLabel = session?.document?.source?.badge ?: "LexiHunt",
                 onBack = onBack,
                 onOpenSettings = { showSettingsSheet = true }
@@ -149,7 +145,7 @@ fun GameScreen(
         },
         bottomBar = {
             if (session != null) {
-                GameBottomActionBar(
+                MinimalBottomBar(
                     shrinkLevel = session.shrinkLevel,
                     isCompleted = gameState.isCompleted,
                     onUseHint = onUseHint,
@@ -176,10 +172,9 @@ fun GameScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .widthIn(max = 720.dp)
+                .widthIn(max = 700.dp)
         ) {
-            // Sticky Target Word Bank
-            StickyTargetPanel(
+            MinimalStickyTargets(
                 session = session,
                 score = gameState.score,
                 streak = gameState.streak,
@@ -188,68 +183,65 @@ fun GameScreen(
                 onToggleExpand = { isTargetBankExpanded = !isTargetBankExpanded }
             )
 
-            // Optional status banner (e.g. shrink summary or offline notice)
             AnimatedVisibility(
                 visible = gameState.statusBanner != null,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
                 gameState.statusBanner?.let { banner ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Text(
+                            text = banner,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onDismissBanner,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
-                            Text(
-                                text = banner,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                onClick = onDismissBanner,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text("OK", style = MaterialTheme.typography.labelSmall)
-                            }
+                            Text("OK", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
             }
 
-            // Scrollable Full-Length Paper Passage
             val scrollState = rememberScrollState()
             Box(modifier = Modifier.weight(1f)) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(scrollState)
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .padding(horizontal = 24.dp, vertical = 20.dp)
                 ) {
-                    PassagePaperCard(
+                    MinimalPassageProse(
                         session = session,
                         preferences = preferences,
                         hintedSentenceIndex = gameState.hintedSentenceIndex,
                         wrongTokenId = gameState.wrongTokenId,
                         onWordTapped = onWordTapped
                     )
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(28.dp))
                 }
 
                 if (loadingState.isLoading) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.78f)),
+                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.85f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 2.5.dp
+                        )
                     }
                 }
             }
@@ -268,7 +260,7 @@ fun GameScreen(
     }
 
     if (gameState.isCompleted && session != null) {
-        VictoryDialog(
+        MinimalVictoryDialog(
             gameState = gameState,
             session = session,
             onNextPassage = onNextPassage,
@@ -279,77 +271,58 @@ fun GameScreen(
 }
 
 @Composable
-private fun GameTopBar(
-    title: String,
+private fun MinimalGameTopBar(
     sourceLabel: String,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
+        IconButton(
+            onClick = onBack,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(48.dp)
+                .testTag("game_back_button")
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("game_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back to library",
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 4.dp)
-            ) {
-                Text(
-                    text = sourceLabel.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("game_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = stringResource(R.string.label_reading_settings),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back to library",
+                tint = MaterialTheme.colorScheme.onBackground
+            )
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        Text(
+            text = sourceLabel.uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold
+        )
+
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("game_settings_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = stringResource(R.string.label_reading_settings),
+                tint = MaterialTheme.colorScheme.onBackground
+            )
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StickyTargetPanel(
+private fun MinimalStickyTargets(
     session: PuzzleSession,
     score: Int,
     streak: Int,
@@ -361,122 +334,105 @@ private fun StickyTargetPanel(
     val totalCount = session.targetWords.size.coerceAtLeast(1)
     val progress = foundCount.toFloat() / totalCount.toFloat()
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary
-                    ) {
-                        Text(
-                            text = "$foundCount / $totalCount",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
+                Text(
+                    text = "$foundCount/$totalCount found",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "$score pts",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (streak >= 2) {
                     Text(
-                        text = "$score pts",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (streak >= 2) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = HintGoldContainer
-                        ) {
-                            Text(
-                                text = "${streak}x streak",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OnHintGoldContainer,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = formatElapsed(elapsedSeconds),
+                        text = "${streak}x",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.tertiary,
+                        fontWeight = FontWeight.Bold
                     )
-                    IconButton(
-                        onClick = onToggleExpand,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (expanded) "Collapse target words" else "Expand target words",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
 
-            LinearProgressIndicator(
-                progress = { progress },
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(CircleShape)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = formatElapsed(elapsedSeconds),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                IconButton(
+                    onClick = onToggleExpand,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (expanded) "Collapse target words" else "Expand target words",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
 
-            AnimatedVisibility(visible = expanded) {
-                if (session.displayMode == TargetDisplayMode.CLUES) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 152.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        session.targetWords.forEach { target ->
-                            ClueRowItem(target = target)
-                        }
+        LinearProgressIndicator(
+            progress = { progress },
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .clip(CircleShape)
+        )
+
+        AnimatedVisibility(visible = expanded) {
+            if (session.displayMode == TargetDisplayMode.CLUES) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 140.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    session.targetWords.forEach { target ->
+                        MinimalClueRow(target = target)
                     }
-                } else {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        session.targetWords.forEach { target ->
-                            TargetWordChip(
-                                target = target,
-                                displayMode = session.displayMode
-                            )
-                        }
+                }
+            } else {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    session.targetWords.forEach { target ->
+                        MinimalWordPill(
+                            target = target,
+                            displayMode = session.displayMode
+                        )
                     }
                 }
             }
         }
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
-private fun TargetWordChip(
+private fun MinimalWordPill(
     target: TargetWord,
     displayMode: TargetDisplayMode
 ) {
@@ -487,30 +443,30 @@ private fun TargetWordChip(
     }
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = CircleShape,
         color = if (target.found) FoundEmeraldContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = 1.dp,
-            color = if (target.found) FoundEmerald.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+            color = if (target.found) FoundEmerald.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             if (target.found) {
                 Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
+                    imageVector = Icons.Rounded.Check,
                     contentDescription = "Found",
                     tint = FoundEmerald,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(14.dp)
                 )
             }
             Text(
                 text = labelText,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (target.found) FontWeight.Medium else FontWeight.SemiBold,
+                fontWeight = if (target.found) FontWeight.Normal else FontWeight.SemiBold,
                 color = if (target.found) OnFoundEmeraldContainer else MaterialTheme.colorScheme.onSurface,
                 textDecoration = if (target.found) TextDecoration.LineThrough else TextDecoration.None
             )
@@ -519,41 +475,31 @@ private fun TargetWordChip(
 }
 
 @Composable
-private fun ClueRowItem(target: TargetWord) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (target.found) FoundEmeraldContainer else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            if (target.found) FoundEmerald.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = Modifier.fillMaxWidth()
+private fun MinimalClueRow(target: TargetWord) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (target.found) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Found",
-                    tint = FoundEmerald,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Text(
-                text = if (target.found) "${target.word} — ${target.contextClue}" else target.contextClue,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (target.found) OnFoundEmeraldContainer else MaterialTheme.colorScheme.onSurface,
-                textDecoration = if (target.found) TextDecoration.LineThrough else TextDecoration.None
-            )
-        }
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(if (target.found) FoundEmerald else MaterialTheme.colorScheme.primary)
+        )
+        Text(
+            text = if (target.found) "${target.word} — ${target.contextClue}" else target.contextClue,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (target.found) OnFoundEmeraldContainer else MaterialTheme.colorScheme.onSurface,
+            textDecoration = if (target.found) TextDecoration.LineThrough else TextDecoration.None
+        )
     }
 }
 
 @Composable
-private fun PassagePaperCard(
+private fun MinimalPassageProse(
     session: PuzzleSession,
     preferences: ReadingPreferences,
     hintedSentenceIndex: Int?,
@@ -593,7 +539,7 @@ private fun PassagePaperCard(
                     if (sentence.index > lastSentenceIdx + 1) {
                         withStyle(
                             SpanStyle(
-                                color = primaryColor.copy(alpha = 0.72f),
+                                color = primaryColor.copy(alpha = 0.7f),
                                 fontStyle = FontStyle.Italic,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -620,9 +566,7 @@ private fun PassagePaperCard(
                                 color = ErrorCrimson,
                                 fontWeight = FontWeight.Bold
                             )
-                            isHintedSentence -> SpanStyle(
-                                background = HintGoldContainer
-                            )
+                            isHintedSentence -> SpanStyle(background = HintGoldContainer)
                             else -> SpanStyle()
                         }
 
@@ -650,97 +594,64 @@ private fun PassagePaperCard(
 
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = session.document.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = mutedColor,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (session.shrinkLevel == ShrinkLevel.FULL) {
-                        MaterialTheme.colorScheme.surfaceContainer
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    }
-                ) {
-                    Text(
-                        text = if (session.shrinkLevel == ShrinkLevel.FULL) {
-                            "${session.visibleWordCount} words"
-                        } else {
-                            "${session.visibleWordCount}/${session.fullWordCount} words · ${session.shrinkLevel.label}"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (session.shrinkLevel == ShrinkLevel.FULL) {
-                            mutedColor
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
+        Text(
+            text = if (session.shrinkLevel == ShrinkLevel.FULL) {
+                "${session.document.subtitle} · ${session.visibleWordCount} words"
+            } else {
+                "${session.visibleWordCount}/${session.fullWordCount} words · ${session.shrinkLevel.label}"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = mutedColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
-            Text(
-                text = session.document.title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+        Text(
+            text = session.document.title,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
 
-            HorizontalDivider(
-                thickness = 1.5.dp,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                modifier = Modifier.width(56.dp)
-            )
+        HorizontalDivider(
+            thickness = 1.5.dp,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.width(36.dp)
+        )
 
-            Text(
-                text = annotatedPassage,
-                fontFamily = if (preferences.useSerif) LoraFontFamily else PlusJakartaFontFamily,
-                fontSize = preferences.fontSizeSp.sp,
-                lineHeight = (preferences.fontSizeSp * 1.68f).sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                onTextLayout = { layout -> textLayoutResult = layout },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("passage_interactive_text")
-                    .pointerInput(annotatedPassage) {
-                        detectTapGestures { tapOffset ->
-                            val layout = textLayoutResult ?: return@detectTapGestures
-                            val charIndex = layout.getOffsetForPosition(tapOffset)
-                            val annotation = annotatedPassage
-                                .getStringAnnotations(TOKEN_ANNOTATION_TAG, charIndex, charIndex)
-                                .firstOrNull()
-                            if (annotation != null) {
-                                tokenLookup[annotation.item]?.let(onWordTapped)
-                            }
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Text(
+            text = annotatedPassage,
+            fontFamily = if (preferences.useSerif) LoraFontFamily else PlusJakartaFontFamily,
+            fontSize = preferences.fontSizeSp.sp,
+            lineHeight = (preferences.fontSizeSp * 1.72f).sp,
+            color = MaterialTheme.colorScheme.onBackground,
+            onTextLayout = { layout -> textLayoutResult = layout },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("passage_interactive_text")
+                .pointerInput(annotatedPassage) {
+                    detectTapGestures { tapOffset ->
+                        val layout = textLayoutResult ?: return@detectTapGestures
+                        val charIndex = layout.getOffsetForPosition(tapOffset)
+                        val annotation = annotatedPassage
+                            .getStringAnnotations(TOKEN_ANNOTATION_TAG, charIndex, charIndex)
+                            .firstOrNull()
+                        if (annotation != null) {
+                            tokenLookup[annotation.item]?.let(onWordTapped)
                         }
                     }
-            )
-        }
+                }
+        )
     }
 }
 
 @Composable
-private fun GameBottomActionBar(
+private fun MinimalBottomBar(
     shrinkLevel: ShrinkLevel,
     isCompleted: Boolean,
     onUseHint: () -> Unit,
@@ -748,117 +659,115 @@ private fun GameBottomActionBar(
     onRestoreFull: () -> Unit,
     onNextPassage: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
-        shadowElevation = 6.dp,
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
     ) {
-        Column(modifier = Modifier.navigationBarsPadding()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = onUseHint,
+                enabled = !isCompleted,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                contentPadding = PaddingValues(horizontal = 14.dp),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .height(48.dp)
+                    .testTag("hint_button")
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lightbulb,
+                    contentDescription = stringResource(R.string.action_hint),
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.action_hint), maxLines = 1)
+            }
+
+            if (shrinkLevel == ShrinkLevel.FOCUSED) {
                 OutlinedButton(
-                    onClick = onUseHint,
-                    enabled = !isCompleted,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    onClick = onRestoreFull,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                     modifier = Modifier
+                        .weight(1f)
                         .height(48.dp)
-                        .testTag("hint_button")
+                        .testTag("restore_full_button")
+                ) {
+                    Icon(Icons.Rounded.UnfoldMore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_restore), maxLines = 1)
+                }
+            } else {
+                Button(
+                    onClick = onShrink,
+                    enabled = !isCompleted,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("shrink_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Lightbulb,
-                        contentDescription = stringResource(R.string.action_hint),
-                        tint = MaterialTheme.colorScheme.tertiary,
+                        imageVector = Icons.Rounded.Compress,
+                        contentDescription = stringResource(R.string.action_shrink),
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_hint), maxLines = 1)
-                }
-
-                if (shrinkLevel == ShrinkLevel.FOCUSED) {
-                    OutlinedButton(
-                        onClick = onRestoreFull,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("restore_full_button")
-                    ) {
-                        Icon(Icons.Rounded.UnfoldMore, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_restore), maxLines = 1)
-                    }
-                } else {
-                    Button(
-                        onClick = onShrink,
-                        enabled = !isCompleted,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("shrink_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Compress,
-                            contentDescription = stringResource(R.string.action_shrink),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (shrinkLevel == ShrinkLevel.FULL) "Shrink · Ad" else "Shrink More",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                if (shrinkLevel == ShrinkLevel.CONDENSED) {
-                    IconButton(
-                        onClick = onRestoreFull,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("restore_icon_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.UnfoldMore,
-                            contentDescription = stringResource(R.string.action_restore),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onNextPassage,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("next_passage_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.action_next_passage),
-                        tint = MaterialTheme.colorScheme.onSurface
+                    Text(
+                        text = if (shrinkLevel == ShrinkLevel.FULL) "Shrink · Ad" else "Shrink More",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            if (shrinkLevel == ShrinkLevel.CONDENSED) {
+                IconButton(
+                    onClick = onRestoreFull,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("restore_icon_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.UnfoldMore,
+                        contentDescription = stringResource(R.string.action_restore),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onNextPassage,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("next_passage_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.action_next_passage),
+                    tint = MaterialTheme.colorScheme.onBackground
+                )
             }
         }
     }
 }
 
 @Composable
-private fun VictoryDialog(
+private fun MinimalVictoryDialog(
     gameState: GameUiState,
     session: PuzzleSession,
     onNextPassage: () -> Unit,
@@ -871,57 +780,32 @@ private fun VictoryDialog(
     AlertDialog(
         onDismissRequest = {},
         containerColor = MaterialTheme.colorScheme.surface,
-        icon = {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(56.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.EmojiEvents,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-            }
-        },
         title = {
             Text(
-                text = "Passage Completed!",
+                text = "Passage Completed",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "You spotted all ${session.targetWords.size} hidden words in \"${session.document.title}\".",
+                    text = "All ${session.targetWords.size} words found in \"${session.document.title}\".",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        StatLine("Final Score", "${gameState.score} pts")
-                        StatLine("Accuracy", "$accuracyPct%")
-                        StatLine("Time", formatElapsed(gameState.elapsedSeconds))
-                        StatLine("Best Streak", "${gameState.bestStreak}x")
-                        StatLine("Shrinks Used", "${gameState.shrinkCount}")
-                    }
-                }
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                StatLine("Score", "${gameState.score} pts")
+                StatLine("Accuracy", "$accuracyPct%")
+                StatLine("Time", formatElapsed(gameState.elapsedSeconds))
+                StatLine("Best Streak", "${gameState.bestStreak}x")
+                StatLine("Shrinks Used", "${gameState.shrinkCount}")
             }
         },
         confirmButton = {
             Button(
                 onClick = onNextPassage,
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.testTag("victory_next_button")
             ) {
