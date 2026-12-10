@@ -356,7 +356,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             wrongFlashJob = viewModelScope.launch {
-                delay(650)
+                delay(850)
                 _gameState.update { state ->
                     if (state.wrongTokenId == token.id) state.copy(wrongTokenId = null) else state
                 }

@@ -228,4 +228,26 @@ class PuzzleEngineTest {
         assertEquals(4, partial.clearedInActiveBatch)
         assertEquals(3, partial.nextRecommendedCampaignLevel)
     }
+
+    @Test
+    fun resolveTappedTokenId_preventsNeighborBleedAndIgnoresBlankMargins() {
+        val boxes = listOf(
+            com.example.ui.screens.WordHitBox("tok_hello", left = 20f, top = 0f, right = 100f, bottom = 40f),
+            com.example.ui.screens.WordHitBox("tok_world", left = 128f, top = 0f, right = 220f, bottom = 40f)
+        )
+
+        // Left edge of second word must strictly hit second word, never neighbor
+        assertEquals("tok_world", com.example.ui.screens.resolveTappedTokenId(128.5f, 20f, boxes, maxTolerancePx = 24f))
+        // Tap on trailing comma right after first word resolves to first word
+        assertEquals("tok_hello", com.example.ui.screens.resolveTappedTokenId(106f, 20f, boxes, maxTolerancePx = 24f))
+        // Tap in wide empty area past end of line returns null
+        assertEquals(null, com.example.ui.screens.resolveTappedTokenId(360f, 20f, boxes, maxTolerancePx = 24f))
+    }
+
+    @Test
+    fun tokenizePassage_preservesAccentedUnicodeWords() {
+        val chunks = PuzzleGenerator.tokenizePassage("The café served naïve guests.")
+        val wordTexts = chunks.flatMap { it.tokens }.filter { it.isWord }.map { it.text }
+        assertEquals(listOf("The", "café", "served", "naïve", "guests"), wordTexts)
+    }
 }

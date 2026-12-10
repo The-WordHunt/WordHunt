@@ -62,7 +62,7 @@ object PuzzleGenerator {
         "ment", "ness", "ities", "ity", "ables", "ible", "able", "ally", "ings", "ing"
     )
     private val rareGiveawayLetters = setOf('q', 'x', 'z', 'j')
-    private val tokenSplitRegex = Regex("""([A-Za-z]+(?:['’][A-Za-z]+)*|\d+|[^\sA-Za-z\d]+|\s+)""")
+    private val tokenSplitRegex = Regex("""(\p{L}+(?:['’]\p{L}+)*|\d+|[^\s\p{L}\d]+|\s+)""")
 
     fun buildSession(
         document: PassageDocument,

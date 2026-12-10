@@ -70,6 +70,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +88,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -154,7 +156,6 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private const val TOKEN_ANNOTATION_TAG = "LEXI_TOKEN"
 private val PdfViewerCanvasBg = Color(0xFFE8EEF9)
 private val PdfSheetEdge = Color(0xFFD0DBF0)
 
@@ -214,13 +215,12 @@ fun GameScreen(
             wrongShakeX.animateTo(
                 targetValue = 0f,
                 animationSpec = keyframes {
-                    durationMillis = 280
-                    -14f at 45
-                    14f at 95
-                    -10f at 150
-                    8f at 205
-                    -4f at 245
-                    0f at 280
+                    durationMillis = 200
+                    -6f at 40
+                    6f at 85
+                    -4f at 130
+                    3f at 170
+                    0f at 200
                 }
             )
         }
@@ -612,7 +612,10 @@ private fun PdfStackedPagesViewer(
                     translationX = panX
                 }
         ) {
-            itemsIndexed(pdfPages) { pageIndex, pageSentences ->
+            itemsIndexed(
+                items = pdfPages,
+                key = { pageIndex, _ -> "${session.document.id}_${session.shrinkLevel}_$pageIndex" }
+            ) { pageIndex, pageSentences ->
                 PdfSinglePageSheet(
                     title = if (pageIndex == 0) session.document.title else null,
                     pageFooter = if (pdfPages.size > 1) "Page ${pageIndex + 1} of ${pdfPages.size}" else null,
@@ -643,13 +646,14 @@ private fun PdfSinglePageSheet(
     onWordTapped: (PassageToken) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val annotatedPage: AnnotatedString = remember(
+    val (annotatedPage, tokenSpans) = remember(
         sentences,
         foundNormWords,
         hintedSentenceIndex,
         wrongTokenId
     ) {
-        buildAnnotatedString {
+        val spans = mutableListOf<TokenCharSpan>()
+        val text = buildAnnotatedString {
             var lastParagraphIdx = -1
             var lastSentenceIdx = -1
 
@@ -688,7 +692,7 @@ private fun PdfSinglePageSheet(
                                 fontWeight = FontWeight.Bold
                             )
                             isWrong -> SpanStyle(
-                                background = ClayRedContainer,
+                                background = ClayRed.copy(alpha = 0.26f),
                                 color = OnClayRedContainer,
                                 fontWeight = FontWeight.Bold
                             )
@@ -696,11 +700,12 @@ private fun PdfSinglePageSheet(
                             else -> SpanStyle()
                         }
 
-                        pushStringAnnotation(tag = TOKEN_ANNOTATION_TAG, annotation = token.id)
+                        val startIdx = length
                         withStyle(spanStyle) {
                             append(token.text)
                         }
-                        pop()
+                        val endIdx = length
+                        spans.add(TokenCharSpan(tokenId = token.id, start = startIdx, end = endIdx))
                     } else {
                         if (isHintedSentence) {
                             withStyle(SpanStyle(background = ClayYellowContainer)) {
@@ -716,9 +721,19 @@ private fun PdfSinglePageSheet(
                 lastSentenceIdx = sentence.index
             }
         }
+        text to spans
     }
 
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val tokenHitBoxes = remember(textLayoutResult, tokenSpans) {
+        val layout = textLayoutResult ?: return@remember emptyList()
+        buildWordHitBoxes(layout = layout, tokenSpans = tokenSpans)
+    }
+    val tapTolerancePx = with(LocalDensity.current) { 12.dp.toPx() }
+    val latestHitBoxes by rememberUpdatedState(tokenHitBoxes)
+    val latestTokenLookup by rememberUpdatedState(tokenLookup)
+    val latestOnWordTapped by rememberUpdatedState(onWordTapped)
+    val latestTapTolerancePx by rememberUpdatedState(tapTolerancePx)
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -755,16 +770,15 @@ private fun PdfSinglePageSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("passage_interactive_text")
-                    .pointerInput(annotatedPage) {
+                    .pointerInput(sentences, preferences.fontSizeSp) {
                         detectTapGestures { tapOffset ->
-                            val layout = textLayoutResult ?: return@detectTapGestures
-                            val charIndex = layout.getOffsetForPosition(tapOffset)
-                            val annotation = annotatedPage
-                                .getStringAnnotations(TOKEN_ANNOTATION_TAG, charIndex, charIndex)
-                                .firstOrNull()
-                            if (annotation != null) {
-                                tokenLookup[annotation.item]?.let(onWordTapped)
-                            }
+                            val tappedId = resolveTappedTokenId(
+                                tapX = tapOffset.x,
+                                tapY = tapOffset.y,
+                                hitBoxes = latestHitBoxes,
+                                maxTolerancePx = latestTapTolerancePx
+                            ) ?: return@detectTapGestures
+                            latestTokenLookup[tappedId]?.let(latestOnWordTapped)
                         }
                     }
             )
