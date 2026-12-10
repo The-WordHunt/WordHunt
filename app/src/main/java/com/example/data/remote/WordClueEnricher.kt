@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.domain.engine.OfflineLexicon
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.model.TargetWord
 import com.example.domain.model.WordClueKind
@@ -20,7 +21,8 @@ class WordClueEnricher(
 ) {
     suspend fun enrichTargets(
         targets: List<TargetWord>,
-        handcraftedClues: Map<String, String>
+        handcraftedClues: Map<String, String>,
+        allowNetworkLookup: Boolean = true
     ): List<TargetWord> = coroutineScope {
         val needsLookup = targets.any {
             it.clueKind in setOf(
@@ -34,21 +36,37 @@ class WordClueEnricher(
 
         targets.map { target ->
             async(Dispatchers.IO) {
-                enrichSingleTarget(target, handcraftedClues[target.normalizedWord])
+                enrichSingleTarget(
+                    target = target,
+                    handcrafted = handcraftedClues[target.normalizedWord],
+                    allowNetworkLookup = allowNetworkLookup
+                )
             }
         }.awaitAll()
     }
 
     private suspend fun enrichSingleTarget(
         target: TargetWord,
-        handcrafted: String?
+        handcrafted: String?,
+        allowNetworkLookup: Boolean = true
     ): TargetWord {
         val kind = target.clueKind
         if (kind == WordClueKind.DIRECT || kind == WordClueKind.BLANKS || kind == WordClueKind.JUMBLED || kind == WordClueKind.CONTEXT) {
             return target
         }
 
-        val resolved: Pair<WordClueKind, String>? = withTimeoutOrNull(2_800L) {
+        if (handcrafted != null && (kind == WordClueKind.DEFINITION || kind == WordClueKind.CONTEXT)) {
+            return target.copy(clueKind = WordClueKind.DEFINITION, clueDisplay = handcrafted)
+        }
+
+        OfflineLexicon.resolveOfflineClue(target.normalizedWord, kind)?.let { (resolvedKind, display) ->
+            return target.copy(clueKind = resolvedKind, clueDisplay = display)
+        }
+
+        val resolved: Pair<WordClueKind, String>? = if (!allowNetworkLookup) {
+            null
+        } else {
+            withTimeoutOrNull(2_800L) {
             when (kind) {
                 WordClueKind.SYNONYM -> {
                     fetchDatamuseWord(target.normalizedWord, "rel_syn")?.let {
@@ -77,6 +95,7 @@ class WordClueEnricher(
                 }
                 else -> null
             }
+        }
         }
 
         return if (resolved != null) {

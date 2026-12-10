@@ -47,6 +47,7 @@ data class GameUiState(
     val statusBanner: String? = null,
     val earnedStars: Int = 0,
     val unlockedNextLevel: Boolean = false,
+    val unlockedNewBatch: Boolean = false,
     val completionAccuracyPct: Int = 100
 )
 
@@ -116,7 +117,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepository.setDisplayMode(mode) }
     }
 
-    fun playCampaignLevel(level: Int = readingPreferences.value.journeyLevel, onReady: () -> Unit) {
+    fun playCampaignLevel(level: Int = readingPreferences.value.nextRecommendedCampaignLevel, onReady: () -> Unit) {
         viewModelScope.launch {
             val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
             val levelSpec = LevelSpec.forCampaignLevel(safeLevel)
@@ -124,7 +125,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             lastPlayKind = PlayKind.LEVELS
             _loadingState.value = LoadingUiState(
                 isLoading = true,
-                statusText = "Opening Offline Level $safeLevel (${levelSpec.maxPassageWords}w)..."
+                statusText = "Opening Offline Level $safeLevel..."
             )
             val fetched = passageRepository.fetchOfflineCampaignLevel(safeLevel)
             val session = passageRepository.buildEnrichedSession(
@@ -140,7 +141,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun playJourneyLevel(onReady: () -> Unit) {
-        playCampaignLevel(readingPreferences.value.journeyLevel, onReady)
+        playCampaignLevel(readingPreferences.value.nextRecommendedCampaignLevel, onReady)
     }
 
     fun playDailyChallenge(onReady: () -> Unit) {
@@ -229,11 +230,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     fun loadNextPassage() {
         when (lastPlayKind) {
             PlayKind.LEVELS -> {
-                val maxUnlocked = readingPreferences.value.journeyLevel
-                val targetNext = if (_gameState.value.unlockedNextLevel) {
-                    (activeCampaignLevel + 1).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
+                val visibleEnd = readingPreferences.value.visibleCampaignLevelEnd
+                val nextInBatch = activeCampaignLevel + 1
+                val targetNext = if (_gameState.value.unlockedNextLevel && nextInBatch <= visibleEnd) {
+                    nextInBatch
                 } else {
-                    maxUnlocked
+                    readingPreferences.value.nextRecommendedCampaignLevel
                 }
                 playCampaignLevel(targetNext) {}
             }
@@ -316,10 +318,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 viewModelScope.launch {
                     when (session.gameMode) {
                         GameMode.LEVELS -> {
-                            prefsRepository.recordCampaignSolved(
+                            val outcome = prefsRepository.recordCampaignSolved(
                                 playedLevel = session.levelSpec.levelNumber,
                                 qualifiedForUnlock = qualifiedUnlock
                             )
+                            if (outcome.unlockedNewBatch) {
+                                _gameState.update { it.copy(unlockedNewBatch = true) }
+                            }
                         }
                         GameMode.DAILY -> {
                             prefsRepository.recordDailySolved(

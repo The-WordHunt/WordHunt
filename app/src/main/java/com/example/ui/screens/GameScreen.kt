@@ -1264,10 +1264,12 @@ private fun VictoryDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = when {
+                        isLevels && gameState.unlockedNewBatch ->
+                            "90 levels cleared! The next 100 levels are now open."
                         isLevels && gameState.unlockedNextLevel ->
-                            "Great precision! Level ${session.levelSpec.levelNumber + 1} is now unlocked."
+                            "Great precision! Level ${session.levelSpec.levelNumber} is cleared and counted toward your next 100 levels."
                         isLevels ->
-                            "Accuracy was $accuracyPct% (${gameState.hintsUsed} hints). Reach ≥${LevelSpec.MIN_UNLOCK_ACCURACY_PCT}% accuracy & ≤${LevelSpec.MAX_UNLOCK_HINTS} hints to unlock Level ${session.levelSpec.levelNumber + 1}."
+                            "Accuracy was $accuracyPct% (${gameState.hintsUsed} hints). Reach ≥${LevelSpec.MIN_UNLOCK_ACCURACY_PCT}% accuracy & ≤${LevelSpec.MAX_UNLOCK_HINTS} hints to clear this level."
                         isDaily ->
                             "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
                         else ->
@@ -1287,7 +1289,7 @@ private fun VictoryDialog(
         confirmButton = {
             val primaryAction = if (isLevels && !gameState.unlockedNextLevel) onReplay else onNextPassage
             val primaryLabel = when {
-                isLevels && !gameState.unlockedNextLevel -> "Replay to Unlock"
+                isLevels && !gameState.unlockedNextLevel -> "Replay to Clear"
                 isLevels -> "Next Level"
                 isDaily -> "Replay Daily"
                 else -> "Next Passage"

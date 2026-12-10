@@ -65,6 +65,44 @@ enum class ShrinkLevel(val label: String) {
     FOCUSED("Focused")
 }
 
+enum class FrequencyPreference {
+    REPEAT_FRIENDLY,
+    LOW_REPEAT,
+    STRICT_UNIQUE_ONE
+}
+
+enum class RarityPreference {
+    COMMON,
+    BALANCED,
+    RARE_LITERARY
+}
+
+enum class CamouflageStrictness {
+    RELAXED,
+    STANDARD,
+    STRICT_MID_SENTENCE
+}
+
+enum class DecoyPressure {
+    NONE,
+    MILD,
+    HIGH
+}
+
+data class PreyDifficultyProfile(
+    val stepBand: Int = 0,
+    val difficultyScore: Int = 0,
+    val targetWordCount: Int = 5,
+    val allowedClueKinds: List<WordClueKind> = listOf(WordClueKind.DIRECT, WordClueKind.BLANKS),
+    val blankRevealRatio: Float = 0.45f,
+    val contextWindowRadius: Int = 3,
+    val showContextLength: Boolean = true,
+    val frequencyPreference: FrequencyPreference = FrequencyPreference.LOW_REPEAT,
+    val rarityPreference: RarityPreference = RarityPreference.BALANCED,
+    val camouflageStrictness: CamouflageStrictness = CamouflageStrictness.STANDARD,
+    val decoyPressure: DecoyPressure = DecoyPressure.NONE
+)
+
 data class LevelSpec(
     val levelNumber: Int,
     val targetWordCount: Int,
@@ -72,10 +110,17 @@ data class LevelSpec(
     val maxPassageWords: Int,
     val allowedClueKinds: List<WordClueKind>,
     val tierName: String,
-    val isSimpleLanguagePreferred: Boolean
+    val isSimpleLanguagePreferred: Boolean,
+    val difficultyProfile: PreyDifficultyProfile = PreyDifficultyProfile(
+        targetWordCount = targetWordCount,
+        allowedClueKinds = allowedClueKinds
+    )
 ) {
     companion object {
         const val MAX_CAMPAIGN_LEVEL = 10_000
+        const val BATCH_SIZE = 100
+        const val BATCH_UNLOCK_CLEAR_THRESHOLD = 90
+        const val MAX_CAMPAIGN_BATCHES = MAX_CAMPAIGN_LEVEL / BATCH_SIZE
         const val MIN_PASSAGE_WORDS = 1_000
         const val MAX_PASSAGE_WORDS = 20_000
         const val MIN_UNLOCK_ACCURACY_PCT = 75
@@ -97,77 +142,24 @@ data class LevelSpec(
         fun forCampaignLevel(level: Int): LevelSpec {
             val safeLevel = level.coerceIn(1, MAX_CAMPAIGN_LEVEL)
             val wordLengthGoal = offlineCampaignWordCount(safeLevel)
-            return when {
-                safeLevel <= 25 -> LevelSpec(
-                    levelNumber = safeLevel,
-                    targetWordCount = 4,
-                    minWordLength = 5,
-                    maxPassageWords = wordLengthGoal,
-                    allowedClueKinds = listOf(WordClueKind.DIRECT, WordClueKind.DIRECT, WordClueKind.BLANKS),
-                    tierName = "Desk I",
-                    isSimpleLanguagePreferred = false
-                )
-                safeLevel <= 200 -> LevelSpec(
-                    levelNumber = safeLevel,
-                    targetWordCount = 5,
-                    minWordLength = 5,
-                    maxPassageWords = wordLengthGoal,
-                    allowedClueKinds = listOf(
-                        WordClueKind.DIRECT,
-                        WordClueKind.BLANKS,
-                        WordClueKind.JUMBLED,
-                        WordClueKind.SYNONYM
-                    ),
-                    tierName = "Reporter",
-                    isSimpleLanguagePreferred = false
-                )
-                safeLevel <= 1_500 -> LevelSpec(
-                    levelNumber = safeLevel,
-                    targetWordCount = 6,
-                    minWordLength = 5,
-                    maxPassageWords = wordLengthGoal,
-                    allowedClueKinds = listOf(
-                        WordClueKind.DIRECT,
-                        WordClueKind.JUMBLED,
-                        WordClueKind.BLANKS,
-                        WordClueKind.SYNONYM,
-                        WordClueKind.DEFINITION
-                    ),
-                    tierName = "Columnist",
-                    isSimpleLanguagePreferred = false
-                )
-                safeLevel <= 5_000 -> LevelSpec(
-                    levelNumber = safeLevel,
-                    targetWordCount = 8,
-                    minWordLength = 6,
-                    maxPassageWords = wordLengthGoal,
-                    allowedClueKinds = listOf(
-                        WordClueKind.JUMBLED,
-                        WordClueKind.SYNONYM,
-                        WordClueKind.ANTONYM,
-                        WordClueKind.DEFINITION,
-                        WordClueKind.BLANKS
-                    ),
-                    tierName = "Senior Editor",
-                    isSimpleLanguagePreferred = false
-                )
-                else -> LevelSpec(
-                    levelNumber = safeLevel,
-                    targetWordCount = 10,
-                    minWordLength = 6,
-                    maxPassageWords = wordLengthGoal,
-                    allowedClueKinds = listOf(
-                        WordClueKind.SYNONYM,
-                        WordClueKind.ANTONYM,
-                        WordClueKind.DEFINITION,
-                        WordClueKind.JUMBLED,
-                        WordClueKind.RHYME,
-                        WordClueKind.CONTEXT
-                    ),
-                    tierName = "Chief Folio",
-                    isSimpleLanguagePreferred = false
-                )
+            val (minLen, profile) = com.example.domain.engine.PreyDifficultyCatalog.profileForCampaignLevel(safeLevel)
+            val tierName = when {
+                safeLevel < 50 -> "Desk I"
+                safeLevel < 200 -> "Reporter"
+                safeLevel < 1_500 -> "Columnist"
+                safeLevel < 5_000 -> "Senior Editor"
+                else -> "Chief Folio"
             }
+            return LevelSpec(
+                levelNumber = safeLevel,
+                targetWordCount = profile.targetWordCount,
+                minWordLength = minLen,
+                maxPassageWords = wordLengthGoal,
+                allowedClueKinds = profile.allowedClueKinds,
+                tierName = tierName,
+                isSimpleLanguagePreferred = false,
+                difficultyProfile = profile
+            )
         }
 
         fun forJourneyLevel(level: Int): LevelSpec = forCampaignLevel(level)
@@ -306,6 +298,8 @@ data class ReadingPreferences(
     val selectedTheme: PassageTheme = PassageTheme.MIXED,
     val displayMode: TargetDisplayMode = TargetDisplayMode.MIXED,
     val journeyLevel: Int = 1,
+    val completedCampaignLevels: Set<Int> = emptySet(),
+    val unlockedCampaignBatches: Int = 1,
     val streakDays: Int = 0,
     val lastPlayedEpochDay: Long = -1L,
     val totalSolved: Int = 0,
@@ -313,4 +307,25 @@ data class ReadingPreferences(
     val dailyStreak: Int = 0,
     val dailyBestAccuracyPct: Int = 0,
     val dailyBestSeconds: Int = 0
-)
+) {
+    val visibleCampaignLevelEnd: Int
+        get() = (unlockedCampaignBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES) * LevelSpec.BATCH_SIZE)
+            .coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
+
+    val activeBatchRange: IntRange
+        get() {
+            val end = visibleCampaignLevelEnd
+            val start = (end - LevelSpec.BATCH_SIZE + 1).coerceAtLeast(1)
+            return start..end
+        }
+
+    val clearedInActiveBatch: Int
+        get() = completedCampaignLevels.count { it in activeBatchRange }
+
+    val nextRecommendedCampaignLevel: Int
+        get() {
+            val end = visibleCampaignLevelEnd
+            return (1..end).firstOrNull { it !in completedCampaignLevels }
+                ?: journeyLevel.coerceIn(1, end)
+        }
+}

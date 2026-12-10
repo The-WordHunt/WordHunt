@@ -161,4 +161,71 @@ class PuzzleEngineTest {
         assertTrue("Expected ~1001+ words on Level 2, got ${doc2.wordCount}", doc2.wordCount >= 1_001)
         assertFalse("Level 1 and Level 2 passages should not repeat", doc1.cleanedBody == doc2.cleanedBody)
     }
+
+    @Test
+    fun preyDifficultyCurve_stepsEveryTenLevelsAndRisesFastEarly() {
+        val lv1 = LevelSpec.forCampaignLevel(1).difficultyProfile
+        val lv10 = LevelSpec.forCampaignLevel(10).difficultyProfile
+        val lv20 = LevelSpec.forCampaignLevel(20).difficultyProfile
+        val lv100 = LevelSpec.forCampaignLevel(100).difficultyProfile
+        val lv500 = LevelSpec.forCampaignLevel(500).difficultyProfile
+        val lv5000 = LevelSpec.forCampaignLevel(5_000).difficultyProfile
+        val lv10000 = LevelSpec.forCampaignLevel(10_000).difficultyProfile
+
+        assertTrue(lv1.difficultyScore < lv10.difficultyScore)
+        assertTrue(lv10.difficultyScore < lv20.difficultyScore)
+        assertTrue(lv20.difficultyScore < lv100.difficultyScore)
+        assertTrue(lv100.difficultyScore < lv500.difficultyScore)
+        assertTrue(lv500.difficultyScore < lv5000.difficultyScore)
+        assertTrue(lv5000.difficultyScore <= lv10000.difficultyScore)
+        assertTrue("Expected Level 500 to feel clearly harder than Level 1 (>=38 score)", lv500.difficultyScore >= 38)
+        assertFalse(
+            "Level 10 and Level 20 should not use identical clue/factor config",
+            lv10.allowedClueKinds == lv20.allowedClueKinds &&
+                lv10.targetWordCount == lv20.targetWordCount &&
+                lv10.blankRevealRatio == lv20.blankRevealRatio
+        )
+    }
+
+    @Test
+    fun buildBlankedWord_protectsSuffixesAndScalesDownToFirstLetter() {
+        val mediumCarefully = PuzzleGenerator.buildBlankedWord("carefully", 0.34f)
+        assertTrue(mediumCarefully.startsWith("C "))
+        assertFalse("Suffix -FULLY should remain hidden", mediumCarefully.endsWith("Y"))
+
+        val brutal = PuzzleGenerator.buildBlankedWord("telescopic", 0.12f)
+        assertEquals("T _ _ _ _ _ _ _ _ _", brutal)
+    }
+
+    @Test
+    fun offlineLexicon_resolvesSynonymsAntonymsDefinitionsOffline() {
+        val syn = com.example.domain.engine.OfflineLexicon.resolveOfflineClue(
+            "ephemeral",
+            com.example.domain.model.WordClueKind.SYNONYM
+        )
+        val ant = com.example.domain.engine.OfflineLexicon.resolveOfflineClue(
+            "fragile",
+            com.example.domain.model.WordClueKind.ANTONYM
+        )
+        val def = com.example.domain.engine.OfflineLexicon.resolveOfflineClue(
+            "chronometer",
+            com.example.domain.model.WordClueKind.DEFINITION
+        )
+        assertTrue(syn?.second?.contains("Fleeting") == true)
+        assertTrue(ant?.second?.contains("Sturdy") == true)
+        assertTrue(def?.second?.contains("clock", ignoreCase = true) == true)
+    }
+
+    @Test
+    fun readingPreferences_initialBatchShows100AndTracksClears() {
+        val initial = com.example.domain.model.ReadingPreferences()
+        assertEquals(100, initial.visibleCampaignLevelEnd)
+        assertEquals(1..100, initial.activeBatchRange)
+        assertEquals(0, initial.clearedInActiveBatch)
+        assertEquals(1, initial.nextRecommendedCampaignLevel)
+
+        val partial = initial.copy(completedCampaignLevels = setOf(1, 2, 15, 99))
+        assertEquals(4, partial.clearedInActiveBatch)
+        assertEquals(3, partial.nextRecommendedCampaignLevel)
+    }
 }

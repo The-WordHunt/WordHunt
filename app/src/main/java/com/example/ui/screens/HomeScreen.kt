@@ -642,15 +642,11 @@ private fun LevelsTabContent(
     preferences: ReadingPreferences,
     onPlayLevel: (Int) -> Unit
 ) {
-    val unlockedLevel = preferences.journeyLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
-    val unlockedSpec = remember(unlockedLevel) { LevelSpec.forCampaignLevel(unlockedLevel) }
+    val visibleLevelEnd = preferences.visibleCampaignLevelEnd
+    val currentFocusLevel = preferences.nextRecommendedCampaignLevel
+    val clearedInBatch = preferences.clearedInActiveBatch
+    val focusSpec = remember(currentFocusLevel) { LevelSpec.forCampaignLevel(currentFocusLevel) }
 
-    // Reveal levels up to unlocked progress + one small upcoming row, without exposing total count
-    val visibleLevelEnd = remember(unlockedLevel) {
-        val withBuffer = (unlockedLevel + 7).coerceAtLeast(12)
-        val roundedRow = ((withBuffer + 3) / 4) * 4
-        roundedRow.coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
-    }
     val levelRows = remember(visibleLevelEnd) {
         (1..visibleLevelEnd).toList().chunked(4)
     }
@@ -714,13 +710,13 @@ private fun LevelsTabContent(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "Level $unlockedLevel",
+                                    text = "Level $currentFocusLevel",
                                     fontFamily = NerkoOneFontFamily,
                                     fontSize = 27.sp,
                                     color = ClayInk
                                 )
                                 Text(
-                                    text = "Spot ${unlockedSpec.targetWordCount} hidden words to clear this level.",
+                                    text = "Spot ${focusSpec.targetWordCount} hidden words to clear this level.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ClayMutedInk
                                 )
@@ -744,7 +740,7 @@ private fun LevelsTabContent(
                             border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.4f))
                         ) {
                             Text(
-                                text = "Unlock Rule: ≥ ${LevelSpec.MIN_UNLOCK_ACCURACY_PCT}% accuracy & ≤ ${LevelSpec.MAX_UNLOCK_HINTS} hints unlocks Level ${unlockedLevel + 1}.",
+                                text = "Clear rule: ≥ ${LevelSpec.MIN_UNLOCK_ACCURACY_PCT}% accuracy & ≤ ${LevelSpec.MAX_UNLOCK_HINTS} hints · $clearedInBatch/${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} cleared for next 100.",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = OnClayYellowContainer,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -752,7 +748,7 @@ private fun LevelsTabContent(
                         }
 
                         ClayButton(
-                            onClick = { onPlayLevel(unlockedLevel) },
+                            onClick = { onPlayLevel(currentFocusLevel) },
                             topColor = ClayGreenTop,
                             baseColor = ClayGreen,
                             lipColor = ClayGreenLip,
@@ -772,7 +768,7 @@ private fun LevelsTabContent(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "PLAY LEVEL $unlockedLevel",
+                                    text = "PLAY LEVEL $currentFocusLevel",
                                     fontFamily = NerkoOneFontFamily,
                                     fontSize = 16.sp,
                                     letterSpacing = 0.6.sp,
@@ -787,7 +783,7 @@ private fun LevelsTabContent(
             }
         }
 
-        // Level Grid (only level numbers, no word counts, no total levels revealed)
+        // Level Grid (all levels in unlocked 100-level batches are playable; no word counts or max total shown)
         items(levelRows) { rowLevels ->
             Row(
                 modifier = Modifier
@@ -796,16 +792,15 @@ private fun LevelsTabContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 rowLevels.forEach { lvl ->
-                    val isUnlocked = lvl <= unlockedLevel
-                    val isCleared = lvl < unlockedLevel
-                    val isCurrent = lvl == unlockedLevel
+                    val isCleared = lvl in preferences.completedCampaignLevels
+                    val isCurrent = lvl == currentFocusLevel
 
                     ClayLevelCell(
                         level = lvl,
-                        isUnlocked = isUnlocked,
+                        isUnlocked = true,
                         isCleared = isCleared,
                         isCurrent = isCurrent,
-                        onClick = { if (isUnlocked) onPlayLevel(lvl) },
+                        onClick = { onPlayLevel(lvl) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("campaign_level_cell_$lvl")
@@ -814,6 +809,21 @@ private fun LevelsTabContent(
                 repeat(4 - rowLevels.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
+            }
+        }
+
+        if (visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL) {
+            item {
+                Text(
+                    text = "Complete ${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} out of ${LevelSpec.BATCH_SIZE} levels in the current set to unlock the next ${LevelSpec.BATCH_SIZE} levels ($clearedInBatch/${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} completed).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayMutedInk,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 18.dp)
+                        .testTag("levels_batch_unlock_note")
+                )
             }
         }
     }
@@ -1059,8 +1069,8 @@ private fun DailyTabContent(
                         modifier = Modifier.weight(1f)
                     )
                     ClayStatTile(
-                        label = "LEVEL",
-                        value = "${preferences.journeyLevel}",
+                        label = "CLEARED",
+                        value = "${preferences.completedCampaignLevels.size}",
                         topColor = ClayGreenContainer,
                         bottomColor = Color(0xFFD2EEDB),
                         lipColor = Color(0xFFA4D8B4),

@@ -190,7 +190,8 @@ class PassageRepository(
         )
         val enrichedTargets = clueEnricher.enrichTargets(
             targets = baseSession.targetWords,
-            handcraftedClues = document.handcraftedClues
+            handcraftedClues = document.handcraftedClues,
+            allowNetworkLookup = gameMode != GameMode.LEVELS
         )
         return baseSession.copy(targetWords = enrichedTargets)
     }
