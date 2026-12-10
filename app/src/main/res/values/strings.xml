@@ -10,5 +10,5 @@
     <string name="action_play_again">Replay</string>
     <string name="action_start_puzzle">Start Puzzle</string>
     <string name="label_target_words">Find These Words</string>
-    <string name="label_reading_settings">Reading &amp; Font Style</string>
+    <string name="label_reading_settings">Reading Text Size</string>
 </resources>

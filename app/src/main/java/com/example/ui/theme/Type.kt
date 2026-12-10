@@ -7,116 +7,94 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.domain.model.PassageFontOption
 
-val PlayfairFontFamily = FontFamily(
-    Font(R.font.playfair_display, FontWeight.Normal),
-    Font(R.font.playfair_display, FontWeight.Medium),
-    Font(R.font.playfair_display, FontWeight.SemiBold),
-    Font(R.font.playfair_display, FontWeight.Bold)
+val CherryBombOneFontFamily = FontFamily(
+    Font(R.font.cherry_bomb_one, FontWeight.Normal),
+    Font(R.font.cherry_bomb_one, FontWeight.Medium),
+    Font(R.font.cherry_bomb_one, FontWeight.SemiBold),
+    Font(R.font.cherry_bomb_one, FontWeight.Bold)
 )
 
-val FredokaFontFamily = FontFamily(
-    Font(R.font.fredoka, FontWeight.Normal),
-    Font(R.font.fredoka, FontWeight.Medium),
-    Font(R.font.fredoka, FontWeight.SemiBold),
-    Font(R.font.fredoka, FontWeight.Bold)
+val NerkoOneFontFamily = FontFamily(
+    Font(R.font.nerko_one, FontWeight.Normal),
+    Font(R.font.nerko_one, FontWeight.Medium),
+    Font(R.font.nerko_one, FontWeight.SemiBold),
+    Font(R.font.nerko_one, FontWeight.Bold)
 )
 
-val LoraFontFamily = FontFamily(
-    Font(R.font.lora, FontWeight.Normal),
-    Font(R.font.lora, FontWeight.Medium),
-    Font(R.font.lora, FontWeight.SemiBold),
-    Font(R.font.lora, FontWeight.Bold)
+val NixieOneFontFamily = FontFamily(
+    Font(R.font.nixie_one, FontWeight.Normal),
+    Font(R.font.nixie_one, FontWeight.Medium),
+    Font(R.font.nixie_one, FontWeight.SemiBold),
+    Font(R.font.nixie_one, FontWeight.Bold)
 )
-
-val CaveatFontFamily = FontFamily(
-    Font(R.font.caveat, FontWeight.Normal),
-    Font(R.font.caveat, FontWeight.Medium),
-    Font(R.font.caveat, FontWeight.Bold)
-)
-
-val PlusJakartaFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
-)
-
-fun PassageFontOption.toFontFamily(): FontFamily = when (this) {
-    PassageFontOption.FREDOKA -> FredokaFontFamily
-    PassageFontOption.LORA -> LoraFontFamily
-    PassageFontOption.CAVEAT -> CaveatFontFamily
-}
 
 val LexiHuntTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = PlayfairFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = CherryBombOneFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.4).sp
+        lineHeight = 38.sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = PlayfairFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.2).sp
+        fontFamily = NerkoOneFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 25.sp,
+        lineHeight = 30.sp
     ),
     titleLarge = TextStyle(
-        fontFamily = PlayfairFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp
+        fontFamily = NerkoOneFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 22.sp,
+        lineHeight = 27.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = LoraFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 17.sp,
+        fontFamily = NerkoOneFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 18.sp,
         lineHeight = 23.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
+        fontFamily = NerkoOneFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
         lineHeight = 20.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = LoraFontFamily,
+        fontFamily = NixieOneFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 18.sp,
-        lineHeight = 30.sp
+        lineHeight = 29.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = NerkoOneFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
+        fontSize = 15.sp,
         lineHeight = 21.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = NerkoOneFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 17.sp
+        fontSize = 13.sp,
+        lineHeight = 18.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
+        fontFamily = NerkoOneFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 21.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        lineHeight = 16.sp
+        fontFamily = NerkoOneFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 17.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.6.sp
+        fontFamily = NerkoOneFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.4.sp
     )
 )

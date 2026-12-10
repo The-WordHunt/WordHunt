@@ -10,7 +10,6 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.LevelSpec
-import com.example.domain.model.PassageFontOption
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.TargetDisplayMode
@@ -25,7 +24,6 @@ class PreferencesRepository(private val context: Context) {
 
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
-        val FONT_OPTION = stringPreferencesKey("font_option")
         val CUSTOM_LEVEL = intPreferencesKey("custom_level")
         val SELECTED_THEME = stringPreferencesKey("selected_theme")
         val DISPLAY_MODE = stringPreferencesKey("display_mode")
@@ -41,9 +39,6 @@ class PreferencesRepository(private val context: Context) {
 
     val preferences: Flow<ReadingPreferences> = context.readingPrefsDataStore.data.map { prefs ->
         val fontSize = (prefs[Keys.FONT_SIZE_SP] ?: 18f).coerceIn(14f, 22f)
-        val fontOption = prefs[Keys.FONT_OPTION]?.let {
-            runCatching { PassageFontOption.valueOf(it) }.getOrNull()
-        } ?: PassageFontOption.LORA
         val customLevel = (prefs[Keys.CUSTOM_LEVEL] ?: 4).coerceIn(1, 10)
         val theme = prefs[Keys.SELECTED_THEME]?.let {
             runCatching { PassageTheme.valueOf(it) }.getOrNull()
@@ -62,7 +57,6 @@ class PreferencesRepository(private val context: Context) {
 
         ReadingPreferences(
             fontSizeSp = fontSize,
-            fontOption = fontOption,
             customLevel = customLevel,
             selectedTheme = theme,
             displayMode = displayMode,
@@ -79,10 +73,6 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setFontSize(sizeSp: Float) {
         context.readingPrefsDataStore.edit { it[Keys.FONT_SIZE_SP] = sizeSp.coerceIn(14f, 22f) }
-    }
-
-    suspend fun setFontOption(option: PassageFontOption) {
-        context.readingPrefsDataStore.edit { it[Keys.FONT_OPTION] = option.name }
     }
 
     suspend fun setCustomLevel(level: Int) {

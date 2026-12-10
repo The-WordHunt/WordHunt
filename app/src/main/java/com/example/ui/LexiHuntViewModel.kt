@@ -12,7 +12,6 @@ import com.example.domain.engine.TextCleaner
 import com.example.domain.model.GameMode
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
-import com.example.domain.model.PassageFontOption
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
@@ -103,10 +102,6 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     fun setFontSize(sizeSp: Float) {
         viewModelScope.launch { prefsRepository.setFontSize(sizeSp) }
-    }
-
-    fun setFontOption(option: PassageFontOption) {
-        viewModelScope.launch { prefsRepository.setFontOption(option) }
     }
 
     fun setCustomLevel(level: Int) {

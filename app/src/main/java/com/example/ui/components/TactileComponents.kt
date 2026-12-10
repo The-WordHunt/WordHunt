@@ -1,169 +1,538 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.CrimsonPrimary
-import com.example.ui.theme.EditorialInk
-import com.example.ui.theme.EditorialNavy
-import com.example.ui.theme.MutedInk
-import com.example.ui.theme.NewsprintBackground
-import com.example.ui.theme.PlayfairFontFamily
-import com.example.ui.theme.PlusJakartaFontFamily
-import com.example.ui.theme.SoftTileSurface
-import com.example.ui.theme.WarmOutline
+import com.example.domain.model.PassageTheme
+import com.example.ui.theme.CherryBombOneFontFamily
+import com.example.ui.theme.ClayBlue
+import com.example.ui.theme.ClayBlueContainer
+import com.example.ui.theme.ClayBlueLip
+import com.example.ui.theme.ClayBlueTop
+import com.example.ui.theme.ClayBorder
+import com.example.ui.theme.ClayCanvas
+import com.example.ui.theme.ClayGreen
+import com.example.ui.theme.ClayGreenContainer
+import com.example.ui.theme.ClayGreenLip
+import com.example.ui.theme.ClayGreenTop
+import com.example.ui.theme.ClayInk
+import com.example.ui.theme.ClayMutedInk
+import com.example.ui.theme.ClayRed
+import com.example.ui.theme.ClayRedContainer
+import com.example.ui.theme.ClayRedLip
+import com.example.ui.theme.ClayRedTop
+import com.example.ui.theme.ClaySoftTray
+import com.example.ui.theme.ClayWhite
+import com.example.ui.theme.ClayWhiteLip
+import com.example.ui.theme.ClayYellow
+import com.example.ui.theme.ClayYellowContainer
+import com.example.ui.theme.ClayYellowLip
+import com.example.ui.theme.ClayYellowTop
+import com.example.ui.theme.NerkoOneFontFamily
+import com.example.ui.theme.OnClayBlueContainer
+import com.example.ui.theme.OnClayGreenContainer
+import com.example.ui.theme.OnClayRedContainer
+import com.example.ui.theme.OnClayYellowContainer
+import kotlin.math.roundToInt
 
 /**
- * Editorial Newspaper Masthead inspired by The New York Times & The Hindu.
+ * Tactile 3D Claymorphism Card with soft top sheen, puffy rounded corners, and a 3D bottom lip.
+ */
+@Composable
+fun ClayCard(
+    modifier: Modifier = Modifier,
+    topColor: Color = ClayWhite,
+    bottomColor: Color = Color(0xFFF6F9FF),
+    lipColor: Color = ClayWhiteLip,
+    cornerRadius: Dp = 24.dp,
+    lipHeight: Dp = 5.dp,
+    borderColor: Color = Color.White.copy(alpha = 0.85f),
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (onClick != null && isPressed && enabled) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "clay_card_scale"
+    )
+    val pressOffsetY by animateDpAsState(
+        targetValue = if (onClick != null && isPressed && enabled) (lipHeight - 1.dp) else 0.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "clay_card_offset"
+    )
+
+    val shape = RoundedCornerShape(cornerRadius)
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .padding(bottom = lipHeight)
+    ) {
+        // 3D clay bottom lip + soft ambient shadow
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(y = lipHeight)
+                .shadow(elevation = 6.dp, shape = shape, ambientColor = lipColor, spotColor = lipColor)
+                .clip(shape)
+                .background(lipColor)
+        )
+
+        // Main puffy clay body
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset(y = pressOffsetY)
+                .clip(shape)
+                .background(Brush.verticalGradient(listOf(topColor, bottomColor)))
+                .border(BorderStroke(1.2.dp, borderColor), shape)
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            enabled = enabled,
+                            onClick = onClick
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
+            content = content
+        )
+    }
+}
+
+/**
+ * Squishy 3D Clay Button with Google 4-color support and spring press physics.
+ */
+@Composable
+fun ClayButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    topColor: Color = ClayBlueTop,
+    baseColor: Color = ClayBlue,
+    lipColor: Color = ClayBlueLip,
+    contentColor: Color = Color.White,
+    enabled: Boolean = true,
+    cornerRadius: Dp = 20.dp,
+    lipHeight: Dp = 5.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "clay_btn_scale"
+    )
+    val pressOffsetY by animateDpAsState(
+        targetValue = if (isPressed && enabled) (lipHeight - 1.dp) else 0.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "clay_btn_offset"
+    )
+
+    val actualTop = if (enabled) topColor else ClaySoftTray
+    val actualBase = if (enabled) baseColor else ClayBorder
+    val actualLip = if (enabled) lipColor else ClayWhiteLip
+    val shape = RoundedCornerShape(cornerRadius)
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .padding(bottom = lipHeight)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(y = lipHeight)
+                .shadow(elevation = 6.dp, shape = shape, ambientColor = actualLip, spotColor = actualLip)
+                .clip(shape)
+                .background(actualLip)
+        )
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .offset(y = pressOffsetY)
+                .clip(shape)
+                .background(Brush.verticalGradient(listOf(actualTop, actualBase)))
+                .border(BorderStroke(1.2.dp, Color.White.copy(alpha = if (enabled) 0.45f else 0.7f)), shape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    onClick = onClick
+                )
+                .padding(horizontal = 18.dp, vertical = 12.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                content()
+            }
+        }
+    }
+}
+
+/**
+ * Clean Playful Clay Masthead with Cherry Bomb One title & section pill.
  */
 @Composable
 fun NewspaperMasthead(
-    editionDateLabel: String,
     sectionSubtitle: String,
-    onOpenSettings: () -> Unit,
+    accentColor: Color = ClayBlue,
+    accentContainerColor: Color = ClayBlueContainer,
+    onAccentContainerColor: Color = OnClayBlueContainer,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(NewsprintBackground)
+            .background(ClayCanvas)
             .statusBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Top micro-edition strip
+        // Main App Heading in Cherry Bomb One with soft 3D clay extrusion shadow
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = "THE WORDHUNT",
+                fontFamily = CherryBombOneFontFamily,
+                fontSize = 33.sp,
+                letterSpacing = 0.8.sp,
+                color = ClayWhiteLip,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.offset(x = 0.dp, y = 3.dp)
+            )
+            Text(
+                text = "THE WORDHUNT",
+                fontFamily = CherryBombOneFontFamily,
+                fontSize = 33.sp,
+                letterSpacing = 0.8.sp,
+                color = ClayInk,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Surface(
+            shape = CircleShape,
+            color = accentContainerColor,
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f))
+        ) {
+            Text(
+                text = sectionSubtitle.uppercase(),
+                fontFamily = NerkoOneFontFamily,
+                fontSize = 12.sp,
+                letterSpacing = 0.7.sp,
+                color = onAccentContainerColor,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun GoogleClayBeads(modifier: Modifier = Modifier) {
+    val beadColors = listOf(
+        ClayBlue to ClayBlueTop,
+        ClayRed to ClayRedTop,
+        ClayYellow to ClayYellowTop,
+        ClayGreen to ClayGreenTop
+    )
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        beadColors.forEach { (base, top) ->
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .shadow(2.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(top, base)))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+            )
+        }
+    }
+}
+
+/**
+ * Minimalist hairline slider with a clean circular thumb.
+ */
+@Composable
+fun MinimalHairlineSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    label: String,
+    valueText: String,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 14f..22f,
+    accentColor: Color = ClayBlue
+) {
+    val minVal = valueRange.start
+    val maxVal = valueRange.endInclusive
+    val span = (maxVal - minVal).coerceAtLeast(1f)
+    val clamped = value.coerceIn(minVal, maxVal)
+    val fraction = ((clamped - minVal) / span).coerceIn(0f, 1f)
+
+    var isDragging by remember { mutableStateOf(false) }
+    val thumbDiameter by animateDpAsState(
+        targetValue = if (isDragging) 17.dp else 13.dp,
+        label = "minimal_slider_thumb"
+    )
+    val density = LocalDensity.current
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = editionDateLabel.uppercase(),
-                fontFamily = PlusJakartaFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 10.sp,
-                letterSpacing = 0.9.sp,
-                color = MutedInk
+                text = label,
+                fontFamily = NerkoOneFontFamily,
+                fontSize = 14.sp,
+                color = ClayMutedInk
             )
+            Text(
+                text = valueText,
+                fontFamily = NerkoOneFontFamily,
+                fontSize = 15.sp,
+                color = accentColor
+            )
+        }
 
-            Surface(
-                onClick = onOpenSettings,
-                shape = RoundedCornerShape(6.dp),
-                color = SoftTileSurface,
-                border = BorderStroke(1.dp, WarmOutline),
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .semantics {
+                    contentDescription = label
+                    stateDescription = valueText
+                }
+        ) {
+            val totalWidthPx = with(density) { maxWidth.toPx() }
+            val padPx = with(density) { 10.dp.toPx() }
+            val usableWidthPx = (totalWidthPx - padPx * 2f).coerceAtLeast(1f)
+
+            fun snapFromOffset(x: Float): Float {
+                val ratio = ((x - padPx) / usableWidthPx).coerceIn(0f, 1f)
+                return (minVal + ratio * span).roundToInt().toFloat().coerceIn(minVal, maxVal)
+            }
+
+            Box(
                 modifier = Modifier
-                    .heightIn(min = 36.dp)
-                    .testTag("home_settings_button")
+                    .fillMaxSize()
+                    .pointerInput(minVal, maxVal, usableWidthPx) {
+                        detectTapGestures { offset ->
+                            onValueChange(snapFromOffset(offset.x))
+                        }
+                    }
+                    .pointerInput(minVal, maxVal, usableWidthPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                isDragging = true
+                                onValueChange(snapFromOffset(offset.x))
+                            },
+                            onDragEnd = { isDragging = false },
+                            onDragCancel = { isDragging = false },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                onValueChange(snapFromOffset(change.position.x))
+                            }
+                        )
+                    }
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Aa",
-                        fontFamily = PlayfairFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = EditorialInk
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val centerY = size.height / 2f
+                    val startX = padPx
+                    val endX = size.width - padPx
+                    val thumbX = startX + (endX - startX) * fraction
+
+                    drawLine(
+                        color = ClayBorder,
+                        start = Offset(startX, centerY),
+                        end = Offset(endX, centerY),
+                        strokeWidth = 1.8.dp.toPx(),
+                        cap = StrokeCap.Round
                     )
-                    Text(
-                        text = "TYPE",
-                        fontFamily = PlusJakartaFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.7.sp,
-                        color = MutedInk
+
+                    if (thumbX > startX) {
+                        drawLine(
+                            color = accentColor,
+                            start = Offset(startX, centerY),
+                            end = Offset(thumbX, centerY),
+                            strokeWidth = 2.2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+
+                    drawCircle(
+                        color = accentColor,
+                        radius = thumbDiameter.toPx() / 2f,
+                        center = Offset(thumbX, centerY)
                     )
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Main Newspaper Broadsheet Title
-        Text(
-            text = "THE WORDHUNT",
-            fontFamily = PlayfairFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 31.sp,
-            letterSpacing = 1.2.sp,
-            color = EditorialInk,
-            textAlign = TextAlign.Center
-        )
-
-        Text(
-            text = sectionSubtitle.uppercase(),
-            fontFamily = PlusJakartaFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 10.sp,
-            letterSpacing = 1.4.sp,
-            color = CrimsonPrimary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
-        )
-
-        EditorialDoubleRule()
     }
 }
 
 /**
- * Classic broadsheet double horizontal rule (thick ink line + thin secondary line).
+ * Minimalist px text-size slider: thin hairline track with a clean circular thumb.
  */
 @Composable
+fun MinimalPxSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "Text Size",
+    valueRange: ClosedFloatingPointRange<Float> = 14f..22f
+) {
+    val displayPx = value.coerceIn(valueRange.start, valueRange.endInclusive).roundToInt()
+    MinimalHairlineSlider(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        valueText = "$displayPx px",
+        valueRange = valueRange,
+        accentColor = ClayBlue,
+        modifier = modifier
+    )
+}
+
+@Composable
 fun EditorialDoubleRule(modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        HorizontalDivider(thickness = 1.6.dp, color = EditorialInk)
-        Spacer(modifier = Modifier.height(2.5.dp))
-        HorizontalDivider(thickness = 0.6.dp, color = EditorialInk.copy(alpha = 0.65f))
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(ClayBlue.copy(alpha = 0.25f))
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(ClayRed.copy(alpha = 0.25f))
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(ClayYellow.copy(alpha = 0.35f))
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(ClayGreen.copy(alpha = 0.25f))
+        )
     }
 }
 
 @Composable
 fun SectionKicker(
     text: String,
-    accentColor: Color = CrimsonPrimary,
+    accentColor: Color = ClayBlue,
     modifier: Modifier = Modifier
 ) {
     Text(
         text = text.uppercase(),
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 10.5.sp,
-        letterSpacing = 1.1.sp,
+        fontFamily = NerkoOneFontFamily,
+        fontSize = 13.sp,
+        letterSpacing = 0.7.sp,
         color = accentColor,
         modifier = modifier
     )
@@ -173,11 +542,13 @@ data class NewspaperDockItem(
     val index: Int,
     val label: String,
     val icon: ImageVector,
+    val activeColor: Color,
+    val activeLipColor: Color,
     val testTag: String
 )
 
 /**
- * Floating 3-button bottom navigation pill dock (Hunt | Levels | Daily).
+ * Floating Google 4-color Clay bottom navigation pill dock (Hunt | Levels | Daily).
  */
 @Composable
 fun FloatingNewspaperDock(
@@ -193,56 +564,87 @@ fun FloatingNewspaperDock(
             .padding(horizontal = 18.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = CircleShape,
-            color = Color.White.copy(alpha = 0.97f),
-            border = BorderStroke(1.2.dp, EditorialInk),
-            shadowElevation = 10.dp,
-            modifier = Modifier.widthIn(max = 460.dp)
+        Box(
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .padding(bottom = 4.dp)
         ) {
-            Row(
+            // Soft 3D clay base lip
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEach { item ->
-                    val selected = item.index == selectedIndex
-                    val pillBg = if (selected) EditorialInk else Color.Transparent
-                    val pillFg = if (selected) Color.White else EditorialInk
+                    .matchParentSize()
+                    .offset(y = 4.dp)
+                    .shadow(12.dp, CircleShape, ambientColor = ClayWhiteLip, spotColor = ClayWhiteLip)
+                    .clip(CircleShape)
+                    .background(ClayWhiteLip)
+            )
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(CircleShape)
-                            .background(pillBg)
-                            .clickable { onSelect(item.index) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                            .testTag(item.testTag),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Surface(
+                shape = CircleShape,
+                color = ClayWhite.copy(alpha = 0.98f),
+                border = BorderStroke(1.5.dp, Color.White),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items.forEach { item ->
+                        val selected = item.index == selectedIndex
+                        val pillBg by animateColorAsState(
+                            targetValue = if (selected) item.activeColor else Color.Transparent,
+                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                            label = "dock_bg_${item.index}"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.12f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "dock_scale_${item.index}"
+                        )
+                        val pillFg = if (selected) Color.White else ClayMutedInk
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .clickable { onSelect(item.index) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag(item.testTag),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = item.label,
-                                tint = pillFg,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = item.label.uppercase(),
-                                fontFamily = PlusJakartaFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp,
-                                letterSpacing = 0.7.sp,
-                                color = pillFg,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.label,
+                                    tint = pillFg,
+                                    modifier = Modifier
+                                        .size(19.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
+                                )
+                                Text(
+                                    text = item.label.uppercase(),
+                                    fontFamily = NerkoOneFontFamily,
+                                    fontSize = 13.5.sp,
+                                    letterSpacing = 0.5.sp,
+                                    color = pillFg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -252,7 +654,267 @@ fun FloatingNewspaperDock(
 }
 
 /**
- * Clean square back button for secondary newspaper pages (e.g., Paste Your Text).
+ * Custom 3D-shaded clay topic tile cycling cleanly through Google Blue, Red, Yellow, Green.
+ */
+data class ClayThemePalette(
+    val topColor: Color,
+    val baseColor: Color,
+    val lipColor: Color,
+    val containerColor: Color,
+    val onContainerColor: Color,
+    val useDarkTextOnFilled: Boolean = false
+)
+
+fun clayPaletteForTheme(theme: PassageTheme): ClayThemePalette = when (theme) {
+    PassageTheme.MIXED -> ClayThemePalette(ClayBlueTop, ClayBlue, ClayBlueLip, ClayBlueContainer, OnClayBlueContainer)
+    PassageTheme.ASTRONOMY -> ClayThemePalette(ClayRedTop, ClayRed, ClayRedLip, ClayRedContainer, OnClayRedContainer)
+    PassageTheme.BIOLOGY -> ClayThemePalette(ClayGreenTop, ClayGreen, ClayGreenLip, ClayGreenContainer, OnClayGreenContainer)
+    PassageTheme.HISTORY -> ClayThemePalette(ClayYellowTop, ClayYellow, ClayYellowLip, ClayYellowContainer, OnClayYellowContainer, useDarkTextOnFilled = true)
+    PassageTheme.LITERATURE -> ClayThemePalette(ClayBlueTop, ClayBlue, ClayBlueLip, ClayBlueContainer, OnClayBlueContainer)
+    PassageTheme.TECHNOLOGY -> ClayThemePalette(ClayGreenTop, ClayGreen, ClayGreenLip, ClayGreenContainer, OnClayGreenContainer)
+    PassageTheme.WORLD -> ClayThemePalette(ClayRedTop, ClayRed, ClayRedLip, ClayRedContainer, OnClayRedContainer)
+    PassageTheme.GIBBERISH -> ClayThemePalette(ClayYellowTop, ClayYellow, ClayYellowLip, ClayYellowContainer, OnClayYellowContainer, useDarkTextOnFilled = true)
+}
+
+@Composable
+fun ClayTopicTile(
+    theme: PassageTheme,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = clayPaletteForTheme(theme)
+    val topColor = if (selected) palette.topColor else ClayWhite
+    val bottomColor = if (selected) palette.baseColor else palette.containerColor.copy(alpha = 0.45f)
+    val lipColor = if (selected) palette.lipColor else ClayWhiteLip
+    val borderColor = if (selected) Color.White.copy(alpha = 0.7f) else Color.White
+    val titleColor = when {
+        selected && palette.useDarkTextOnFilled -> ClayInk
+        selected -> Color.White
+        else -> ClayInk
+    }
+    val subColor = when {
+        selected && palette.useDarkTextOnFilled -> ClayInk.copy(alpha = 0.75f)
+        selected -> Color.White.copy(alpha = 0.85f)
+        else -> palette.onContainerColor
+    }
+
+    ClayCard(
+        topColor = topColor,
+        bottomColor = bottomColor,
+        lipColor = lipColor,
+        borderColor = borderColor,
+        cornerRadius = 20.dp,
+        lipHeight = 4.dp,
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 78.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ClayThemeBadgeIcon(
+                theme = theme,
+                palette = palette,
+                selected = selected,
+                modifier = Modifier.size(40.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = theme.shortLabel.uppercase(),
+                    fontFamily = NerkoOneFontFamily,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.6.sp,
+                    color = subColor
+                )
+                Text(
+                    text = theme.label,
+                    fontFamily = NerkoOneFontFamily,
+                    fontSize = 14.5.sp,
+                    color = titleColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Custom 3D-shaded clay icon drawn per theme for tactile game feel.
+ */
+@Composable
+fun ClayThemeBadgeIcon(
+    theme: PassageTheme,
+    palette: ClayThemePalette,
+    selected: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val bgBrush = if (selected) {
+        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.80f)))
+    } else {
+        Brush.radialGradient(listOf(palette.topColor, palette.baseColor))
+    }
+
+    Box(
+        modifier = modifier
+            .shadow(3.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(bgBrush)
+            .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(24.dp)) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = h / 2f
+            val iconPrimary = if (selected) palette.baseColor else Color.White
+            val iconHighlight = if (selected) palette.topColor else Color.White.copy(alpha = 0.9f)
+
+            when (theme) {
+                PassageTheme.MIXED -> {
+                    // 4 Google color clay spheres
+                    val r = w * 0.21f
+                    drawCircle(ClayBlue, r, Offset(cx - r * 0.95f, cy - r * 0.95f))
+                    drawCircle(ClayRed, r, Offset(cx + r * 0.95f, cy - r * 0.95f))
+                    drawCircle(ClayYellow, r, Offset(cx - r * 0.95f, cy + r * 0.95f))
+                    drawCircle(ClayGreen, r, Offset(cx + r * 0.95f, cy + r * 0.95f))
+                }
+                PassageTheme.ASTRONOMY -> {
+                    // 3D clay Saturn planet + tilted ring
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(iconHighlight, iconPrimary),
+                            center = Offset(cx - w * 0.12f, cy - h * 0.12f)
+                        ),
+                        radius = w * 0.28f,
+                        center = Offset(cx, cy)
+                    )
+                    rotate(-26f, pivot = Offset(cx, cy)) {
+                        drawOval(
+                            color = if (selected) ClayYellow else Color.White.copy(alpha = 0.92f),
+                            topLeft = Offset(cx - w * 0.44f, cy - h * 0.11f),
+                            size = Size(w * 0.88f, h * 0.22f),
+                            style = Stroke(width = 2.6.dp.toPx())
+                        )
+                    }
+                }
+                PassageTheme.BIOLOGY -> {
+                    // Glossy 3D clay leaf
+                    val leaf = Path().apply {
+                        moveTo(cx - w * 0.32f, cy + h * 0.28f)
+                        quadraticTo(cx - w * 0.34f, cy - h * 0.32f, cx + w * 0.34f, cy - h * 0.32f)
+                        quadraticTo(cx + w * 0.32f, cy + h * 0.34f, cx - w * 0.32f, cy + h * 0.28f)
+                        close()
+                    }
+                    drawPath(leaf, color = iconPrimary)
+                    drawLine(
+                        color = if (selected) Color.White else ClayGreenLip,
+                        start = Offset(cx - w * 0.28f, cy + h * 0.26f),
+                        end = Offset(cx + w * 0.18f, cy - h * 0.16f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                PassageTheme.HISTORY -> {
+                    // 3D clay scroll / tablet
+                    drawRoundRect(
+                        color = if (selected) ClayYellowLip else Color.White,
+                        topLeft = Offset(cx - w * 0.28f, cy - h * 0.34f),
+                        size = Size(w * 0.56f, h * 0.68f),
+                        cornerRadius = CornerRadius(5.dp.toPx())
+                    )
+                    drawLine(
+                        color = if (selected) Color.White else ClayYellowLip,
+                        start = Offset(cx - w * 0.14f, cy - h * 0.12f),
+                        end = Offset(cx + w * 0.14f, cy - h * 0.12f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = if (selected) Color.White else ClayYellowLip,
+                        start = Offset(cx - w * 0.14f, cy + h * 0.06f),
+                        end = Offset(cx + w * 0.14f, cy + h * 0.06f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                PassageTheme.LITERATURE -> {
+                    // Open 3D clay book
+                    drawRoundRect(
+                        color = iconPrimary,
+                        topLeft = Offset(cx - w * 0.38f, cy - h * 0.26f),
+                        size = Size(w * 0.36f, h * 0.54f),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = iconHighlight,
+                        topLeft = Offset(cx + w * 0.02f, cy - h * 0.26f),
+                        size = Size(w * 0.36f, h * 0.54f),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
+                }
+                PassageTheme.TECHNOLOGY -> {
+                    // Glossy microchip / spark
+                    drawRoundRect(
+                        color = iconPrimary,
+                        topLeft = Offset(cx - w * 0.26f, cy - h * 0.26f),
+                        size = Size(w * 0.52f, h * 0.52f),
+                        cornerRadius = CornerRadius(6.dp.toPx())
+                    )
+                    drawCircle(
+                        color = if (selected) Color.White else ClayGreenLip,
+                        radius = w * 0.11f,
+                        center = Offset(cx, cy)
+                    )
+                }
+                PassageTheme.WORLD -> {
+                    // 3D clay globe
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(iconHighlight, iconPrimary)),
+                        radius = w * 0.36f,
+                        center = Offset(cx, cy)
+                    )
+                    drawOval(
+                        color = if (selected) Color.White.copy(alpha = 0.85f) else ClayRedLip.copy(alpha = 0.6f),
+                        topLeft = Offset(cx - w * 0.16f, cy - h * 0.35f),
+                        size = Size(w * 0.32f, h * 0.70f),
+                        style = Stroke(width = 1.8.dp.toPx())
+                    )
+                }
+                PassageTheme.GIBBERISH -> {
+                    // 2 playful tilted clay blocks
+                    rotate(-12f, pivot = Offset(cx - w * 0.14f, cy)) {
+                        drawRoundRect(
+                            color = if (selected) ClayRed else Color.White,
+                            topLeft = Offset(cx - w * 0.34f, cy - h * 0.22f),
+                            size = Size(w * 0.34f, h * 0.34f),
+                            cornerRadius = CornerRadius(4.dp.toPx())
+                        )
+                    }
+                    rotate(14f, pivot = Offset(cx + w * 0.16f, cy + h * 0.08f)) {
+                        drawRoundRect(
+                            color = if (selected) ClayBlue else ClayYellowLip,
+                            topLeft = Offset(cx - w * 0.02f, cy - h * 0.08f),
+                            size = Size(w * 0.34f, h * 0.34f),
+                            cornerRadius = CornerRadius(4.dp.toPx())
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tactile clay back button for secondary pages (e.g., Paste Your Text).
  */
 @Composable
 fun HeaderBackButton(
@@ -260,16 +922,45 @@ fun HeaderBackButton(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
-        color = Color.White,
-        contentColor = EditorialInk,
-        border = BorderStroke(1.2.dp, EditorialInk),
-        modifier = modifier.size(48.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "back_btn_scale"
+    )
+    val shape = RoundedCornerShape(16.dp)
+
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .padding(bottom = 3.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            content()
-        }
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(y = 3.dp)
+                .shadow(4.dp, shape, ambientColor = ClayWhiteLip, spotColor = ClayWhiteLip)
+                .clip(shape)
+                .background(ClayWhiteLip)
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .background(ClayWhite)
+                .border(1.2.dp, ClayBorder, shape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                ),
+            content = content
+        )
     }
 }

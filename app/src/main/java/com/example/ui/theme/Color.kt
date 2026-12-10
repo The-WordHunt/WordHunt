@@ -2,53 +2,76 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Classic Newspaper (NYT / The Hindu) Editorial Palette — Always Light
-val EditorialInk = Color(0xFF121212)
-val EspressoInk = Color(0xFF1A1917)
-val InkDark = EditorialInk
-val MutedInk = Color(0xFF57534E)
-val SubtleInk = Color(0xFF7D7871)
+// Google 4-Color Playful Claymorphism Palette — Always Light
+val ClayInk = Color(0xFF1E293B)
+val ClayMutedInk = Color(0xFF5A677D)
+val ClaySubtleInk = Color(0xFF8C97AB)
 
-// Newsprint Paper Surfaces & Hairlines
-val NewsprintBackground = Color(0xFFFAF8F3)
-val OffWhiteBackground = NewsprintBackground
-val PaperSurface = Color(0xFFFFFFFF)
-val SoftTileSurface = Color(0xFFF2EFE8)
-val ParchmentContainer = SoftTileSurface
-val ParchmentHigh = Color(0xFFE8E3D8)
-val WarmOutline = Color(0xFFD2CCC0)
-val WarmOutlineSubtle = Color(0xFFE5E0D5)
+// Soft Cloud Clay Surfaces
+val ClayCanvas = Color(0xFFF3F7FF)
+val ClayWhite = Color(0xFFFFFFFF)
+val ClaySoftTray = Color(0xFFE8EFFC)
+val ClaySurfaceHigh = Color(0xFFDCE6F9)
+val ClayBorder = Color(0xFFD2DDF3)
+val ClayWhiteLip = Color(0xFFC5D3EC)
 
-// Editorial Accents (The Hindu Crimson + NYT Slate Navy)
-val EditorialNavy = Color(0xFF1B3A57)
-val EditorialNavyContainer = Color(0xFFE4ECF3)
-val OnEditorialNavyContainer = Color(0xFF0E2338)
+// Google Blue Clay
+val ClayBlue = Color(0xFF4285F4)
+val ClayBlueTop = Color(0xFF6DA3FF)
+val ClayBlueLip = Color(0xFF235DC7)
+val ClayBlueContainer = Color(0xFFE6F0FE)
+val OnClayBlueContainer = Color(0xFF174EA6)
 
-val CrimsonPrimary = Color(0xFF8F1D24)
-val CrimsonDark = Color(0xFF6B1218)
-val CrimsonLight = Color(0xFFB5363E)
-val CrimsonContainer = Color(0xFFF7E5E6)
-val OnCrimsonContainer = Color(0xFF4F090E)
+// Google Red Clay
+val ClayRed = Color(0xFFEA4335)
+val ClayRedTop = Color(0xFFFF6E61)
+val ClayRedLip = Color(0xFFB92519)
+val ClayRedContainer = Color(0xFFFCE8E6)
+val OnClayRedContainer = Color(0xFFA50E0E)
 
-// Compatible Accent Tokens
-val TealAccent = Color(0xFF2C5E6B)
-val CoralAccent = Color(0xFFB8422B)
-val WarmTanAccent = Color(0xFFD6C3A5)
-val WarmGoldAccent = Color(0xFFC48B1A)
+// Google Yellow Clay
+val ClayYellow = Color(0xFFFBBC05)
+val ClayYellowTop = Color(0xFFFFD54F)
+val ClayYellowLip = Color(0xFFCC8D00)
+val ClayYellowContainer = Color(0xFFFEF7E0)
+val OnClayYellowContainer = Color(0xFF7A4B00)
 
-val BurgundySecondary = EditorialNavy
-val BurgundyContainer = EditorialNavyContainer
-val OnBurgundyContainer = OnEditorialNavyContainer
+// Google Green Clay
+val ClayGreen = Color(0xFF34A853)
+val ClayGreenTop = Color(0xFF58C776)
+val ClayGreenLip = Color(0xFF1E8439)
+val ClayGreenContainer = Color(0xFFE6F4EA)
+val OnClayGreenContainer = Color(0xFF0D652D)
 
-val AntiqueGold = Color(0xFFA66B0E)
-val HintGoldContainer = Color(0xFFFFF3D6)
-val OnHintGoldContainer = Color(0xFF5E3B00)
+// Semantic & Compatibility Tokens
+val EditorialInk = ClayInk
+val InkDark = ClayInk
+val MutedInk = ClayMutedInk
+val SubtleInk = ClaySubtleInk
 
-// Game Semantic Feedback Colors
-val FoundEmerald = Color(0xFF1A6B4C)
-val FoundEmeraldContainer = Color(0xFFE0F3EA)
-val OnFoundEmeraldContainer = Color(0xFF0B3D29)
+val NewsprintBackground = ClayCanvas
+val PaperSurface = ClayWhite
+val SoftTileSurface = ClaySoftTray
+val ParchmentHigh = ClaySurfaceHigh
+val WarmOutline = ClayBorder
+val WarmOutlineSubtle = Color(0xFFE3EBF8)
 
-val ErrorCrimson = Color(0xFFC41E3A)
-val ErrorCrimsonContainer = Color(0xFFFFDAD9)
-val OnErrorCrimsonContainer = Color(0xFF410006)
+val EditorialNavy = ClayBlue
+val EditorialNavyContainer = ClayBlueContainer
+val OnEditorialNavyContainer = OnClayBlueContainer
+
+val CrimsonPrimary = ClayRed
+val CrimsonContainer = ClayRedContainer
+val OnCrimsonContainer = OnClayRedContainer
+
+val AntiqueGold = ClayYellow
+val HintGoldContainer = ClayYellowContainer
+val OnHintGoldContainer = OnClayYellowContainer
+
+val FoundEmerald = ClayGreen
+val FoundEmeraldContainer = ClayGreenContainer
+val OnFoundEmeraldContainer = OnClayGreenContainer
+
+val ErrorCrimson = ClayRed
+val ErrorCrimsonContainer = ClayRedContainer
+val OnErrorCrimsonContainer = OnClayRedContainer

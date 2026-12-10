@@ -69,8 +69,6 @@ fun LexiHuntApp(
                 onOpenPasteText = {
                     navController.navigate(ROUTE_PASTE)
                 },
-                onUpdateFontSize = viewModel::setFontSize,
-                onUpdateFontOption = viewModel::setFontOption,
                 onUpdateCustomLevel = viewModel::setCustomLevel,
                 onUpdateTheme = viewModel::setTheme,
                 onUpdateDisplayMode = viewModel::setDisplayMode
@@ -90,8 +88,7 @@ fun LexiHuntApp(
                 onNextPassage = viewModel::loadNextPassage,
                 onReplayPassage = viewModel::replayCurrentPassage,
                 onDismissBanner = viewModel::dismissBanner,
-                onUpdateFontSize = viewModel::setFontSize,
-                onUpdateFontOption = viewModel::setFontOption
+                onUpdateFontSize = viewModel::setFontSize
             )
         }
 

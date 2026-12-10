@@ -1,6 +1,6 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,8 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -36,22 +34,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.engine.TextCleaner
-import com.example.ui.components.EditorialDoubleRule
+import com.example.ui.components.ClayButton
+import com.example.ui.components.ClayCard
 import com.example.ui.components.HeaderBackButton
 import com.example.ui.components.SectionKicker
-import com.example.ui.theme.CrimsonPrimary
-import com.example.ui.theme.EditorialInk
-import com.example.ui.theme.EditorialNavy
-import com.example.ui.theme.FoundEmerald
-import com.example.ui.theme.MutedInk
-import com.example.ui.theme.NewsprintBackground
-import com.example.ui.theme.WarmOutline
+import com.example.ui.theme.ClayBlue
+import com.example.ui.theme.ClayBlueLip
+import com.example.ui.theme.ClayBlueTop
+import com.example.ui.theme.ClayBorder
+import com.example.ui.theme.ClayCanvas
+import com.example.ui.theme.ClayGreen
+import com.example.ui.theme.ClayInk
+import com.example.ui.theme.ClayMutedInk
+import com.example.ui.theme.ClayRed
+import com.example.ui.theme.ClayWhite
 
 @Composable
 fun PasteTextScreen(
@@ -65,7 +70,7 @@ fun PasteTextScreen(
     val wordCount = remember(body) { TextCleaner.countWords(body) }
 
     Scaffold(
-        containerColor = NewsprintBackground
+        containerColor = ClayCanvas
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -79,8 +84,8 @@ fun PasteTextScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -94,20 +99,19 @@ fun PasteTextScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = EditorialInk,
+                            tint = ClayInk,
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    Column {
-                        SectionKicker(text = "Reader Submission Desk", accentColor = CrimsonPrimary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        SectionKicker(text = "Custom Clay Studio", accentColor = ClayBlue)
                         Text(
                             text = stringResource(R.string.action_paste_text),
                             style = MaterialTheme.typography.headlineMedium,
-                            color = EditorialInk
+                            color = ClayInk
                         )
                     }
                 }
-                EditorialDoubleRule()
             }
 
             Column(
@@ -115,98 +119,126 @@ fun PasteTextScreen(
                     .fillMaxWidth()
                     .widthIn(max = 680.dp)
                     .align(Alignment.CenterHorizontally)
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = "Paste any article, chapter, or essay. URLs, markdown links, and bracketed citations are stripped automatically.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MutedInk
-                )
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Headline (optional)") },
-                    placeholder = { Text("e.g., Sunday Feature") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = EditorialInk,
-                        unfocusedBorderColor = WarmOutline,
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_title_input")
-                )
-
-                OutlinedTextField(
-                    value = body,
-                    onValueChange = {
-                        body = it
-                        errorMsg = null
-                    },
-                    label = { Text("Passage Text") },
-                    placeholder = { Text("Paste at least 40 words...") },
-                    shape = RoundedCornerShape(8.dp),
-                    minLines = 10,
-                    maxLines = 20,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = EditorialInk,
-                        unfocusedBorderColor = WarmOutline,
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_body_input")
-                )
-
-                Text(
-                    text = if (wordCount < 40) "$wordCount / 40 words minimum" else "$wordCount words · Ready for Hunt",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (wordCount >= 40) FoundEmerald else MutedInk
-                )
-
-                if (errorMsg != null) {
-                    Text(
-                        text = errorMsg.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CrimsonPrimary
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Button(
-                    onClick = {
-                        onStartCustomPuzzle(title, body) { msg ->
-                            errorMsg = msg
-                        }
-                    },
-                    enabled = wordCount >= 40,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = EditorialInk,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("start_custom_puzzle_button")
+                ClayCard(
+                    cornerRadius = 24.dp,
+                    lipHeight = 5.dp
                 ) {
-                    Text(
-                        text = stringResource(R.string.action_start_puzzle).uppercase(),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_clay_paste_note_1796890319155),
+                                contentDescription = "Custom passage clay icon",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                            )
+                            Text(
+                                text = "Paste any article, chapter, or essay. URLs, markdown links, and citations are cleaned automatically.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ClayMutedInk,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = { title = it },
+                            label = { Text("Headline (optional)") },
+                            placeholder = { Text("e.g., Sunday Feature") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ClayBlue,
+                                unfocusedBorderColor = ClayBorder,
+                                focusedContainerColor = ClayWhite,
+                                unfocusedContainerColor = ClayWhite
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("custom_title_input")
+                        )
+
+                        OutlinedTextField(
+                            value = body,
+                            onValueChange = {
+                                body = it
+                                errorMsg = null
+                            },
+                            label = { Text("Passage Text") },
+                            placeholder = { Text("Paste at least 40 words...") },
+                            shape = RoundedCornerShape(16.dp),
+                            minLines = 10,
+                            maxLines = 20,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ClayBlue,
+                                unfocusedBorderColor = ClayBorder,
+                                focusedContainerColor = ClayWhite,
+                                unfocusedContainerColor = ClayWhite
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("custom_body_input")
+                        )
+
+                        Text(
+                            text = if (wordCount < 40) "$wordCount / 40 words minimum" else "$wordCount words · Ready for Hunt",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (wordCount >= 40) ClayGreen else ClayMutedInk
+                        )
+
+                        if (errorMsg != null) {
+                            Text(
+                                text = errorMsg.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ClayRed
+                            )
+                        }
+
+                        ClayButton(
+                            onClick = {
+                                onStartCustomPuzzle(title, body) { msg ->
+                                    errorMsg = msg
+                                }
+                            },
+                            enabled = wordCount >= 40,
+                            topColor = ClayBlueTop,
+                            baseColor = ClayBlue,
+                            lipColor = ClayBlueLip,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("start_custom_puzzle_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_start_puzzle).uppercase(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

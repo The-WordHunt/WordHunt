@@ -1,10 +1,20 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -12,22 +22,22 @@ import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -46,15 +56,11 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,17 +73,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -89,6 +101,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,7 +111,6 @@ import com.example.R
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.model.GameMode
 import com.example.domain.model.LevelSpec
-import com.example.domain.model.PassageFontOption
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.domain.model.ReadingPreferences
@@ -108,27 +120,43 @@ import com.example.domain.model.TargetWord
 import com.example.domain.model.WordClueKind
 import com.example.ui.GameUiState
 import com.example.ui.LoadingUiState
-import com.example.ui.theme.AntiqueGold
-import com.example.ui.theme.CrimsonPrimary
-import com.example.ui.theme.EditorialInk
-import com.example.ui.theme.EditorialNavy
-import com.example.ui.theme.ErrorCrimson
-import com.example.ui.theme.ErrorCrimsonContainer
-import com.example.ui.theme.FoundEmerald
-import com.example.ui.theme.FoundEmeraldContainer
-import com.example.ui.theme.FredokaFontFamily
-import com.example.ui.theme.HintGoldContainer
-import com.example.ui.theme.InkDark
-import com.example.ui.theme.OnFoundEmeraldContainer
-import com.example.ui.theme.SoftTileSurface
-import com.example.ui.theme.TealAccent
-import com.example.ui.theme.toFontFamily
+import com.example.ui.components.ClayButton
+import com.example.ui.components.ClayCard
+import com.example.ui.components.GoogleClayBeads
+import com.example.ui.components.MinimalPxSlider
+import com.example.ui.theme.ClayBlue
+import com.example.ui.theme.ClayBlueContainer
+import com.example.ui.theme.ClayBlueLip
+import com.example.ui.theme.ClayBlueTop
+import com.example.ui.theme.ClayBorder
+import com.example.ui.theme.ClayGreen
+import com.example.ui.theme.ClayGreenContainer
+import com.example.ui.theme.ClayGreenLip
+import com.example.ui.theme.ClayGreenTop
+import com.example.ui.theme.ClayInk
+import com.example.ui.theme.ClayMutedInk
+import com.example.ui.theme.ClayRed
+import com.example.ui.theme.ClayRedContainer
+import com.example.ui.theme.ClayRedLip
+import com.example.ui.theme.ClayRedTop
+import com.example.ui.theme.ClaySoftTray
+import com.example.ui.theme.ClayWhite
+import com.example.ui.theme.ClayWhiteLip
+import com.example.ui.theme.ClayYellow
+import com.example.ui.theme.ClayYellowContainer
+import com.example.ui.theme.ClayYellowLip
+import com.example.ui.theme.ClayYellowTop
+import com.example.ui.theme.NixieOneFontFamily
+import com.example.ui.theme.OnClayGreenContainer
+import com.example.ui.theme.OnClayRedContainer
+import com.example.ui.theme.OnClayYellowContainer
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val TOKEN_ANNOTATION_TAG = "LEXI_TOKEN"
-private val PdfViewerCanvasBg = Color(0xFFE3E0DA)
-private val PdfSheetEdge = Color(0xFFD2CEC5)
+private val PdfViewerCanvasBg = Color(0xFFE8EEF9)
+private val PdfSheetEdge = Color(0xFFD0DBF0)
 
 @Composable
 fun GameScreen(
@@ -143,8 +171,7 @@ fun GameScreen(
     onNextPassage: () -> Unit,
     onReplayPassage: () -> Unit,
     onDismissBanner: () -> Unit,
-    onUpdateFontSize: (Float) -> Unit,
-    onUpdateFontOption: (PassageFontOption) -> Unit
+    onUpdateFontSize: (Float) -> Unit
 ) {
     val session = gameState.session
     var showSettingsPopup by remember { mutableStateOf(false) }
@@ -152,10 +179,11 @@ fun GameScreen(
     var lastIntroSessionSignature by remember { mutableStateOf<String?>(null) }
     var zoomResetTrigger by remember { mutableStateOf(0) }
     var currentScale by remember { mutableFloatStateOf(1f) }
+    var foundToastWord by remember { mutableStateOf<String?>(null) }
 
+    val wrongShakeX = remember { Animatable(0f) }
     val haptic = LocalHapticFeedback.current
 
-    // Automatically open target words / clues pop-up whenever a fresh puzzle starts
     val sessionSignature = remember(session?.document?.id, session?.targetWords?.firstOrNull()?.id) {
         if (session == null) null else "${session.document.id}_${session.targetWords.joinToString(",") { it.id }}"
     }
@@ -169,15 +197,32 @@ fun GameScreen(
         }
     }
 
-    LaunchedEffect(gameState.lastFoundWord) {
-        if (gameState.lastFoundWord != null) {
+    LaunchedEffect(gameState.lastFoundWord, session?.targetWords?.count { it.found }) {
+        val word = gameState.lastFoundWord
+        if (word != null) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            foundToastWord = word
+            delay(1300)
+            foundToastWord = null
         }
     }
 
     LaunchedEffect(gameState.wrongTokenId) {
         if (gameState.wrongTokenId != null) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            wrongShakeX.snapTo(0f)
+            wrongShakeX.animateTo(
+                targetValue = 0f,
+                animationSpec = keyframes {
+                    durationMillis = 280
+                    -14f at 45
+                    14f at 95
+                    -10f at 150
+                    8f at 205
+                    -4f at 245
+                    0f at 280
+                }
+            )
         }
     }
 
@@ -191,23 +236,70 @@ fun GameScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Select a passage to begin.", style = MaterialTheme.typography.bodyLarge, color = InkDark)
+                Text("Select a passage to begin.", style = MaterialTheme.typography.bodyLarge, color = ClayInk)
             }
         } else {
-            // Pure Distraction-Free Zoomable & Pannable PDF Pages
-            PdfStackedPagesViewer(
-                session = session,
-                preferences = preferences,
-                hintedSentenceIndex = gameState.hintedSentenceIndex,
-                wrongTokenId = gameState.wrongTokenId,
-                zoomResetTrigger = zoomResetTrigger,
-                onScaleChanged = { currentScale = it },
-                onWordTapped = onWordTapped,
-                modifier = Modifier.fillMaxSize()
-            )
+            // Distraction-Free Zoomable & Pannable White PDF Pages (Nixie One) with shake feedback
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .offset { IntOffset(wrongShakeX.value.roundToInt(), 0) }
+            ) {
+                PdfStackedPagesViewer(
+                    session = session,
+                    preferences = preferences,
+                    hintedSentenceIndex = gameState.hintedSentenceIndex,
+                    wrongTokenId = gameState.wrongTokenId,
+                    zoomResetTrigger = zoomResetTrigger,
+                    onScaleChanged = { currentScale = it },
+                    onWordTapped = onWordTapped,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
-        // Subtle temporary status banner if needed (e.g., offline notice or shrink confirmation)
+        // Bouncy Word-Found Celebration Pill
+        AnimatedVisibility(
+            visible = foundToastWord != null && !gameState.isCompleted,
+            enter = scaleIn(
+                initialScale = 0.78f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+            ) + fadeIn(),
+            exit = scaleOut(targetScale = 0.85f) + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 14.dp)
+        ) {
+            foundToastWord?.let { word ->
+                Surface(
+                    shape = CircleShape,
+                    color = ClayGreen,
+                    border = BorderStroke(1.5.dp, Color.White),
+                    shadowElevation = 6.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "FOUND: ${word.uppercase()}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+
+        // Status banner if needed
         AnimatedVisibility(
             visible = gameState.statusBanner != null,
             enter = fadeIn(),
@@ -220,9 +312,9 @@ fun GameScreen(
             gameState.statusBanner?.let { banner ->
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = Color.White.copy(alpha = 0.96f),
-                    border = BorderStroke(1.dp, PdfSheetEdge),
-                    shadowElevation = 4.dp
+                    color = ClayWhite.copy(alpha = 0.97f),
+                    border = BorderStroke(1.2.dp, ClayBorder),
+                    shadowElevation = 6.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
@@ -232,23 +324,24 @@ fun GameScreen(
                         Text(
                             text = banner,
                             style = MaterialTheme.typography.bodySmall,
-                            color = InkDark,
+                            color = ClayInk,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         TextButton(
                             onClick = onDismissBanner,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
-                            Text("OK", style = MaterialTheme.typography.labelSmall, color = CrimsonPrimary)
+                            Text("OK", style = MaterialTheme.typography.labelSmall, color = ClayBlue)
                         }
                     }
                 }
             }
         }
 
-        // Floating Top-Left Back Arrow (only minimal corner chrome while reading)
+        // Floating Top-Left Squishy Clay Back Button
         FloatingCornerCircleButton(
             onClick = onBack,
+            accentTint = ClayBlue,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
@@ -258,14 +351,15 @@ fun GameScreen(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = "Back",
-                tint = InkDark,
+                tint = ClayInk,
                 modifier = Modifier.size(22.dp)
             )
         }
 
-        // Floating Top-Right Settings Gear (only minimal corner chrome while reading)
+        // Floating Top-Right Squishy Clay Settings Gear
         FloatingCornerCircleButton(
             onClick = { showSettingsPopup = true },
+            accentTint = ClayRed,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
@@ -275,7 +369,7 @@ fun GameScreen(
             Icon(
                 imageVector = Icons.Rounded.Settings,
                 contentDescription = "Words & Game Settings",
-                tint = InkDark,
+                tint = ClayInk,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -287,12 +381,11 @@ fun GameScreen(
                     .background(PdfViewerCanvasBg.copy(alpha = 0.88f)),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = CrimsonPrimary, strokeWidth = 3.dp)
+                CircularProgressIndicator(color = ClayBlue, strokeWidth = 3.dp)
             }
         }
     }
 
-    // Pop-up 1: Auto Target Words / Definitions Brief when game begins
     if (showIntroWordsPopup && session != null && !loadingState.isLoading) {
         TargetWordsIntroDialog(
             session = session,
@@ -300,7 +393,6 @@ fun GameScreen(
         )
     }
 
-    // Pop-up 2: Settings Gear Pop-up (Words + Clues + Hint + Shrink + Next + Zoom Reset + Fonts)
     if (showSettingsPopup && session != null) {
         GameSettingsGearDialog(
             gameState = gameState,
@@ -328,7 +420,6 @@ fun GameScreen(
                 zoomResetTrigger++
                 showSettingsPopup = false
             },
-            onFontOptionChange = onUpdateFontOption,
             onFontSizeChange = onUpdateFontSize
         )
     }
@@ -350,19 +441,48 @@ fun GameScreen(
 @Composable
 private fun FloatingCornerCircleButton(
     onClick: () -> Unit,
+    accentTint: Color,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = Color.White.copy(alpha = 0.90f),
-        contentColor = InkDark,
-        border = BorderStroke(1.dp, Color.Black.copy(alpha = 0.12f)),
-        shadowElevation = 4.dp,
-        modifier = modifier.size(48.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "floating_clay_circle"
+    )
+
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .padding(bottom = 3.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(y = 3.dp)
+                .shadow(6.dp, CircleShape, ambientColor = ClayWhiteLip, spotColor = ClayWhiteLip)
+                .clip(CircleShape)
+                .background(ClayWhiteLip)
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(ClayWhite, Color(0xFFF3F7FF))))
+                .border(1.5.dp, accentTint.copy(alpha = 0.25f), CircleShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                )
+        ) {
             content()
         }
     }
@@ -478,7 +598,7 @@ private fun PdfStackedPagesViewer(
     ) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = 64.dp, bottom = 28.dp, start = 14.dp, end = 14.dp),
+            contentPadding = PaddingValues(top = 66.dp, bottom = 28.dp, start = 14.dp, end = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -523,8 +643,6 @@ private fun PdfSinglePageSheet(
     onWordTapped: (PassageToken) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val primaryColor = MaterialTheme.colorScheme.primary
-
     val annotatedPage: AnnotatedString = remember(
         sentences,
         foundNormWords,
@@ -545,7 +663,7 @@ private fun PdfSinglePageSheet(
                     if (sentence.index > lastSentenceIdx + 1) {
                         withStyle(
                             SpanStyle(
-                                color = primaryColor.copy(alpha = 0.72f),
+                                color = ClayBlue.copy(alpha = 0.78f),
                                 fontStyle = FontStyle.Italic,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -565,16 +683,16 @@ private fun PdfSinglePageSheet(
 
                         val spanStyle = when {
                             isFound -> SpanStyle(
-                                background = FoundEmeraldContainer,
-                                color = OnFoundEmeraldContainer,
+                                background = ClayGreenContainer,
+                                color = OnClayGreenContainer,
                                 fontWeight = FontWeight.Bold
                             )
                             isWrong -> SpanStyle(
-                                background = ErrorCrimsonContainer,
-                                color = ErrorCrimson,
+                                background = ClayRedContainer,
+                                color = OnClayRedContainer,
                                 fontWeight = FontWeight.Bold
                             )
-                            isHintedSentence -> SpanStyle(background = HintGoldContainer)
+                            isHintedSentence -> SpanStyle(background = ClayYellowContainer)
                             else -> SpanStyle()
                         }
 
@@ -585,7 +703,7 @@ private fun PdfSinglePageSheet(
                         pop()
                     } else {
                         if (isHintedSentence) {
-                            withStyle(SpanStyle(background = HintGoldContainer)) {
+                            withStyle(SpanStyle(background = ClayYellowContainer)) {
                                 append(token.text)
                             }
                         } else {
@@ -603,36 +721,36 @@ private fun PdfSinglePageSheet(
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
 
     Surface(
-        shape = RoundedCornerShape(3.dp),
+        shape = RoundedCornerShape(14.dp),
         color = Color.White,
-        border = BorderStroke(0.8.dp, PdfSheetEdge),
-        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, PdfSheetEdge),
+        shadowElevation = 6.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 26.dp, vertical = 28.dp),
+                .padding(horizontal = 24.dp, vertical = 26.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (title != null) {
                 Text(
                     text = title,
-                    fontFamily = preferences.fontOption.toFontFamily(),
+                    fontFamily = NixieOneFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = (preferences.fontSizeSp + 4f).sp,
                     lineHeight = ((preferences.fontSizeSp + 4f) * 1.25f).sp,
-                    color = InkDark
+                    color = ClayInk
                 )
             }
 
             Text(
                 text = annotatedPage,
-                fontFamily = preferences.fontOption.toFontFamily(),
+                fontFamily = NixieOneFontFamily,
                 fontSize = preferences.fontSizeSp.sp,
                 lineHeight = (preferences.fontSizeSp * 1.56f).sp,
                 textAlign = TextAlign.Justify,
-                color = InkDark,
+                color = ClayInk,
                 onTextLayout = { layout -> textLayoutResult = layout },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -655,7 +773,7 @@ private fun PdfSinglePageSheet(
                 Text(
                     text = pageFooter,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF7B7770),
+                    color = ClayMutedInk,
                     textAlign = TextAlign.End,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -699,10 +817,9 @@ private fun TargetWordsIntroDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = Color.White,
-            shadowElevation = 12.dp,
+        ClayCard(
+            cornerRadius = 28.dp,
+            lipHeight = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
@@ -723,26 +840,26 @@ private fun TargetWordsIntroDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = when (session.gameMode) {
-                                GameMode.LEVELS -> "Offline Level ${session.levelSpec.levelNumber} · ${session.document.wordCount} words"
+                                GameMode.LEVELS -> "Level ${session.levelSpec.levelNumber}"
                                 GameMode.DAILY -> "Daily Edition · ${session.levelSpec.tierName}"
                                 GameMode.HUNT -> session.document.theme.label
                             },
                             style = MaterialTheme.typography.labelMedium,
-                            color = CrimsonPrimary,
-                            fontWeight = FontWeight.Bold
+                            color = ClayBlue
                         )
                         Text(
                             text = "Words to Hunt (${session.targetWords.size})",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = InkDark
+                            color = ClayInk
                         )
                     }
+                    GoogleClayBeads()
                 }
 
                 Text(
-                    text = "Memorize or note these clues, then tap the matching words directly inside the reading page. Open the top-right gear anytime to view them again.",
+                    text = "Memorize or note these clues, then tap the matching words inside the reading page. Open the top-right gear anytime to view them again.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = ClayMutedInk
                 )
 
                 Column(
@@ -752,27 +869,24 @@ private fun TargetWordsIntroDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    session.targetWords.forEach { target ->
-                        TargetWordPopupRow(target = target)
+                    session.targetWords.forEachIndexed { idx, target ->
+                        TargetWordPopupRow(target = target, index = idx)
                     }
                 }
 
-                Button(
+                ClayButton(
                     onClick = onDismiss,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CrimsonPrimary,
-                        contentColor = Color.White
-                    ),
+                    topColor = ClayBlueTop,
+                    baseColor = ClayBlue,
+                    lipColor = ClayBlueLip,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
                         .testTag("start_reading_button")
                 ) {
                     Text(
-                        text = "Start Reading",
+                        text = "START READING",
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+                        color = Color.White
                     )
                 }
             }
@@ -792,7 +906,6 @@ private fun GameSettingsGearDialog(
     onRestoreFullText: () -> Unit,
     onNextPassage: () -> Unit,
     onResetZoom: () -> Unit,
-    onFontOptionChange: (PassageFontOption) -> Unit,
     onFontSizeChange: (Float) -> Unit
 ) {
     val foundCount = session.targetWords.count { it.found }
@@ -802,10 +915,9 @@ private fun GameSettingsGearDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = Color.White,
-            shadowElevation = 14.dp,
+        ClayCard(
+            cornerRadius = 28.dp,
+            lipHeight = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 20.dp)
@@ -820,7 +932,6 @@ private fun GameSettingsGearDialog(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -834,12 +945,16 @@ private fun GameSettingsGearDialog(
                                 session.document.theme.label
                             },
                             style = MaterialTheme.typography.titleLarge,
-                            color = InkDark
+                            color = ClayInk
                         )
                         Text(
-                            text = "$foundCount/$totalCount found · ${gameState.score} pts · ${formatElapsed(gameState.elapsedSeconds)} · ${session.visibleWordCount}w",
+                            text = if (session.gameMode == GameMode.LEVELS) {
+                                "$foundCount/$totalCount found · ${gameState.score} pts · ${formatElapsed(gameState.elapsedSeconds)}"
+                            } else {
+                                "$foundCount/$totalCount found · ${gameState.score} pts · ${formatElapsed(gameState.elapsedSeconds)} · ${session.visibleWordCount}w"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = ClayMutedInk
                         )
                     }
                     IconButton(
@@ -849,42 +964,41 @@ private fun GameSettingsGearDialog(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close",
-                            tint = InkDark
+                            tint = ClayInk
                         )
                     }
                 }
 
-                // Target Words & Definitions Section
                 Text(
                     text = "TARGET WORDS & CLUES",
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = ClayBlue
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    session.targetWords.forEach { target ->
-                        TargetWordPopupRow(target = target)
+                    session.targetWords.forEachIndexed { idx, target ->
+                        TargetWordPopupRow(target = target, index = idx)
                     }
                 }
 
-                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
 
-                // Helper Actions: Hint, Shrink · Ad / Full Text, Next Passage, Reset Zoom
                 Text(
-                    text = "TOOLS & ACTIONS",
+                    text = "CLAY TOOLS & ACTIONS",
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = ClayRed
                 )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    PopupActionTile(
+                    PopupClayActionTile(
                         icon = Icons.Rounded.Lightbulb,
                         label = "Hint",
-                        tint = AntiqueGold,
+                        topColor = ClayYellowContainer,
+                        bottomColor = Color(0xFFFFEEBD),
+                        lipColor = Color(0xFFE7CA74),
+                        contentTint = OnClayYellowContainer,
                         enabled = !gameState.isCompleted,
                         onClick = onUseHint,
                         modifier = Modifier
@@ -893,10 +1007,13 @@ private fun GameSettingsGearDialog(
                     )
 
                     if (session.shrinkLevel != ShrinkLevel.FOCUSED) {
-                        PopupActionTile(
+                        PopupClayActionTile(
                             icon = Icons.Rounded.Compress,
                             label = if (session.shrinkLevel == ShrinkLevel.FULL) "Shrink · Ad" else "Shrink+",
-                            tint = CrimsonPrimary,
+                            topColor = ClayRedContainer,
+                            bottomColor = Color(0xFFF9D7D4),
+                            lipColor = Color(0xFFE5AAA5),
+                            contentTint = OnClayRedContainer,
                             enabled = !gameState.isCompleted,
                             onClick = onShrinkPassage,
                             modifier = Modifier
@@ -904,10 +1021,13 @@ private fun GameSettingsGearDialog(
                                 .testTag("shrink_button")
                         )
                     } else {
-                        PopupActionTile(
+                        PopupClayActionTile(
                             icon = Icons.Rounded.UnfoldMore,
                             label = "Full Text",
-                            tint = CrimsonPrimary,
+                            topColor = ClayRedContainer,
+                            bottomColor = Color(0xFFF9D7D4),
+                            lipColor = Color(0xFFE5AAA5),
+                            contentTint = OnClayRedContainer,
                             onClick = onRestoreFullText,
                             modifier = Modifier
                                 .weight(1f)
@@ -918,13 +1038,16 @@ private fun GameSettingsGearDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (session.shrinkLevel == ShrinkLevel.CONDENSED) {
-                        PopupActionTile(
+                        PopupClayActionTile(
                             icon = Icons.Rounded.UnfoldMore,
                             label = "Restore Full",
-                            tint = CrimsonPrimary,
+                            topColor = ClayRedContainer,
+                            bottomColor = Color(0xFFF9D7D4),
+                            lipColor = Color(0xFFE5AAA5),
+                            contentTint = OnClayRedContainer,
                             onClick = onRestoreFullText,
                             modifier = Modifier
                                 .weight(1f)
@@ -933,10 +1056,13 @@ private fun GameSettingsGearDialog(
                     }
 
                     if (currentScale > 1.04f) {
-                        PopupActionTile(
+                        PopupClayActionTile(
                             icon = Icons.Rounded.ZoomOutMap,
                             label = "Reset ${(currentScale * 100).roundToInt()}%",
-                            tint = InkDark,
+                            topColor = ClayBlueContainer,
+                            bottomColor = Color(0xFFD5E5FE),
+                            lipColor = Color(0xFFA7C5F5),
+                            contentTint = ClayBlue,
                             onClick = onResetZoom,
                             modifier = Modifier
                                 .weight(1f)
@@ -944,10 +1070,13 @@ private fun GameSettingsGearDialog(
                         )
                     }
 
-                    PopupActionTile(
+                    PopupClayActionTile(
                         icon = Icons.AutoMirrored.Rounded.ArrowForward,
                         label = "Next Passage",
-                        tint = CrimsonPrimary,
+                        topColor = ClayGreenContainer,
+                        bottomColor = Color(0xFFD2EEDB),
+                        lipColor = Color(0xFFA4D8B4),
+                        contentTint = OnClayGreenContainer,
                         onClick = onNextPassage,
                         modifier = Modifier
                             .weight(1f)
@@ -955,95 +1084,34 @@ private fun GameSettingsGearDialog(
                     )
                 }
 
-                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
 
-                // Typography & Text Size inside the Gear pop-up
-                Text(
-                    text = "PAGE FONT & SIZE",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                MinimalPxSlider(
+                    value = preferences.fontSizeSp,
+                    onValueChange = onFontSizeChange,
+                    label = "Text size",
+                    modifier = Modifier.testTag("font_size_slider")
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    PassageFontOption.entries.forEach { option ->
-                        val selected = preferences.fontOption == option
-                        Surface(
-                            onClick = { onFontOptionChange(option) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) TealAccent else SoftTileSurface,
-                            border = if (selected) BorderStroke(1.5.dp, InkDark) else null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("font_card_${option.name.lowercase()}")
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "Abc",
-                                    fontFamily = option.toFontFamily(),
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = InkDark
-                                )
-                                Text(
-                                    text = option.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = InkDark
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Text size",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${preferences.fontSizeSp.toInt()} px",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CrimsonPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Slider(
-                        value = preferences.fontSizeSp,
-                        onValueChange = onFontSizeChange,
-                        valueRange = 14f..22f,
-                        steps = 7,
-                        colors = SliderDefaults.colors(
-                            thumbColor = CrimsonPrimary,
-                            activeTrackColor = CrimsonPrimary
-                        ),
-                        modifier = Modifier.testTag("font_size_slider")
-                    )
-                }
             }
         }
     }
 }
 
 @Composable
-private fun TargetWordPopupRow(target: TargetWord) {
-    val bg = if (target.found) FoundEmeraldContainer else SoftTileSurface
-    val textColor = if (target.found) OnFoundEmeraldContainer else InkDark
+private fun TargetWordPopupRow(target: TargetWord, index: Int) {
+    val badgeColor = when (index % 4) {
+        0 -> ClayBlue
+        1 -> ClayRed
+        2 -> ClayYellowLip
+        else -> ClayGreen
+    }
+    val bg = if (target.found) ClayGreenContainer else ClaySoftTray
+    val textColor = if (target.found) OnClayGreenContainer else ClayInk
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = bg,
+        border = BorderStroke(1.dp, if (target.found) ClayGreen.copy(alpha = 0.35f) else ClayBorder.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -1055,20 +1123,19 @@ private fun TargetWordPopupRow(target: TargetWord) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = "Found",
-                    tint = FoundEmerald,
+                    tint = ClayGreen,
                     modifier = Modifier.size(18.dp)
                 )
             } else {
                 Surface(
                     shape = CircleShape,
-                    color = CrimsonPrimary.copy(alpha = 0.12f)
+                    color = badgeColor.copy(alpha = 0.14f)
                 ) {
                     Text(
                         text = target.clueKind.tag,
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CrimsonPrimary,
+                        fontSize = 10.5.sp,
+                        color = badgeColor,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
@@ -1093,37 +1160,44 @@ private fun TargetWordPopupRow(target: TargetWord) {
 }
 
 @Composable
-private fun PopupActionTile(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun PopupClayActionTile(
+    icon: ImageVector,
     label: String,
-    tint: Color,
+    topColor: Color,
+    bottomColor: Color,
+    lipColor: Color,
+    contentTint: Color,
     enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    ClayCard(
+        topColor = if (enabled) topColor else ClaySoftTray,
+        bottomColor = if (enabled) bottomColor else ClaySoftTray,
+        lipColor = if (enabled) lipColor else ClayWhiteLip,
+        cornerRadius = 18.dp,
+        lipHeight = 4.dp,
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
-        color = SoftTileSurface,
-        modifier = modifier.heightIn(min = 48.dp)
+        modifier = modifier.heightIn(min = 50.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (enabled) tint else tint.copy(alpha = 0.35f),
+                tint = if (enabled) contentTint else contentTint.copy(alpha = 0.35f),
                 modifier = Modifier.size(18.dp)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (enabled) InkDark else InkDark.copy(alpha = 0.4f),
+                color = if (enabled) contentTint else contentTint.copy(alpha = 0.4f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1147,15 +1221,27 @@ private fun VictoryDialog(
 
     AlertDialog(
         onDismissRequest = {},
-        containerColor = Color.White,
-        shape = RoundedCornerShape(16.dp),
+        containerColor = ClayWhite,
+        shape = RoundedCornerShape(28.dp),
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_clay_victory_trophy_1796890320756),
+                    contentDescription = "Victory clay trophy",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                )
                 if (isLevels) {
                     Text(
                         text = starsText,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (gameState.unlockedNextLevel) AntiqueGold else CrimsonPrimary
+                        color = if (gameState.unlockedNextLevel) ClayYellowLip else ClayRed
                     )
                 }
                 Text(
@@ -1169,7 +1255,8 @@ private fun VictoryDialog(
                         GameMode.HUNT -> "Hunt Edition Completed!"
                     },
                     style = MaterialTheme.typography.headlineMedium,
-                    color = EditorialInk
+                    color = ClayInk,
+                    textAlign = TextAlign.Center
                 )
             }
         },
@@ -1187,14 +1274,14 @@ private fun VictoryDialog(
                             "All ${session.targetWords.size} words found in \"${session.document.title}\"."
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = ClayMutedInk
                 )
-                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                StatLine("Score", "${gameState.score} pts")
-                StatLine("Accuracy", "$accuracyPct%")
-                StatLine("Time", formatElapsed(gameState.elapsedSeconds))
-                StatLine("Hints Used", "${gameState.hintsUsed}")
-                StatLine("Shrinks Used", "${gameState.shrinkCount}")
+                HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
+                StatLine("Score", "${gameState.score} pts", ClayBlue)
+                StatLine("Accuracy", "$accuracyPct%", ClayGreen)
+                StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
+                StatLine("Hints Used", "${gameState.hintsUsed}", ClayRed)
+                StatLine("Shrinks Used", "${gameState.shrinkCount}", ClayInk)
             }
         },
         confirmButton = {
@@ -1205,24 +1292,20 @@ private fun VictoryDialog(
                 isDaily -> "Replay Daily"
                 else -> "Next Passage"
             }
-            Surface(
+            ClayButton(
                 onClick = primaryAction,
-                shape = RoundedCornerShape(8.dp),
-                color = EditorialInk,
-                modifier = Modifier
-                    .height(44.dp)
-                    .testTag("victory_next_button")
+                topColor = ClayGreenTop,
+                baseColor = ClayGreen,
+                lipColor = ClayGreenLip,
+                cornerRadius = 16.dp,
+                lipHeight = 4.dp,
+                modifier = Modifier.testTag("victory_next_button")
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                ) {
-                    Text(
-                        text = primaryLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
-                    )
-                }
+                Text(
+                    text = primaryLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White
+                )
             }
         },
         dismissButton = {
@@ -1232,14 +1315,14 @@ private fun VictoryDialog(
                         onClick = onReplay,
                         modifier = Modifier.testTag("victory_replay_button")
                     ) {
-                        Text(stringResource(R.string.action_play_again))
+                        Text(stringResource(R.string.action_play_again), color = ClayBlue)
                     }
                 }
                 TextButton(
                     onClick = onBackToLibrary,
                     modifier = Modifier.testTag("victory_library_button")
                 ) {
-                    Text("Home")
+                    Text("Home", color = ClayMutedInk)
                 }
             }
         }
@@ -1247,7 +1330,7 @@ private fun VictoryDialog(
 }
 
 @Composable
-private fun StatLine(label: String, value: String) {
+private fun StatLine(label: String, value: String, valueColor: Color = ClayInk) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
@@ -1255,12 +1338,12 @@ private fun StatLine(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = ClayMutedInk
         )
         Text(
             text = value,
             style = MaterialTheme.typography.labelLarge,
-            color = InkDark
+            color = valueColor
         )
     }
 }

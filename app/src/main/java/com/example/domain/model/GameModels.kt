@@ -38,15 +38,6 @@ enum class PassageTheme(
     GIBBERISH("Lorem Scramble", "Lorem", listOf("lorem", "scramble", "gibberish"))
 }
 
-enum class PassageFontOption(
-    val label: String,
-    val subtitle: String
-) {
-    FREDOKA("Fredoka", "Rounded"),
-    LORA("Lora", "Editorial Serif"),
-    CAVEAT("Caveat", "Handwritten")
-}
-
 enum class WordClueKind(val tag: String, val fullName: String) {
     DIRECT("WORD", "Exact Word"),
     BLANKS("BLANK", "Missing Letters"),
@@ -311,7 +302,6 @@ data class PuzzleSession(
 
 data class ReadingPreferences(
     val fontSizeSp: Float = 18f,
-    val fontOption: PassageFontOption = PassageFontOption.LORA,
     val customLevel: Int = 4,
     val selectedTheme: PassageTheme = PassageTheme.MIXED,
     val displayMode: TargetDisplayMode = TargetDisplayMode.MIXED,

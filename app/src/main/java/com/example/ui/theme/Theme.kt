@@ -8,43 +8,43 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val AlwaysLightNewspaperColorScheme = lightColorScheme(
-    primary = EditorialInk,
+private val GoogleClayColorScheme = lightColorScheme(
+    primary = ClayBlue,
     onPrimary = Color.White,
-    primaryContainer = EditorialNavyContainer,
-    onPrimaryContainer = OnEditorialNavyContainer,
-    secondary = EditorialNavy,
+    primaryContainer = ClayBlueContainer,
+    onPrimaryContainer = OnClayBlueContainer,
+    secondary = ClayGreen,
     onSecondary = Color.White,
-    secondaryContainer = FoundEmeraldContainer,
-    onSecondaryContainer = OnFoundEmeraldContainer,
-    tertiary = CrimsonPrimary,
+    secondaryContainer = ClayGreenContainer,
+    onSecondaryContainer = OnClayGreenContainer,
+    tertiary = ClayRed,
     onTertiary = Color.White,
-    tertiaryContainer = CrimsonContainer,
-    onTertiaryContainer = OnCrimsonContainer,
-    background = NewsprintBackground,
-    onBackground = EditorialInk,
-    surface = PaperSurface,
-    onSurface = EditorialInk,
-    surfaceVariant = SoftTileSurface,
-    onSurfaceVariant = MutedInk,
-    surfaceContainerLowest = PaperSurface,
-    surfaceContainerLow = NewsprintBackground,
-    surfaceContainer = SoftTileSurface,
-    surfaceContainerHigh = ParchmentHigh,
-    outline = WarmOutline,
+    tertiaryContainer = ClayRedContainer,
+    onTertiaryContainer = OnClayRedContainer,
+    background = ClayCanvas,
+    onBackground = ClayInk,
+    surface = ClayWhite,
+    onSurface = ClayInk,
+    surfaceVariant = ClaySoftTray,
+    onSurfaceVariant = ClayMutedInk,
+    surfaceContainerLowest = ClayWhite,
+    surfaceContainerLow = ClayCanvas,
+    surfaceContainer = ClaySoftTray,
+    surfaceContainerHigh = ClaySurfaceHigh,
+    outline = ClayBorder,
     outlineVariant = WarmOutlineSubtle,
-    error = ErrorCrimson,
+    error = ClayRed,
     onError = Color.White,
-    errorContainer = ErrorCrimsonContainer,
-    onErrorContainer = OnErrorCrimsonContainer
+    errorContainer = ClayRedContainer,
+    onErrorContainer = OnClayRedContainer
 )
 
 val LexiHuntShapes = Shapes(
-    extraSmall = RoundedCornerShape(2.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(10.dp),
-    large = RoundedCornerShape(14.dp),
-    extraLarge = RoundedCornerShape(20.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 @Composable
@@ -52,7 +52,7 @@ fun LexiHuntTheme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = AlwaysLightNewspaperColorScheme,
+        colorScheme = GoogleClayColorScheme,
         typography = LexiHuntTypography,
         shapes = LexiHuntShapes,
         content = content
