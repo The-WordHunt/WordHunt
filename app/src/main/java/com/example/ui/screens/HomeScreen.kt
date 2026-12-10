@@ -143,7 +143,7 @@ fun HomeScreen(
 
     val sectionSubtitle = when (selectedTab) {
         0 -> "Unlimited Word Hunt · Custom & Live"
-        1 -> "Offline Campaign"
+        1 -> "Stage Challenge · Spot & Advance"
         else -> "Daily Edition · Streak & Dispatch"
     }
 
@@ -645,19 +645,22 @@ private fun LevelsTabContent(
     val visibleLevelEnd = preferences.visibleCampaignLevelEnd
     val currentFocusLevel = preferences.nextRecommendedCampaignLevel
     val clearedInBatch = preferences.clearedInActiveBatch
+    val completedLevels = preferences.completedCampaignLevels
     val focusSpec = remember(currentFocusLevel) { LevelSpec.forCampaignLevel(currentFocusLevel) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     val levelRows = remember(visibleLevelEnd) {
         (1..visibleLevelEnd).toList().chunked(4)
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 720.dp),
         contentPadding = PaddingValues(bottom = 114.dp)
     ) {
-        item {
+        item(key = "levels_masthead", contentType = "masthead") {
             NewspaperMasthead(
                 sectionSubtitle = sectionSubtitle,
                 accentColor = ClayGreen,
@@ -666,14 +669,13 @@ private fun LevelsTabContent(
             )
         }
 
-        item {
+        item(key = "levels_hero", contentType = "hero") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Offline Campaign Hero Clay Card (shows ONLY level number, no total levels or word counts)
                 ClayCard(
                     topColor = ClayWhite,
                     bottomColor = Color(0xFFEAF7EE),
@@ -685,21 +687,8 @@ private fun LevelsTabContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OfflinePin,
-                                contentDescription = "Offline Mode",
-                                tint = ClayGreen,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            SectionKicker(text = "Offline Campaign", accentColor = ClayGreen)
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -712,7 +701,7 @@ private fun LevelsTabContent(
                                 Text(
                                     text = "Level $currentFocusLevel",
                                     fontFamily = NerkoOneFontFamily,
-                                    fontSize = 27.sp,
+                                    fontSize = 28.sp,
                                     color = ClayInk
                                 )
                                 Text(
@@ -724,26 +713,13 @@ private fun LevelsTabContent(
 
                             Image(
                                 painter = painterResource(id = R.drawable.img_clay_hero_levels_1796890319371),
-                                contentDescription = "Offline levels 3D clay staircase",
+                                contentDescription = "Levels 3D clay staircase",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(98.dp)
                                     .shadow(4.dp, RoundedCornerShape(20.dp))
                                     .clip(RoundedCornerShape(20.dp))
                                     .border(1.5.dp, Color.White, RoundedCornerShape(20.dp))
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = ClayYellowContainer,
-                            border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.4f))
-                        ) {
-                            Text(
-                                text = "Clear rule: ≥ ${LevelSpec.MIN_UNLOCK_ACCURACY_PCT}% accuracy & ≤ ${LevelSpec.MAX_UNLOCK_HINTS} hints · $clearedInBatch/${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} cleared for next 100.",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = OnClayYellowContainer,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }
 
@@ -783,8 +759,12 @@ private fun LevelsTabContent(
             }
         }
 
-        // Level Grid (all levels in unlocked 100-level batches are playable; no word counts or max total shown)
-        items(levelRows) { rowLevels ->
+        // High-FPS lightweight 4-column grid (no per-cell shadow/intrinsic pass lag during fast scrolling)
+        items(
+            items = levelRows,
+            key = { row -> row.first() },
+            contentType = { "level_row" }
+        ) { rowLevels ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -792,12 +772,11 @@ private fun LevelsTabContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 rowLevels.forEach { lvl ->
-                    val isCleared = lvl in preferences.completedCampaignLevels
+                    val isCleared = lvl in completedLevels
                     val isCurrent = lvl == currentFocusLevel
 
                     ClayLevelCell(
                         level = lvl,
-                        isUnlocked = true,
                         isCleared = isCleared,
                         isCurrent = isCurrent,
                         onClick = { onPlayLevel(lvl) },
@@ -813,7 +792,7 @@ private fun LevelsTabContent(
         }
 
         if (visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL) {
-            item {
+            item(key = "levels_batch_note", contentType = "footer_note") {
                 Text(
                     text = "Complete ${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} out of ${LevelSpec.BATCH_SIZE} levels in the current set to unlock the next ${LevelSpec.BATCH_SIZE} levels ($clearedInBatch/${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} completed).",
                     style = MaterialTheme.typography.bodySmall,
@@ -832,7 +811,6 @@ private fun LevelsTabContent(
 @Composable
 private fun ClayLevelCell(
     level: Int,
-    isUnlocked: Boolean,
     isCleared: Boolean,
     isCurrent: Boolean,
     onClick: () -> Unit,
@@ -841,46 +819,42 @@ private fun ClayLevelCell(
     val top = when {
         isCurrent -> ClayBlueTop
         isCleared -> ClayGreenContainer
-        isUnlocked -> ClayWhite
-        else -> ClaySoftTray
+        else -> ClayWhite
     }
     val bottom = when {
         isCurrent -> ClayBlue
         isCleared -> Color(0xFFD3EEDB)
-        isUnlocked -> ClayWhite
-        else -> ClaySoftTray
+        else -> Color(0xFFF6F9FF)
     }
     val lip = when {
         isCurrent -> ClayBlueLip
         isCleared -> Color(0xFFA7D9B6)
         else -> ClayWhiteLip
     }
+    val shape = remember { RoundedCornerShape(18.dp) }
+    val fillBrush = remember(top, bottom) { Brush.verticalGradient(listOf(top, bottom)) }
 
-    ClayCard(
-        topColor = top,
-        bottomColor = bottom,
-        lipColor = lip,
-        cornerRadius = 18.dp,
-        lipHeight = 4.dp,
-        onClick = if (isUnlocked) onClick else null,
-        enabled = isUnlocked,
-        modifier = modifier.heightIn(min = 64.dp)
+    Box(
+        modifier = modifier
+            .heightIn(min = 66.dp)
+            .padding(bottom = 4.dp)
+            .clip(shape)
+            .background(lip)
+            .padding(bottom = 4.dp)
+            .clip(shape)
+            .background(fillBrush)
+            .border(1.dp, Color.White.copy(alpha = 0.85f), shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 10.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            if (!isUnlocked) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = "Locked",
-                    tint = ClaySubtleInk,
-                    modifier = Modifier.size(14.dp)
-                )
-            } else if (isCleared) {
+            if (isCleared) {
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = "Cleared",
@@ -895,8 +869,7 @@ private fun ClayLevelCell(
                 color = when {
                     isCurrent -> Color.White
                     isCleared -> OnClayGreenContainer
-                    isUnlocked -> ClayInk
-                    else -> ClaySubtleInk
+                    else -> ClayInk
                 }
             )
         }

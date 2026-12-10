@@ -125,7 +125,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             lastPlayKind = PlayKind.LEVELS
             _loadingState.value = LoadingUiState(
                 isLoading = true,
-                statusText = "Opening Offline Level $safeLevel..."
+                statusText = "Opening Level $safeLevel..."
             )
             val fetched = passageRepository.fetchOfflineCampaignLevel(safeLevel)
             val session = passageRepository.buildEnrichedSession(
