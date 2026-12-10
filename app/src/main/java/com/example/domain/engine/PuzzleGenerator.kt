@@ -232,7 +232,7 @@ object PuzzleGenerator {
             if (isLoremMode) {
                 if (norm !in handcraftedClues.keys) return@forEachIndexed
             } else {
-                if (norm.length < levelSpec.minWordLength || norm.length > 15) return@forEachIndexed
+                if (norm.length < levelSpec.minWordLength) return@forEachIndexed
                 if (norm in stopWords) return@forEachIndexed
                 if (token.text.contains('\'') || token.text.contains('’')) return@forEachIndexed
             }
@@ -264,20 +264,18 @@ object PuzzleGenerator {
                 com.example.domain.model.CamouflageStrictness.RELAXED -> when (norm.length) {
                     in 5..8 -> 18
                     in 9..12 -> 14
-                    else -> 8
+                    else -> 10
                 }
                 com.example.domain.model.CamouflageStrictness.STANDARD -> when (norm.length) {
-                    in 6..10 -> 20
-                    5 -> 12
-                    in 11..12 -> 14
-                    else -> 8
+                    in 5..10 -> 18
+                    in 11..13 -> 14
+                    else -> 10
                 }
                 com.example.domain.model.CamouflageStrictness.STRICT_MID_SENTENCE -> {
                     val base = when (norm.length) {
-                        in 6..10 -> 24
-                        11 -> 18
-                        5 -> 8
-                        else -> 10
+                        in 5..9 -> 22
+                        in 10..12 -> 18
+                        else -> 12
                     }
                     val rareLetterPenalty = if (norm.any { it in rareGiveawayLetters }) -8 else 6
                     val lowercaseMidBonus = if (capCount == 0) 8 else 0

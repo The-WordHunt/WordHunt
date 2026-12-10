@@ -164,13 +164,18 @@ class PuzzleEngineTest {
 
     @Test
     fun preyDifficultyCurve_stepsEveryTenLevelsAndRisesFastEarly() {
-        val lv1 = LevelSpec.forCampaignLevel(1).difficultyProfile
+        val lv1Spec = LevelSpec.forCampaignLevel(1)
+        val lv100Spec = LevelSpec.forCampaignLevel(100)
+        val lv5000Spec = LevelSpec.forCampaignLevel(5_000)
+        val lv10000Spec = LevelSpec.forCampaignLevel(10_000)
+
+        val lv1 = lv1Spec.difficultyProfile
         val lv10 = LevelSpec.forCampaignLevel(10).difficultyProfile
         val lv20 = LevelSpec.forCampaignLevel(20).difficultyProfile
-        val lv100 = LevelSpec.forCampaignLevel(100).difficultyProfile
+        val lv100 = lv100Spec.difficultyProfile
         val lv500 = LevelSpec.forCampaignLevel(500).difficultyProfile
-        val lv5000 = LevelSpec.forCampaignLevel(5_000).difficultyProfile
-        val lv10000 = LevelSpec.forCampaignLevel(10_000).difficultyProfile
+        val lv5000 = lv5000Spec.difficultyProfile
+        val lv10000 = lv10000Spec.difficultyProfile
 
         assertTrue(lv1.difficultyScore < lv10.difficultyScore)
         assertTrue(lv10.difficultyScore < lv20.difficultyScore)
@@ -179,6 +184,17 @@ class PuzzleEngineTest {
         assertTrue(lv500.difficultyScore < lv5000.difficultyScore)
         assertTrue(lv5000.difficultyScore <= lv10000.difficultyScore)
         assertTrue("Expected Level 500 to feel clearly harder than Level 1 (>=38 score)", lv500.difficultyScore >= 38)
+        assertEquals(4, lv1.targetWordCount)
+        assertTrue("Early levels must not spike to high target counts", lv100.targetWordCount <= 8)
+        assertTrue("Mid levels should stay in mid count range", lv500.targetWordCount in 6..10)
+        assertEquals(30, lv10000.targetWordCount)
+        assertEquals(100, lv10000.difficultyScore)
+        assertEquals(5, lv1Spec.minWordLength)
+        assertEquals(5, lv100Spec.minWordLength)
+        assertEquals(5, lv5000Spec.minWordLength)
+        assertEquals(5, lv10000Spec.minWordLength)
+        assertEquals(75, LevelSpec.MIN_UNLOCK_ACCURACY_PCT)
+        assertEquals(2, LevelSpec.MAX_UNLOCK_HINTS)
         assertFalse(
             "Level 10 and Level 20 should not use identical clue/factor config",
             lv10.allowedClueKinds == lv20.allowedClueKinds &&
