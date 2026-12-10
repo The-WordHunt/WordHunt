@@ -52,7 +52,7 @@ object TextCleaner {
         return result
     }
 
-    fun cleanWikiExtract(rawText: String, maxWords: Int = 650): String {
+    fun cleanWikiExtract(rawText: String, maxWords: Int = 1400): String {
         val cleaned = stripLinksAndNoise(
             rawText
                 .replace("\r\n", "\n")
@@ -90,7 +90,7 @@ object TextCleaner {
         return capToCompleteSentences(mergedParagraphs.joinToString("\n\n"), maxWords)
     }
 
-    fun cleanGutenbergExcerpt(rawStreamText: String, maxWords: Int = 620): String {
+    fun cleanGutenbergExcerpt(rawStreamText: String, maxWords: Int = 1400): String {
         val normalized = rawStreamText.replace("\r\n", "\n")
         val startMarkerIdx = normalized.indexOf("*** START OF")
         val bodyAfterHeader = if (startMarkerIdx != -1) {
@@ -122,7 +122,7 @@ object TextCleaner {
                     !para.contains("Transcriber", ignoreCase = true)
             }
 
-        val selected = if (paragraphs.size > 3) paragraphs.drop(1).take(8) else paragraphs.take(6)
+        val selected = if (paragraphs.size > 3) paragraphs.drop(1).take(24) else paragraphs.take(20)
         val merged = mergeShortParagraphs(selected, minParaWords = 50)
         return capToCompleteSentences(merged.joinToString("\n\n"), maxWords)
     }
@@ -135,7 +135,7 @@ object TextCleaner {
         )
     }
 
-    fun cleanCustomText(rawText: String, maxWords: Int = 680): String {
+    fun cleanCustomText(rawText: String, maxWords: Int = 20_000): String {
         val cleaned = stripLinksAndNoise(
             rawText
                 .replace("\r\n", "\n")

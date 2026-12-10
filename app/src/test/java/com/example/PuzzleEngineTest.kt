@@ -139,4 +139,26 @@ class PuzzleEngineTest {
             assertFalse("Targets should never be strictly in passage reading order: $firstPositions", strictlyAscending)
         }
     }
+
+    @Test
+    fun offlineCampaign_smoothlyScalesFrom1000To20000Words() {
+        assertEquals(1_000, LevelSpec.offlineCampaignWordCount(1))
+        assertEquals(20_000, LevelSpec.offlineCampaignWordCount(10_000))
+        val lv2500 = LevelSpec.offlineCampaignWordCount(2_500)
+        val lv5000 = LevelSpec.offlineCampaignWordCount(5_000)
+        val lv7500 = LevelSpec.offlineCampaignWordCount(7_500)
+        assertTrue(lv2500 in 1_100..2_000)
+        assertTrue(lv5000 in 2_800..4_200)
+        assertTrue(lv7500 in 8_000..10_500)
+        assertTrue(lv2500 < lv5000 && lv5000 < lv7500)
+    }
+
+    @Test
+    fun offlineDummyLevels_generateExactLengthAndUniquePassages() {
+        val doc1 = com.example.domain.engine.OfflineLevelsSource.generateDummyOfflinePassage(1, 1_000)
+        val doc2 = com.example.domain.engine.OfflineLevelsSource.generateDummyOfflinePassage(2, 1_001)
+        assertTrue("Expected ~1000+ words on Level 1, got ${doc1.wordCount}", doc1.wordCount >= 1_000)
+        assertTrue("Expected ~1001+ words on Level 2, got ${doc2.wordCount}", doc2.wordCount >= 1_001)
+        assertFalse("Level 1 and Level 2 passages should not repeat", doc1.cleanedBody == doc2.cleanedBody)
+    }
 }

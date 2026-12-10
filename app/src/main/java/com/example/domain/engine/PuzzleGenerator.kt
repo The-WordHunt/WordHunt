@@ -63,7 +63,8 @@ object PuzzleGenerator {
     fun buildSession(
         document: PassageDocument,
         levelSpec: LevelSpec,
-        isJourneyMode: Boolean
+        isJourneyMode: Boolean,
+        gameMode: com.example.domain.model.GameMode = if (isJourneyMode) com.example.domain.model.GameMode.LEVELS else com.example.domain.model.GameMode.HUNT
     ): PuzzleSession {
         val cappedBody = TextCleaner.cleanCustomText(document.cleanedBody, maxWords = levelSpec.maxPassageWords)
         val scopedDoc = document.copy(
@@ -86,6 +87,7 @@ object PuzzleGenerator {
             shrinkLevel = ShrinkLevel.FULL,
             levelSpec = levelSpec,
             isJourneyMode = isJourneyMode,
+            gameMode = gameMode,
             fullWordCount = totalWords,
             visibleWordCount = totalWords
         )

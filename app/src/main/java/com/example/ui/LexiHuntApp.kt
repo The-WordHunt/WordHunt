@@ -35,13 +35,19 @@ fun LexiHuntApp(
                 recentCachedPassages = recentCached,
                 preferences = preferences,
                 loadingState = loadingState,
-                onPlayJourney = {
-                    viewModel.playJourneyLevel {
+                todayDateKey = viewModel.todayDateKey(),
+                onPlayCustom = {
+                    viewModel.playCustomGame {
                         navController.navigate(ROUTE_GAME)
                     }
                 },
-                onPlayCustom = {
-                    viewModel.playCustomGame {
+                onPlayCampaignLevel = { level ->
+                    viewModel.playCampaignLevel(level) {
+                        navController.navigate(ROUTE_GAME)
+                    }
+                },
+                onPlayDailyChallenge = {
+                    viewModel.playDailyChallenge {
                         navController.navigate(ROUTE_GAME)
                     }
                 },
@@ -49,6 +55,16 @@ fun LexiHuntApp(
                     viewModel.playSpecificPassage(doc) {
                         navController.navigate(ROUTE_GAME)
                     }
+                },
+                onStartInlineCustomText = { title, rawBody, onError ->
+                    viewModel.startCustomTextPassage(
+                        title = title,
+                        rawText = rawBody,
+                        onReady = {
+                            navController.navigate(ROUTE_GAME)
+                        },
+                        onError = onError
+                    )
                 },
                 onOpenPasteText = {
                     navController.navigate(ROUTE_PASTE)

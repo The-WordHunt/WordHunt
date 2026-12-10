@@ -10,14 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -44,11 +42,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.engine.TextCleaner
-import com.example.ui.components.CurvedCrimsonHeader
+import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.HeaderBackButton
+import com.example.ui.components.SectionKicker
 import com.example.ui.theme.CrimsonPrimary
-import com.example.ui.theme.InkDark
-import com.example.ui.theme.SoftTileSurface
+import com.example.ui.theme.EditorialInk
+import com.example.ui.theme.EditorialNavy
+import com.example.ui.theme.FoundEmerald
+import com.example.ui.theme.MutedInk
+import com.example.ui.theme.NewsprintBackground
+import com.example.ui.theme.WarmOutline
 
 @Composable
 fun PasteTextScreen(
@@ -62,7 +65,7 @@ fun PasteTextScreen(
     val wordCount = remember(body) { TextCleaner.countWords(body) }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = NewsprintBackground
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -72,13 +75,15 @@ fun PasteTextScreen(
                 .imePadding()
                 .verticalScroll(rememberScrollState())
         ) {
-            CurvedCrimsonHeader(archHeight = 26.dp) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 10.dp, bottom = 14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -89,52 +94,48 @@ fun PasteTextScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = Color.White,
+                            tint = EditorialInk,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                     Column {
+                        SectionKicker(text = "Reader Submission Desk", accentColor = CrimsonPrimary)
                         Text(
                             text = stringResource(R.string.action_paste_text),
                             style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Paste any article or story excerpt",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.88f)
+                            color = EditorialInk
                         )
                     }
                 }
+                EditorialDoubleRule()
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset(y = (-8).dp)
-                    .widthIn(max = 660.dp)
+                    .widthIn(max = 680.dp)
                     .align(Alignment.CenterHorizontally)
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "Headings, bracketed notes, and citations are cleaned automatically.",
+                    text = "Paste any article, chapter, or essay. URLs, markdown links, and bracketed citations are stripped automatically.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MutedInk
                 )
 
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Title (optional)") },
-                    placeholder = { Text("e.g., Sunday Essay") },
+                    label = { Text("Headline (optional)") },
+                    placeholder = { Text("e.g., Sunday Feature") },
                     singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CrimsonPrimary,
-                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = EditorialInk,
+                        unfocusedBorderColor = WarmOutline,
                         focusedContainerColor = Color.White,
-                        unfocusedContainerColor = SoftTileSurface
+                        unfocusedContainerColor = Color.White
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -149,14 +150,14 @@ fun PasteTextScreen(
                     },
                     label = { Text("Passage Text") },
                     placeholder = { Text("Paste at least 40 words...") },
-                    shape = RoundedCornerShape(22.dp),
-                    minLines = 9,
-                    maxLines = 18,
+                    shape = RoundedCornerShape(8.dp),
+                    minLines = 10,
+                    maxLines = 20,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CrimsonPrimary,
-                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = EditorialInk,
+                        unfocusedBorderColor = WarmOutline,
                         focusedContainerColor = Color.White,
-                        unfocusedContainerColor = SoftTileSurface
+                        unfocusedContainerColor = Color.White
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -164,20 +165,16 @@ fun PasteTextScreen(
                 )
 
                 Text(
-                    text = if (wordCount < 40) "$wordCount / 40 words minimum" else "$wordCount words · Ready",
+                    text = if (wordCount < 40) "$wordCount / 40 words minimum" else "$wordCount words · Ready for Hunt",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (wordCount >= 40) {
-                        CrimsonPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    color = if (wordCount >= 40) FoundEmerald else MutedInk
                 )
 
                 if (errorMsg != null) {
                     Text(
                         text = errorMsg.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = CrimsonPrimary
                     )
                 }
 
@@ -190,10 +187,9 @@ fun PasteTextScreen(
                         }
                     },
                     enabled = wordCount >= 40,
-                    shape = CircleShape,
-                    border = if (wordCount >= 40) BorderStroke(2.dp, InkDark) else null,
+                    shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CrimsonPrimary,
+                        containerColor = EditorialInk,
                         contentColor = Color.White
                     ),
                     modifier = Modifier
@@ -202,7 +198,7 @@ fun PasteTextScreen(
                         .testTag("start_custom_puzzle_button")
                 ) {
                     Text(
-                        text = stringResource(R.string.action_start_puzzle),
+                        text = stringResource(R.string.action_start_puzzle).uppercase(),
                         style = MaterialTheme.typography.labelLarge
                     )
                     Spacer(modifier = Modifier.width(8.dp))

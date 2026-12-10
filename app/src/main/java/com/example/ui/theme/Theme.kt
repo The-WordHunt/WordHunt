@@ -8,35 +8,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-// Playful Light-Only Palette: Crimson Red + Crisp Off-White / White + Teal/Gold Accents
-val TealAccent = Color(0xFF8FC1BE)
-val CoralAccent = Color(0xFFF2501D)
-val WarmTanAccent = Color(0xFFDDB98A)
-val WarmGoldAccent = Color(0xFFF7C52B)
-val SoftTileSurface = Color(0xFFF1F1EF)
-val InkDark = Color(0xFF1E1B16)
-
-private val AlwaysLightColorScheme = lightColorScheme(
-    primary = CrimsonPrimary,
+private val AlwaysLightNewspaperColorScheme = lightColorScheme(
+    primary = EditorialInk,
     onPrimary = Color.White,
-    primaryContainer = CrimsonContainer,
-    onPrimaryContainer = OnCrimsonContainer,
-    secondary = TealAccent,
-    onSecondary = InkDark,
+    primaryContainer = EditorialNavyContainer,
+    onPrimaryContainer = OnEditorialNavyContainer,
+    secondary = EditorialNavy,
+    onSecondary = Color.White,
     secondaryContainer = FoundEmeraldContainer,
     onSecondaryContainer = OnFoundEmeraldContainer,
-    tertiary = AntiqueGold,
+    tertiary = CrimsonPrimary,
     onTertiary = Color.White,
-    tertiaryContainer = HintGoldContainer,
-    onTertiaryContainer = OnHintGoldContainer,
-    background = OffWhiteBackground,
-    onBackground = InkDark,
+    tertiaryContainer = CrimsonContainer,
+    onTertiaryContainer = OnCrimsonContainer,
+    background = NewsprintBackground,
+    onBackground = EditorialInk,
     surface = PaperSurface,
-    onSurface = InkDark,
+    onSurface = EditorialInk,
     surfaceVariant = SoftTileSurface,
     onSurfaceVariant = MutedInk,
     surfaceContainerLowest = PaperSurface,
-    surfaceContainerLow = OffWhiteBackground,
+    surfaceContainerLow = NewsprintBackground,
     surfaceContainer = SoftTileSurface,
     surfaceContainerHigh = ParchmentHigh,
     outline = WarmOutline,
@@ -48,11 +40,11 @@ private val AlwaysLightColorScheme = lightColorScheme(
 )
 
 val LexiHuntShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp)
+    extraSmall = RoundedCornerShape(2.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(14.dp),
+    extraLarge = RoundedCornerShape(20.dp)
 )
 
 @Composable
@@ -60,7 +52,7 @@ fun LexiHuntTheme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = AlwaysLightColorScheme,
+        colorScheme = AlwaysLightNewspaperColorScheme,
         typography = LexiHuntTypography,
         shapes = LexiHuntShapes,
         content = content

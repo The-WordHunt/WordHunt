@@ -118,9 +118,9 @@ class WikiRemoteSource(
             val fullUrl = page.optString("fullurl").takeIf { it.isNotBlank() }
             if (title.isBlank() || extract.isBlank()) continue
 
-            val cleaned = TextCleaner.cleanWikiExtract(extract, maxWords = 650)
+            val cleaned = TextCleaner.cleanWikiExtract(extract, maxWords = 1400)
             val wordCount = TextCleaner.countWords(cleaned)
-            if (wordCount >= 170) {
+            if (wordCount >= 320) {
                 candidates.add(
                     PassageDocument(
                         id = "${sourceType.name.lowercase()}_${key}_${System.currentTimeMillis()}",
@@ -135,7 +135,7 @@ class WikiRemoteSource(
                 )
             }
         }
-        val substantial = candidates.filter { it.wordCount >= 240 }
+        val substantial = candidates.filter { it.wordCount >= 900 }
         val pool = if (substantial.isNotEmpty()) substantial else candidates
         return pool.sortedByDescending { it.wordCount }.take(3).randomOrNull()
     }
@@ -184,12 +184,12 @@ class GutendexRemoteSource(
             }
 
             val rawChunk = runCatching {
-                executeGetLimited(textUrl, maxBytes = 120_000)
+                executeGetLimited(textUrl, maxBytes = 160_000)
             }.getOrNull() ?: continue
 
-            val cleaned = TextCleaner.cleanGutenbergExcerpt(rawChunk, maxWords = 620)
+            val cleaned = TextCleaner.cleanGutenbergExcerpt(rawChunk, maxWords = 1400)
             val wordCount = TextCleaner.countWords(cleaned)
-            if (wordCount >= 220) {
+            if (wordCount >= 600) {
                 val bookId = book.optInt("id", idx)
                 return@withContext PassageDocument(
                     id = "novel_${bookId}_${System.currentTimeMillis()}",

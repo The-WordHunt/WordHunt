@@ -6,13 +6,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,135 +28,231 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.CoralAccent
-import com.example.ui.theme.FredokaFontFamily
-import com.example.ui.theme.InkDark
+import com.example.ui.theme.CrimsonPrimary
+import com.example.ui.theme.EditorialInk
+import com.example.ui.theme.EditorialNavy
+import com.example.ui.theme.MutedInk
+import com.example.ui.theme.NewsprintBackground
+import com.example.ui.theme.PlayfairFontFamily
+import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.SoftTileSurface
-import com.example.ui.theme.TealAccent
-import com.example.ui.theme.WarmGoldAccent
+import com.example.ui.theme.WarmOutline
 
 /**
- * Matches the HTML `.head` + `.head::after` arch:
- * Crimson header background with a smooth white/off-white upward-arching curve at the bottom.
+ * Editorial Newspaper Masthead inspired by The New York Times & The Hindu.
  */
 @Composable
-fun CurvedCrimsonHeader(
-    modifier: Modifier = Modifier,
-    archHeight: Dp = 30.dp,
-    headerColor: Color = MaterialTheme.colorScheme.primary,
-    sheetColor: Color = MaterialTheme.colorScheme.background,
-    content: @Composable BoxScope.() -> Unit
+fun NewspaperMasthead(
+    editionDateLabel: String,
+    sectionSubtitle: String,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(NewsprintBackground)
+            .statusBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Top micro-edition strip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = editionDateLabel.uppercase(),
+                fontFamily = PlusJakartaFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.sp,
+                letterSpacing = 0.9.sp,
+                color = MutedInk
+            )
+
+            Surface(
+                onClick = onOpenSettings,
+                shape = RoundedCornerShape(6.dp),
+                color = SoftTileSurface,
+                border = BorderStroke(1.dp, WarmOutline),
+                modifier = Modifier
+                    .heightIn(min = 36.dp)
+                    .testTag("home_settings_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Aa",
+                        fontFamily = PlayfairFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = EditorialInk
+                    )
+                    Text(
+                        text = "TYPE",
+                        fontFamily = PlusJakartaFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.7.sp,
+                        color = MutedInk
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Main Newspaper Broadsheet Title
+        Text(
+            text = "THE WORDHUNT",
+            fontFamily = PlayfairFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 31.sp,
+            letterSpacing = 1.2.sp,
+            color = EditorialInk,
+            textAlign = TextAlign.Center
+        )
+
+        Text(
+            text = sectionSubtitle.uppercase(),
+            fontFamily = PlusJakartaFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.sp,
+            letterSpacing = 1.4.sp,
+            color = CrimsonPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+        )
+
+        EditorialDoubleRule()
+    }
+}
+
+/**
+ * Classic broadsheet double horizontal rule (thick ink line + thin secondary line).
+ */
+@Composable
+fun EditorialDoubleRule(modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider(thickness = 1.6.dp, color = EditorialInk)
+        Spacer(modifier = Modifier.height(2.5.dp))
+        HorizontalDivider(thickness = 0.6.dp, color = EditorialInk.copy(alpha = 0.65f))
+    }
+}
+
+@Composable
+fun SectionKicker(
+    text: String,
+    accentColor: Color = CrimsonPrimary,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text.uppercase(),
+        fontFamily = PlusJakartaFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 10.5.sp,
+        letterSpacing = 1.1.sp,
+        color = accentColor,
+        modifier = modifier
+    )
+}
+
+data class NewspaperDockItem(
+    val index: Int,
+    val label: String,
+    val icon: ImageVector,
+    val testTag: String
+)
+
+/**
+ * Floating 3-button bottom navigation pill dock (Hunt | Levels | Daily).
+ */
+@Composable
+fun FloatingNewspaperDock(
+    items: List<NewspaperDockItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .drawBehind {
-                val w = size.width
-                val h = size.height
-                val archPx = archHeight.toPx()
-
-                // Fill crimson header rectangle
-                drawRect(color = headerColor)
-
-                // Draw upward-rising sheet arch at the bottom (matching CSS border-radius: 50% 50% 0 0)
-                val archPath = Path().apply {
-                    moveTo(-w * 0.1f, h + 2f)
-                    lineTo(-w * 0.1f, h)
-                    quadraticTo(w * 0.5f, h - archPx * 1.9f, w * 1.1f, h)
-                    lineTo(w * 1.1f, h + 2f)
-                    close()
-                }
-                drawPath(path = archPath, color = sheetColor)
-            }
-            .padding(bottom = archHeight + 6.dp)
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
     ) {
-        content()
-    }
-}
-
-/**
- * Matches `.big` from the HTML:
- * 84x84 chunky rounded squircle with 3dp ink border and crisp solid offset bottom lip.
- */
-@Composable
-fun ChunkyCenterButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    size: Dp = 84.dp,
-    cornerRadius: Dp = 30.dp,
-    content: @Composable BoxScope.() -> Unit
-) {
-    val alpha = if (enabled) 1f else 0.45f
-    Box(
-        modifier = modifier
-            .size(size)
-            .padding(bottom = 5.dp)
-    ) {
-        // Bottom offset ink lip
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(y = 5.dp)
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(InkDark.copy(alpha = alpha))
-        )
         Surface(
-            shape = RoundedCornerShape(cornerRadius),
-            color = Color.White,
-            contentColor = InkDark.copy(alpha = alpha),
-            border = BorderStroke(2.8.dp, InkDark.copy(alpha = alpha)),
-            modifier = Modifier
-                .matchParentSize()
-                .clip(RoundedCornerShape(cornerRadius))
-                .clickable(enabled = enabled, onClick = onClick)
+            shape = CircleShape,
+            color = Color.White.copy(alpha = 0.97f),
+            border = BorderStroke(1.2.dp, EditorialInk),
+            shadowElevation = 10.dp,
+            modifier = Modifier.widthIn(max = 460.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                content()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { item ->
+                    val selected = item.index == selectedIndex
+                    val pillBg = if (selected) EditorialInk else Color.Transparent
+                    val pillFg = if (selected) Color.White else EditorialInk
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(CircleShape)
+                            .background(pillBg)
+                            .clickable { onSelect(item.index) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .testTag(item.testTag),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = pillFg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = item.label.uppercase(),
+                                fontFamily = PlusJakartaFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
+                                letterSpacing = 0.7.sp,
+                                color = pillFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 /**
- * Matches `.sq` from the HTML:
- * 52x52 rounded-18dp soft side dock button (crimson active state or soft off-white inactive state).
- */
-@Composable
-fun SoftSideDockButton(
-    onClick: () -> Unit,
-    isActive: Boolean = false,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit
-) {
-    val bg = if (isActive) MaterialTheme.colorScheme.primary else SoftTileSurface
-    val fg = if (isActive) Color.White else InkDark
-
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(18.dp),
-        color = bg,
-        contentColor = fg,
-        modifier = modifier.size(52.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            content()
-        }
-    }
-}
-
-/**
- * Matches `.back` from the HTML: 44x44 rounded-14dp button with 2dp ink border.
+ * Clean square back button for secondary newspaper pages (e.g., Paste Your Text).
  */
 @Composable
 fun HeaderBackButton(
@@ -158,92 +262,14 @@ fun HeaderBackButton(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = Color.White.copy(alpha = 0.22f),
-        contentColor = Color.White,
-        border = BorderStroke(1.8.dp, Color.White.copy(alpha = 0.85f)),
-        modifier = modifier.size(44.dp)
+        shape = RoundedCornerShape(8.dp),
+        color = Color.White,
+        contentColor = EditorialInk,
+        border = BorderStroke(1.2.dp, EditorialInk),
+        modifier = modifier.size(48.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             content()
-        }
-    }
-}
-
-/**
- * Matches `.tm` from the HTML: outlined pill timer badge sitting on the curved arch seam.
- */
-@Composable
-fun ArcTimerBadge(
-    text: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = Color.White,
-        border = BorderStroke(2.dp, InkDark),
-        modifier = modifier
-    ) {
-        Text(
-            text = text,
-            fontFamily = FredokaFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-            color = InkDark,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
-        )
-    }
-}
-
-private data class TileSpec(
-    val ch: String,
-    val bg: Color,
-    val fg: Color,
-    val rot: Float,
-    val yOffset: Dp
-)
-
-/**
- * Matches `.logo` from the HTML: single row of playful tilted rounded letter tiles.
- */
-@Composable
-fun WordHuntTileLogo(modifier: Modifier = Modifier) {
-    val tiles = listOf(
-        TileSpec("W", Color.White, InkDark, -6f, 0.dp),
-        TileSpec("O", TealAccent, InkDark, 3f, 2.dp),
-        TileSpec("R", Color.White, InkDark, -3f, 0.dp),
-        TileSpec("D", CoralAccent, Color.White, 5f, (-2).dp),
-        TileSpec("H", Color.White, InkDark, -4f, 1.dp),
-        TileSpec("U", WarmGoldAccent, InkDark, 4f, (-1).dp),
-        TileSpec("N", TealAccent, InkDark, -3f, 2.dp),
-        TileSpec("T", Color.White, InkDark, 5f, 0.dp)
-    )
-
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        tiles.forEach { spec ->
-            Surface(
-                shape = RoundedCornerShape(11.dp),
-                color = spec.bg,
-                shadowElevation = 4.dp,
-                modifier = Modifier
-                    .size(width = 34.dp, height = 38.dp)
-                    .offset(y = spec.yOffset)
-                    .rotate(spec.rot)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = spec.ch,
-                        fontFamily = FredokaFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        color = spec.fg
-                    )
-                }
-            }
         }
     }
 }

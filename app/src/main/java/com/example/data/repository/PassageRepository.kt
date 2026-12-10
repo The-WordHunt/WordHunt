@@ -1,16 +1,18 @@
 package com.example.data.repository
 
+import android.content.Context
 import com.example.data.local.CachedPassageEntity
 import com.example.data.local.CuratedPassages
 import com.example.data.local.PassageCacheDao
-import com.example.data.remote.ArxivRemoteSource
 import com.example.data.remote.GutendexRemoteSource
 import com.example.data.remote.OpenAlexRemoteSource
 import com.example.data.remote.WikiRemoteSource
 import com.example.data.remote.WordClueEnricher
 import com.example.domain.engine.LoremScrambleGenerator
+import com.example.domain.engine.OfflineLevelsSource
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.TextCleaner
+import com.example.domain.model.GameMode
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageSource
@@ -18,6 +20,7 @@ import com.example.domain.model.PassageTheme
 import com.example.domain.model.PuzzleSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlin.math.abs
 
 data class FetchResult(
     val document: PassageDocument,
@@ -26,22 +29,73 @@ data class FetchResult(
 )
 
 class PassageRepository(
+    context: Context,
     private val cacheDao: PassageCacheDao,
     private val wikiSource: WikiRemoteSource = WikiRemoteSource(),
     private val gutendexSource: GutendexRemoteSource = GutendexRemoteSource(),
     private val openAlexSource: OpenAlexRemoteSource = OpenAlexRemoteSource(),
-    private val arxivSource: ArxivRemoteSource = ArxivRemoteSource(),
     private val clueEnricher: WordClueEnricher = WordClueEnricher()
 ) {
+    private val offlineLevelsSource = OfflineLevelsSource(context.applicationContext)
+
     val recentCachedPassages: Flow<List<PassageDocument>> =
         cacheDao.observeRecentPassages().map { list -> list.map { it.toDomain() } }
 
     fun getCuratedPassages(): List<PassageDocument> = CuratedPassages.all
 
     /**
-     * Silently selects and fetches an appropriate passage for the requested theme & level
-     * without exposing API source names to the player.
+     * 100% offline level loader for Levels mode (1..10,000).
      */
+    suspend fun fetchOfflineCampaignLevel(level: Int): FetchResult {
+        val doc = offlineLevelsSource.loadLevelPassage(level)
+        return FetchResult(document = doc)
+    }
+
+    /**
+     * Deterministic Daily Edition passage for a given date key (YYYY-MM-DD).
+     */
+    suspend fun fetchDailyChallenge(dateKey: String, levelSpec: LevelSpec): FetchResult {
+        val seed = abs(dateKey.hashCode())
+        val themePool = PassageTheme.entries.filter { it != PassageTheme.MIXED && it != PassageTheme.GIBBERISH }
+        val dailyTheme = themePool[seed % themePool.size]
+        val keyword = dailyTheme.keywords[seed % dailyTheme.keywords.size]
+
+        val remoteAttempt = runCatching {
+            wikiSource.searchTopicPassage(
+                query = keyword,
+                simpleEnglish = false,
+                theme = dailyTheme
+            )
+        }
+        remoteAttempt.onSuccess { doc ->
+            val dailyDoc = doc.copy(
+                id = "daily_${dateKey}_${doc.id}",
+                subtitle = "Daily Edition · $dateKey · ${doc.wordCount} words"
+            )
+            cacheDao.upsertPassage(CachedPassageEntity.fromDomain(dailyDoc))
+            return FetchResult(document = dailyDoc)
+        }
+
+        // Offline deterministic fallback using date seed
+        val curated = CuratedPassages.all[seed % CuratedPassages.all.size]
+        val dummySupplement = OfflineLevelsSource.generateDummyOfflinePassage(
+            level = (seed % 50) + 1,
+            targetWords = 1_100
+        )
+        val combinedBody = "${curated.cleanedBody}\n\n${dummySupplement.cleanedBody}"
+        val cleaned = TextCleaner.cleanCustomText(combinedBody, maxWords = levelSpec.maxPassageWords)
+        return FetchResult(
+            document = curated.copy(
+                id = "daily_offline_$dateKey",
+                subtitle = "Daily Offline Edition · $dateKey · ${TextCleaner.countWords(cleaned)} words",
+                cleanedBody = cleaned,
+                wordCount = TextCleaner.countWords(cleaned)
+            ),
+            usedFallback = true,
+            statusNote = "Offline mode — loaded today's Daily Edition."
+        )
+    }
+
     suspend fun fetchForThemeAndLevel(
         theme: PassageTheme,
         levelSpec: LevelSpec,
@@ -64,38 +118,30 @@ class PassageRepository(
                     if (levelSpec.levelNumber % 2 == 0) {
                         gutendexSource.fetchClassicExcerpt(keyword, effectiveTheme)
                     } else {
-                        wikiSource.searchTopicPassage(keyword, simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme)
+                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
                     }
                 }
                 PassageTheme.ASTRONOMY, PassageTheme.BIOLOGY, PassageTheme.TECHNOLOGY -> {
-                    when {
-                        levelSpec.isSimpleLanguagePreferred -> {
-                            wikiSource.searchTopicPassage(keyword, simpleEnglish = true, theme = effectiveTheme)
-                        }
-                        levelSpec.targetWordCount >= 8 && levelSpec.levelNumber % 3 == 0 -> {
-                            runCatching { openAlexSource.fetchOpenAccessAbstract(keyword, effectiveTheme) }
-                                .getOrElse {
-                                    wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
-                                }
-                        }
-                        else -> {
-                            wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
-                        }
+                    if (levelSpec.targetWordCount >= 8 && levelSpec.levelNumber % 4 == 0) {
+                        runCatching { openAlexSource.fetchOpenAccessAbstract(keyword, effectiveTheme) }
+                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme) }
+                    } else {
+                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
                     }
                 }
                 PassageTheme.HISTORY -> {
-                    wikiSource.searchTopicPassage(keyword, simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme)
+                    wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
                 }
                 PassageTheme.WORLD -> {
                     if (levelSpec.levelNumber % 3 == 0) {
                         runCatching { wikiSource.fetchRandomPassage(isNews = true, theme = effectiveTheme) }
-                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme) }
+                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme) }
                     } else {
-                        wikiSource.searchTopicPassage(keyword, simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme)
+                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
                     }
                 }
                 PassageTheme.MIXED -> {
-                    wikiSource.fetchRandomPassage(simpleEnglish = levelSpec.isSimpleLanguagePreferred, theme = effectiveTheme)
+                    wikiSource.fetchRandomPassage(simpleEnglish = false, theme = effectiveTheme)
                 }
                 PassageTheme.GIBBERISH -> {
                     LoremScrambleGenerator.generateDocument(levelSpec)
@@ -108,7 +154,6 @@ class PassageRepository(
             return FetchResult(doc)
         }
 
-        // Offline fallback: prefer matching theme from cache or curated library
         val cached = cacheDao.getLatestByTheme(effectiveTheme.name)?.toDomain()
             ?.takeIf { it.id != excludeDocumentId }
         if (cached != null) {
@@ -134,12 +179,14 @@ class PassageRepository(
     suspend fun buildEnrichedSession(
         document: PassageDocument,
         levelSpec: LevelSpec,
-        isJourneyMode: Boolean
+        isJourneyMode: Boolean,
+        gameMode: GameMode = if (isJourneyMode) GameMode.LEVELS else GameMode.HUNT
     ): PuzzleSession {
         val baseSession = PuzzleGenerator.buildSession(
             document = document,
             levelSpec = levelSpec,
-            isJourneyMode = isJourneyMode
+            isJourneyMode = isJourneyMode,
+            gameMode = gameMode
         )
         val enrichedTargets = clueEnricher.enrichTargets(
             targets = baseSession.targetWords,
@@ -149,13 +196,13 @@ class PassageRepository(
     }
 
     fun createCustomDocument(titleInput: String, rawBody: String): PassageDocument {
-        val cleaned = TextCleaner.cleanCustomText(rawBody, maxWords = 650)
+        val cleaned = TextCleaner.cleanCustomText(rawBody, maxWords = 10_000)
         val count = TextCleaner.countWords(cleaned)
-        val cleanTitle = titleInput.trim().ifBlank { "Custom Passage" }
+        val cleanTitle = titleInput.trim().ifBlank { "Reader Submission" }
         return PassageDocument(
             id = "custom_${System.currentTimeMillis()}",
             title = cleanTitle,
-            subtitle = "Pasted Passage • $count words",
+            subtitle = "Custom Dispatch • $count words",
             source = PassageSource.CUSTOM,
             theme = PassageTheme.MIXED,
             cleanedBody = cleaned,

@@ -2,32 +2,45 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Primary Crimson Red Palette
-val CrimsonPrimary = Color(0xFFA8182E)
-val CrimsonDark = Color(0xFF7D0E1F)
-val CrimsonLight = Color(0xFFD94357)
-val CrimsonContainer = Color(0xFFFCE8EB)
-val OnCrimsonContainer = Color(0xFF5C0714)
+// Classic Newspaper (NYT / The Hindu) Editorial Palette — Always Light
+val EditorialInk = Color(0xFF121212)
+val EspressoInk = Color(0xFF1A1917)
+val InkDark = EditorialInk
+val MutedInk = Color(0xFF57534E)
+val SubtleInk = Color(0xFF7D7871)
 
-// Warm Off-White & Paper Surfaces
-val OffWhiteBackground = Color(0xFFFAF7F2)
+// Newsprint Paper Surfaces & Hairlines
+val NewsprintBackground = Color(0xFFFAF8F3)
+val OffWhiteBackground = NewsprintBackground
 val PaperSurface = Color(0xFFFFFFFF)
-val ParchmentContainer = Color(0xFFF2ECE3)
-val ParchmentHigh = Color(0xFFE9E0D4)
-val WarmOutline = Color(0xFFDCD1C4)
-val WarmOutlineSubtle = Color(0xFFECE3D8)
+val SoftTileSurface = Color(0xFFF2EFE8)
+val ParchmentContainer = SoftTileSurface
+val ParchmentHigh = Color(0xFFE8E3D8)
+val WarmOutline = Color(0xFFD2CCC0)
+val WarmOutlineSubtle = Color(0xFFE5E0D5)
 
-// Ink & Text Colors
-val EspressoInk = Color(0xFF1F1918)
-val MutedInk = Color(0xFF635755)
-val SubtleInk = Color(0xFF8C7E7B)
+// Editorial Accents (The Hindu Crimson + NYT Slate Navy)
+val EditorialNavy = Color(0xFF1B3A57)
+val EditorialNavyContainer = Color(0xFFE4ECF3)
+val OnEditorialNavyContainer = Color(0xFF0E2338)
 
-// Secondary & Tertiary Accents
-val BurgundySecondary = Color(0xFF6E2530)
-val BurgundyContainer = Color(0xFFF4E1E4)
-val OnBurgundyContainer = Color(0xFF47121B)
+val CrimsonPrimary = Color(0xFF8F1D24)
+val CrimsonDark = Color(0xFF6B1218)
+val CrimsonLight = Color(0xFFB5363E)
+val CrimsonContainer = Color(0xFFF7E5E6)
+val OnCrimsonContainer = Color(0xFF4F090E)
 
-val AntiqueGold = Color(0xFFB67610)
+// Compatible Accent Tokens
+val TealAccent = Color(0xFF2C5E6B)
+val CoralAccent = Color(0xFFB8422B)
+val WarmTanAccent = Color(0xFFD6C3A5)
+val WarmGoldAccent = Color(0xFFC48B1A)
+
+val BurgundySecondary = EditorialNavy
+val BurgundyContainer = EditorialNavyContainer
+val OnBurgundyContainer = OnEditorialNavyContainer
+
+val AntiqueGold = Color(0xFFA66B0E)
 val HintGoldContainer = Color(0xFFFFF3D6)
 val OnHintGoldContainer = Color(0xFF5E3B00)
 
@@ -39,15 +52,3 @@ val OnFoundEmeraldContainer = Color(0xFF0B3D29)
 val ErrorCrimson = Color(0xFFC41E3A)
 val ErrorCrimsonContainer = Color(0xFFFFDAD9)
 val OnErrorCrimsonContainer = Color(0xFF410006)
-
-// Dark Theme Companion (Oxblood & Warm Charcoal)
-val DarkBackground = Color(0xFF161112)
-val DarkSurface = Color(0xFF21191A)
-val DarkSurfaceVariant = Color(0xFF2E2325)
-val DarkOutline = Color(0xFF4D3C3F)
-val DarkPrimary = Color(0xFFF26B7D)
-val DarkOnPrimary = Color(0xFF4C0310)
-val DarkPrimaryContainer = Color(0xFF751122)
-val DarkOnPrimaryContainer = Color(0xFFFFD9DD)
-val DarkText = Color(0xFFF5EFEA)
-val DarkMutedText = Color(0xFFC7B8B5)

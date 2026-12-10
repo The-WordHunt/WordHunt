@@ -9,6 +9,13 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.model.PassageFontOption
 
+val PlayfairFontFamily = FontFamily(
+    Font(R.font.playfair_display, FontWeight.Normal),
+    Font(R.font.playfair_display, FontWeight.Medium),
+    Font(R.font.playfair_display, FontWeight.SemiBold),
+    Font(R.font.playfair_display, FontWeight.Bold)
+)
+
 val FredokaFontFamily = FontFamily(
     Font(R.font.fredoka, FontWeight.Normal),
     Font(R.font.fredoka, FontWeight.Medium),
@@ -44,32 +51,33 @@ fun PassageFontOption.toFontFamily(): FontFamily = when (this) {
 
 val LexiHuntTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = FredokaFontFamily,
+        fontFamily = PlayfairFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.2).sp
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.4).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = FredokaFontFamily,
+        fontFamily = PlayfairFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleLarge = TextStyle(
-        fontFamily = FredokaFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = PlayfairFontFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
         lineHeight = 26.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = FredokaFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
+        fontFamily = LoraFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 17.sp,
+        lineHeight = 23.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = FredokaFontFamily,
+        fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp
@@ -81,33 +89,34 @@ val LexiHuntTypography = Typography(
         lineHeight = 30.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = FredokaFontFamily,
+        fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 21.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = FredokaFontFamily,
+        fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp
+        lineHeight = 17.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = FredokaFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = PlusJakartaFontFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 20.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = FredokaFontFamily,
+        fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = FredokaFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontFamily = PlusJakartaFontFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 11.sp,
-        lineHeight = 14.sp
+        lineHeight = 14.sp,
+        letterSpacing = 0.6.sp
     )
 )

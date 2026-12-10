@@ -39,7 +39,7 @@ object LoremScrambleGenerator {
         "silver", "marble", "prism", "summit", "voyage", "breeze", "candle",
         "mirror", "pebble", "falcon", "timber", "sparkle", "cascade", "nectar",
         "spiral", "ribbon", "tunnel", "cobalt", "ember", "fossil", "mosaic",
-        "aurora", "island", "garden", "silver", "planet", "rocket", "forest"
+        "aurora", "island", "garden", "planet", "rocket", "forest"
     ).distinct()
 
     private val advancedWords = listOf(
@@ -48,21 +48,21 @@ object LoremScrambleGenerator {
         "longitude", "wavelength", "atmosphere", "lighthouse", "phosphorus",
         "wilderness", "expedition", "hourglass", "turbulence", "moonlight",
         "sunflower", "butterfly", "nightfall", "sandstone", "parchment",
-        "sculpture", "compassion", "telescope", "maritime", "navigator"
+        "sculpture", "compassion", "maritime", "navigator"
     ).distinct()
 
     private val chillTitles = listOf(
-        "Lorem Drift",
+        "Lorem Broadsheet",
         "Velvet Gibberish",
-        "Ipsum Whisper Grid",
-        "Randomia Scroll",
-        "Chilled Cipher",
-        "Tangled Ipsum"
+        "Ipsum Whisper Column",
+        "Randomia Supplement",
+        "Cipher Dispatch",
+        "Tangled Ipsum Folio"
     )
 
     fun generateDocument(levelSpec: LevelSpec): PassageDocument {
         val targetCount = levelSpec.targetWordCount.coerceIn(4, 10)
-        val desiredWords = levelSpec.maxPassageWords.coerceIn(280, 520)
+        val desiredWords = levelSpec.maxPassageWords.coerceIn(1_000, 1_500)
 
         val wordPool = if (levelSpec.minWordLength >= 6) {
             (advancedWords + easyWords.filter { it.length >= 6 }).distinct()
@@ -86,16 +86,15 @@ object LoremScrambleGenerator {
         val combinedFiller = (loremOpeners + gibberishPool)
             .filter { it !in forbiddenFillerWords }
 
-        // Build ~28 to 38 sentences across 4 or 5 paragraphs
-        val totalParagraphs = if (desiredWords >= 380) 5 else 4
-        val wordsPerParagraph = (desiredWords / totalParagraphs).coerceIn(65, 110)
+        val totalParagraphs = 10
+        val wordsPerParagraph = (desiredWords / totalParagraphs).coerceIn(95, 160)
 
         val paragraphSentences = mutableListOf<MutableList<MutableList<String>>>()
         for (p in 0 until totalParagraphs) {
             val sentences = mutableListOf<MutableList<String>>()
             var paraWordCount = 0
             while (paraWordCount < wordsPerParagraph) {
-                val sentenceLen = (11..17).random()
+                val sentenceLen = (12..18).random()
                 val words = MutableList(sentenceLen) { idx ->
                     if (p == 0 && sentences.isEmpty() && idx < 4) {
                         loremOpeners[idx]
@@ -109,7 +108,6 @@ object LoremScrambleGenerator {
             paragraphSentences.add(sentences)
         }
 
-        // Flatten sentence references so we can place 1 target word per stratified zone
         val allSentences = paragraphSentences.flatten()
         val totalSentences = allSentences.size.coerceAtLeast(targetCount)
 
@@ -137,7 +135,7 @@ object LoremScrambleGenerator {
 
         return PassageDocument(
             id = "lorem_${System.currentTimeMillis()}_${(100..999).random()}",
-            title = "${chillTitles.random()} · Lv ${levelSpec.levelNumber}",
+            title = "${chillTitles.random()} · Hunt Lv ${levelSpec.levelNumber}",
             subtitle = "Lorem Scramble • $wordCount words",
             source = PassageSource.CURATED,
             theme = PassageTheme.GIBBERISH,

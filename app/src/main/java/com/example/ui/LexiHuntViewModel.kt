@@ -9,6 +9,7 @@ import com.example.data.repository.PassageRepository
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
 import com.example.domain.engine.TextCleaner
+import com.example.domain.model.GameMode
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageFontOption
@@ -27,6 +28,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class GameUiState(
     val session: PuzzleSession? = null,
@@ -41,18 +45,21 @@ data class GameUiState(
     val lastFoundWord: String? = null,
     val elapsedSeconds: Int = 0,
     val isCompleted: Boolean = false,
-    val statusBanner: String? = null
+    val statusBanner: String? = null,
+    val earnedStars: Int = 0,
+    val unlockedNextLevel: Boolean = false,
+    val completionAccuracyPct: Int = 100
 )
 
 data class LoadingUiState(
     val isLoading: Boolean = false,
-    val statusText: String = "Preparing passage..."
+    val statusText: String = "Preparing edition..."
 )
 
 class LexiHuntViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = LexiHuntDatabase.getInstance(application)
-    private val passageRepository = PassageRepository(database.passageCacheDao())
+    private val passageRepository = PassageRepository(application, database.passageCacheDao())
     private val prefsRepository = PreferencesRepository(application)
 
     val readingPreferences: StateFlow<ReadingPreferences> = prefsRepository.preferences
@@ -77,11 +84,22 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _loadingState = MutableStateFlow(LoadingUiState())
     val loadingState: StateFlow<LoadingUiState> = _loadingState.asStateFlow()
 
-    private enum class PlayKind { JOURNEY, CUSTOM, LOREM }
+    private enum class PlayKind { LEVELS, HUNT, LOREM, DAILY }
 
     private var timerJob: Job? = null
     private var wrongFlashJob: Job? = null
-    private var lastPlayKind: PlayKind = PlayKind.JOURNEY
+    private var lastPlayKind: PlayKind = PlayKind.HUNT
+    private var activeCampaignLevel: Int = 1
+
+    fun todayDateKey(): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        return sdf.format(Date())
+    }
+
+    private fun yesterdayDateKey(): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        return sdf.format(Date(System.currentTimeMillis() - 86_400_000L))
+    }
 
     fun setFontSize(sizeSp: Float) {
         viewModelScope.launch { prefsRepository.setFontSize(sizeSp) }
@@ -103,25 +121,49 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepository.setDisplayMode(mode) }
     }
 
-    fun playJourneyLevel(onReady: () -> Unit) {
+    fun playCampaignLevel(level: Int = readingPreferences.value.journeyLevel, onReady: () -> Unit) {
         viewModelScope.launch {
-            val prefs = readingPreferences.value
-            val levelSpec = LevelSpec.forJourneyLevel(prefs.journeyLevel)
-            lastPlayKind = PlayKind.JOURNEY
+            val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
+            val levelSpec = LevelSpec.forCampaignLevel(safeLevel)
+            activeCampaignLevel = safeLevel
+            lastPlayKind = PlayKind.LEVELS
             _loadingState.value = LoadingUiState(
                 isLoading = true,
-                statusText = "Preparing Level ${levelSpec.levelNumber}..."
+                statusText = "Opening Offline Level $safeLevel (${levelSpec.maxPassageWords}w)..."
             )
-            val currentDocId = _gameState.value.session?.document?.id
-            val fetched = passageRepository.fetchForThemeAndLevel(
-                theme = PassageTheme.MIXED,
-                levelSpec = levelSpec,
-                excludeDocumentId = currentDocId
-            )
+            val fetched = passageRepository.fetchOfflineCampaignLevel(safeLevel)
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
                 levelSpec = levelSpec,
-                isJourneyMode = true
+                isJourneyMode = true,
+                gameMode = GameMode.LEVELS
+            )
+            _loadingState.value = LoadingUiState(isLoading = false)
+            activateSession(session, fetched.statusNote)
+            onReady()
+        }
+    }
+
+    fun playJourneyLevel(onReady: () -> Unit) {
+        playCampaignLevel(readingPreferences.value.journeyLevel, onReady)
+    }
+
+    fun playDailyChallenge(onReady: () -> Unit) {
+        viewModelScope.launch {
+            val dateKey = todayDateKey()
+            val daySeed = (System.currentTimeMillis() / 86_400_000L).toInt().coerceAtLeast(1)
+            val levelSpec = LevelSpec.forDailyChallenge(daySeed)
+            lastPlayKind = PlayKind.DAILY
+            _loadingState.value = LoadingUiState(
+                isLoading = true,
+                statusText = "Setting Today's Daily Edition..."
+            )
+            val fetched = passageRepository.fetchDailyChallenge(dateKey, levelSpec)
+            val session = passageRepository.buildEnrichedSession(
+                document = fetched.document,
+                levelSpec = levelSpec,
+                isJourneyMode = false,
+                gameMode = GameMode.DAILY
             )
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, fetched.statusNote)
@@ -133,10 +175,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val prefs = readingPreferences.value
             val levelSpec = LevelSpec.forCustomDifficulty(prefs.customLevel, prefs.displayMode)
-            lastPlayKind = PlayKind.CUSTOM
+            lastPlayKind = if (prefs.selectedTheme == PassageTheme.GIBBERISH) PlayKind.LOREM else PlayKind.HUNT
             _loadingState.value = LoadingUiState(
                 isLoading = true,
-                statusText = "Curating ${prefs.selectedTheme.shortLabel} passage..."
+                statusText = "Typesetting ${prefs.selectedTheme.shortLabel} edition..."
             )
             val currentDocId = _gameState.value.session?.document?.id
             val fetched = passageRepository.fetchForThemeAndLevel(
@@ -147,31 +189,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
                 levelSpec = levelSpec,
-                isJourneyMode = false
-            )
-            _loadingState.value = LoadingUiState(isLoading = false)
-            activateSession(session, fetched.statusNote)
-            onReady()
-        }
-    }
-
-    fun playLoremScramble(onReady: () -> Unit) {
-        viewModelScope.launch {
-            val prefs = readingPreferences.value
-            val levelSpec = LevelSpec.forCustomDifficulty(prefs.customLevel, TargetDisplayMode.JUMBLED)
-            lastPlayKind = PlayKind.LOREM
-            _loadingState.value = LoadingUiState(
-                isLoading = true,
-                statusText = "Mixing Lorem Scramble..."
-            )
-            val fetched = passageRepository.fetchForThemeAndLevel(
-                theme = PassageTheme.GIBBERISH,
-                levelSpec = levelSpec
-            )
-            val session = passageRepository.buildEnrichedSession(
-                document = fetched.document,
-                levelSpec = levelSpec,
-                isJourneyMode = false
+                isJourneyMode = false,
+                gameMode = GameMode.HUNT
             )
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, fetched.statusNote)
@@ -183,12 +202,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val prefs = readingPreferences.value
             val levelSpec = LevelSpec.forCustomDifficulty(prefs.customLevel, prefs.displayMode)
-            lastPlayKind = PlayKind.CUSTOM
+            lastPlayKind = PlayKind.HUNT
             _loadingState.value = LoadingUiState(isLoading = true, statusText = "Building clues...")
             val session = passageRepository.buildEnrichedSession(
                 document = document,
                 levelSpec = levelSpec,
-                isJourneyMode = false
+                isJourneyMode = false,
+                gameMode = GameMode.HUNT
             )
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, null)
@@ -213,9 +233,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     fun loadNextPassage() {
         when (lastPlayKind) {
-            PlayKind.JOURNEY -> playJourneyLevel {}
-            PlayKind.CUSTOM -> playCustomGame {}
-            PlayKind.LOREM -> playLoremScramble {}
+            PlayKind.LEVELS -> {
+                val maxUnlocked = readingPreferences.value.journeyLevel
+                val targetNext = if (_gameState.value.unlockedNextLevel) {
+                    (activeCampaignLevel + 1).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
+                } else {
+                    maxUnlocked
+                }
+                playCampaignLevel(targetNext) {}
+            }
+            PlayKind.DAILY -> playDailyChallenge {}
+            PlayKind.HUNT, PlayKind.LOREM -> playCustomGame {}
         }
     }
 
@@ -225,7 +253,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val rebuilt = passageRepository.buildEnrichedSession(
                 document = session.document,
                 levelSpec = session.levelSpec,
-                isJourneyMode = session.isJourneyMode
+                isJourneyMode = session.isJourneyMode,
+                gameMode = session.gameMode
             )
             activateSession(rebuilt, null)
         }
@@ -264,6 +293,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val clearHint = currentState.hintedSentenceIndex != null &&
                 currentState.hintedSentenceIndex in matchedTarget.sentenceIndices
 
+            val totalTaps = (updatedTargets.size + currentState.mistakes).coerceAtLeast(1)
+            val accuracyPct = ((updatedTargets.size.toFloat() / totalTaps.toFloat()) * 100f).toInt().coerceIn(0, 100)
+            val stars = computeStars(accuracyPct, currentState.hintsUsed)
+            val qualifiedUnlock = session.gameMode == GameMode.LEVELS &&
+                accuracyPct >= LevelSpec.MIN_UNLOCK_ACCURACY_PCT &&
+                currentState.hintsUsed <= LevelSpec.MAX_UNLOCK_HINTS
+
             val updatedSession = session.copy(targetWords = updatedTargets)
             _gameState.update {
                 it.copy(
@@ -274,13 +310,34 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     hintedSentenceIndex = if (clearHint) null else it.hintedSentenceIndex,
                     lastFoundWord = matchedTarget.word,
                     isCompleted = allDone,
-                    wrongTokenId = null
+                    wrongTokenId = null,
+                    earnedStars = if (allDone) stars else it.earnedStars,
+                    unlockedNextLevel = if (allDone) qualifiedUnlock else it.unlockedNextLevel,
+                    completionAccuracyPct = accuracyPct
                 )
             }
             if (allDone) {
                 timerJob?.cancel()
                 viewModelScope.launch {
-                    prefsRepository.recordPuzzleSolved(isJourneyMode = session.isJourneyMode)
+                    when (session.gameMode) {
+                        GameMode.LEVELS -> {
+                            prefsRepository.recordCampaignSolved(
+                                playedLevel = session.levelSpec.levelNumber,
+                                qualifiedForUnlock = qualifiedUnlock
+                            )
+                        }
+                        GameMode.DAILY -> {
+                            prefsRepository.recordDailySolved(
+                                dateKey = todayDateKey(),
+                                yesterdayKey = yesterdayDateKey(),
+                                accuracyPct = accuracyPct,
+                                elapsedSeconds = currentState.elapsedSeconds
+                            )
+                        }
+                        GameMode.HUNT -> {
+                            prefsRepository.recordHuntSolved()
+                        }
+                    }
                 }
             }
         } else {
@@ -304,6 +361,15 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     if (state.wrongTokenId == token.id) state.copy(wrongTokenId = null) else state
                 }
             }
+        }
+    }
+
+    private fun computeStars(accuracyPct: Int, hintsUsed: Int): Int {
+        return when {
+            accuracyPct >= 90 && hintsUsed == 0 -> 3
+            accuracyPct >= 80 && hintsUsed <= 1 -> 2
+            accuracyPct >= LevelSpec.MIN_UNLOCK_ACCURACY_PCT && hintsUsed <= LevelSpec.MAX_UNLOCK_HINTS -> 1
+            else -> 0
         }
     }
 

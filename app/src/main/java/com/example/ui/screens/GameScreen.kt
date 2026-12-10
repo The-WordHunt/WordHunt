@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,6 +96,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.domain.engine.PuzzleGenerator
+import com.example.domain.model.GameMode
+import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageFontOption
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
@@ -105,6 +110,8 @@ import com.example.ui.GameUiState
 import com.example.ui.LoadingUiState
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.CrimsonPrimary
+import com.example.ui.theme.EditorialInk
+import com.example.ui.theme.EditorialNavy
 import com.example.ui.theme.ErrorCrimson
 import com.example.ui.theme.ErrorCrimsonContainer
 import com.example.ui.theme.FoundEmerald
@@ -374,21 +381,19 @@ private fun PdfStackedPagesViewer(
 ) {
     var scale by remember(session.document.id, session.shrinkLevel) { mutableFloatStateOf(1f) }
     var panX by remember(session.document.id, session.shrinkLevel) { mutableFloatStateOf(0f) }
-    var panY by remember(session.document.id, session.shrinkLevel) { mutableFloatStateOf(0f) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    var contentSize by remember { mutableStateOf(IntSize.Zero) }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(zoomResetTrigger) {
         if (zoomResetTrigger > 0) {
             scale = 1f
             panX = 0f
-            panY = 0f
             onScaleChanged(1f)
         }
     }
 
     val pdfPages = remember(session.visibleSentences) {
-        splitSentencesIntoPdfPages(session.visibleSentences, targetWordsPerPage = 185)
+        splitSentencesIntoPdfPages(session.visibleSentences, targetWordsPerPage = 190)
     }
 
     val foundNormWords = remember(session.targetWords) {
@@ -401,39 +406,15 @@ private fun PdfStackedPagesViewer(
             .associateBy { it.id }
     }
 
-    fun clampPan(rawX: Float, rawY: Float, targetScale: Float): Offset {
-        val scaledW = contentSize.width * targetScale
-        val scaledH = contentSize.height * targetScale
-        val clampedX = if (scaledW <= viewportSize.width) {
-            (viewportSize.width - scaledW) / 2f
-        } else {
-            rawX.coerceIn(viewportSize.width - scaledW, 0f)
-        }
-        val clampedY = if (scaledH <= viewportSize.height) {
-            0f
-        } else {
-            rawY.coerceIn(viewportSize.height - scaledH, 0f)
-        }
-        return Offset(clampedX, clampedY)
+    fun clampPanX(rawX: Float, targetScale: Float): Float {
+        if (viewportSize.width == 0 || targetScale <= 1f) return 0f
+        val extraWidth = viewportSize.width * (targetScale - 1f)
+        return rawX.coerceIn(-extraWidth, 0f)
     }
 
-    fun applyZoomAround(centroid: Offset, targetScale: Float, panDelta: Offset = Offset.Zero) {
-        val clampedScale = targetScale.coerceIn(1f, 2.8f)
-        val factor = clampedScale / scale
-        val nextX = centroid.x - (centroid.x - panX) * factor + panDelta.x
-        val nextY = centroid.y - (centroid.y - panY) * factor + panDelta.y
-        val clamped = clampPan(nextX, nextY, clampedScale)
-        scale = clampedScale
-        panX = clamped.x
-        panY = clamped.y
-        onScaleChanged(clampedScale)
-    }
-
-    LaunchedEffect(viewportSize, contentSize, scale) {
-        if (viewportSize != IntSize.Zero && contentSize != IntSize.Zero) {
-            val clamped = clampPan(panX, panY, scale)
-            panX = clamped.x
-            panY = clamped.y
+    LaunchedEffect(viewportSize, scale) {
+        if (viewportSize != IntSize.Zero) {
+            panX = clampPanX(panX, scale)
         }
     }
 
@@ -462,19 +443,29 @@ private fun PdfStackedPagesViewer(
                                 totalPan += panChange
                                 val centroidSize = event.calculateCentroidSize(useCurrent = false)
                                 val zoomMotion = abs(1f - totalZoom) * centroidSize
-                                if (pointerCount > 1 || zoomMotion > touchSlop || totalPan.getDistance() > touchSlop) {
+                                val horizontalPan = abs(totalPan.x)
+                                val isZooming = pointerCount > 1 || zoomMotion > touchSlop
+                                val isZoomedPan = scale > 1.02f && horizontalPan > touchSlop
+                                if (isZooming || isZoomedPan) {
                                     pastTouchSlop = true
                                 }
                             }
 
                             if (pastTouchSlop) {
+                                val nextScale = (scale * zoomChange).coerceIn(1f, 2.8f)
                                 val centroid = event.calculateCentroid(useCurrent = false)
-                                if (centroid != Offset.Unspecified) {
-                                    applyZoomAround(centroid, scale * zoomChange, panChange)
+                                val factor = nextScale / scale
+                                val rawNextX = if (centroid != Offset.Unspecified) {
+                                    centroid.x - (centroid.x - panX) * factor + panChange.x
                                 } else {
-                                    val clamped = clampPan(panX + panChange.x, panY + panChange.y, scale)
-                                    panX = clamped.x
-                                    panY = clamped.y
+                                    panX + panChange.x
+                                }
+                                scale = nextScale
+                                panX = clampPanX(rawNextX, nextScale)
+                                onScaleChanged(nextScale)
+
+                                if (panChange.y != 0f) {
+                                    listState.dispatchRawDelta(-panChange.y / nextScale)
                                 }
                                 event.changes.forEach {
                                     if (it.positionChanged()) it.consume()
@@ -485,27 +476,26 @@ private fun PdfStackedPagesViewer(
                 }
             }
     ) {
-        Column(
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = 64.dp, bottom = 28.dp, start = 14.dp, end = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .fillMaxWidth()
-                .wrapContentHeight(align = Alignment.Top, unbounded = true)
-                .onSizeChanged { contentSize = it }
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = scale
                     scaleY = scale
                     translationX = panX
-                    translationY = panY
                 }
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(top = 64.dp, bottom = 24.dp, start = 14.dp, end = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            pdfPages.forEachIndexed { pageIndex, pageSentences ->
+            itemsIndexed(pdfPages) { pageIndex, pageSentences ->
                 PdfSinglePageSheet(
                     title = if (pageIndex == 0) session.document.title else null,
+                    pageFooter = if (pdfPages.size > 1) "Page ${pageIndex + 1} of ${pdfPages.size}" else null,
                     sentences = pageSentences,
                     foundNormWords = foundNormWords,
                     tokenLookup = tokenLookup,
@@ -523,6 +513,7 @@ private fun PdfStackedPagesViewer(
 @Composable
 private fun PdfSinglePageSheet(
     title: String?,
+    pageFooter: String?,
     sentences: List<SentenceChunk>,
     foundNormWords: Set<String>,
     tokenLookup: Map<String, PassageToken>,
@@ -621,7 +612,7 @@ private fun PdfSinglePageSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 26.dp, vertical = 30.dp),
+                .padding(horizontal = 26.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (title != null) {
@@ -659,6 +650,16 @@ private fun PdfSinglePageSheet(
                         }
                     }
             )
+
+            if (pageFooter != null) {
+                Text(
+                    text = pageFooter,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF7B7770),
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
@@ -721,10 +722,10 @@ private fun TargetWordsIntroDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (session.isJourneyMode) {
-                                "Level ${session.levelSpec.levelNumber} · ${session.levelSpec.tierName}"
-                            } else {
-                                session.document.theme.label
+                            text = when (session.gameMode) {
+                                GameMode.LEVELS -> "Offline Level ${session.levelSpec.levelNumber} · ${session.document.wordCount} words"
+                                GameMode.DAILY -> "Daily Edition · ${session.levelSpec.tierName}"
+                                GameMode.HUNT -> session.document.theme.label
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = CrimsonPrimary,
@@ -1140,43 +1141,74 @@ private fun VictoryDialog(
 ) {
     val totalTaps = (session.targetWords.size + gameState.mistakes).coerceAtLeast(1)
     val accuracyPct = ((session.targetWords.size.toFloat() / totalTaps.toFloat()) * 100).toInt()
+    val isLevels = session.gameMode == GameMode.LEVELS
+    val isDaily = session.gameMode == GameMode.DAILY
+    val starsText = if (gameState.earnedStars > 0) "★".repeat(gameState.earnedStars) else "No Stars Yet"
 
     AlertDialog(
         onDismissRequest = {},
         containerColor = Color.White,
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(16.dp),
         title = {
-            Text(
-                text = if (session.isJourneyMode) {
-                    "Level ${session.levelSpec.levelNumber} Cleared!"
-                } else {
-                    "Passage Completed!"
-                },
-                style = MaterialTheme.typography.headlineMedium,
-                color = InkDark
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (isLevels) {
+                    Text(
+                        text = starsText,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (gameState.unlockedNextLevel) AntiqueGold else CrimsonPrimary
+                    )
+                }
+                Text(
+                    text = when (session.gameMode) {
+                        GameMode.LEVELS -> if (gameState.unlockedNextLevel) {
+                            "Level ${session.levelSpec.levelNumber} Cleared!"
+                        } else {
+                            "Level ${session.levelSpec.levelNumber} Complete"
+                        }
+                        GameMode.DAILY -> "Daily Edition Complete!"
+                        GameMode.HUNT -> "Hunt Edition Completed!"
+                    },
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = EditorialInk
+                )
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "All ${session.targetWords.size} words found in \"${session.document.title}\".",
+                    text = when {
+                        isLevels && gameState.unlockedNextLevel ->
+                            "Great precision! Level ${session.levelSpec.levelNumber + 1} is now unlocked."
+                        isLevels ->
+                            "Accuracy was $accuracyPct% (${gameState.hintsUsed} hints). Reach ≥${LevelSpec.MIN_UNLOCK_ACCURACY_PCT}% accuracy & ≤${LevelSpec.MAX_UNLOCK_HINTS} hints to unlock Level ${session.levelSpec.levelNumber + 1}."
+                        isDaily ->
+                            "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
+                        else ->
+                            "All ${session.targetWords.size} words found in \"${session.document.title}\"."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 StatLine("Score", "${gameState.score} pts")
                 StatLine("Accuracy", "$accuracyPct%")
                 StatLine("Time", formatElapsed(gameState.elapsedSeconds))
-                StatLine("Best Streak", "${gameState.bestStreak}x")
+                StatLine("Hints Used", "${gameState.hintsUsed}")
                 StatLine("Shrinks Used", "${gameState.shrinkCount}")
             }
         },
         confirmButton = {
+            val primaryAction = if (isLevels && !gameState.unlockedNextLevel) onReplay else onNextPassage
+            val primaryLabel = when {
+                isLevels && !gameState.unlockedNextLevel -> "Replay to Unlock"
+                isLevels -> "Next Level"
+                isDaily -> "Replay Daily"
+                else -> "Next Passage"
+            }
             Surface(
-                onClick = onNextPassage,
-                shape = RoundedCornerShape(16.dp),
-                color = CrimsonPrimary,
-                border = BorderStroke(1.8.dp, InkDark),
+                onClick = primaryAction,
+                shape = RoundedCornerShape(8.dp),
+                color = EditorialInk,
                 modifier = Modifier
                     .height(44.dp)
                     .testTag("victory_next_button")
@@ -1186,7 +1218,7 @@ private fun VictoryDialog(
                     modifier = Modifier.padding(horizontal = 16.dp)
                 ) {
                     Text(
-                        text = if (session.isJourneyMode) "Next Level" else "Next Passage",
+                        text = primaryLabel,
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White
                     )
@@ -1195,11 +1227,13 @@ private fun VictoryDialog(
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(
-                    onClick = onReplay,
-                    modifier = Modifier.testTag("victory_replay_button")
-                ) {
-                    Text(stringResource(R.string.action_play_again))
+                if (!(isLevels && !gameState.unlockedNextLevel)) {
+                    TextButton(
+                        onClick = onReplay,
+                        modifier = Modifier.testTag("victory_replay_button")
+                    ) {
+                        Text(stringResource(R.string.action_play_again))
+                    }
                 }
                 TextButton(
                     onClick = onBackToLibrary,
