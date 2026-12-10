@@ -120,11 +120,12 @@ data class LevelSpec(
         const val MAX_CAMPAIGN_LEVEL = 10_000
         const val BATCH_SIZE = 100
         const val BATCH_UNLOCK_CLEAR_THRESHOLD = 90
+        const val BATCH_UNLOCK_STARS_THRESHOLD = 450
         const val MAX_CAMPAIGN_BATCHES = MAX_CAMPAIGN_LEVEL / BATCH_SIZE
         const val MIN_PASSAGE_WORDS = 1_000
         const val MAX_PASSAGE_WORDS = 20_000
         const val MIN_UNLOCK_ACCURACY_PCT = 75
-        const val MAX_UNLOCK_HINTS = 2
+        const val MAX_UNLOCK_HINTS = 3
 
         /**
          * Smooth power curve (p = 3) from 1,000 words at Level 1 up to 20,000 words at Level 10,000.
@@ -299,6 +300,7 @@ data class ReadingPreferences(
     val displayMode: TargetDisplayMode = TargetDisplayMode.MIXED,
     val journeyLevel: Int = 1,
     val completedCampaignLevels: Set<Int> = emptySet(),
+    val campaignLevelStars: Map<Int, Int> = emptyMap(),
     val unlockedCampaignBatches: Int = 1,
     val streakDays: Int = 0,
     val lastPlayedEpochDay: Long = -1L,
@@ -321,6 +323,9 @@ data class ReadingPreferences(
 
     val clearedInActiveBatch: Int
         get() = completedCampaignLevels.count { it in activeBatchRange }
+
+    val starsInActiveBatch: Int
+        get() = activeBatchRange.sumOf { campaignLevelStars[it] ?: 0 }
 
     val nextRecommendedCampaignLevel: Int
         get() {

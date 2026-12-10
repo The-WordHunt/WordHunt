@@ -3,6 +3,7 @@ package com.example
 import com.example.data.local.CuratedPassages
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
+import com.example.domain.engine.StarRatingEngine
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
@@ -194,7 +195,8 @@ class PuzzleEngineTest {
         assertEquals(5, lv5000Spec.minWordLength)
         assertEquals(5, lv10000Spec.minWordLength)
         assertEquals(75, LevelSpec.MIN_UNLOCK_ACCURACY_PCT)
-        assertEquals(2, LevelSpec.MAX_UNLOCK_HINTS)
+        assertEquals(3, LevelSpec.MAX_UNLOCK_HINTS)
+        assertEquals(450, LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD)
         assertFalse(
             "Level 10 and Level 20 should not use identical clue/factor config",
             lv10.allowedClueKinds == lv20.allowedClueKinds &&
@@ -240,8 +242,12 @@ class PuzzleEngineTest {
         assertEquals(0, initial.clearedInActiveBatch)
         assertEquals(1, initial.nextRecommendedCampaignLevel)
 
-        val partial = initial.copy(completedCampaignLevels = setOf(1, 2, 15, 99))
+        val partial = initial.copy(
+            completedCampaignLevels = setOf(1, 2, 15, 99),
+            campaignLevelStars = mapOf(1 to 5, 2 to 4, 15 to 3, 99 to 5)
+        )
         assertEquals(4, partial.clearedInActiveBatch)
+        assertEquals(17, partial.starsInActiveBatch)
         assertEquals(3, partial.nextRecommendedCampaignLevel)
     }
 
@@ -265,5 +271,75 @@ class PuzzleEngineTest {
         val chunks = PuzzleGenerator.tokenizePassage("The café served naïve guests.")
         val wordTexts = chunks.flatMap { it.tokens }.filter { it.isWord }.map { it.text }
         assertEquals(listOf("The", "café", "served", "naïve", "guests"), wordTexts)
+    }
+
+    @Test
+    fun starRatingEngine_appliesWeightsOptionBCapsAndPerLevelCurve() {
+        // 100% + 0 hints + 0 shrink => 5 stars at every difficulty
+        assertEquals(5, StarRatingEngine.computeStars(100, 0, 0, 0, levelDifficultyScore = 0))
+        assertEquals(5, StarRatingEngine.computeStars(100, 0, 0, 0, levelDifficultyScore = 100))
+
+        // 85% + 1 hint + 0 shrink => 39 + 17 + 10 + 15 = 81 => 4 stars
+        assertEquals(4, StarRatingEngine.computeStars(85, 1, 0, 0, levelDifficultyScore = 0))
+
+        // 75% + 1 hint + 0 shrink => 28 + 17 + 10 + 15 = 70 => 3 stars
+        assertEquals(3, StarRatingEngine.computeStars(75, 1, 0, 0, levelDifficultyScore = 0))
+
+        // 50% + 2 hints + 1 shrink (~22%) => 15 + 10 + 5 + 7 = 37 => 2 stars
+        assertEquals(2, StarRatingEngine.computeStars(50, 2, 1, 22, levelDifficultyScore = 0))
+
+        // Option B caps: <35% accuracy => 1 star even with 0 hints/shrink
+        assertEquals(1, StarRatingEngine.computeStars(34, 0, 0, 0, levelDifficultyScore = 100))
+        // Option B caps: 3 hints & 2 shrinks => 1 star even at 100% accuracy
+        assertEquals(1, StarRatingEngine.computeStars(100, 3, 2, 30, levelDifficultyScore = 100))
+
+        // Per-level curve grace: 95% accuracy + 0 hints + 0 shrink => 46+25+10+15 = 96
+        // At Lv 1 (diff=0, 5★ cutoff=100) => 4★; at Lv 10,000 (diff=100, 5★ cutoff=95) => 5★
+        assertEquals(4, StarRatingEngine.computeStars(95, 0, 0, 0, levelDifficultyScore = 0))
+        assertEquals(5, StarRatingEngine.computeStars(95, 0, 0, 0, levelDifficultyScore = 100))
+
+        // Any hint or shrink can NEVER reach 5 stars even at Lv 10,000 (diff=100)
+        assertTrue(StarRatingEngine.computeStars(100, 1, 0, 0, levelDifficultyScore = 100) <= 4)
+        assertTrue(StarRatingEngine.computeStars(100, 0, 1, 22, levelDifficultyScore = 100) <= 4)
+    }
+
+    @Test
+    fun smartShrink_targets77And70PercentAndBuilds50_100_150HintWindows() {
+        val doc = com.example.domain.engine.OfflineLevelsSource.generateDummyOfflinePassage(1, 1_000)
+        val session = PuzzleGenerator.buildSession(
+            document = doc,
+            levelSpec = LevelSpec.forCampaignLevel(1),
+            isJourneyMode = true
+        )
+
+        val shrink1 = SmartShrinkEngine.applyNextShrink(session)
+        val shrink2 = SmartShrinkEngine.applyNextShrink(shrink1)
+
+        val ratio1 = shrink1.visibleWordCount.toDouble() / session.fullWordCount.toDouble()
+        val ratio2 = shrink2.visibleWordCount.toDouble() / session.fullWordCount.toDouble()
+
+        assertEquals(ShrinkLevel.CONDENSED, shrink1.shrinkLevel)
+        assertEquals(ShrinkLevel.FOCUSED, shrink2.shrinkLevel)
+        assertTrue("Expected Shrink 1 around ~78%, got $ratio1", ratio1 in 0.72..0.85)
+        assertTrue("Expected Shrink 2 around ~70%, got $ratio2", ratio2 in 0.65..0.78)
+        assertTrue(shrink2.visibleWordCount <= shrink1.visibleWordCount)
+
+        val target = session.targetWords.first()
+        val w50 = SmartShrinkEngine.buildHintWindowTokenIds(session.visibleSentences, target.normalizedWord, 50)
+        val w100 = SmartShrinkEngine.buildHintWindowTokenIds(session.visibleSentences, target.normalizedWord, 100)
+        val w150 = SmartShrinkEngine.buildHintWindowTokenIds(session.visibleSentences, target.normalizedWord, 150)
+
+        val wordTokensById = session.visibleSentences
+            .flatMap { it.tokens }
+            .filter { it.isWord }
+            .associateBy { it.id }
+
+        assertEquals(50, w50.count { it in wordTokensById })
+        assertEquals(100, w100.count { it in wordTokensById })
+        assertEquals(150, w150.count { it in wordTokensById })
+        assertTrue(
+            "Expected 50-word hint window to contain target '${target.normalizedWord}'",
+            w50.any { id -> wordTokensById[id]?.let { PuzzleGenerator.matchesTarget(target.normalizedWord, it.normalizedWord) } == true }
+        )
     }
 }

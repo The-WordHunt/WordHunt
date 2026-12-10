@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -111,6 +112,7 @@ import com.example.ui.theme.ClayWhite
 import com.example.ui.theme.ClayWhiteLip
 import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
+import com.example.ui.theme.ClayYellowLip
 import com.example.ui.theme.NerkoOneFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
@@ -644,8 +646,9 @@ private fun LevelsTabContent(
 ) {
     val visibleLevelEnd = preferences.visibleCampaignLevelEnd
     val currentFocusLevel = preferences.nextRecommendedCampaignLevel
-    val clearedInBatch = preferences.clearedInActiveBatch
+    val starsInBatch = preferences.starsInActiveBatch
     val completedLevels = preferences.completedCampaignLevels
+    val levelStars = preferences.campaignLevelStars
     val focusSpec = remember(currentFocusLevel) { LevelSpec.forCampaignLevel(currentFocusLevel) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
@@ -774,11 +777,13 @@ private fun LevelsTabContent(
                 rowLevels.forEach { lvl ->
                     val isCleared = lvl in completedLevels
                     val isCurrent = lvl == currentFocusLevel
+                    val earnedStars = levelStars[lvl] ?: 0
 
                     ClayLevelCell(
                         level = lvl,
                         isCleared = isCleared,
                         isCurrent = isCurrent,
+                        earnedStars = earnedStars,
                         onClick = { onPlayLevel(lvl) },
                         modifier = Modifier
                             .weight(1f)
@@ -794,7 +799,7 @@ private fun LevelsTabContent(
         if (visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL) {
             item(key = "levels_batch_note", contentType = "footer_note") {
                 Text(
-                    text = "Complete ${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} out of ${LevelSpec.BATCH_SIZE} levels in the current set to unlock the next ${LevelSpec.BATCH_SIZE} levels ($clearedInBatch/${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} completed).",
+                    text = "Collect ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} stars in the current ${LevelSpec.BATCH_SIZE} levels to unlock the next ${LevelSpec.BATCH_SIZE} levels ($starsInBatch/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★).",
                     style = MaterialTheme.typography.bodySmall,
                     color = ClayMutedInk,
                     textAlign = TextAlign.Center,
@@ -813,6 +818,7 @@ private fun ClayLevelCell(
     level: Int,
     isCleared: Boolean,
     isCurrent: Boolean,
+    earnedStars: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -836,7 +842,7 @@ private fun ClayLevelCell(
 
     Box(
         modifier = modifier
-            .heightIn(min = 66.dp)
+            .heightIn(min = 68.dp)
             .padding(bottom = 4.dp)
             .clip(shape)
             .background(lip)
@@ -850,17 +856,29 @@ private fun ClayLevelCell(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 10.dp, horizontal = 4.dp),
+                .padding(vertical = 8.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            if (isCleared) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Cleared",
-                    tint = ClayGreen,
-                    modifier = Modifier.size(15.dp)
-                )
+            if (isCleared || earnedStars > 0) {
+                val displayStars = earnedStars.coerceIn(1, 5)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = "$displayStars stars",
+                        tint = if (isCurrent) Color.White else ClayYellowLip,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "$displayStars",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.sp,
+                        color = if (isCurrent) Color.White else OnClayGreenContainer
+                    )
+                }
             }
             Text(
                 text = "$level",

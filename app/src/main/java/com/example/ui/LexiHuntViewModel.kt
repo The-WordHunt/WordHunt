@@ -8,6 +8,7 @@ import com.example.data.local.PreferencesRepository
 import com.example.data.repository.PassageRepository
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
+import com.example.domain.engine.StarRatingEngine
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.GameMode
 import com.example.domain.model.LevelSpec
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 data class GameUiState(
     val session: PuzzleSession? = null,
@@ -39,7 +41,8 @@ data class GameUiState(
     val mistakes: Int = 0,
     val hintsUsed: Int = 0,
     val shrinkCount: Int = 0,
-    val hintedSentenceIndex: Int? = null,
+    val peakShrinkPct: Int = 0,
+    val activeHintZones: Map<String, Set<String>> = emptyMap(),
     val wrongTokenId: String? = null,
     val lastFoundWord: String? = null,
     val elapsedSeconds: Int = 0,
@@ -49,7 +52,10 @@ data class GameUiState(
     val unlockedNextLevel: Boolean = false,
     val unlockedNewBatch: Boolean = false,
     val completionAccuracyPct: Int = 100
-)
+) {
+    val activeHintTokenIds: Set<String>
+        get() = if (activeHintZones.isEmpty()) emptySet() else activeHintZones.values.flatten().toSet()
+}
 
 data class LoadingUiState(
     val isLoading: Boolean = false,
@@ -287,15 +293,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val pointsEarned = 100 + (newStreak - 1) * 25
             val allDone = updatedTargets.all { it.found }
 
-            val clearHint = currentState.hintedSentenceIndex != null &&
-                currentState.hintedSentenceIndex in matchedTarget.sentenceIndices
-
             val totalTaps = (updatedTargets.size + currentState.mistakes).coerceAtLeast(1)
             val accuracyPct = ((updatedTargets.size.toFloat() / totalTaps.toFloat()) * 100f).toInt().coerceIn(0, 100)
-            val stars = computeStars(accuracyPct, currentState.hintsUsed)
-            val qualifiedUnlock = session.gameMode == GameMode.LEVELS &&
-                accuracyPct >= LevelSpec.MIN_UNLOCK_ACCURACY_PCT &&
-                currentState.hintsUsed <= LevelSpec.MAX_UNLOCK_HINTS
+            val stars = StarRatingEngine.computeStars(
+                accuracyPct = accuracyPct,
+                hintsUsed = currentState.hintsUsed,
+                shrinkCount = currentState.shrinkCount,
+                peakShrinkPct = currentState.peakShrinkPct,
+                levelDifficultyScore = session.levelSpec.difficultyProfile.difficultyScore
+            )
+            val clearedCampaignLevel = session.gameMode == GameMode.LEVELS
+            val nextHintZones = currentState.activeHintZones - matchedTarget.id
 
             val updatedSession = session.copy(targetWords = updatedTargets)
             _gameState.update {
@@ -304,12 +312,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     score = it.score + pointsEarned,
                     streak = newStreak,
                     bestStreak = maxOf(it.bestStreak, newStreak),
-                    hintedSentenceIndex = if (clearHint) null else it.hintedSentenceIndex,
+                    activeHintZones = nextHintZones,
                     lastFoundWord = matchedTarget.word,
                     isCompleted = allDone,
                     wrongTokenId = null,
                     earnedStars = if (allDone) stars else it.earnedStars,
-                    unlockedNextLevel = if (allDone) qualifiedUnlock else it.unlockedNextLevel,
+                    unlockedNextLevel = if (allDone) clearedCampaignLevel else it.unlockedNextLevel,
                     completionAccuracyPct = accuracyPct
                 )
             }
@@ -320,7 +328,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                         GameMode.LEVELS -> {
                             val outcome = prefsRepository.recordCampaignSolved(
                                 playedLevel = session.levelSpec.levelNumber,
-                                qualifiedForUnlock = qualifiedUnlock
+                                earnedStars = stars
                             )
                             if (outcome.unlockedNewBatch) {
                                 _gameState.update { it.copy(unlockedNewBatch = true) }
@@ -364,28 +372,30 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun computeStars(accuracyPct: Int, hintsUsed: Int): Int {
-        return when {
-            accuracyPct >= 90 && hintsUsed == 0 -> 3
-            accuracyPct >= 80 && hintsUsed <= 1 -> 2
-            accuracyPct >= LevelSpec.MIN_UNLOCK_ACCURACY_PCT && hintsUsed <= LevelSpec.MAX_UNLOCK_HINTS -> 1
-            else -> 0
-        }
-    }
-
     fun onUseHint() {
         val currentState = _gameState.value
         val session = currentState.session ?: return
         if (currentState.isCompleted) return
+        if (currentState.hintsUsed >= StarRatingEngine.MAX_LEVEL_HINTS) return
 
-        val nextTarget = session.targetWords.firstOrNull { !it.found } ?: return
-        val visibleSentenceIds = session.visibleSentences.map { it.index }.toSet()
-        val hintSentence = nextTarget.sentenceIndices.firstOrNull { it in visibleSentenceIds }
-            ?: nextTarget.sentenceIndices.firstOrNull()
+        val nextTarget = session.targetWords.firstOrNull {
+            !it.found && it.id !in currentState.activeHintZones
+        } ?: session.targetWords.firstOrNull { !it.found } ?: return
+
+        val windowWords = when (currentState.hintsUsed) {
+            0 -> 50
+            1 -> 100
+            else -> 150
+        }
+        val zoneTokenIds = SmartShrinkEngine.buildHintWindowTokenIds(
+            visibleSentences = session.visibleSentences,
+            targetNormalizedWord = nextTarget.normalizedWord,
+            windowWordCount = windowWords
+        )
 
         _gameState.update {
             it.copy(
-                hintedSentenceIndex = hintSentence,
+                activeHintZones = it.activeHintZones + (nextTarget.id to zoneTokenIds),
                 hintsUsed = it.hintsUsed + 1,
                 score = (it.score - 20).coerceAtLeast(0)
             )
@@ -395,13 +405,23 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     fun onShrinkPassage() {
         val currentState = _gameState.value
         val session = currentState.session ?: return
-        if (currentState.isCompleted || session.shrinkLevel == ShrinkLevel.FOCUSED) return
+        if (currentState.isCompleted ||
+            currentState.shrinkCount >= StarRatingEngine.MAX_LEVEL_SHRINKS ||
+            session.shrinkLevel == ShrinkLevel.FOCUSED
+        ) return
 
         val shrunkSession = SmartShrinkEngine.applyNextShrink(session)
+        val removedPct = if (shrunkSession.fullWordCount > 0) {
+            (((shrunkSession.fullWordCount - shrunkSession.visibleWordCount).toFloat() /
+                shrunkSession.fullWordCount.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+        } else {
+            0
+        }
         _gameState.update {
             it.copy(
                 session = shrunkSession,
                 shrinkCount = it.shrinkCount + 1,
+                peakShrinkPct = maxOf(it.peakShrinkPct, removedPct),
                 statusBanner = "Condensed to ${shrunkSession.visibleWordCount} words — all remaining targets preserved."
             )
         }

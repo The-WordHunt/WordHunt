@@ -111,6 +111,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.domain.engine.PuzzleGenerator
+import com.example.domain.engine.StarRatingEngine
 import com.example.domain.model.GameMode
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageToken
@@ -248,7 +249,7 @@ fun GameScreen(
                 PdfStackedPagesViewer(
                     session = session,
                     preferences = preferences,
-                    hintedSentenceIndex = gameState.hintedSentenceIndex,
+                    activeHintTokenIds = gameState.activeHintTokenIds,
                     wrongTokenId = gameState.wrongTokenId,
                     zoomResetTrigger = zoomResetTrigger,
                     onScaleChanged = { currentScale = it },
@@ -492,7 +493,7 @@ private fun FloatingCornerCircleButton(
 private fun PdfStackedPagesViewer(
     session: PuzzleSession,
     preferences: ReadingPreferences,
-    hintedSentenceIndex: Int?,
+    activeHintTokenIds: Set<String>,
     wrongTokenId: String?,
     zoomResetTrigger: Int,
     onScaleChanged: (Float) -> Unit,
@@ -622,7 +623,7 @@ private fun PdfStackedPagesViewer(
                     sentences = pageSentences,
                     foundNormWords = foundNormWords,
                     tokenLookup = tokenLookup,
-                    hintedSentenceIndex = hintedSentenceIndex,
+                    activeHintTokenIds = activeHintTokenIds,
                     wrongTokenId = wrongTokenId,
                     preferences = preferences,
                     onWordTapped = onWordTapped,
@@ -640,7 +641,7 @@ private fun PdfSinglePageSheet(
     sentences: List<SentenceChunk>,
     foundNormWords: Set<String>,
     tokenLookup: Map<String, PassageToken>,
-    hintedSentenceIndex: Int?,
+    activeHintTokenIds: Set<String>,
     wrongTokenId: String?,
     preferences: ReadingPreferences,
     onWordTapped: (PassageToken) -> Unit,
@@ -649,7 +650,7 @@ private fun PdfSinglePageSheet(
     val (annotatedPage, tokenSpans) = remember(
         sentences,
         foundNormWords,
-        hintedSentenceIndex,
+        activeHintTokenIds,
         wrongTokenId
     ) {
         val spans = mutableListOf<TokenCharSpan>()
@@ -677,8 +678,8 @@ private fun PdfSinglePageSheet(
                     }
                 }
 
-                val isHintedSentence = sentence.index == hintedSentenceIndex
                 sentence.tokens.forEach { token ->
+                    val isHintedToken = token.id in activeHintTokenIds
                     if (token.isWord) {
                         val isFound = foundNormWords.any {
                             PuzzleGenerator.matchesTarget(it, token.normalizedWord)
@@ -696,7 +697,7 @@ private fun PdfSinglePageSheet(
                                 color = OnClayRedContainer,
                                 fontWeight = FontWeight.Bold
                             )
-                            isHintedSentence -> SpanStyle(background = ClayYellowContainer)
+                            isHintedToken -> SpanStyle(background = ClayYellowContainer)
                             else -> SpanStyle()
                         }
 
@@ -707,7 +708,7 @@ private fun PdfSinglePageSheet(
                         val endIdx = length
                         spans.add(TokenCharSpan(tokenId = token.id, start = startIdx, end = endIdx))
                     } else {
-                        if (isHintedSentence) {
+                        if (isHintedToken) {
                             withStyle(SpanStyle(background = ClayYellowContainer)) {
                                 append(token.text)
                             }
@@ -1008,22 +1009,22 @@ private fun GameSettingsGearDialog(
                 ) {
                     PopupClayActionTile(
                         icon = Icons.Rounded.Lightbulb,
-                        label = "Hint",
+                        label = "Hint (${gameState.hintsUsed}/${StarRatingEngine.MAX_LEVEL_HINTS})",
                         topColor = ClayYellowContainer,
                         bottomColor = Color(0xFFFFEEBD),
                         lipColor = Color(0xFFE7CA74),
                         contentTint = OnClayYellowContainer,
-                        enabled = !gameState.isCompleted,
+                        enabled = !gameState.isCompleted && gameState.hintsUsed < StarRatingEngine.MAX_LEVEL_HINTS,
                         onClick = onUseHint,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("hint_button")
                     )
 
-                    if (session.shrinkLevel != ShrinkLevel.FOCUSED) {
+                    if (session.shrinkLevel != ShrinkLevel.FOCUSED && gameState.shrinkCount < StarRatingEngine.MAX_LEVEL_SHRINKS) {
                         PopupClayActionTile(
                             icon = Icons.Rounded.Compress,
-                            label = if (session.shrinkLevel == ShrinkLevel.FULL) "Shrink · Ad" else "Shrink+",
+                            label = "Shrink (${gameState.shrinkCount}/${StarRatingEngine.MAX_LEVEL_SHRINKS})",
                             topColor = ClayRedContainer,
                             bottomColor = Color(0xFFF9D7D4),
                             lipColor = Color(0xFFE5AAA5),
@@ -1231,7 +1232,12 @@ private fun VictoryDialog(
     val accuracyPct = ((session.targetWords.size.toFloat() / totalTaps.toFloat()) * 100).toInt()
     val isLevels = session.gameMode == GameMode.LEVELS
     val isDaily = session.gameMode == GameMode.DAILY
-    val starsText = if (gameState.earnedStars > 0) "★".repeat(gameState.earnedStars) else "No Stars Yet"
+    val starsEarned = gameState.earnedStars.coerceIn(0, StarRatingEngine.MAX_STARS_PER_LEVEL)
+    val starsText = if (starsEarned > 0) {
+        "${"★".repeat(starsEarned)}${"☆".repeat(StarRatingEngine.MAX_STARS_PER_LEVEL - starsEarned)}  ($starsEarned/5)"
+    } else {
+        "No Stars Yet"
+    }
 
     AlertDialog(
         onDismissRequest = {},
@@ -1255,16 +1261,12 @@ private fun VictoryDialog(
                     Text(
                         text = starsText,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (gameState.unlockedNextLevel) ClayYellowLip else ClayRed
+                        color = ClayYellowLip
                     )
                 }
                 Text(
                     text = when (session.gameMode) {
-                        GameMode.LEVELS -> if (gameState.unlockedNextLevel) {
-                            "Level ${session.levelSpec.levelNumber} Cleared!"
-                        } else {
-                            "Level ${session.levelSpec.levelNumber} Complete"
-                        }
+                        GameMode.LEVELS -> "Level ${session.levelSpec.levelNumber} Cleared!"
                         GameMode.DAILY -> "Daily Edition Complete!"
                         GameMode.HUNT -> "Hunt Edition Completed!"
                     },
@@ -1279,11 +1281,9 @@ private fun VictoryDialog(
                 Text(
                     text = when {
                         isLevels && gameState.unlockedNewBatch ->
-                            "90 levels cleared! The next 100 levels are now open."
-                        isLevels && gameState.unlockedNextLevel ->
-                            "Great precision! Level ${session.levelSpec.levelNumber} is cleared and counted toward your next 100 levels."
+                            "${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} stars collected! The next ${LevelSpec.BATCH_SIZE} levels are now open."
                         isLevels ->
-                            "Accuracy was $accuracyPct% (${gameState.hintsUsed} hints). Reach ≥${LevelSpec.MIN_UNLOCK_ACCURACY_PCT}% accuracy & ≤${LevelSpec.MAX_UNLOCK_HINTS} hints to clear this level."
+                            "Earned $starsEarned of 5 stars toward unlocking the next ${LevelSpec.BATCH_SIZE} levels. Replay anytime for 5★!"
                         isDaily ->
                             "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
                         else ->
@@ -1296,14 +1296,13 @@ private fun VictoryDialog(
                 StatLine("Score", "${gameState.score} pts", ClayBlue)
                 StatLine("Accuracy", "$accuracyPct%", ClayGreen)
                 StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
-                StatLine("Hints Used", "${gameState.hintsUsed}", ClayRed)
-                StatLine("Shrinks Used", "${gameState.shrinkCount}", ClayInk)
+                StatLine("Hints Used", "${gameState.hintsUsed}/${StarRatingEngine.MAX_LEVEL_HINTS}", ClayRed)
+                StatLine("Shrinks Used", "${gameState.shrinkCount}/${StarRatingEngine.MAX_LEVEL_SHRINKS}", ClayInk)
             }
         },
         confirmButton = {
-            val primaryAction = if (isLevels && !gameState.unlockedNextLevel) onReplay else onNextPassage
+            val primaryAction = onNextPassage
             val primaryLabel = when {
-                isLevels && !gameState.unlockedNextLevel -> "Replay to Clear"
                 isLevels -> "Next Level"
                 isDaily -> "Replay Daily"
                 else -> "Next Passage"
@@ -1326,13 +1325,11 @@ private fun VictoryDialog(
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!(isLevels && !gameState.unlockedNextLevel)) {
-                    TextButton(
-                        onClick = onReplay,
-                        modifier = Modifier.testTag("victory_replay_button")
-                    ) {
-                        Text(stringResource(R.string.action_play_again), color = ClayBlue)
-                    }
+                TextButton(
+                    onClick = onReplay,
+                    modifier = Modifier.testTag("victory_replay_button")
+                ) {
+                    Text(stringResource(R.string.action_play_again), color = ClayBlue)
                 }
                 TextButton(
                     onClick = onBackToLibrary,
