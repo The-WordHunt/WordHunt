@@ -764,7 +764,7 @@ private fun PdfSinglePageSheet(
                 fontFamily = NixieOneFontFamily,
                 fontSize = preferences.fontSizeSp.sp,
                 lineHeight = (preferences.fontSizeSp * 1.56f).sp,
-                textAlign = TextAlign.Justify,
+                textAlign = TextAlign.Start,
                 color = ClayInk,
                 onTextLayout = { layout -> textLayoutResult = layout },
                 modifier = Modifier
