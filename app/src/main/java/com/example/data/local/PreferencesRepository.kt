@@ -38,6 +38,7 @@ class PreferencesRepository(private val context: Context) {
         val JOURNEY_LEVEL = intPreferencesKey("journey_level")
         val COMPLETED_CAMPAIGN_LEVELS = stringSetPreferencesKey("completed_campaign_levels")
         val CAMPAIGN_LEVEL_STARS = stringSetPreferencesKey("campaign_level_stars")
+        val CAMPAIGN_LEVEL_ATTEMPTS = stringSetPreferencesKey("campaign_level_attempts")
         val UNLOCKED_CAMPAIGN_BATCHES = intPreferencesKey("unlocked_campaign_batches")
         val STREAK_DAYS = intPreferencesKey("streak_days")
         val LAST_PLAYED_DAY = longPreferencesKey("last_played_epoch_day")
@@ -64,6 +65,7 @@ class PreferencesRepository(private val context: Context) {
             ?.toSet()
         val completedLevels = storedCompleted ?: if (journeyLevel > 1) (1 until journeyLevel).toSet() else emptySet()
         val levelStars = parseLevelStars(prefs[Keys.CAMPAIGN_LEVEL_STARS], completedLevels)
+        val levelAttempts = parseLevelAttempts(prefs[Keys.CAMPAIGN_LEVEL_ATTEMPTS])
         val minBatchesForJourney = ((journeyLevel - 1) / LevelSpec.BATCH_SIZE) + 1
         val unlockedBatches = computeEffectiveBatches(
             baseBatches = (prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] ?: minBatchesForJourney),
@@ -85,6 +87,7 @@ class PreferencesRepository(private val context: Context) {
             journeyLevel = journeyLevel,
             completedCampaignLevels = completedLevels,
             campaignLevelStars = levelStars,
+            campaignLevelAttempts = levelAttempts,
             unlockedCampaignBatches = unlockedBatches,
             streakDays = streakDays,
             lastPlayedEpochDay = lastDay,
@@ -165,6 +168,37 @@ class PreferencesRepository(private val context: Context) {
             )
         }
         return outcome
+    }
+
+    /**
+     * Atomically returns the current P&C attempt index (0, 1, 2, ...) for [level]
+     * and increments it for future plays/replays so words never repeat on replay or restart.
+     */
+    suspend fun consumeCampaignLevelAttempt(level: Int): Int {
+        val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
+        var currentAttempt = 0
+        context.readingPrefsDataStore.edit { prefs ->
+            val attempts = parseLevelAttempts(prefs[Keys.CAMPAIGN_LEVEL_ATTEMPTS]).toMutableMap()
+            currentAttempt = attempts[safeLevel] ?: 0
+            attempts[safeLevel] = currentAttempt + 1
+            prefs[Keys.CAMPAIGN_LEVEL_ATTEMPTS] = attempts.entries.map { "${it.key}:${it.value}" }.toSet()
+        }
+        return currentAttempt
+    }
+
+    private fun parseLevelAttempts(raw: Set<String>?): Map<Int, Int> {
+        val map = mutableMapOf<Int, Int>()
+        raw?.forEach { entry ->
+            val parts = entry.split(':')
+            if (parts.size == 2) {
+                val lvl = parts[0].toIntOrNull()
+                val count = parts[1].toIntOrNull()
+                if (lvl != null && lvl in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && count != null && count >= 0) {
+                    map[lvl] = count
+                }
+            }
+        }
+        return map
     }
 
     private fun parseLevelStars(raw: Set<String>?, completedLevels: Set<Int>): Map<Int, Int> {

@@ -180,13 +180,15 @@ class PassageRepository(
         document: PassageDocument,
         levelSpec: LevelSpec,
         isJourneyMode: Boolean,
-        gameMode: GameMode = if (isJourneyMode) GameMode.LEVELS else GameMode.HUNT
+        gameMode: GameMode = if (isJourneyMode) GameMode.LEVELS else GameMode.HUNT,
+        attemptIndex: Int = 0
     ): PuzzleSession {
         val baseSession = PuzzleGenerator.buildSession(
             document = document,
             levelSpec = levelSpec,
             isJourneyMode = isJourneyMode,
-            gameMode = gameMode
+            gameMode = gameMode,
+            attemptIndex = attemptIndex
         )
         val enrichedTargets = clueEnricher.enrichTargets(
             targets = baseSession.targetWords,

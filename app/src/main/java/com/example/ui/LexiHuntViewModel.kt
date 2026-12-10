@@ -96,6 +96,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private var wrongFlashJob: Job? = null
     private var lastPlayKind: PlayKind = PlayKind.HUNT
     private var activeCampaignLevel: Int = 1
+    private val huntReplayAttempts = mutableMapOf<String, Int>()
 
     fun todayDateKey(): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -134,11 +135,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Opening Level $safeLevel..."
             )
             val fetched = passageRepository.fetchOfflineCampaignLevel(safeLevel)
+            val attemptIndex = prefsRepository.consumeCampaignLevelAttempt(safeLevel)
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
                 levelSpec = levelSpec,
                 isJourneyMode = true,
-                gameMode = GameMode.LEVELS
+                gameMode = GameMode.LEVELS,
+                attemptIndex = attemptIndex
             )
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, fetched.statusNote)
@@ -253,11 +256,21 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     fun replayCurrentPassage() {
         val session = _gameState.value.session ?: return
         viewModelScope.launch {
+            val attemptIndex = when (session.gameMode) {
+                GameMode.LEVELS -> prefsRepository.consumeCampaignLevelAttempt(session.levelSpec.levelNumber)
+                GameMode.HUNT -> {
+                    val next = (huntReplayAttempts[session.document.id] ?: 0) + 1
+                    huntReplayAttempts[session.document.id] = next
+                    next
+                }
+                GameMode.DAILY -> 0
+            }
             val rebuilt = passageRepository.buildEnrichedSession(
                 document = session.document,
                 levelSpec = session.levelSpec,
                 isJourneyMode = session.isJourneyMode,
-                gameMode = session.gameMode
+                gameMode = session.gameMode,
+                attemptIndex = attemptIndex
             )
             activateSession(rebuilt, null)
         }

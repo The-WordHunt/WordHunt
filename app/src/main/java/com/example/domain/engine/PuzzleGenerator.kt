@@ -68,7 +68,8 @@ object PuzzleGenerator {
         document: PassageDocument,
         levelSpec: LevelSpec,
         isJourneyMode: Boolean,
-        gameMode: com.example.domain.model.GameMode = if (isJourneyMode) com.example.domain.model.GameMode.LEVELS else com.example.domain.model.GameMode.HUNT
+        gameMode: com.example.domain.model.GameMode = if (isJourneyMode) com.example.domain.model.GameMode.LEVELS else com.example.domain.model.GameMode.HUNT,
+        attemptIndex: Int = 0
     ): PuzzleSession {
         val cappedBody = TextCleaner.cleanCustomText(document.cleanedBody, maxWords = levelSpec.maxPassageWords)
         val scopedDoc = document.copy(
@@ -80,7 +81,8 @@ object PuzzleGenerator {
             sentences = sentences,
             levelSpec = levelSpec,
             theme = scopedDoc.theme,
-            handcraftedClues = scopedDoc.handcraftedClues
+            handcraftedClues = scopedDoc.handcraftedClues,
+            attemptIndex = attemptIndex
         )
         val totalWords = sentences.sumOf { it.wordCount }
         return PuzzleSession(
@@ -189,7 +191,8 @@ object PuzzleGenerator {
         sentences: List<SentenceChunk>,
         levelSpec: LevelSpec,
         theme: PassageTheme,
-        handcraftedClues: Map<String, String>
+        handcraftedClues: Map<String, String>,
+        attemptIndex: Int = 0
     ): List<TargetWord> {
         val wordTokens = mutableListOf<PassageToken>()
         val isSentenceStartByPos = mutableListOf<Boolean>()
@@ -372,51 +375,20 @@ object PuzzleGenerator {
             }
         }
 
-        val candidates = bestPerRoot.values.sortedByDescending { it.score }
+        val candidates = bestPerRoot.values.sortedWith(
+            compareByDescending<CandidateInfo> { it.score }
+                .thenBy { it.normalized }
+        )
         val targetCount = levelSpec.targetWordCount
         val totalWordPositions = wordTokens.size.coerceAtLeast(1)
-        val minSpacing = (totalWordPositions / (targetCount * 3)).coerceIn(8, 22)
+        val safeAttempt = attemptIndex.coerceAtLeast(0)
 
-        val picked = mutableListOf<CandidateInfo>()
-        val pickedPositions = mutableListOf<Int>()
-
-        // Pass 1: Stratified zone sampling (split passage into N equal zones from start to end)
-        for (zoneIdx in 0 until targetCount) {
-            val zoneStart = (zoneIdx * totalWordPositions) / targetCount
-            val zoneEnd = ((zoneIdx + 1) * totalWordPositions) / targetCount
-
-            val bestInZone = candidates
-                .filter { cand ->
-                    cand !in picked &&
-                        cand.positions.any { pos ->
-                            pos in zoneStart..zoneEnd &&
-                                pickedPositions.all { kotlin.math.abs(it - pos) >= minSpacing }
-                        }
-                }
-                .maxByOrNull { it.score }
-
-            if (bestInZone != null) {
-                val chosenPos = bestInZone.positions.first { it in zoneStart..zoneEnd }
-                picked.add(bestInZone)
-                pickedPositions.add(chosenPos)
-            }
-        }
-
-        // Pass 2: Fill remaining slots preferring candidates farthest from already-picked positions
-        if (picked.size < targetCount) {
-            val remainingPool = candidates.filter { it !in picked }
-            for (cand in remainingPool) {
-                if (picked.size >= targetCount) break
-                val bestPos = cand.positions.maxByOrNull { pos ->
-                    if (pickedPositions.isEmpty()) pos else pickedPositions.minOf { kotlin.math.abs(it - pos) }
-                } ?: continue
-                val distanceOk = pickedPositions.all { kotlin.math.abs(it - bestPos) >= (minSpacing / 2).coerceAtLeast(4) }
-                if (distanceOk || remainingPool.size <= targetCount) {
-                    picked.add(cand)
-                    pickedPositions.add(bestPos)
-                }
-            }
-        }
+        val picked = pickCandidatesByAttemptPnC(
+            candidates = candidates,
+            targetCount = targetCount,
+            totalWordPositions = totalWordPositions,
+            attemptIndex = safeAttempt
+        )
 
         // Guarantee top target pills do NOT mirror passage reading order
         val displayOrdered = scrambleTargetDisplayOrder(picked)
@@ -427,7 +399,7 @@ object PuzzleGenerator {
         }
 
         return displayOrdered.mapIndexed { idx, cand ->
-            val rawKind = allowedKinds[idx % allowedKinds.size]
+            val rawKind = allowedKinds[(idx + safeAttempt) % allowedKinds.size]
             // Smart Proper Noun clue routing: never assign SYNONYM/ANTONYM/RHYME to Proper Nouns
             val assignedKind = if (cand.isProperNoun) {
                 val safeForProper = allowedKinds.filter { kind ->
@@ -436,8 +408,8 @@ object PuzzleGenerator {
                 }
                 when {
                     rawKind in safeForProper -> rawKind
-                    safeForProper.isNotEmpty() -> safeForProper[idx % safeForProper.size]
-                    else -> if (idx % 2 == 0) WordClueKind.BLANKS else WordClueKind.JUMBLED
+                    safeForProper.isNotEmpty() -> safeForProper[(idx + safeAttempt) % safeForProper.size]
+                    else -> if ((idx + safeAttempt) % 2 == 0) WordClueKind.BLANKS else WordClueKind.JUMBLED
                 }
             } else if (
                 !isLoremMode &&
@@ -510,6 +482,129 @@ object PuzzleGenerator {
                 sentenceIndices = cand.sentenceIndices
             )
         }
+    }
+
+    /**
+     * Deterministically selects [targetCount] candidates for [attemptIndex] using Permutations & Combinations:
+     * - Distributes all M eligible curve-ranked candidates across [targetCount] passage-zone buckets.
+     * - Within each full cycle of B = M / K attempts, guarantees zero word repeats while exhausting all M candidates.
+     * - On subsequent cycles (attempt >= B), advances a coprime P&C stride and per-zone shift so word subsets never repeat.
+     */
+    private fun pickCandidatesByAttemptPnC(
+        candidates: List<CandidateInfo>,
+        targetCount: Int,
+        totalWordPositions: Int,
+        attemptIndex: Int
+    ): List<CandidateInfo> {
+        if (candidates.isEmpty() || targetCount <= 0) return emptyList()
+        if (candidates.size <= targetCount) return candidates
+
+        val k = targetCount
+        val m = candidates.size
+        val batchesPerCycle = (m / k).coerceAtLeast(1)
+
+        // Partition candidates by their primary passage zone while preserving curve-score order inside each zone
+        val zoneBuckets = Array(k) { mutableListOf<CandidateInfo>() }
+        for (cand in candidates) {
+            val firstPos = cand.positions.minOrNull() ?: 0
+            val zone = ((firstPos.toLong() * k.toLong()) / totalWordPositions.toLong()).toInt().coerceIn(0, k - 1)
+            zoneBuckets[zone].add(cand)
+        }
+
+        // Rebalance from overfull zones into underfull zones so every bucket holds at least batchesPerCycle items
+        for (deficitZone in 0 until k) {
+            val zoneCenter = ((deficitZone + 0.5) * totalWordPositions.toDouble()) / k.toDouble()
+            while (zoneBuckets[deficitZone].size < batchesPerCycle) {
+                val donorZone = (0 until k)
+                    .filter { it != deficitZone && zoneBuckets[it].size > batchesPerCycle }
+                    .maxByOrNull { zoneBuckets[it].size }
+                    ?: break
+                val donorList = zoneBuckets[donorZone]
+                // Prefer moving a candidate from donor's lower half that appears closest to deficitZone
+                val searchStart = (donorList.size / 2).coerceAtMost(donorList.lastIndex)
+                var bestIdx = donorList.lastIndex
+                var bestDist = Double.MAX_VALUE
+                for (i in searchStart until donorList.size) {
+                    val dist = donorList[i].positions.minOfOrNull { kotlin.math.abs(it - zoneCenter) } ?: Double.MAX_VALUE
+                    if (dist < bestDist) {
+                        bestDist = dist
+                        bestIdx = i
+                    }
+                }
+                zoneBuckets[deficitZone].add(donorList.removeAt(bestIdx))
+            }
+        }
+
+        for (z in 0 until k) {
+            zoneBuckets[z].sortWith(
+                compareByDescending<CandidateInfo> { it.score }
+                    .thenBy { it.normalized }
+            )
+        }
+
+        val cycle = attemptIndex / batchesPerCycle
+        val slice = attemptIndex % batchesPerCycle
+        val picked = mutableListOf<CandidateInfo>()
+        val pickedNorms = mutableSetOf<String>()
+
+        for (z in 0 until k) {
+            val bucket = zoneBuckets[z]
+            if (bucket.isEmpty()) continue
+            val n = bucket.size
+            val stride = if (cycle == 0 || n <= 1) 1 else nextCoprimeStride(cycle, n)
+            val shift = if (cycle == 0 || n <= 1) {
+                0
+            } else {
+                ((cycle.toLong() * (z + 1).toLong() + (cycle / n).toLong() * (z.toLong() * z + 1L)) % n).toInt()
+            }
+            val startIdx = (((slice.toLong() * stride.toLong()) + shift.toLong()) % n).toInt()
+
+            var chosen: CandidateInfo? = null
+            for (probe in 0 until n) {
+                val cand = bucket[(startIdx + probe) % n]
+                if (cand.normalized !in pickedNorms) {
+                    chosen = cand
+                    break
+                }
+            }
+            if (chosen != null) {
+                picked.add(chosen)
+                pickedNorms.add(chosen.normalized)
+            }
+        }
+
+        if (picked.size < targetCount) {
+            for (cand in candidates) {
+                if (picked.size >= targetCount) break
+                if (cand.normalized !in pickedNorms) {
+                    picked.add(cand)
+                    pickedNorms.add(cand.normalized)
+                }
+            }
+        }
+        return picked
+    }
+
+    private fun nextCoprimeStride(cycle: Int, modulus: Int): Int {
+        if (modulus <= 2) return 1
+        var candidate = (1 + (cycle % 7) * 2) % modulus
+        if (candidate <= 1) candidate = 2
+        while (candidate < modulus) {
+            if (gcd(candidate, modulus) == 1) return candidate
+            candidate++
+        }
+        return 1
+    }
+
+    private fun gcd(a: Int, b: Int): Int {
+        var x = kotlin.math.abs(a)
+        var y = kotlin.math.abs(b)
+        while (y != 0) {
+            val t = x % y
+            x = y
+            y = t
+        }
+        return x.coerceAtLeast(1)
     }
 
     private fun scrambleTargetDisplayOrder(picked: List<CandidateInfo>): List<CandidateInfo> {

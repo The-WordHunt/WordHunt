@@ -342,4 +342,60 @@ class PuzzleEngineTest {
             w50.any { id -> wordTokensById[id]?.let { PuzzleGenerator.matchesTarget(target.normalizedWord, it.normalizedWord) } == true }
         )
     }
+
+    @Test
+    fun puzzleGenerator_pncReplayGivesDisjointWordsThenFreshCombinations() {
+        val doc = com.example.domain.engine.OfflineLevelsSource.generateDummyOfflinePassage(1, 1_000)
+        val spec = LevelSpec.forCampaignLevel(1)
+
+        val attemptWordSets = (0 until 15).map { attempt ->
+            val session = PuzzleGenerator.buildSession(
+                document = doc,
+                levelSpec = spec,
+                isJourneyMode = true,
+                attemptIndex = attempt
+            )
+            assertEquals(spec.targetWordCount, session.targetWords.size)
+            assertTrue(session.targetWords.all { it.normalizedWord.length >= spec.minWordLength })
+            session.targetWords.map { it.normalizedWord }.toSet()
+        }
+
+        // First 10 consecutive attempts on a 1,000-word passage must have zero overlapping words
+        val seenEarly = mutableSetOf<String>()
+        for (i in 0 until 10) {
+            for (word in attemptWordSets[i]) {
+                assertTrue("Word '$word' repeated too early on attempt $i", seenEarly.add(word))
+            }
+        }
+        // Every attempt produces a distinct combination set
+        assertEquals(attemptWordSets.size, attemptWordSets.distinct().size)
+    }
+
+    @Test
+    fun puzzleGenerator_pncReplayCyclesDynamicallyOnSmallerPassages() {
+        val doc = CuratedPassages.all.first()
+        val spec = LevelSpec.forCustomDifficulty(3, TargetDisplayMode.DIRECT)
+
+        val attemptWordSets = (0 until 12).map { attempt ->
+            val session = PuzzleGenerator.buildSession(
+                document = doc,
+                levelSpec = spec,
+                isJourneyMode = false,
+                attemptIndex = attempt
+            )
+            assertEquals(spec.targetWordCount, session.targetWords.size)
+            session.targetWords.map { it.normalizedWord }.toSet()
+        }
+
+        // Attempt 0 and Attempt 1 should have no overlap
+        assertTrue(
+            "Expected attempt 0 and attempt 1 to use different words",
+            attemptWordSets[0].intersect(attemptWordSets[1]).isEmpty()
+        )
+        // Across 12 attempts spanning multiple dynamic cycles, P&C avoids repeating exact combinations
+        assertTrue(
+            "Expected fresh P&C combinations across cycles, got ${attemptWordSets.distinct().size}",
+            attemptWordSets.distinct().size >= 10
+        )
+    }
 }

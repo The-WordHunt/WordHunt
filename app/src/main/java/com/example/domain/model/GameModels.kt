@@ -301,6 +301,7 @@ data class ReadingPreferences(
     val journeyLevel: Int = 1,
     val completedCampaignLevels: Set<Int> = emptySet(),
     val campaignLevelStars: Map<Int, Int> = emptyMap(),
+    val campaignLevelAttempts: Map<Int, Int> = emptyMap(),
     val unlockedCampaignBatches: Int = 1,
     val streakDays: Int = 0,
     val lastPlayedEpochDay: Long = -1L,
