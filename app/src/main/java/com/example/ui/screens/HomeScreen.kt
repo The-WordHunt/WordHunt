@@ -113,7 +113,7 @@ import com.example.ui.theme.ClayWhiteLip
 import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
-import com.example.ui.theme.NerkoOneFontFamily
+import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
@@ -314,8 +314,8 @@ private fun HuntTabContent(
                             ) {
                                 Text(
                                     text = "LV ${customSpec.levelNumber} · ${customSpec.tierName.uppercase()}",
-                                    fontFamily = NerkoOneFontFamily,
-                                    fontSize = 11.5.sp,
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 12.5.sp,
                                     color = OnClayYellowContainer,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                 )
@@ -333,9 +333,9 @@ private fun HuntTabContent(
                             ) {
                                 Text(
                                     text = "Pick a topic, set difficulty, and spot the hidden words!",
-                                    fontFamily = NerkoOneFontFamily,
+                                    fontFamily = FredokaFontFamily,
                                     fontSize = 21.sp,
-                                    lineHeight = 26.sp,
+                                    lineHeight = 27.sp,
                                     color = ClayInk
                                 )
                                 Text(
@@ -389,10 +389,10 @@ private fun HuntTabContent(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "START UNLIMITED HUNT",
-                                    fontFamily = NerkoOneFontFamily,
-                                    fontSize = 16.sp,
-                                    letterSpacing = 0.6.sp,
+                                    text = "Start Unlimited Hunt",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 17.5.sp,
+                                    letterSpacing = 0.3.sp,
                                     color = Color.White
                                 )
                             }
@@ -539,7 +539,7 @@ private fun HuntTabContent(
                                         .testTag("inline_paste_start_button")
                                 ) {
                                     Text(
-                                        text = "PLAY MY PARAGRAPH",
+                                        text = "Play My Paragraph",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = Color.White
                                     )
@@ -703,7 +703,7 @@ private fun LevelsTabContent(
                             ) {
                                 Text(
                                     text = "Level $currentFocusLevel",
-                                    fontFamily = NerkoOneFontFamily,
+                                    fontFamily = FredokaFontFamily,
                                     fontSize = 28.sp,
                                     color = ClayInk
                                 )
@@ -747,10 +747,10 @@ private fun LevelsTabContent(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "PLAY LEVEL $currentFocusLevel",
-                                    fontFamily = NerkoOneFontFamily,
-                                    fontSize = 16.sp,
-                                    letterSpacing = 0.6.sp,
+                                    text = "Play Level $currentFocusLevel",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 17.5.sp,
+                                    letterSpacing = 0.3.sp,
                                     color = Color.White
                                 )
                             }
@@ -870,20 +870,20 @@ private fun ClayLevelCell(
                         imageVector = Icons.Rounded.Star,
                         contentDescription = "$displayStars stars",
                         tint = if (isCurrent) Color.White else ClayYellowLip,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = "$displayStars",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 11.sp,
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 12.5.sp,
                         color = if (isCurrent) Color.White else OnClayGreenContainer
                     )
                 }
             }
             Text(
                 text = "$level",
-                fontFamily = NerkoOneFontFamily,
-                fontSize = 18.sp,
+                fontFamily = FredokaFontFamily,
+                fontSize = 19.sp,
                 color = when {
                     isCurrent -> Color.White
                     isCleared -> OnClayGreenContainer
@@ -976,8 +976,8 @@ private fun DailyTabContent(
                                     } else {
                                         "The Daily WordHunt Dispatch"
                                     },
-                                    fontFamily = NerkoOneFontFamily,
-                                    fontSize = 23.sp,
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 22.sp,
                                     lineHeight = 28.sp,
                                     color = ClayInk
                                 )
@@ -1025,10 +1025,10 @@ private fun DailyTabContent(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (solvedToday) "REPLAY DAILY EDITION" else "OPEN TODAY'S EDITION",
-                                    fontFamily = NerkoOneFontFamily,
-                                    fontSize = 16.sp,
-                                    letterSpacing = 0.6.sp,
+                                    text = if (solvedToday) "Replay Daily Edition" else "Open Today's Edition",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 17.5.sp,
+                                    letterSpacing = 0.3.sp,
                                     color = Color.White
                                 )
                             }
@@ -1089,7 +1089,7 @@ private fun DailyTabContent(
                         SectionKicker(text = "Upcoming Edition · Phase 2", accentColor = ClayBlue)
                         Text(
                             text = "Reader Accounts & Friend Multiplayer Rooms",
-                            fontFamily = NerkoOneFontFamily,
+                            fontFamily = FredokaFontFamily,
                             fontSize = 18.sp,
                             color = ClayInk
                         )
@@ -1135,15 +1135,15 @@ private fun ClayArchiveRow(
             ) {
                 Text(
                     text = document.theme.shortLabel.uppercase(),
-                    fontFamily = NerkoOneFontFamily,
-                    fontSize = 10.5.sp,
-                    letterSpacing = 0.6.sp,
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 11.5.sp,
+                    letterSpacing = 0.5.sp,
                     color = palette.baseColor
                 )
                 Text(
                     text = document.title,
-                    fontFamily = NerkoOneFontFamily,
-                    fontSize = 16.sp,
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 16.5.sp,
                     color = ClayInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1193,16 +1193,16 @@ private fun ClayStatTile(
         ) {
             Text(
                 text = value,
-                fontFamily = NerkoOneFontFamily,
-                fontSize = 24.sp,
+                fontFamily = FredokaFontFamily,
+                fontSize = 25.sp,
                 color = valueColor
             )
             Text(
                 text = label,
-                fontFamily = NerkoOneFontFamily,
-                fontSize = 10.5.sp,
-                letterSpacing = 0.5.sp,
-                color = valueColor.copy(alpha = 0.8f),
+                fontFamily = FredokaFontFamily,
+                fontSize = 12.sp,
+                letterSpacing = 0.4.sp,
+                color = valueColor.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center
             )
         }

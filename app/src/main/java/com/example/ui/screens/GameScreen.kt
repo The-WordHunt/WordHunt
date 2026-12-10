@@ -899,7 +899,7 @@ private fun TargetWordsIntroDialog(
                         .testTag("start_reading_button")
                 ) {
                     Text(
-                        text = "START READING",
+                        text = "Start Reading",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White
                     )
@@ -1149,9 +1149,8 @@ private fun TargetWordPopupRow(target: TargetWord, index: Int) {
                     Text(
                         text = target.clueKind.tag,
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.5.sp,
                         color = badgeColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -1199,7 +1198,7 @@ private fun PopupClayActionTile(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
         ) {

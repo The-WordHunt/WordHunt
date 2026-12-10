@@ -93,7 +93,7 @@ import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
 import com.example.ui.theme.ClayYellowTop
-import com.example.ui.theme.NerkoOneFontFamily
+import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
@@ -299,12 +299,12 @@ fun NewspaperMasthead(
         ) {
             Text(
                 text = sectionSubtitle.uppercase(),
-                fontFamily = NerkoOneFontFamily,
-                fontSize = 12.sp,
-                letterSpacing = 0.7.sp,
+                fontFamily = FredokaFontFamily,
+                fontSize = 13.sp,
+                letterSpacing = 0.4.sp,
                 color = onAccentContainerColor,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
             )
         }
     }
@@ -373,14 +373,14 @@ fun MinimalHairlineSlider(
         ) {
             Text(
                 text = label,
-                fontFamily = NerkoOneFontFamily,
-                fontSize = 14.sp,
+                fontFamily = FredokaFontFamily,
+                fontSize = 15.sp,
                 color = ClayMutedInk
             )
             Text(
                 text = valueText,
-                fontFamily = NerkoOneFontFamily,
-                fontSize = 15.sp,
+                fontFamily = FredokaFontFamily,
+                fontSize = 15.5.sp,
                 color = accentColor
             )
         }
@@ -530,9 +530,9 @@ fun SectionKicker(
 ) {
     Text(
         text = text.uppercase(),
-        fontFamily = NerkoOneFontFamily,
-        fontSize = 13.sp,
-        letterSpacing = 0.7.sp,
+        fontFamily = FredokaFontFamily,
+        fontSize = 13.5.sp,
+        letterSpacing = 0.5.sp,
         color = accentColor,
         modifier = modifier
     )
@@ -616,7 +616,7 @@ fun FloatingNewspaperDock(
                                 .clip(CircleShape)
                                 .background(pillBg)
                                 .clickable { onSelect(item.index) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
                                 .testTag(item.testTag),
                             contentAlignment = Alignment.Center
                         ) {
@@ -636,10 +636,10 @@ fun FloatingNewspaperDock(
                                         }
                                 )
                                 Text(
-                                    text = item.label.uppercase(),
-                                    fontFamily = NerkoOneFontFamily,
-                                    fontSize = 13.5.sp,
-                                    letterSpacing = 0.5.sp,
+                                    text = item.label,
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 15.sp,
+                                    letterSpacing = 0.2.sp,
                                     color = pillFg,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -728,15 +728,15 @@ fun ClayTopicTile(
             ) {
                 Text(
                     text = theme.shortLabel.uppercase(),
-                    fontFamily = NerkoOneFontFamily,
-                    fontSize = 10.5.sp,
-                    letterSpacing = 0.6.sp,
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 11.5.sp,
+                    letterSpacing = 0.5.sp,
                     color = subColor
                 )
                 Text(
                     text = theme.label,
-                    fontFamily = NerkoOneFontFamily,
-                    fontSize = 14.5.sp,
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 15.5.sp,
                     color = titleColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis

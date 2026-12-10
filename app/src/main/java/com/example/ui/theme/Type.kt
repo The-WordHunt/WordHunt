@@ -15,6 +15,20 @@ val CherryBombOneFontFamily = FontFamily(
     Font(R.font.cherry_bomb_one, FontWeight.Bold)
 )
 
+val FredokaFontFamily = FontFamily(
+    Font(R.font.fredoka, FontWeight.Normal),
+    Font(R.font.fredoka, FontWeight.Medium),
+    Font(R.font.fredoka, FontWeight.SemiBold),
+    Font(R.font.fredoka, FontWeight.Bold)
+)
+
+val NunitoFontFamily = FontFamily(
+    Font(R.font.nunito, FontWeight.Normal),
+    Font(R.font.nunito, FontWeight.Medium),
+    Font(R.font.nunito, FontWeight.SemiBold),
+    Font(R.font.nunito, FontWeight.Bold)
+)
+
 val NerkoOneFontFamily = FontFamily(
     Font(R.font.nerko_one, FontWeight.Normal),
     Font(R.font.nerko_one, FontWeight.Medium),
@@ -33,32 +47,32 @@ val LexiHuntTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = CherryBombOneFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 32.sp,
-        lineHeight = 38.sp
+        fontSize = 33.sp,
+        lineHeight = 39.sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = NerkoOneFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 25.sp,
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
         lineHeight = 30.sp
     ),
     titleLarge = TextStyle(
-        fontFamily = NerkoOneFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 22.sp,
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 21.sp,
         lineHeight = 27.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = NerkoOneFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 18.sp,
-        lineHeight = 23.sp
+        lineHeight = 24.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = NerkoOneFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 20.sp
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.5.sp,
+        lineHeight = 21.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = NixieOneFontFamily,
@@ -67,34 +81,36 @@ val LexiHuntTypography = Typography(
         lineHeight = 29.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = NerkoOneFontFamily,
+        fontFamily = NunitoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 21.sp
+        fontSize = 15.5.sp,
+        lineHeight = 22.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = NerkoOneFontFamily,
+        fontFamily = NunitoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp
+        fontSize = 14.sp,
+        lineHeight = 20.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = NerkoOneFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 21.sp
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.3.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = NerkoOneFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 17.sp
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.5.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.2.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = NerkoOneFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 15.sp,
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.5.sp,
+        lineHeight = 16.sp,
         letterSpacing = 0.4.sp
     )
 )
