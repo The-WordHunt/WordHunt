@@ -673,6 +673,7 @@ fun clayPaletteForTheme(theme: PassageTheme): ClayThemePalette = when (theme) {
     PassageTheme.LITERATURE -> ClayThemePalette(ClayBlueTop, ClayBlue, ClayBlueLip, ClayBlueContainer, OnClayBlueContainer)
     PassageTheme.TECHNOLOGY -> ClayThemePalette(ClayGreenTop, ClayGreen, ClayGreenLip, ClayGreenContainer, OnClayGreenContainer)
     PassageTheme.WORLD -> ClayThemePalette(ClayRedTop, ClayRed, ClayRedLip, ClayRedContainer, OnClayRedContainer)
+    PassageTheme.WORD_SWARM -> ClayThemePalette(ClayBlueTop, ClayBlue, ClayBlueLip, ClayBlueContainer, OnClayBlueContainer)
     PassageTheme.GIBBERISH -> ClayThemePalette(ClayYellowTop, ClayYellow, ClayYellowLip, ClayYellowContainer, OnClayYellowContainer, useDarkTextOnFilled = true)
 }
 
@@ -887,6 +888,44 @@ fun ClayThemeBadgeIcon(
                         topLeft = Offset(cx - w * 0.16f, cy - h * 0.35f),
                         size = Size(w * 0.32f, h * 0.70f),
                         style = Stroke(width = 1.8.dp.toPx())
+                    )
+                }
+                PassageTheme.WORD_SWARM -> {
+                    // 3D clay staggered word swarm bars / grid
+                    val barColors = if (selected) {
+                        listOf(ClayBlue, ClayRed, ClayYellowLip, ClayGreen)
+                    } else {
+                        listOf(Color.White, Color.White.copy(alpha = 0.85f), Color.White, Color.White.copy(alpha = 0.88f))
+                    }
+                    drawRoundRect(
+                        color = barColors[0],
+                        topLeft = Offset(cx - w * 0.38f, cy - h * 0.30f),
+                        size = Size(w * 0.42f, h * 0.20f),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = barColors[1],
+                        topLeft = Offset(cx + w * 0.12f, cy - h * 0.30f),
+                        size = Size(w * 0.26f, h * 0.20f),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = barColors[2],
+                        topLeft = Offset(cx - w * 0.38f, cy - h * 0.02f),
+                        size = Size(w * 0.28f, h * 0.20f),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = barColors[3],
+                        topLeft = Offset(cx - w * 0.02f, cy - h * 0.02f),
+                        size = Size(w * 0.40f, h * 0.20f),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = barColors[0],
+                        topLeft = Offset(cx - w * 0.28f, cy + h * 0.24f),
+                        size = Size(w * 0.56f, h * 0.18f),
+                        cornerRadius = CornerRadius(4.dp.toPx())
                     )
                 }
                 PassageTheme.GIBBERISH -> {

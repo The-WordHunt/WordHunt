@@ -8,10 +8,12 @@ import com.example.data.remote.GutendexRemoteSource
 import com.example.data.remote.OpenAlexRemoteSource
 import com.example.data.remote.WikiRemoteSource
 import com.example.data.remote.WordClueEnricher
+import com.example.data.remote.WordMeaningState
 import com.example.domain.engine.LoremScrambleGenerator
 import com.example.domain.engine.OfflineLevelsSource
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.TextCleaner
+import com.example.domain.engine.WordSwarmGenerator
 import com.example.domain.model.GameMode
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
@@ -37,6 +39,11 @@ class PassageRepository(
     private val clueEnricher: WordClueEnricher = WordClueEnricher()
 ) {
     private val offlineLevelsSource = OfflineLevelsSource(context.applicationContext)
+    private val wordSwarmGenerator = WordSwarmGenerator(context.applicationContext)
+
+    suspend fun lookupWordMeaning(word: String): WordMeaningState {
+        return clueEnricher.lookupWordMeaning(word)
+    }
 
     val recentCachedPassages: Flow<List<PassageDocument>> =
         cacheDao.observeRecentPassages().map { list -> list.map { it.toDomain() } }
@@ -56,7 +63,9 @@ class PassageRepository(
      */
     suspend fun fetchDailyChallenge(dateKey: String, levelSpec: LevelSpec): FetchResult {
         val seed = abs(dateKey.hashCode())
-        val themePool = PassageTheme.entries.filter { it != PassageTheme.MIXED && it != PassageTheme.GIBBERISH }
+        val themePool = PassageTheme.entries.filter {
+            it != PassageTheme.MIXED && it != PassageTheme.GIBBERISH && it != PassageTheme.WORD_SWARM
+        }
         val dailyTheme = themePool[seed % themePool.size]
         val keyword = dailyTheme.keywords[seed % dailyTheme.keywords.size]
 
@@ -99,14 +108,20 @@ class PassageRepository(
     suspend fun fetchForThemeAndLevel(
         theme: PassageTheme,
         levelSpec: LevelSpec,
-        excludeDocumentId: String? = null
+        excludeDocumentId: String? = null,
+        attemptIndex: Int = 0
     ): FetchResult {
         if (theme == PassageTheme.GIBBERISH) {
             return FetchResult(LoremScrambleGenerator.generateDocument(levelSpec))
         }
+        if (theme == PassageTheme.WORD_SWARM) {
+            return FetchResult(wordSwarmGenerator.generateDocument(levelSpec, attemptIndex))
+        }
 
         val effectiveTheme = if (theme == PassageTheme.MIXED) {
-            PassageTheme.entries.filter { it != PassageTheme.MIXED && it != PassageTheme.GIBBERISH }.random()
+            PassageTheme.entries.filter {
+                it != PassageTheme.MIXED && it != PassageTheme.GIBBERISH && it != PassageTheme.WORD_SWARM
+            }.random()
         } else {
             theme
         }
@@ -142,6 +157,9 @@ class PassageRepository(
                 }
                 PassageTheme.MIXED -> {
                     wikiSource.fetchRandomPassage(simpleEnglish = false, theme = effectiveTheme)
+                }
+                PassageTheme.WORD_SWARM -> {
+                    wordSwarmGenerator.generateDocument(levelSpec, attemptIndex)
                 }
                 PassageTheme.GIBBERISH -> {
                     LoremScrambleGenerator.generateDocument(levelSpec)

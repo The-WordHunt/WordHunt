@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.LexiHuntDatabase
 import com.example.data.local.PreferencesRepository
+import com.example.data.remote.WordMeaningState
 import com.example.data.repository.PassageRepository
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
@@ -90,12 +91,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _loadingState = MutableStateFlow(LoadingUiState())
     val loadingState: StateFlow<LoadingUiState> = _loadingState.asStateFlow()
 
+    private val _wordMeaningState = MutableStateFlow<WordMeaningState?>(null)
+    val wordMeaningState: StateFlow<WordMeaningState?> = _wordMeaningState.asStateFlow()
+
     private enum class PlayKind { LEVELS, HUNT, LOREM, DAILY }
 
     private var timerJob: Job? = null
     private var wrongFlashJob: Job? = null
+    private var meaningLookupJob: Job? = null
     private var lastPlayKind: PlayKind = PlayKind.HUNT
     private var activeCampaignLevel: Int = 1
+    private var wordSwarmAttemptCount: Int = 0
     private val huntReplayAttempts = mutableMapOf<String, Int>()
 
     fun todayDateKey(): String {
@@ -186,10 +192,16 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Typesetting ${prefs.selectedTheme.shortLabel} edition..."
             )
             val currentDocId = _gameState.value.session?.document?.id
+            val swarmAttempt = if (prefs.selectedTheme == PassageTheme.WORD_SWARM) {
+                wordSwarmAttemptCount++
+            } else {
+                0
+            }
             val fetched = passageRepository.fetchForThemeAndLevel(
                 theme = prefs.selectedTheme,
                 levelSpec = levelSpec,
-                excludeDocumentId = currentDocId
+                excludeDocumentId = currentDocId,
+                attemptIndex = swarmAttempt
             )
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
@@ -277,11 +289,37 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun activateSession(session: PuzzleSession, statusBanner: String?) {
+        meaningLookupJob?.cancel()
+        _wordMeaningState.value = null
         _gameState.value = GameUiState(
             session = session,
             statusBanner = statusBanner
         )
         startTimer()
+    }
+
+    /**
+     * Long-press word dictionary meaning lookup.
+     * Strictly gated to Hunt mode only (never available on Levels paragraphs) and never penalizes accuracy.
+     */
+    fun onWordLongPressed(token: PassageToken) {
+        if (!token.isWord) return
+        val session = _gameState.value.session ?: return
+        if (session.gameMode != GameMode.HUNT) return
+
+        val displayWord = token.text.trim().ifBlank { token.normalizedWord }
+            .replaceFirstChar { it.uppercaseChar() }
+        meaningLookupJob?.cancel()
+        _wordMeaningState.value = WordMeaningState.Loading(displayWord)
+        meaningLookupJob = viewModelScope.launch {
+            val result = passageRepository.lookupWordMeaning(token.text)
+            _wordMeaningState.value = result
+        }
+    }
+
+    fun dismissWordMeaning() {
+        meaningLookupJob?.cancel()
+        _wordMeaningState.value = null
     }
 
     fun onWordTapped(token: PassageToken) {
@@ -478,5 +516,6 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         super.onCleared()
         timerJob?.cancel()
         wrongFlashJob?.cancel()
+        meaningLookupJob?.cancel()
     }
 }

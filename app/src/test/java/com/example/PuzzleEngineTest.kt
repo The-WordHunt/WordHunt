@@ -398,4 +398,76 @@ class PuzzleEngineTest {
             attemptWordSets.distinct().size >= 10
         )
     }
+
+    @Test
+    fun wordSwarmGenerator_producesMixedLengthsAndRotatesViaPnC() {
+        val generator = com.example.domain.engine.WordSwarmGenerator(context = null)
+        val spec = LevelSpec.forCustomDifficulty(5, TargetDisplayMode.MIXED)
+
+        val doc0 = generator.generateDocument(spec, attemptIndex = 0)
+        val doc1 = generator.generateDocument(spec, attemptIndex = 1)
+
+        assertEquals(PassageTheme.WORD_SWARM, doc0.theme)
+        assertTrue("Expected >= 1,000 words in Word Swarm, got ${doc0.wordCount}", doc0.wordCount >= 1_000)
+        assertFalse("Consecutive Word Swarm plays should rotate words via P&C", doc0.cleanedBody == doc1.cleanedBody)
+
+        val words0 = doc0.cleanedBody.split(Regex("""\s+"""))
+            .map { PuzzleGenerator.normalizeWord(it) }
+            .filter { it.isNotEmpty() }
+        assertTrue("Word Swarm should include 3-4 letter words", words0.any { it.length in 3..4 })
+        assertTrue("Word Swarm should include 7+ letter words", words0.any { it.length >= 7 })
+    }
+
+    @Test
+    fun puzzleGenerator_wordSwarmAllowsShortWordsExcludesStopWordsAndAvoidsContextClues() {
+        val generator = com.example.domain.engine.WordSwarmGenerator(context = null)
+        val spec = LevelSpec.forCustomDifficulty(10, TargetDisplayMode.MIXED)
+        val doc = generator.generateDocument(spec, attemptIndex = 0)
+
+        val session0 = PuzzleGenerator.buildSession(
+            document = doc,
+            levelSpec = spec,
+            isJourneyMode = false,
+            attemptIndex = 0
+        )
+        val session1 = PuzzleGenerator.buildSession(
+            document = doc,
+            levelSpec = spec,
+            isJourneyMode = false,
+            attemptIndex = 1
+        )
+
+        assertEquals(spec.targetWordCount, session0.targetWords.size)
+        assertTrue(
+            "All Word Swarm targets should be >= 3 letters and non-stopwords",
+            session0.targetWords.all {
+                it.normalizedWord.length >= 3 &&
+                    it.normalizedWord !in com.example.domain.engine.WordSwarmGenerator.swarmStopWords
+            }
+        )
+        assertFalse(
+            "Word Swarm should not assign CONTEXT clues",
+            session0.targetWords.any { it.clueKind == com.example.domain.model.WordClueKind.CONTEXT }
+        )
+        assertTrue(
+            "Replaying same Word Swarm board should rotate targets via P&C",
+            session0.targetWords.map { it.normalizedWord }.toSet() !=
+                session1.targetWords.map { it.normalizedWord }.toSet()
+        )
+    }
+
+    @Test
+    fun puzzleGenerator_threeLetterBlankAndScrambleWorkCorrectly() {
+        val blanked = PuzzleGenerator.buildBlankedWord("orb", revealRatio = 0.34f)
+        assertEquals("O _ _", blanked)
+        val scrambled = PuzzleGenerator.scrambleWord("orb")
+        assertFalse("3-letter scramble should differ from original order", scrambled.replace(" ", "") == "ORB")
+    }
+
+    @Test
+    fun offlineLexicon_supportsShortVividWordsForWordSwarm() {
+        val entry = com.example.domain.engine.OfflineLexicon.entryFor("crux")
+        assertTrue(entry != null && entry.definition != null && entry.synonym != null)
+        assertTrue(com.example.domain.engine.OfflineLexicon.allKnownWords().any { it.length == 3 })
+    }
 }

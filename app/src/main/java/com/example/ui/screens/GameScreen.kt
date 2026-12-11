@@ -48,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
@@ -110,6 +111,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.data.remote.WordMeaningState
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.StarRatingEngine
 import com.example.domain.model.GameMode
@@ -149,7 +151,10 @@ import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
 import com.example.ui.theme.ClayYellowTop
+import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.NixieOneFontFamily
+import com.example.ui.theme.NunitoFontFamily
+import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
@@ -165,8 +170,11 @@ fun GameScreen(
     gameState: GameUiState,
     loadingState: LoadingUiState,
     preferences: ReadingPreferences,
+    wordMeaningState: WordMeaningState?,
     onBack: () -> Unit,
     onWordTapped: (PassageToken) -> Unit,
+    onWordLongPressed: (PassageToken) -> Unit,
+    onDismissWordMeaning: () -> Unit,
     onUseHint: () -> Unit,
     onShrinkPassage: () -> Unit,
     onRestoreFullText: () -> Unit,
@@ -254,6 +262,7 @@ fun GameScreen(
                     zoomResetTrigger = zoomResetTrigger,
                     onScaleChanged = { currentScale = it },
                     onWordTapped = onWordTapped,
+                    onWordLongPressed = onWordLongPressed,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -425,6 +434,13 @@ fun GameScreen(
         )
     }
 
+    if (wordMeaningState != null && session?.gameMode == GameMode.HUNT) {
+        WordMeaningDialog(
+            state = wordMeaningState,
+            onDismiss = onDismissWordMeaning
+        )
+    }
+
     if (gameState.isCompleted && session != null) {
         VictoryDialog(
             gameState = gameState,
@@ -498,6 +514,7 @@ private fun PdfStackedPagesViewer(
     zoomResetTrigger: Int,
     onScaleChanged: (Float) -> Unit,
     onWordTapped: (PassageToken) -> Unit,
+    onWordLongPressed: (PassageToken) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var scale by remember(session.document.id, session.shrinkLevel) { mutableFloatStateOf(1f) }
@@ -626,7 +643,9 @@ private fun PdfStackedPagesViewer(
                     activeHintTokenIds = activeHintTokenIds,
                     wrongTokenId = wrongTokenId,
                     preferences = preferences,
+                    allowLongPressMeaning = session.gameMode == GameMode.HUNT,
                     onWordTapped = onWordTapped,
+                    onWordLongPressed = onWordLongPressed,
                     modifier = Modifier.widthIn(max = 680.dp)
                 )
             }
@@ -644,7 +663,9 @@ private fun PdfSinglePageSheet(
     activeHintTokenIds: Set<String>,
     wrongTokenId: String?,
     preferences: ReadingPreferences,
+    allowLongPressMeaning: Boolean,
     onWordTapped: (PassageToken) -> Unit,
+    onWordLongPressed: (PassageToken) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val (annotatedPage, tokenSpans) = remember(
@@ -730,10 +751,13 @@ private fun PdfSinglePageSheet(
         val layout = textLayoutResult ?: return@remember emptyList()
         buildWordHitBoxes(layout = layout, tokenSpans = tokenSpans)
     }
+    val haptic = LocalHapticFeedback.current
     val tapTolerancePx = with(LocalDensity.current) { 12.dp.toPx() }
     val latestHitBoxes by rememberUpdatedState(tokenHitBoxes)
     val latestTokenLookup by rememberUpdatedState(tokenLookup)
     val latestOnWordTapped by rememberUpdatedState(onWordTapped)
+    val latestOnWordLongPressed by rememberUpdatedState(onWordLongPressed)
+    val latestAllowLongPress by rememberUpdatedState(allowLongPressMeaning)
     val latestTapTolerancePx by rememberUpdatedState(tapTolerancePx)
 
     Surface(
@@ -771,16 +795,34 @@ private fun PdfSinglePageSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("passage_interactive_text")
-                    .pointerInput(sentences, preferences.fontSizeSp) {
-                        detectTapGestures { tapOffset ->
-                            val tappedId = resolveTappedTokenId(
-                                tapX = tapOffset.x,
-                                tapY = tapOffset.y,
-                                hitBoxes = latestHitBoxes,
-                                maxTolerancePx = latestTapTolerancePx
-                            ) ?: return@detectTapGestures
-                            latestTokenLookup[tappedId]?.let(latestOnWordTapped)
-                        }
+                    .pointerInput(sentences, preferences.fontSizeSp, allowLongPressMeaning) {
+                        detectTapGestures(
+                            onLongPress = if (latestAllowLongPress) {
+                                { pressOffset ->
+                                    val pressedId = resolveTappedTokenId(
+                                        tapX = pressOffset.x,
+                                        tapY = pressOffset.y,
+                                        hitBoxes = latestHitBoxes,
+                                        maxTolerancePx = latestTapTolerancePx
+                                    ) ?: return@detectTapGestures
+                                    latestTokenLookup[pressedId]?.let { token ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        latestOnWordLongPressed(token)
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            onTap = { tapOffset ->
+                                val tappedId = resolveTappedTokenId(
+                                    tapX = tapOffset.x,
+                                    tapY = tapOffset.y,
+                                    hitBoxes = latestHitBoxes,
+                                    maxTolerancePx = latestTapTolerancePx
+                                ) ?: return@detectTapGestures
+                                latestTokenLookup[tappedId]?.let(latestOnWordTapped)
+                            }
+                        )
                     }
             )
 
@@ -872,7 +914,11 @@ private fun TargetWordsIntroDialog(
                 }
 
                 Text(
-                    text = "Memorize or note these clues, then tap the matching words inside the reading page. Open the top-right gear anytime to view them again.",
+                    text = if (session.gameMode == GameMode.HUNT) {
+                        "Memorize or note these clues, then tap matching words on the page. Tip: Long-press any word anytime to learn its meaning!"
+                    } else {
+                        "Memorize or note these clues, then tap the matching words inside the reading page. Open the top-right gear anytime to view them again."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = ClayMutedInk
                 )
@@ -1365,3 +1411,193 @@ private fun formatElapsed(seconds: Int): String {
     val secs = seconds % 60
     return "%02d:%02d".format(mins, secs)
 }
+
+@Composable
+private fun WordMeaningDialog(
+    state: WordMeaningState,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ClayCard(
+            cornerRadius = 26.dp,
+            lipHeight = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 460.dp)
+                .testTag("word_meaning_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ClayBlueContainer,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = "Word Dictionary",
+                                    tint = ClayBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Column {
+                            Text(
+                                text = state.word,
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 23.sp,
+                                color = ClayInk
+                            )
+                            if (state is WordMeaningState.Ready && state.partOfSpeech != null) {
+                                Text(
+                                    text = state.partOfSpeech,
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 12.5.sp,
+                                    color = ClayBlue
+                                )
+                            }
+                        }
+                    }
+
+                    if (state is WordMeaningState.Ready) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (state.isOffline) ClayGreenContainer else ClayBlueContainer
+                        ) {
+                            Text(
+                                text = if (state.isOffline) "OFFLINE" else "DICTIONARY",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 11.sp,
+                                color = if (state.isOffline) OnClayGreenContainer else OnClayBlueContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
+
+                when (state) {
+                    is WordMeaningState.Loading -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = ClayBlue,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = "Looking up dictionary meaning...",
+                                fontFamily = NunitoFontFamily,
+                                fontSize = 15.sp,
+                                color = ClayMutedInk
+                            )
+                        }
+                    }
+                    is WordMeaningState.Ready -> {
+                        Text(
+                            text = state.definition,
+                            fontFamily = NunitoFontFamily,
+                            fontSize = 16.sp,
+                            lineHeight = 23.sp,
+                            color = ClayInk
+                        )
+                        if (state.synonym != null || state.antonym != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                state.synonym?.let { syn ->
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ClayGreenContainer,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    ) {
+                                        Text(
+                                            text = "Similar: $syn",
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 12.5.sp,
+                                            color = OnClayGreenContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                                state.antonym?.let { ant ->
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ClayRedContainer,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    ) {
+                                        Text(
+                                            text = "Opposite: $ant",
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 12.5.sp,
+                                            color = OnClayRedContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    is WordMeaningState.NotFound -> {
+                        Text(
+                            text = "No offline or live dictionary entry found right now for \"${state.word}\". Try again when connected!",
+                            fontFamily = NunitoFontFamily,
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
+                            color = ClayMutedInk
+                        )
+                    }
+                }
+
+                ClayButton(
+                    onClick = onDismiss,
+                    topColor = ClayBlueTop,
+                    baseColor = ClayBlue,
+                    lipColor = ClayBlueLip,
+                    cornerRadius = 16.dp,
+                    lipHeight = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("meaning_got_it_button")
+                ) {
+                    Text(
+                        text = "Got It",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
+

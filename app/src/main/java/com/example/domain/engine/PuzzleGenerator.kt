@@ -229,14 +229,17 @@ object PuzzleGenerator {
         val midSentenceCapCountByNorm = mutableMapOf<String, Int>()
         val totalCountByNorm = mutableMapOf<String, Int>()
         val isLoremMode = theme == PassageTheme.GIBBERISH
+        val isWordSwarmMode = theme == PassageTheme.WORD_SWARM
+        val effectiveMinLength = if (isWordSwarmMode) 3 else levelSpec.minWordLength
 
         wordTokens.forEachIndexed { wordPos, token ->
             val norm = token.normalizedWord
             if (isLoremMode) {
                 if (norm !in handcraftedClues.keys) return@forEachIndexed
             } else {
-                if (norm.length < levelSpec.minWordLength) return@forEachIndexed
+                if (norm.length < effectiveMinLength) return@forEachIndexed
                 if (norm in stopWords) return@forEachIndexed
+                if (isWordSwarmMode && norm in WordSwarmGenerator.swarmStopWords) return@forEachIndexed
                 if (token.text.contains('\'') || token.text.contains('’')) return@forEachIndexed
             }
 
@@ -263,7 +266,9 @@ object PuzzleGenerator {
             // Only treat as Proper Noun if it is capitalized mid-sentence AND always capitalized (fixes sentence-start false positives)
             val isProperNoun = !isHandcrafted && midCapCount > 0 && capCount == freq
 
-            val lengthScore = when (profile.camouflageStrictness) {
+            val lengthScore = if (isWordSwarmMode && norm.length in 3..4) {
+                18
+            } else when (profile.camouflageStrictness) {
                 com.example.domain.model.CamouflageStrictness.RELAXED -> when (norm.length) {
                     in 5..8 -> 18
                     in 9..12 -> 14
@@ -392,10 +397,15 @@ object PuzzleGenerator {
 
         // Guarantee top target pills do NOT mirror passage reading order
         val displayOrdered = scrambleTargetDisplayOrder(picked)
-        val allowedKinds = if (isLoremMode) {
-            listOf(WordClueKind.JUMBLED)
-        } else {
-            levelSpec.allowedClueKinds.ifEmpty { listOf(WordClueKind.DIRECT) }
+        val allowedKinds = when {
+            isLoremMode -> listOf(WordClueKind.JUMBLED)
+            isWordSwarmMode -> {
+                val filtered = levelSpec.allowedClueKinds.map { kind ->
+                    if (kind == WordClueKind.CONTEXT) WordClueKind.DEFINITION else kind
+                }.distinct()
+                filtered.ifEmpty { listOf(WordClueKind.DIRECT, WordClueKind.BLANKS, WordClueKind.JUMBLED) }
+            }
+            else -> levelSpec.allowedClueKinds.ifEmpty { listOf(WordClueKind.DIRECT) }
         }
 
         return displayOrdered.mapIndexed { idx, cand ->
@@ -660,18 +670,22 @@ object PuzzleGenerator {
 
     fun scrambleWord(word: String): String {
         val chars = word.uppercase(Locale.ROOT).toCharArray()
-        if (chars.size <= 3) return chars.joinToString(" ")
+        if (chars.size <= 2 || chars.toSet().size <= 1) return chars.joinToString(" ")
         val original = String(chars)
         val list = chars.toMutableList()
         var attempts = 0
         do {
             list.shuffle()
             attempts++
-        } while (list.joinToString("") == original && attempts < 8)
+        } while (list.joinToString("") == original && attempts < 10)
         if (list.joinToString("") == original) {
-            val temp = list[0]
-            list[0] = list[list.lastIndex]
-            list[list.lastIndex] = temp
+            val first = list.removeAt(0)
+            list.add(first)
+            if (list.joinToString("") == original && list.size >= 2) {
+                val temp = list[0]
+                list[0] = list[list.lastIndex]
+                list[list.lastIndex] = temp
+            }
         }
         return list.joinToString(" ")
     }
@@ -685,7 +699,14 @@ object PuzzleGenerator {
     fun buildBlankedWord(word: String, revealRatio: Float = 0.35f): String {
         val upper = word.uppercase(Locale.ROOT)
         val len = upper.length
-        if (len <= 3) return upper
+        if (len <= 2) return upper
+        if (len == 3) {
+            return if (revealRatio > 0.45f) {
+                "${upper[0]} _ ${upper[2]}"
+            } else {
+                "${upper[0]} _ _"
+            }
+        }
 
         val lower = word.lowercase(Locale.ROOT)
         val matchedSuffixLen = suffixShields.firstOrNull { lower.endsWith(it) && len - it.length >= 3 }?.length ?: 0

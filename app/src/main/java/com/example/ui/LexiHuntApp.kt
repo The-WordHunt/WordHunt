@@ -24,6 +24,7 @@ fun LexiHuntApp(
     val recentCached by viewModel.recentCachedPassages.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
     val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
+    val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
 
     NavHost(
         navController = navController,
@@ -80,8 +81,11 @@ fun LexiHuntApp(
                 gameState = gameState,
                 loadingState = loadingState,
                 preferences = preferences,
+                wordMeaningState = wordMeaningState,
                 onBack = { navController.popBackStack() },
                 onWordTapped = viewModel::onWordTapped,
+                onWordLongPressed = viewModel::onWordLongPressed,
+                onDismissWordMeaning = viewModel::dismissWordMeaning,
                 onUseHint = viewModel::onUseHint,
                 onShrinkPassage = viewModel::onShrinkPassage,
                 onRestoreFullText = viewModel::onRestoreFullText,
