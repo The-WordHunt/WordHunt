@@ -66,13 +66,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -163,7 +166,11 @@ import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.ReadingCharcoalInk
 import com.example.ui.theme.ReadingPaperEdge
 import com.example.ui.theme.ReadingPaperWarm
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -172,6 +179,7 @@ private val PdfViewerCanvasBg = Color(0xFFE8EEF9)
 @Composable
 fun GameScreen(
     gameState: GameUiState,
+    elapsedSecondsFlow: StateFlow<Int> = remember { MutableStateFlow(gameState.elapsedSeconds) },
     loadingState: LoadingUiState,
     preferences: ReadingPreferences,
     wordMeaningState: WordMeaningState?,
@@ -260,7 +268,7 @@ fun GameScreen(
             ) {
                 PdfStackedPagesViewer(
                     session = session,
-                    preferences = preferences,
+                    fontSizeSp = preferences.fontSizeSp,
                     activeHintTokenIds = gameState.activeHintTokenIds,
                     wrongTokenId = gameState.wrongTokenId,
                     zoomResetTrigger = zoomResetTrigger,
@@ -408,8 +416,10 @@ fun GameScreen(
     }
 
     if (showSettingsPopup && session != null) {
+        val liveElapsedSeconds by elapsedSecondsFlow.collectAsStateWithLifecycle()
         GameSettingsGearDialog(
             gameState = gameState,
+            elapsedSeconds = liveElapsedSeconds,
             session = session,
             preferences = preferences,
             currentScale = currentScale,
@@ -509,10 +519,89 @@ private fun FloatingCornerCircleButton(
     }
 }
 
+@Immutable
+private data class ImmutableTokenLookup(
+    val map: Map<String, PassageToken>
+)
+
+@Immutable
+private data class ChunkHighlights(
+    val foundIds: Set<String> = emptySet(),
+    val hintIds: Set<String> = emptySet(),
+    val wrongTokenId: String? = null
+) {
+    val isEmpty: Boolean
+        get() = foundIds.isEmpty() && hintIds.isEmpty() && wrongTokenId == null
+}
+
+@Immutable
+private data class PreparedReadingChunk(
+    val block: ReadingChunkBlock,
+    val baseText: AnnotatedString,
+    val tokenSpans: List<TokenCharSpan>,
+    val spanByTokenId: Map<String, TokenCharSpan>
+)
+
+private fun prepareReadingChunk(block: ReadingChunkBlock): PreparedReadingChunk {
+    val spans = ArrayList<TokenCharSpan>(block.sentences.size * 22)
+    val spanMap = HashMap<String, TokenCharSpan>(block.sentences.size * 22)
+    val base = buildAnnotatedString {
+        var lastSentenceIdx = -1
+
+        if (block.hasShrinkGapBefore) {
+            withStyle(
+                SpanStyle(
+                    color = ClayBlue.copy(alpha = 0.78f),
+                    fontStyle = FontStyle.Italic,
+                    fontWeight = FontWeight.SemiBold
+                )
+            ) {
+                append("[ ... ] ")
+            }
+        }
+
+        for (sentence in block.sentences) {
+            if (lastSentenceIdx != -1) {
+                append(" ")
+                if (sentence.index > lastSentenceIdx + 1) {
+                    withStyle(
+                        SpanStyle(
+                            color = ClayBlue.copy(alpha = 0.78f),
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    ) {
+                        append("[ ... ] ")
+                    }
+                }
+            }
+
+            for (token in sentence.tokens) {
+                val startIdx = length
+                append(token.text)
+                val endIdx = length
+                val span = TokenCharSpan(tokenId = token.id, start = startIdx, end = endIdx)
+                spanMap[token.id] = span
+                if (token.isWord) {
+                    spans.add(span)
+                }
+            }
+
+            lastSentenceIdx = sentence.index
+        }
+    }
+    return PreparedReadingChunk(
+        block = block,
+        baseText = base,
+        tokenSpans = spans,
+        spanByTokenId = spanMap
+    )
+}
+
 @Composable
 private fun PdfStackedPagesViewer(
     session: PuzzleSession,
-    preferences: ReadingPreferences,
+    fontSizeSp: Float,
     activeHintTokenIds: Set<String>,
     wrongTokenId: String?,
     zoomResetTrigger: Int,
@@ -538,6 +627,21 @@ private fun PdfStackedPagesViewer(
         splitSentencesIntoReadingChunks(session.visibleSentences, maxSentencesPerChunk = 5)
     }
 
+    val initialPreparedChunks = remember(readingChunks) {
+        readingChunks.take(10).map(::prepareReadingChunk)
+    }
+    val preparedChunks by produceState(
+        initialValue = initialPreparedChunks,
+        key1 = readingChunks
+    ) {
+        value = initialPreparedChunks
+        if (readingChunks.size > initialPreparedChunks.size) {
+            value = withContext(Dispatchers.Default) {
+                readingChunks.map(::prepareReadingChunk)
+            }
+        }
+    }
+
     val foundNormWords = remember(session.targetWords) {
         session.targetWords.filter { it.found }.map { it.normalizedWord }.toSet()
     }
@@ -559,9 +663,14 @@ private fun PdfStackedPagesViewer(
     }
 
     val tokenLookup = remember(session.visibleSentences) {
-        session.visibleSentences
-            .flatMap { it.tokens }
-            .associateBy { it.id }
+        val map = buildMap {
+            for (sentence in session.visibleSentences) {
+                for (token in sentence.tokens) {
+                    put(token.id, token)
+                }
+            }
+        }
+        ImmutableTokenLookup(map)
     }
 
     fun clampPanX(rawX: Float, targetScale: Float): Float {
@@ -656,34 +765,30 @@ private fun PdfStackedPagesViewer(
                     translationX = panX
                 }
         ) {
+            val totalChunkCount = readingChunks.size
+            val allowLongPress = session.gameMode == GameMode.HUNT || session.gameMode == GameMode.LEVELS
             itemsIndexed(
-                items = readingChunks,
+                items = preparedChunks,
                 key = { chunkIndex, _ -> "${session.document.id}_${session.shrinkLevel}_$chunkIndex" },
                 contentType = { _, _ -> "reading_chunk" }
-            ) { chunkIndex, chunkBlock ->
-                val chunkFoundIds = remember(foundTokenIds, chunkBlock) {
-                    if (foundTokenIds.isEmpty()) emptySet() else chunkBlock.tokenIds.intersect(foundTokenIds)
-                }
-                val chunkHintIds = remember(activeHintTokenIds, chunkBlock) {
-                    if (activeHintTokenIds.isEmpty()) emptySet() else chunkBlock.tokenIds.intersect(activeHintTokenIds)
-                }
-                val chunkWrongTokenId = if (wrongTokenId != null && wrongTokenId in chunkBlock.tokenIds) {
-                    wrongTokenId
-                } else {
-                    null
+            ) { chunkIndex, preparedChunk ->
+                val chunkBlock = preparedChunk.block
+                val chunkHighlights = remember(foundTokenIds, activeHintTokenIds, wrongTokenId, chunkBlock) {
+                    val found = if (foundTokenIds.isEmpty()) emptySet() else chunkBlock.tokenIds.intersect(foundTokenIds)
+                    val hints = if (activeHintTokenIds.isEmpty()) emptySet() else chunkBlock.tokenIds.intersect(activeHintTokenIds)
+                    val wrong = if (wrongTokenId != null && wrongTokenId in chunkBlock.tokenIds) wrongTokenId else null
+                    ChunkHighlights(foundIds = found, hintIds = hints, wrongTokenId = wrong)
                 }
 
                 ContinuousReadingChunk(
                     title = if (chunkIndex == 0) session.document.title else null,
                     isFirst = chunkIndex == 0,
-                    isLast = chunkIndex == readingChunks.lastIndex,
-                    block = chunkBlock,
-                    chunkFoundTokenIds = chunkFoundIds,
-                    chunkHintTokenIds = chunkHintIds,
-                    chunkWrongTokenId = chunkWrongTokenId,
+                    isLast = chunkIndex == totalChunkCount - 1,
+                    prepared = preparedChunk,
+                    highlights = chunkHighlights,
                     tokenLookup = tokenLookup,
-                    preferences = preferences,
-                    allowLongPressMeaning = session.gameMode == GameMode.HUNT || session.gameMode == GameMode.LEVELS,
+                    fontSizeSp = fontSizeSp,
+                    allowLongPressMeaning = allowLongPress,
                     onWordTapped = onWordTapped,
                     onWordLongPressed = onWordLongPressed,
                     modifier = Modifier.widthIn(max = 680.dp)
@@ -698,105 +803,59 @@ private fun ContinuousReadingChunk(
     title: String?,
     isFirst: Boolean,
     isLast: Boolean,
-    block: ReadingChunkBlock,
-    chunkFoundTokenIds: Set<String>,
-    chunkHintTokenIds: Set<String>,
-    chunkWrongTokenId: String?,
-    tokenLookup: Map<String, PassageToken>,
-    preferences: ReadingPreferences,
+    prepared: PreparedReadingChunk,
+    highlights: ChunkHighlights,
+    tokenLookup: ImmutableTokenLookup,
+    fontSizeSp: Float,
     allowLongPressMeaning: Boolean,
     onWordTapped: (PassageToken) -> Unit,
     onWordLongPressed: (PassageToken) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val sentences = block.sentences
-    val (annotatedPage, tokenSpans) = remember(
-        block,
-        chunkFoundTokenIds,
-        chunkHintTokenIds,
-        chunkWrongTokenId
-    ) {
-        val spans = mutableListOf<TokenCharSpan>()
-        val text = buildAnnotatedString {
-            var lastSentenceIdx = -1
-
-            if (block.hasShrinkGapBefore) {
-                withStyle(
+    val block = prepared.block
+    val annotatedPage = remember(prepared, highlights) {
+        if (highlights.isEmpty) {
+            prepared.baseText
+        } else {
+            val builder = AnnotatedString.Builder(prepared.baseText)
+            for (hintId in highlights.hintIds) {
+                val span = prepared.spanByTokenId[hintId] ?: continue
+                builder.addStyle(SpanStyle(background = ClayYellowContainer), span.start, span.end)
+            }
+            for (foundId in highlights.foundIds) {
+                val span = prepared.spanByTokenId[foundId] ?: continue
+                builder.addStyle(
                     SpanStyle(
-                        color = ClayBlue.copy(alpha = 0.78f),
-                        fontStyle = FontStyle.Italic,
-                        fontWeight = FontWeight.SemiBold
+                        background = ClayGreenContainer,
+                        color = OnClayGreenContainer,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    span.start,
+                    span.end
+                )
+            }
+            highlights.wrongTokenId?.let { wrongId ->
+                prepared.spanByTokenId[wrongId]?.let { span ->
+                    builder.addStyle(
+                        SpanStyle(
+                            background = ClayRed.copy(alpha = 0.26f),
+                            color = OnClayRedContainer,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        span.start,
+                        span.end
                     )
-                ) {
-                    append("[ ... ] ")
                 }
             }
-
-            sentences.forEach { sentence ->
-                if (lastSentenceIdx != -1) {
-                    append(" ")
-                    if (sentence.index > lastSentenceIdx + 1) {
-                        withStyle(
-                            SpanStyle(
-                                color = ClayBlue.copy(alpha = 0.78f),
-                                fontStyle = FontStyle.Italic,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        ) {
-                            append("[ ... ] ")
-                        }
-                    }
-                }
-
-                sentence.tokens.forEach { token ->
-                    val isHintedToken = token.id in chunkHintTokenIds
-                    if (token.isWord) {
-                        val isFound = token.id in chunkFoundTokenIds
-                        val isWrong = token.id == chunkWrongTokenId
-
-                        val spanStyle = when {
-                            isFound -> SpanStyle(
-                                background = ClayGreenContainer,
-                                color = OnClayGreenContainer,
-                                fontWeight = FontWeight.Bold
-                            )
-                            isWrong -> SpanStyle(
-                                background = ClayRed.copy(alpha = 0.26f),
-                                color = OnClayRedContainer,
-                                fontWeight = FontWeight.Bold
-                            )
-                            isHintedToken -> SpanStyle(background = ClayYellowContainer)
-                            else -> SpanStyle()
-                        }
-
-                        val startIdx = length
-                        withStyle(spanStyle) {
-                            append(token.text)
-                        }
-                        val endIdx = length
-                        spans.add(TokenCharSpan(tokenId = token.id, start = startIdx, end = endIdx))
-                    } else {
-                        if (isHintedToken) {
-                            withStyle(SpanStyle(background = ClayYellowContainer)) {
-                                append(token.text)
-                            }
-                        } else {
-                            append(token.text)
-                        }
-                    }
-                }
-
-                lastSentenceIdx = sentence.index
-            }
+            builder.toAnnotatedString()
         }
-        text to spans
     }
 
-    var textLayoutResult by remember(block, preferences.fontSizeSp) { mutableStateOf<TextLayoutResult?>(null) }
+    var textLayoutResult by remember(prepared, fontSizeSp) { mutableStateOf<TextLayoutResult?>(null) }
     val haptic = LocalHapticFeedback.current
     val tapTolerancePx = with(LocalDensity.current) { 12.dp.toPx() }
     val latestLayout by rememberUpdatedState(textLayoutResult)
-    val latestTokenSpans by rememberUpdatedState(tokenSpans)
+    val latestTokenSpans by rememberUpdatedState(prepared.tokenSpans)
     val latestTokenLookup by rememberUpdatedState(tokenLookup)
     val latestOnWordTapped by rememberUpdatedState(onWordTapped)
     val latestOnWordLongPressed by rememberUpdatedState(onWordLongPressed)
@@ -871,8 +930,8 @@ private fun ContinuousReadingChunk(
                     text = title,
                     fontFamily = PlusJakartaSansFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = (preferences.fontSizeSp + 4f).sp,
-                    lineHeight = ((preferences.fontSizeSp + 4f) * 1.28f).sp,
+                    fontSize = (fontSizeSp + 4f).sp,
+                    lineHeight = ((fontSizeSp + 4f) * 1.28f).sp,
                     letterSpacing = 0.1.sp,
                     color = ReadingCharcoalInk
                 )
@@ -881,8 +940,8 @@ private fun ContinuousReadingChunk(
             Text(
                 text = annotatedPage,
                 fontFamily = PlusJakartaSansFontFamily,
-                fontSize = preferences.fontSizeSp.sp,
-                lineHeight = (preferences.fontSizeSp * 1.6f).sp,
+                fontSize = fontSizeSp.sp,
+                lineHeight = (fontSizeSp * 1.6f).sp,
                 letterSpacing = 0.15.sp,
                 textAlign = TextAlign.Start,
                 color = ReadingCharcoalInk,
@@ -902,7 +961,7 @@ private fun ContinuousReadingChunk(
                                         tokenSpans = latestTokenSpans,
                                         maxTolerancePx = latestTapTolerancePx
                                     ) ?: return@detectTapGestures
-                                    latestTokenLookup[pressedId]?.let { token ->
+                                    latestTokenLookup.map[pressedId]?.let { token ->
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         latestOnWordLongPressed(token)
                                     }
@@ -919,7 +978,7 @@ private fun ContinuousReadingChunk(
                                     tokenSpans = latestTokenSpans,
                                     maxTolerancePx = latestTapTolerancePx
                                 ) ?: return@detectTapGestures
-                                latestTokenLookup[tappedId]?.let(latestOnWordTapped)
+                                latestTokenLookup.map[tappedId]?.let(latestOnWordTapped)
                             }
                         )
                     }
@@ -928,6 +987,7 @@ private fun ContinuousReadingChunk(
     }
 }
 
+@Immutable
 internal data class ReadingChunkBlock(
     val sentences: List<SentenceChunk>,
     val startsNewParagraph: Boolean,
@@ -1074,6 +1134,7 @@ private fun TargetWordsIntroDialog(
 @Composable
 private fun GameSettingsGearDialog(
     gameState: GameUiState,
+    elapsedSeconds: Int,
     session: PuzzleSession,
     preferences: ReadingPreferences,
     currentScale: Float,
@@ -1126,9 +1187,9 @@ private fun GameSettingsGearDialog(
                         )
                         Text(
                             text = if (session.gameMode == GameMode.LEVELS) {
-                                "$foundCount/$totalCount found · ${gameState.score} pts · ${formatElapsed(gameState.elapsedSeconds)}"
+                                "$foundCount/$totalCount found · ${gameState.score} pts · ${formatElapsed(elapsedSeconds)}"
                             } else {
-                                "$foundCount/$totalCount found · ${gameState.score} pts · ${formatElapsed(gameState.elapsedSeconds)} · ${session.visibleWordCount}w"
+                                "$foundCount/$totalCount found · ${gameState.score} pts · ${formatElapsed(elapsedSeconds)} · ${session.visibleWordCount}w"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = ClayMutedInk

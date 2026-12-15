@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.TextLayoutResult
 import kotlin.math.abs
 import kotlin.math.hypot
 
+@Immutable
 internal data class TokenCharSpan(
     val tokenId: String,
     val start: Int,

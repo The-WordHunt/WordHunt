@@ -79,6 +79,7 @@ fun LexiHuntApp(
         composable(ROUTE_GAME) {
             GameScreen(
                 gameState = gameState,
+                elapsedSecondsFlow = viewModel.elapsedSeconds,
                 loadingState = loadingState,
                 preferences = preferences,
                 wordMeaningState = wordMeaningState,

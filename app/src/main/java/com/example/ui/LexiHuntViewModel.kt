@@ -94,6 +94,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _wordMeaningState = MutableStateFlow<WordMeaningState?>(null)
     val wordMeaningState: StateFlow<WordMeaningState?> = _wordMeaningState.asStateFlow()
 
+    private val _elapsedSeconds = MutableStateFlow(0)
+    val elapsedSeconds: StateFlow<Int> = _elapsedSeconds.asStateFlow()
+
     private enum class PlayKind { LEVELS, HUNT, LOREM, DAILY }
 
     private var timerJob: Job? = null
@@ -297,6 +300,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private fun activateSession(session: PuzzleSession, statusBanner: String?) {
         meaningLookupJob?.cancel()
         _wordMeaningState.value = null
+        _elapsedSeconds.value = 0
         _gameState.value = GameUiState(
             session = session,
             statusBanner = statusBanner
@@ -362,6 +366,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val clearedCampaignLevel = session.gameMode == GameMode.LEVELS
             val nextHintZones = currentState.activeHintZones - matchedTarget.id
 
+            val finalElapsedSeconds = _elapsedSeconds.value
             val updatedSession = session.copy(targetWords = updatedTargets)
             _gameState.update {
                 it.copy(
@@ -371,6 +376,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     bestStreak = maxOf(it.bestStreak, newStreak),
                     activeHintZones = nextHintZones,
                     lastFoundWord = matchedTarget.word,
+                    elapsedSeconds = if (allDone) finalElapsedSeconds else it.elapsedSeconds,
                     isCompleted = allDone,
                     wrongTokenId = null,
                     earnedStars = if (allDone) stars else it.earnedStars,
@@ -396,7 +402,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                                 dateKey = todayDateKey(),
                                 yesterdayKey = yesterdayDateKey(),
                                 accuracyPct = accuracyPct,
-                                elapsedSeconds = currentState.elapsedSeconds
+                                elapsedSeconds = finalElapsedSeconds
                             )
                         }
                         GameMode.HUNT -> {
@@ -507,12 +513,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         timerJob = viewModelScope.launch {
             while (true) {
                 delay(1_000)
-                _gameState.update { state ->
-                    if (!state.isCompleted && state.session != null) {
-                        state.copy(elapsedSeconds = state.elapsedSeconds + 1)
-                    } else {
-                        state
-                    }
+                val state = _gameState.value
+                if (!state.isCompleted && state.session != null) {
+                    _elapsedSeconds.value = _elapsedSeconds.value + 1
                 }
             }
         }
