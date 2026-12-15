@@ -631,21 +631,18 @@ private fun GameSettingsGearDialog(
 ) {
     val foundCount = session.targetWords.count { it.found }
     val totalCount = session.targetWords.size
-    var sliderFontSize by remember(preferences.fontSizeSp) {
+    var sliderFontSize by remember {
         mutableFloatStateOf(preferences.fontSizeSp)
     }
 
-    LaunchedEffect(sliderFontSize) {
-        if (abs(sliderFontSize - preferences.fontSizeSp) > 0.25f) {
-            delay(90)
-            onFontSizeChange(sliderFontSize)
+    val commitFontSizeIfNeeded = { targetSize: Float ->
+        if (abs(targetSize - preferences.fontSizeSp) > 0.05f) {
+            onFontSizeChange(targetSize)
         }
     }
 
     val closeDialog = {
-        if (abs(sliderFontSize - preferences.fontSizeSp) > 0.05f) {
-            onFontSizeChange(sliderFontSize)
-        }
+        commitFontSizeIfNeeded(sliderFontSize)
         onDismiss()
     }
 
@@ -830,6 +827,7 @@ private fun GameSettingsGearDialog(
                 MinimalPxSlider(
                     value = sliderFontSize,
                     onValueChange = { sliderFontSize = it },
+                    onValueChangeFinished = { commitFontSizeIfNeeded(sliderFontSize) },
                     label = "Text size",
                     modifier = Modifier.testTag("font_size_slider")
                 )

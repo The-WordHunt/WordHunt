@@ -10,8 +10,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -347,7 +349,8 @@ fun MinimalHairlineSlider(
     valueText: String,
     modifier: Modifier = Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 14f..22f,
-    accentColor: Color = ClayBlue
+    accentColor: Color = ClayBlue,
+    onValueChangeFinished: (() -> Unit)? = null
 ) {
     val minVal = valueRange.start
     val maxVal = valueRange.endInclusive
@@ -361,6 +364,8 @@ fun MinimalHairlineSlider(
         label = "minimal_slider_thumb"
     )
     val density = LocalDensity.current
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -407,23 +412,68 @@ fun MinimalHairlineSlider(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(minVal, maxVal, usableWidthPx) {
-                        detectTapGestures { offset ->
-                            onValueChange(snapFromOffset(offset.x))
-                        }
-                    }
-                    .pointerInput(minVal, maxVal, usableWidthPx) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { offset ->
-                                isDragging = true
-                                onValueChange(snapFromOffset(offset.x))
-                            },
-                            onDragEnd = { isDragging = false },
-                            onDragCancel = { isDragging = false },
-                            onHorizontalDrag = { change, _ ->
-                                change.consume()
-                                onValueChange(snapFromOffset(change.position.x))
+                        val verticalAbortSlop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val downPos = down.position
+                            var lastEmitted = Float.NaN
+                            var horizontalLocked = false
+                            var cancelledByVerticalScroll = false
+                            var lastX = downPos.x
+                            isDragging = true
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
+
+                                if (change.changedToUpIgnoreConsumed()) {
+                                    lastX = change.position.x
+                                    if (!cancelledByVerticalScroll) {
+                                        change.consume()
+                                        val finalVal = snapFromOffset(lastX)
+                                        if (finalVal != lastEmitted) {
+                                            latestOnValueChange(finalVal)
+                                        }
+                                        latestOnValueChangeFinished?.invoke()
+                                    }
+                                    break
+                                }
+
+                                if (!change.pressed) {
+                                    if (horizontalLocked) {
+                                        latestOnValueChangeFinished?.invoke()
+                                    }
+                                    break
+                                }
+
+                                lastX = change.position.x
+                                val dx = kotlin.math.abs(lastX - downPos.x)
+                                val dy = kotlin.math.abs(change.position.y - downPos.y)
+
+                                if (!horizontalLocked) {
+                                    if (dy > verticalAbortSlop && dy > dx * 1.25f) {
+                                        cancelledByVerticalScroll = true
+                                        isDragging = false
+                                        break
+                                    }
+                                    if (dx > 3f && dx >= dy) {
+                                        horizontalLocked = true
+                                    }
+                                }
+
+                                if (horizontalLocked) {
+                                    change.consume()
+                                    val snapped = snapFromOffset(lastX)
+                                    if (snapped != lastEmitted) {
+                                        lastEmitted = snapped
+                                        latestOnValueChange(snapped)
+                                    }
+                                }
                             }
-                        )
+                            isDragging = false
+                        }
                     }
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -470,7 +520,8 @@ fun MinimalPxSlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     label: String = "Text Size",
-    valueRange: ClosedFloatingPointRange<Float> = 12f..40f
+    valueRange: ClosedFloatingPointRange<Float> = 12f..40f,
+    onValueChangeFinished: (() -> Unit)? = null
 ) {
     val displayPx = value.coerceIn(valueRange.start, valueRange.endInclusive).roundToInt()
     MinimalHairlineSlider(
@@ -480,7 +531,8 @@ fun MinimalPxSlider(
         valueText = "$displayPx px",
         valueRange = valueRange,
         accentColor = ClayBlue,
-        modifier = modifier
+        modifier = modifier,
+        onValueChangeFinished = onValueChangeFinished
     )
 }
 

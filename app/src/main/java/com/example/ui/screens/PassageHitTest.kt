@@ -269,9 +269,27 @@ internal fun resolveTappedTokenIdFromStaticLayout(
     if (tapY < -maxTolerancePx || tapY > layoutHeight + maxTolerancePx) return null
 
     val clampedY = tapY.coerceIn(0f, (layoutHeight - 1f).coerceAtLeast(0f))
-    val line = layout.getLineForVertical(clampedY.toInt()).coerceIn(0, layout.lineCount - 1)
-    val lineTop = layout.getLineTop(line).toFloat()
-    val lineBottom = layout.getLineBottom(line).toFloat()
+    val primaryLine = layout.getLineForVertical(clampedY.toInt()).coerceIn(0, layout.lineCount - 1)
+    var line = primaryLine
+    var bestInkDist = Float.POSITIVE_INFINITY
+    for (candidateLine in maxOf(0, primaryLine - 1)..minOf(layout.lineCount - 1, primaryLine + 1)) {
+        val base = layout.getLineBaseline(candidateLine).toFloat()
+        val inkTop = base + layout.getLineAscent(candidateLine)
+        val inkBottom = base + layout.getLineDescent(candidateLine)
+        val dy = when {
+            tapY < inkTop -> inkTop - tapY
+            tapY > inkBottom -> tapY - inkBottom
+            else -> 0f
+        }
+        if (dy < bestInkDist) {
+            bestInkDist = dy
+            line = candidateLine
+        }
+    }
+
+    val lineBase = layout.getLineBaseline(line).toFloat()
+    val lineTop = lineBase + layout.getLineAscent(line)
+    val lineBottom = lineBase + layout.getLineDescent(line)
     if (tapY < lineTop - maxTolerancePx || tapY > lineBottom + maxTolerancePx) return null
 
     val lineLeft = layout.getLineLeft(line)

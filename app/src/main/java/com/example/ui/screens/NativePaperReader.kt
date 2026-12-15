@@ -15,7 +15,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 import android.text.style.MetricAffectingSpan
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
@@ -91,6 +91,7 @@ private data class NativeChunkColors(
     val foundFg: Int,
     val wrongBg: Int,
     val wrongFg: Int,
+    val wrongStroke: Int,
     val hintBg: Int,
     val gapMarkerFg: Int
 )
@@ -203,8 +204,9 @@ internal fun NativePaperPassageReader(
             charcoalInk = ReadingCharcoalInk.toArgb(),
             foundBg = ClayGreenContainer.toArgb(),
             foundFg = OnClayGreenContainer.toArgb(),
-            wrongBg = ClayRed.copy(alpha = 0.26f).toArgb(),
+            wrongBg = ClayRed.copy(alpha = 0.24f).toArgb(),
             wrongFg = OnClayRedContainer.toArgb(),
+            wrongStroke = ClayRed.copy(alpha = 0.55f).toArgb(),
             hintBg = ClayYellowContainer.toArgb(),
             gapMarkerFg = ClayBlue.copy(alpha = 0.78f).toArgb()
         )
@@ -325,6 +327,9 @@ internal fun NativePaperPassageReader(
 
 private data class CachedChunkLayout(
     val highlightSig: Int,
+    val foundIds: Set<String>,
+    val hintIds: Set<String>,
+    val wrongId: String?,
     val titleLayout: StaticLayout?,
     val bodyLayout: StaticLayout
 )
@@ -380,6 +385,11 @@ private class NativeReaderController(
     val titleBottomGapPx: Int = dpToPx(12f)
     val tapTolerancePx: Float = dpToPxF(12f)
 
+    val highlightPadXPx: Float = dpToPxF(2.5f)
+    val highlightPadYPx: Float = dpToPxF(1.5f)
+    val highlightRadiusPx: Float = dpToPxF(5f)
+    val wrongStrokeWidthPx: Float = dpToPxF(1.1f)
+
     val adapter = ChunkAdapter()
 
     fun innerSidePadPx(): Int {
@@ -390,7 +400,19 @@ private class NativeReaderController(
     }
 
     fun intraParagraphBottomPadPx(): Int {
-        return (mainBodyPaint.fontSpacing * 0.56f).roundToInt().coerceAtLeast(dpToPx(6f))
+        return computeBodySpacingAdd(mainBodyPaint).roundToInt().coerceAtLeast(0)
+    }
+
+    private fun computeBodySpacingAdd(paint: TextPaint): Float {
+        val natural = paint.fontSpacing
+        val target = paint.textSize * 1.46f
+        return (target - natural).coerceAtLeast(0f)
+    }
+
+    private fun computeTitleSpacingAdd(paint: TextPaint): Float {
+        val natural = paint.fontSpacing
+        val target = paint.textSize * 1.26f
+        return (target - natural).coerceAtLeast(0f)
     }
 
     fun onContainerWidthChanged(newWidthPx: Int) {
@@ -520,23 +542,27 @@ private class NativeReaderController(
         val snapshotSigs = perChunkHighlightSig
 
         prebuildJob = scope.launch {
+            val bodyAdd = computeBodySpacingAdd(bgBodyPaint)
+            val titleAdd = computeTitleSpacingAdd(bgTitlePaint)
             for (i in snapshotChunks.indices) {
                 val sig = if (i < snapshotSigs.size) snapshotSigs[i] else 0
                 val existing = layoutCache[i]
                 if (existing != null && existing.highlightSig == sig) continue
 
                 val chunk = snapshotChunks[i]
+                val chunkFound = if (i < snapshotFound.size) snapshotFound[i] else emptySet()
+                val chunkHints = if (i < snapshotHints.size) snapshotHints[i] else emptySet()
+                val chunkWrong = if (i < snapshotWrong.size) snapshotWrong[i] else null
                 val styled = buildStyledCharSequence(
                     chunk = chunk,
-                    found = if (i < snapshotFound.size) snapshotFound[i] else emptySet(),
-                    hints = if (i < snapshotHints.size) snapshotHints[i] else emptySet(),
-                    wrong = if (i < snapshotWrong.size) snapshotWrong[i] else null
+                    found = chunkFound,
+                    wrong = chunkWrong
                 )
                 val titleLayout = chunk.title?.let {
-                    buildStaticLayout(it, bgTitlePaint, widthPx, lineMult = 1.28f)
+                    buildStaticLayout(it, bgTitlePaint, widthPx, spacingAdd = titleAdd)
                 }
-                val bodyLayout = buildStaticLayout(styled, bgBodyPaint, widthPx, lineMult = 1.6f)
-                layoutCache[i] = CachedChunkLayout(sig, titleLayout, bodyLayout)
+                val bodyLayout = buildStaticLayout(styled, bgBodyPaint, widthPx, spacingAdd = bodyAdd)
+                layoutCache[i] = CachedChunkLayout(sig, chunkFound, chunkHints, chunkWrong, titleLayout, bodyLayout)
             }
         }
     }
@@ -548,17 +574,19 @@ private class NativeReaderController(
         if (cached != null && cached.highlightSig == sig && cached.bodyLayout.width == textWidthPx) {
             return cached
         }
+        val chunkFound = if (index < perChunkFound.size) perChunkFound[index] else emptySet()
+        val chunkHints = if (index < perChunkHints.size) perChunkHints[index] else emptySet()
+        val chunkWrong = if (index < perChunkWrong.size) perChunkWrong[index] else null
         val styled = buildStyledCharSequence(
             chunk = chunk,
-            found = if (index < perChunkFound.size) perChunkFound[index] else emptySet(),
-            hints = if (index < perChunkHints.size) perChunkHints[index] else emptySet(),
-            wrong = if (index < perChunkWrong.size) perChunkWrong[index] else null
+            found = chunkFound,
+            wrong = chunkWrong
         )
         val titleLayout = chunk.title?.let {
-            buildStaticLayout(it, mainTitlePaint, textWidthPx, lineMult = 1.28f)
+            buildStaticLayout(it, mainTitlePaint, textWidthPx, spacingAdd = computeTitleSpacingAdd(mainTitlePaint))
         }
-        val bodyLayout = buildStaticLayout(styled, mainBodyPaint, textWidthPx, lineMult = 1.6f)
-        val built = CachedChunkLayout(sig, titleLayout, bodyLayout)
+        val bodyLayout = buildStaticLayout(styled, mainBodyPaint, textWidthPx, spacingAdd = computeBodySpacingAdd(mainBodyPaint))
+        val built = CachedChunkLayout(sig, chunkFound, chunkHints, chunkWrong, titleLayout, bodyLayout)
         layoutCache[index] = built
         return built
     }
@@ -566,36 +594,19 @@ private class NativeReaderController(
     private fun buildStyledCharSequence(
         chunk: NativePreparedChunk,
         found: Set<String>,
-        hints: Set<String>,
         wrong: String?
     ): CharSequence {
-        if (found.isEmpty() && hints.isEmpty() && wrong == null) {
+        if (found.isEmpty() && wrong == null) {
             return chunk.baseSpanned
         }
         val ssb = SpannableStringBuilder(chunk.baseSpanned)
-        for (hintId in hints) {
-            val span = chunk.spanByTokenId[hintId] ?: continue
-            ssb.setSpan(BackgroundColorSpan(colors.hintBg), span.start, span.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
         for (foundId in found) {
             val span = chunk.spanByTokenId[foundId] ?: continue
-            ssb.setSpan(BackgroundColorSpan(colors.foundBg), span.start, span.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            ssb.setSpan(
-                BoldItalicColorSpan(color = colors.foundFg, isBold = true, isItalic = false),
-                span.start,
-                span.end,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
+            ssb.setSpan(ForegroundColorSpan(colors.foundFg), span.start, span.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         if (wrong != null) {
             chunk.spanByTokenId[wrong]?.let { span ->
-                ssb.setSpan(BackgroundColorSpan(colors.wrongBg), span.start, span.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                ssb.setSpan(
-                    BoldItalicColorSpan(color = colors.wrongFg, isBold = true, isItalic = false),
-                    span.start,
-                    span.end,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
+                ssb.setSpan(ForegroundColorSpan(colors.wrongFg), span.start, span.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
         return ssb
@@ -605,10 +616,10 @@ private class NativeReaderController(
         text: CharSequence,
         paint: TextPaint,
         widthPx: Int,
-        lineMult: Float
+        spacingAdd: Float
     ): StaticLayout {
         val builder = StaticLayout.Builder.obtain(text, 0, text.length, paint, widthPx.coerceAtLeast(1))
-            .setLineSpacing(0f, lineMult)
+            .setLineSpacing(spacingAdd, 1f)
             .setIncludePad(false)
             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -718,6 +729,15 @@ private class NativeReaderController(
         }
         private val clipPath = Path()
         private val sheetRect = RectF()
+        private val highlightRect = RectF()
+        private val highlightFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val wrongBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = controller.colors.wrongStroke
+            style = Paint.Style.STROKE
+            strokeWidth = controller.wrongStrokeWidthPx
+        }
         private var cornerRadii = FloatArray(8)
 
         private val gestureDetector = GestureDetector(
@@ -856,7 +876,78 @@ private class NativeReaderController(
             }
 
             canvas.withTranslation(textLeft, bodyTop) {
-                layouts.bodyLayout.draw(this)
+                val bodyLayout = layouts.bodyLayout
+                if (layouts.hintIds.isNotEmpty()) {
+                    highlightFillPaint.color = controller.colors.hintBg
+                    for (hintId in layouts.hintIds) {
+                        chunk.spanByTokenId[hintId]?.let { span ->
+                            drawTokenHighlight(this, bodyLayout, span, highlightFillPaint, strokePaint = null)
+                        }
+                    }
+                }
+                if (layouts.foundIds.isNotEmpty()) {
+                    highlightFillPaint.color = controller.colors.foundBg
+                    for (foundId in layouts.foundIds) {
+                        chunk.spanByTokenId[foundId]?.let { span ->
+                            drawTokenHighlight(this, bodyLayout, span, highlightFillPaint, strokePaint = null)
+                        }
+                    }
+                }
+                layouts.wrongId?.let { wrongId ->
+                    chunk.spanByTokenId[wrongId]?.let { span ->
+                        highlightFillPaint.color = controller.colors.wrongBg
+                        drawTokenHighlight(this, bodyLayout, span, highlightFillPaint, strokePaint = wrongBorderPaint)
+                    }
+                }
+                bodyLayout.draw(this)
+            }
+        }
+
+        private fun drawTokenHighlight(
+            canvas: Canvas,
+            layout: StaticLayout,
+            span: TokenCharSpan,
+            fillPaint: Paint,
+            strokePaint: Paint?
+        ) {
+            val textLength = layout.text.length
+            if (textLength == 0 || layout.lineCount == 0) return
+            val safeStart = span.start.coerceIn(0, textLength)
+            val safeEnd = span.end.coerceIn(safeStart, textLength)
+            if (safeStart >= safeEnd) return
+
+            val startLine = layout.getLineForOffset(safeStart)
+            val endLine = layout.getLineForOffset((safeEnd - 1).coerceAtLeast(safeStart))
+            val padX = controller.highlightPadXPx
+            val padY = controller.highlightPadYPx
+            val radius = controller.highlightRadiusPx
+
+            for (line in startLine..endLine) {
+                val lineStart = layout.getLineStart(line)
+                val lineEnd = layout.getLineEnd(line)
+                val segStart = maxOf(safeStart, lineStart)
+                val segEnd = minOf(safeEnd, lineEnd)
+                if (segStart >= segEnd) continue
+
+                val x0 = layout.getPrimaryHorizontal(segStart)
+                val x1 = if (segEnd < lineEnd) {
+                    layout.getPrimaryHorizontal(segEnd)
+                } else {
+                    layout.getLineRight(line)
+                }
+                val baseline = layout.getLineBaseline(line).toFloat()
+                val top = baseline + layout.getLineAscent(line) - padY
+                val bottom = baseline + layout.getLineDescent(line) + padY
+                highlightRect.set(
+                    minOf(x0, x1) - padX,
+                    top,
+                    maxOf(x0, x1) + padX,
+                    bottom
+                )
+                canvas.drawRoundRect(highlightRect, radius, radius, fillPaint)
+                if (strokePaint != null) {
+                    canvas.drawRoundRect(highlightRect, radius, radius, strokePaint)
+                }
             }
         }
     }
