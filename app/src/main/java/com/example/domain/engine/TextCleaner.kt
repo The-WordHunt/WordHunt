@@ -144,6 +144,35 @@ object TextCleaner {
         return capToCompleteSentences(cleaned, maxWords)
     }
 
+    fun cleanLevelPassage(rawText: String, maxWords: Int = 20_000): String {
+        val cleaned = stripLinksAndNoise(
+            rawText
+                .replace("\r\n", "\n")
+                .replace(wikiHeadingRegex, "\n")
+        )
+        val filteredParagraphs = cleaned
+            .split(Regex("""\n{2,}"""))
+            .map { it.trim() }
+            .filter { paragraph ->
+                if (paragraph.isBlank()) return@filter false
+                val isBoilerplate = paragraph.startsWith("See also", ignoreCase = true) ||
+                    paragraph.startsWith("References", ignoreCase = true) ||
+                    paragraph.startsWith("External links", ignoreCase = true) ||
+                    paragraph.startsWith("Further reading", ignoreCase = true) ||
+                    paragraph.startsWith("Further information", ignoreCase = true) ||
+                    paragraph.startsWith("Bibliography", ignoreCase = true) ||
+                    paragraph.startsWith("Main article", ignoreCase = true) ||
+                    paragraph.startsWith("Related news", ignoreCase = true) ||
+                    paragraph.startsWith("Archived from", ignoreCase = true) ||
+                    paragraph.startsWith("Retrieved ", ignoreCase = true) ||
+                    paragraph.startsWith("Category:", ignoreCase = true) ||
+                    paragraph.equals("Notes", ignoreCase = true) ||
+                    paragraph.equals("Sources", ignoreCase = true)
+                !isBoilerplate
+            }
+        return capToCompleteSentences(filteredParagraphs.joinToString("\n\n"), maxWords)
+    }
+
     fun countWords(text: String): Int {
         if (text.isBlank()) return 0
         return text.trim().split(Regex("""\s+""")).count { token ->

@@ -29,6 +29,7 @@ import java.util.zip.GZIPInputStream
 class OfflineLevelsSource(private val context: Context) {
 
     suspend fun loadLevelPassage(level: Int): PassageDocument = withContext(Dispatchers.IO) {
+        OfflineLexicon.ensureLoaded(context)
         val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
         val targetWordCount = LevelSpec.offlineCampaignWordCount(safeLevel)
 
@@ -74,7 +75,7 @@ class OfflineLevelsSource(private val context: Context) {
                 rawText
             }
 
-            val cleaned = TextCleaner.cleanCustomText(bodyRaw, maxWords = targetWordCount.coerceAtLeast(1000))
+            val cleaned = TextCleaner.cleanLevelPassage(bodyRaw, maxWords = targetWordCount.coerceAtLeast(1000))
             val actualWords = TextCleaner.countWords(cleaned)
             if (actualWords >= 80) {
                 return PassageDocument(

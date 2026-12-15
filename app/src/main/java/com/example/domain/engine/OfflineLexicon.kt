@@ -1,7 +1,16 @@
 package com.example.domain.engine
 
+import android.content.Context
 import com.example.domain.model.WordClueKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStream
+import java.io.InputStreamReader
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
 
 enum class VocabRarity(val tier: Int, val label: String) {
     COMMON(1, "Common"),
@@ -15,31 +24,125 @@ data class LexiconEntry(
     val synonym: String? = null,
     val antonym: String? = null,
     val definition: String? = null,
-    val rhyme: String? = null
+    val rhyme: String? = null,
+    val partOfSpeech: String? = null
 )
 
 /**
  * Compact 100% offline thesaurus, dictionary, rhyme, and vocabulary-rarity index.
- * Guarantees SYNONYM, ANTONYM, DEFINITION, and RHYME clues work reliably offline in Levels mode
- * and provides frequency-tier rarity scoring without any network dependency.
+ * Combines curated core entries with the bundled Open English WordNet 2026 asset (68,800+ words)
+ * plus morphological root/lemma resolution so any English paragraph gets rich offline clues.
  */
 object OfflineLexicon {
+
+    private const val WORDNET_ASSET = "wordnet_lexicon.tsv.gz"
 
     private val entries: Map<String, LexiconEntry> by lazy { buildEntries() }
     private val commonWordSet: Set<String> by lazy { buildCommonWordSet() }
     private val literaryWordSet: Set<String> by lazy { buildLiteraryWordSet() }
+    private val wordNetRawMap = ConcurrentHashMap<String, String>(72_000)
+
+    @Volatile
+    private var wordNetLoaded = false
+    private val loadLock = Any()
+
+    suspend fun ensureLoaded(context: Context? = null) {
+        if (wordNetLoaded) return
+        withContext(Dispatchers.IO) {
+            ensureLoadedBlocking(context)
+        }
+    }
+
+    fun ensureLoadedBlocking(context: Context? = null) {
+        if (wordNetLoaded) return
+        synchronized(loadLock) {
+            if (wordNetLoaded) return
+            val stream = openWordNetStream(context)
+            if (stream != null) {
+                runCatching {
+                    GZIPInputStream(stream).use { gz ->
+                        BufferedReader(InputStreamReader(gz, Charsets.UTF_8)).use { reader ->
+                            var line = reader.readLine()
+                            while (line != null) {
+                                val tabIdx = line.indexOf('\t')
+                                if (tabIdx > 0) {
+                                    val word = line.substring(0, tabIdx)
+                                    val packed = line.substring(tabIdx + 1)
+                                    wordNetRawMap[word] = packed
+                                }
+                                line = reader.readLine()
+                            }
+                        }
+                    }
+                }
+            }
+            wordNetLoaded = true
+        }
+    }
+
+    private fun openWordNetStream(context: Context?): InputStream? {
+        if (context != null) {
+            runCatching { return context.assets.open(WORDNET_ASSET) }
+        }
+        val devPaths = listOf(
+            "app/src/main/assets/$WORDNET_ASSET",
+            "src/main/assets/$WORDNET_ASSET"
+        )
+        for (path in devPaths) {
+            val f = File(path)
+            if (f.isFile) return f.inputStream()
+        }
+        return OfflineLexicon::class.java.classLoader?.getResourceAsStream(WORDNET_ASSET)
+    }
 
     fun entryFor(normalizedWord: String): LexiconEntry? {
-        return entries[normalizedWord.lowercase(Locale.ROOT)]
-    }
-
-    fun allKnownWords(): List<String> {
-        return (entries.keys + commonWordSet + literaryWordSet).distinct()
-    }
-
-    fun rarityOf(normalizedWord: String): VocabRarity {
         val norm = normalizedWord.lowercase(Locale.ROOT)
-        entries[norm]?.let { return it.rarity }
+        if (norm.isBlank()) return null
+        if (!wordNetLoaded) {
+            ensureLoadedBlocking(null)
+        }
+        lookupExactCombined(norm)?.let { return it }
+        for (lemma in candidateLemmas(norm)) {
+            lookupExactCombined(lemma)?.let { return it }
+        }
+        return null
+    }
+
+    private fun lookupExactCombined(norm: String): LexiconEntry? {
+        val curated = entries[norm]
+        val packed = wordNetRawMap[norm]
+        if (curated == null && packed == null) return null
+        if (curated != null && packed == null) return curated
+        val wn = packed?.let { decodeWordNetEntry(norm, it) } ?: return curated
+        if (curated == null) return wn
+        return curated.copy(
+            synonym = curated.synonym ?: wn.synonym,
+            antonym = curated.antonym ?: wn.antonym,
+            definition = curated.definition ?: wn.definition,
+            partOfSpeech = curated.partOfSpeech ?: wn.partOfSpeech
+        )
+    }
+
+    private fun decodeWordNetEntry(word: String, packed: String): LexiconEntry? {
+        val parts = packed.split('\t')
+        if (parts.size < 4) return null
+        val pos = parts[0].ifBlank { null }
+        val syn = parts[1].ifBlank { null }
+        val ant = parts[2].ifBlank { null }
+        val def = parts[3].ifBlank { null }
+        val rarity = inferWordNetRarity(word)
+        return LexiconEntry(
+            word = word,
+            rarity = rarity,
+            synonym = syn,
+            antonym = ant,
+            definition = def,
+            rhyme = null,
+            partOfSpeech = pos
+        )
+    }
+
+    private fun inferWordNetRarity(norm: String): VocabRarity {
         if (norm in commonWordSet) return VocabRarity.COMMON
         if (norm in literaryWordSet) return VocabRarity.RARE_LITERARY
         return when {
@@ -49,41 +152,143 @@ object OfflineLexicon {
         }
     }
 
+    private fun candidateLemmas(norm: String): List<String> {
+        if (norm.length < 4) return emptyList()
+        val out = LinkedHashSet<String>(8)
+        if (norm.endsWith("ies") && norm.length >= 5) {
+            out.add(norm.dropLast(3) + "y")
+        }
+        if (norm.endsWith("ied") && norm.length >= 5) {
+            out.add(norm.dropLast(3) + "y")
+        }
+        if (norm.endsWith("es") && norm.length >= 4) {
+            out.add(norm.dropLast(1))
+            out.add(norm.dropLast(2))
+        }
+        if (norm.endsWith("s") && !norm.endsWith("ss") && !norm.endsWith("us") && !norm.endsWith("is") && norm.length >= 4) {
+            out.add(norm.dropLast(1))
+        }
+        if (norm.endsWith("ed") && norm.length >= 5) {
+            val stem = norm.dropLast(2)
+            out.add(stem + "e")
+            out.add(stem)
+            if (stem.length >= 3 && stem[stem.lastIndex] == stem[stem.lastIndex - 1]) {
+                out.add(stem.dropLast(1))
+            }
+        }
+        if (norm.endsWith("ing") && norm.length >= 6) {
+            val stem = norm.dropLast(3)
+            out.add(stem + "e")
+            out.add(stem)
+            if (stem.length >= 3 && stem[stem.lastIndex] == stem[stem.lastIndex - 1]) {
+                out.add(stem.dropLast(1))
+            }
+        }
+        if (norm.endsWith("ier") && norm.length >= 5) out.add(norm.dropLast(3) + "y")
+        if (norm.endsWith("iest") && norm.length >= 6) out.add(norm.dropLast(4) + "y")
+        if (norm.endsWith("er") && norm.length >= 5) {
+            out.add(norm.dropLast(1))
+            out.add(norm.dropLast(2))
+        }
+        if (norm.endsWith("est") && norm.length >= 6) {
+            out.add(norm.dropLast(2))
+            out.add(norm.dropLast(3))
+        }
+        if (norm.endsWith("ily") && norm.length >= 5) out.add(norm.dropLast(3) + "y")
+        if (norm.endsWith("ly") && norm.length >= 5) {
+            val stem = norm.dropLast(2)
+            out.add(stem)
+            if (stem.endsWith("l")) out.add(stem + "e")
+        }
+        if (norm.endsWith("ness") && norm.length >= 7) out.add(norm.dropLast(4))
+        if (norm.endsWith("ment") && norm.length >= 7) out.add(norm.dropLast(4))
+        out.remove(norm)
+        return out.toList()
+    }
+
+    fun allKnownWords(): List<String> {
+        return (entries.keys + commonWordSet + literaryWordSet).distinct()
+    }
+
+    fun wordNetSize(): Int {
+        if (!wordNetLoaded) ensureLoadedBlocking(null)
+        return wordNetRawMap.size
+    }
+
+    fun rarityOf(normalizedWord: String): VocabRarity {
+        val norm = normalizedWord.lowercase(Locale.ROOT)
+        entries[norm]?.let { return it.rarity }
+        return inferWordNetRarity(norm)
+    }
+
     fun supportsClueKindOffline(normalizedWord: String, kind: WordClueKind): Boolean {
         val entry = entryFor(normalizedWord)
         return when (kind) {
             WordClueKind.DIRECT, WordClueKind.BLANKS, WordClueKind.JUMBLED, WordClueKind.CONTEXT -> true
-            WordClueKind.SYNONYM -> entry?.synonym != null
-            WordClueKind.ANTONYM -> entry?.antonym != null
-            WordClueKind.DEFINITION -> entry?.definition != null
-            WordClueKind.RHYME -> entry?.rhyme != null
+            WordClueKind.SYNONYM -> safeClueCandidate(normalizedWord, entry?.synonym, entry?.word) != null
+            WordClueKind.ANTONYM -> safeClueCandidate(normalizedWord, entry?.antonym, entry?.word) != null
+            WordClueKind.DEFINITION -> safeDefinition(normalizedWord, entry?.definition, entry?.word) != null
+            WordClueKind.RHYME -> safeClueCandidate(normalizedWord, entry?.rhyme, entry?.word) != null
         }
     }
 
     fun resolveOfflineClue(normalizedWord: String, kind: WordClueKind): Pair<WordClueKind, String>? {
         val entry = entryFor(normalizedWord) ?: return null
         val len = normalizedWord.length
+        val safeSyn = safeClueCandidate(normalizedWord, entry.synonym, entry.word)
+        val safeAnt = safeClueCandidate(normalizedWord, entry.antonym, entry.word)
+        val safeDef = safeDefinition(normalizedWord, entry.definition, entry.word)
+        val safeRhyme = safeClueCandidate(normalizedWord, entry.rhyme, entry.word)
+
         return when (kind) {
-            WordClueKind.SYNONYM -> entry.synonym?.let {
+            WordClueKind.SYNONYM -> safeSyn?.let {
                 WordClueKind.SYNONYM to "Similar to \"${it.replaceFirstChar(Char::uppercaseChar)}\" ($len)"
-            } ?: entry.definition?.let {
+            } ?: safeDef?.let {
                 WordClueKind.DEFINITION to "$it ($len)"
             }
-            WordClueKind.ANTONYM -> entry.antonym?.let {
+            WordClueKind.ANTONYM -> safeAnt?.let {
                 WordClueKind.ANTONYM to "Opposite of \"${it.replaceFirstChar(Char::uppercaseChar)}\" ($len)"
-            } ?: entry.synonym?.let {
+            } ?: safeSyn?.let {
                 WordClueKind.SYNONYM to "Similar to \"${it.replaceFirstChar(Char::uppercaseChar)}\" ($len)"
-            }
-            WordClueKind.DEFINITION -> entry.definition?.let {
+            } ?: safeDef?.let {
                 WordClueKind.DEFINITION to "$it ($len)"
             }
-            WordClueKind.RHYME -> entry.rhyme?.let {
+            WordClueKind.DEFINITION -> safeDef?.let {
+                WordClueKind.DEFINITION to "$it ($len)"
+            }
+            WordClueKind.RHYME -> safeRhyme?.let {
                 WordClueKind.RHYME to "Rhymes with \"${it.replaceFirstChar(Char::uppercaseChar)}\" ($len)"
-            } ?: entry.definition?.let {
+            } ?: safeDef?.let {
                 WordClueKind.DEFINITION to "$it ($len)"
             }
             else -> null
         }
+    }
+
+    private fun safeClueCandidate(targetWord: String, candidate: String?, lemmaWord: String?): String? {
+        val clean = candidate?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val tLow = targetWord.lowercase(Locale.ROOT)
+        val cLow = clean.lowercase(Locale.ROOT)
+        if (tLow == cLow) return null
+        val tRoot = PuzzleGenerator.canonicalRoot(tLow)
+        val cRoot = PuzzleGenerator.canonicalRoot(cLow)
+        if (tRoot.length >= 4 && (cLow.contains(tRoot) || tLow.contains(cRoot))) return null
+        if (lemmaWord != null && cLow == lemmaWord.lowercase(Locale.ROOT)) return null
+        return clean
+    }
+
+    private fun safeDefinition(targetWord: String, definition: String?, lemmaWord: String?): String? {
+        val clean = definition?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val dLow = clean.lowercase(Locale.ROOT)
+        val tLow = targetWord.lowercase(Locale.ROOT)
+        if (Regex("\\b${Regex.escape(tLow)}\\b").containsMatchIn(dLow)) return null
+        val tRoot = PuzzleGenerator.canonicalRoot(tLow)
+        if (tRoot.length >= 4 && dLow.contains(tRoot)) return null
+        if (lemmaWord != null) {
+            val lLow = lemmaWord.lowercase(Locale.ROOT)
+            if (lLow.length >= 4 && Regex("\\b${Regex.escape(lLow)}\\b").containsMatchIn(dLow)) return null
+        }
+        return clean
     }
 
     private fun e(

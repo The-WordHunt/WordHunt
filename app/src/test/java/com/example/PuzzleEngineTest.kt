@@ -470,4 +470,114 @@ class PuzzleEngineTest {
         assertTrue(entry != null && entry.definition != null && entry.synonym != null)
         assertTrue(com.example.domain.engine.OfflineLexicon.allKnownWords().any { it.length == 3 })
     }
+
+    @Test
+    fun offlineLexicon_loadsWordNetResolvesLemmasAndProtectsAgainstSpoilers() {
+        val lexicon = com.example.domain.engine.OfflineLexicon
+        val wnSize = lexicon.wordNetSize()
+        assertTrue("Expected >= 60,000 WordNet entries, got $wnSize", wnSize >= 60_000)
+
+        val nebula = lexicon.entryFor("nebula")
+        val planet = lexicon.entryFor("planet")
+        val luminescent = lexicon.entryFor("luminescent")
+        assertTrue(nebula?.definition?.isNotBlank() == true && nebula.partOfSpeech != null)
+        assertTrue(planet?.definition?.isNotBlank() == true && planet.partOfSpeech != null)
+        assertTrue(luminescent?.definition?.isNotBlank() == true)
+
+        val observed = lexicon.entryFor("observed")
+        val stories = lexicon.entryFor("stories")
+        val silently = lexicon.entryFor("silently")
+        assertTrue("Expected lemma lookup for 'observed'", observed?.definition?.isNotBlank() == true)
+        assertTrue("Expected lemma lookup for 'stories'", stories?.definition?.isNotBlank() == true)
+        assertTrue("Expected lemma lookup for 'silently'", silently?.definition?.isNotBlank() == true)
+
+        val sampleWords = listOf("planet", "nebula", "ancient", "observed", "glacier", "chronometer")
+        val kinds = listOf(
+            com.example.domain.model.WordClueKind.DEFINITION,
+            com.example.domain.model.WordClueKind.SYNONYM,
+            com.example.domain.model.WordClueKind.ANTONYM
+        )
+        for (word in sampleWords) {
+            val root = PuzzleGenerator.canonicalRoot(word)
+            for (kind in kinds) {
+                val clue = lexicon.resolveOfflineClue(word, kind) ?: continue
+                val clueLower = clue.second.lowercase()
+                assertFalse(
+                    "Clue for '$word' leaked target word: ${clue.second}",
+                    Regex("\\b${Regex.escape(word)}\\b").containsMatchIn(clueLower)
+                )
+                if (root.length >= 4 && clue.first != com.example.domain.model.WordClueKind.DEFINITION) {
+                    assertFalse(
+                        "Clue for '$word' leaked root '$root': ${clue.second}",
+                        clueLower.contains(root)
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun textCleaner_cleanLevelPassageRemovesWikiAndNewsBoilerplate() {
+        val raw = """
+            == History ==
+            Deep space interferometry revealed faint dust ribbons[1] drifting around young stars (https://observatory.example.org/survey).
+
+            See also
+            List of space observatories
+
+            References
+            Smith, J. (2025). Infrared Sky Surveys.
+
+            External links
+            Official telescope archive
+
+            Archived from the original on May 4, 2025.
+
+            Retrieved June 10, 2025.
+        """.trimIndent()
+
+        val cleaned = TextCleaner.cleanLevelPassage(raw)
+        assertTrue(cleaned.contains("Deep space interferometry revealed faint dust ribbons"))
+        assertFalse(cleaned.contains("== History =="))
+        assertFalse(cleaned.contains("[1]"))
+        assertFalse(cleaned.contains("https://"))
+        assertFalse(cleaned.contains("See also"))
+        assertFalse(cleaned.contains("References"))
+        assertFalse(cleaned.contains("External links"))
+        assertFalse(cleaned.contains("Archived from"))
+        assertFalse(cleaned.contains("Retrieved June"))
+    }
+
+    @Test
+    fun splitSentencesIntoReadingChunks_chunksGiantParagraphAndTracksShrinkGaps() {
+        val singleGiantParagraph = (1..13).joinToString(" ") { idx ->
+            "Sentence number $idx explores a bright cosmic observatory under clear mountain skies."
+        } + "\n\n" + "Paragraph two begins fresh observational records near the ridge."
+
+        val sentences = PuzzleGenerator.tokenizePassage(singleGiantParagraph)
+        val chunks = com.example.ui.screens.splitSentencesIntoReadingChunks(sentences, maxSentencesPerChunk = 5)
+
+        // 13 sentences in paragraph 0 => chunks of size <= 5 (balanced 4+4+4+1 or 5+5+3), plus 1 chunk for paragraph 1
+        val para0Chunks = chunks.dropLast(1)
+        assertTrue(para0Chunks.all { it.sentences.size <= 5 })
+        assertEquals(13, para0Chunks.sumOf { it.sentences.size })
+        assertFalse("First chunk should not have startsNewParagraph", chunks.first().startsNewParagraph)
+        assertTrue(
+            "Intra-paragraph chunks should not mark startsNewParagraph",
+            para0Chunks.drop(1).none { it.startsNewParagraph }
+        )
+        assertTrue("Second paragraph chunk should mark startsNewParagraph", chunks.last().startsNewParagraph)
+
+        // Simulate Smart Shrink dropping sentences 2..5
+        val shrunkSentences = sentences.filter { it.index !in 2..5 }
+        val shrunkChunks = com.example.ui.screens.splitSentencesIntoReadingChunks(shrunkSentences, maxSentencesPerChunk = 5)
+        assertTrue(
+            "Expected shrink gap marker before the sentence following skipped indices",
+            shrunkChunks.any { it.hasShrinkGapBefore } ||
+                shrunkChunks.any { block ->
+                    block.sentences.zipWithNext().any { (a, b) -> b.index > a.index + 1 }
+                }
+        )
+    }
 }
+

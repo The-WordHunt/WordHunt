@@ -11,6 +11,7 @@ import com.example.data.remote.WordClueEnricher
 import com.example.data.remote.WordMeaningState
 import com.example.domain.engine.LoremScrambleGenerator
 import com.example.domain.engine.OfflineLevelsSource
+import com.example.domain.engine.OfflineLexicon
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.TextCleaner
 import com.example.domain.engine.WordSwarmGenerator
@@ -38,10 +39,12 @@ class PassageRepository(
     private val openAlexSource: OpenAlexRemoteSource = OpenAlexRemoteSource(),
     private val clueEnricher: WordClueEnricher = WordClueEnricher()
 ) {
-    private val offlineLevelsSource = OfflineLevelsSource(context.applicationContext)
-    private val wordSwarmGenerator = WordSwarmGenerator(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val offlineLevelsSource = OfflineLevelsSource(appContext)
+    private val wordSwarmGenerator = WordSwarmGenerator(appContext)
 
     suspend fun lookupWordMeaning(word: String): WordMeaningState {
+        OfflineLexicon.ensureLoaded(appContext)
         return clueEnricher.lookupWordMeaning(word)
     }
 
@@ -201,6 +204,7 @@ class PassageRepository(
         gameMode: GameMode = if (isJourneyMode) GameMode.LEVELS else GameMode.HUNT,
         attemptIndex: Int = 0
     ): PuzzleSession {
+        OfflineLexicon.ensureLoaded(appContext)
         val baseSession = PuzzleGenerator.buildSession(
             document = document,
             levelSpec = levelSpec,

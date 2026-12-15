@@ -56,6 +56,7 @@ class WordClueEnricher(
         if (offlineEntry?.definition != null) {
             val ready = WordMeaningState.Ready(
                 word = displayWord,
+                partOfSpeech = offlineEntry.partOfSpeech,
                 definition = offlineEntry.definition.replaceFirstChar { it.uppercaseChar() },
                 synonym = offlineEntry.synonym?.replaceFirstChar { it.uppercaseChar() },
                 antonym = offlineEntry.antonym?.replaceFirstChar { it.uppercaseChar() },
@@ -90,6 +91,7 @@ class WordClueEnricher(
             }.trim()
             val ready = WordMeaningState.Ready(
                 word = displayWord,
+                partOfSpeech = offlineEntry.partOfSpeech,
                 definition = fallbackDef,
                 synonym = offlineEntry.synonym?.replaceFirstChar { it.uppercaseChar() },
                 antonym = offlineEntry.antonym?.replaceFirstChar { it.uppercaseChar() },

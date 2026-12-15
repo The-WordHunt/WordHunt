@@ -77,8 +77,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -532,8 +534,8 @@ private fun PdfStackedPagesViewer(
         }
     }
 
-    val pdfPages = remember(session.visibleSentences) {
-        splitSentencesIntoPdfPages(session.visibleSentences, targetWordsPerPage = 190)
+    val readingChunks = remember(session.visibleSentences) {
+        splitSentencesIntoReadingChunks(session.visibleSentences, maxSentencesPerChunk = 5)
     }
 
     val foundNormWords = remember(session.targetWords) {
@@ -619,7 +621,7 @@ private fun PdfStackedPagesViewer(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(top = 66.dp, bottom = 28.dp, start = 14.dp, end = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxSize()
@@ -633,13 +635,14 @@ private fun PdfStackedPagesViewer(
                 }
         ) {
             itemsIndexed(
-                items = pdfPages,
-                key = { pageIndex, _ -> "${session.document.id}_${session.shrinkLevel}_$pageIndex" }
-            ) { pageIndex, pageSentences ->
-                PdfSinglePageSheet(
-                    title = if (pageIndex == 0) session.document.title else null,
-                    pageFooter = if (pdfPages.size > 1) "Page ${pageIndex + 1} of ${pdfPages.size}" else null,
-                    sentences = pageSentences,
+                items = readingChunks,
+                key = { chunkIndex, _ -> "${session.document.id}_${session.shrinkLevel}_$chunkIndex" }
+            ) { chunkIndex, chunkBlock ->
+                ContinuousReadingChunk(
+                    title = if (chunkIndex == 0) session.document.title else null,
+                    isFirst = chunkIndex == 0,
+                    isLast = chunkIndex == readingChunks.lastIndex,
+                    block = chunkBlock,
                     foundNormWords = foundNormWords,
                     tokenLookup = tokenLookup,
                     activeHintTokenIds = activeHintTokenIds,
@@ -656,10 +659,11 @@ private fun PdfStackedPagesViewer(
 }
 
 @Composable
-private fun PdfSinglePageSheet(
+private fun ContinuousReadingChunk(
     title: String?,
-    pageFooter: String?,
-    sentences: List<SentenceChunk>,
+    isFirst: Boolean,
+    isLast: Boolean,
+    block: ReadingChunkBlock,
     foundNormWords: Set<String>,
     tokenLookup: Map<String, PassageToken>,
     activeHintTokenIds: Set<String>,
@@ -670,24 +674,32 @@ private fun PdfSinglePageSheet(
     onWordLongPressed: (PassageToken) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val sentences = block.sentences
     val (annotatedPage, tokenSpans) = remember(
-        sentences,
+        block,
         foundNormWords,
         activeHintTokenIds,
         wrongTokenId
     ) {
         val spans = mutableListOf<TokenCharSpan>()
         val text = buildAnnotatedString {
-            var lastParagraphIdx = -1
             var lastSentenceIdx = -1
 
+            if (block.hasShrinkGapBefore) {
+                withStyle(
+                    SpanStyle(
+                        color = ClayBlue.copy(alpha = 0.78f),
+                        fontStyle = FontStyle.Italic,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                ) {
+                    append("[ ... ] ")
+                }
+            }
+
             sentences.forEach { sentence ->
-                if (lastParagraphIdx != -1) {
-                    if (sentence.paragraphIndex != lastParagraphIdx) {
-                        append("\n\n")
-                    } else {
-                        append(" ")
-                    }
+                if (lastSentenceIdx != -1) {
+                    append(" ")
                     if (sentence.index > lastSentenceIdx + 1) {
                         withStyle(
                             SpanStyle(
@@ -741,7 +753,6 @@ private fun PdfSinglePageSheet(
                     }
                 }
 
-                lastParagraphIdx = sentence.paragraphIndex
                 lastSentenceIdx = sentence.index
             }
         }
@@ -762,18 +773,65 @@ private fun PdfSinglePageSheet(
     val latestAllowLongPress by rememberUpdatedState(allowLongPressMeaning)
     val latestTapTolerancePx by rememberUpdatedState(tapTolerancePx)
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = ReadingPaperWarm,
-        border = BorderStroke(1.dp, ReadingPaperEdge),
-        shadowElevation = 6.dp,
-        modifier = modifier.fillMaxWidth()
+    val sheetShape = remember(isFirst, isLast) {
+        RoundedCornerShape(
+            topStart = if (isFirst) 16.dp else 0.dp,
+            topEnd = if (isFirst) 16.dp else 0.dp,
+            bottomStart = if (isLast) 16.dp else 0.dp,
+            bottomEnd = if (isLast) 16.dp else 0.dp
+        )
+    }
+
+    val topPadding = when {
+        isFirst -> 24.dp
+        block.startsNewParagraph -> 14.dp
+        else -> 0.dp
+    }
+    val bottomPadding = if (isLast) 26.dp else 0.dp
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(sheetShape)
+            .background(ReadingPaperWarm)
+            .drawBehind {
+                val strokePx = 1.dp.toPx()
+                // Crisp outer sheet edge without horizontal seams between chunks
+                drawLine(
+                    color = ReadingPaperEdge,
+                    start = Offset(0f, 0f),
+                    end = Offset(0f, size.height),
+                    strokeWidth = strokePx
+                )
+                drawLine(
+                    color = ReadingPaperEdge,
+                    start = Offset(size.width, 0f),
+                    end = Offset(size.width, size.height),
+                    strokeWidth = strokePx
+                )
+                if (isFirst) {
+                    drawLine(
+                        color = ReadingPaperEdge,
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, 0f),
+                        strokeWidth = strokePx
+                    )
+                }
+                if (isLast) {
+                    drawLine(
+                        color = ReadingPaperEdge,
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = strokePx
+                    )
+                }
+            }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(start = 24.dp, end = 24.dp, top = topPadding, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (title != null) {
                 Text(
@@ -829,44 +887,52 @@ private fun PdfSinglePageSheet(
                         )
                     }
             )
-
-            if (pageFooter != null) {
-                Text(
-                    text = pageFooter,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ClayMutedInk,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
         }
     }
 }
 
-private fun splitSentencesIntoPdfPages(
+internal data class ReadingChunkBlock(
+    val sentences: List<SentenceChunk>,
+    val startsNewParagraph: Boolean,
+    val hasShrinkGapBefore: Boolean
+)
+
+/**
+ * Automatically splits raw passages (even giant single-paragraph 20,000-word texts)
+ * into lazy 4-5 sentence chunks while preserving paragraph breaks cleanly.
+ */
+internal fun splitSentencesIntoReadingChunks(
     sentences: List<SentenceChunk>,
-    targetWordsPerPage: Int = 185
-): List<List<SentenceChunk>> {
+    maxSentencesPerChunk: Int = 5
+): List<ReadingChunkBlock> {
     if (sentences.isEmpty()) return emptyList()
+    val safeMax = maxSentencesPerChunk.coerceIn(3, 6)
     val paragraphs = sentences.groupBy { it.paragraphIndex }.values.toList()
-    val pages = mutableListOf<MutableList<SentenceChunk>>()
-    var currentPage = mutableListOf<SentenceChunk>()
-    var currentWords = 0
+    val blocks = mutableListOf<ReadingChunkBlock>()
+    var previousGlobalSentenceIdx: Int? = null
 
     for (paraSentences in paragraphs) {
-        val paraWords = paraSentences.sumOf { it.wordCount }
-        if (currentPage.isNotEmpty() && currentWords >= 105 && currentWords + paraWords > targetWordsPerPage + 25) {
-            pages.add(currentPage)
-            currentPage = mutableListOf()
-            currentWords = 0
+        val subChunks = if (paraSentences.size <= safeMax) {
+            listOf(paraSentences)
+        } else {
+            val step = if (paraSentences.size % safeMax == 1 && safeMax >= 5) safeMax - 1 else safeMax
+            paraSentences.chunked(step)
         }
-        currentPage.addAll(paraSentences)
-        currentWords += paraWords
+
+        subChunks.forEachIndexed { subIdx, slice ->
+            val firstIdx = slice.first().index
+            val hasShrinkGap = previousGlobalSentenceIdx != null && firstIdx > previousGlobalSentenceIdx + 1
+            blocks.add(
+                ReadingChunkBlock(
+                    sentences = slice,
+                    startsNewParagraph = (subIdx == 0 && blocks.isNotEmpty()),
+                    hasShrinkGapBefore = hasShrinkGap
+                )
+            )
+            previousGlobalSentenceIdx = slice.last().index
+        }
     }
-    if (currentPage.isNotEmpty()) {
-        pages.add(currentPage)
-    }
-    return pages
+    return blocks
 }
 
 @Composable
