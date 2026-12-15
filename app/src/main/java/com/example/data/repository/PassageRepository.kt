@@ -9,11 +9,14 @@ import com.example.data.remote.OpenAlexRemoteSource
 import com.example.data.remote.WikiRemoteSource
 import com.example.data.remote.WordClueEnricher
 import com.example.data.remote.WordMeaningState
+import com.example.domain.engine.HuntTopic
+import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.LoremScrambleGenerator
 import com.example.domain.engine.OfflineLevelsSource
 import com.example.domain.engine.OfflineLexicon
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.TextCleaner
+import com.example.domain.engine.TopicSourceBias
 import com.example.domain.engine.WordSwarmGenerator
 import com.example.domain.model.GameMode
 import com.example.domain.model.LevelSpec
@@ -67,7 +70,10 @@ class PassageRepository(
     suspend fun fetchDailyChallenge(dateKey: String, levelSpec: LevelSpec): FetchResult {
         val seed = abs(dateKey.hashCode())
         val themePool = PassageTheme.entries.filter {
-            it != PassageTheme.MIXED && it != PassageTheme.GIBBERISH && it != PassageTheme.WORD_SWARM
+            it != PassageTheme.MIXED &&
+                it != PassageTheme.GIBBERISH &&
+                it != PassageTheme.LOREM_IPSUM &&
+                it != PassageTheme.WORD_SWARM
         }
         val dailyTheme = themePool[seed % themePool.size]
         val keyword = dailyTheme.keywords[seed % dailyTheme.keywords.size]
@@ -114,8 +120,11 @@ class PassageRepository(
         excludeDocumentId: String? = null,
         attemptIndex: Int = 0
     ): FetchResult {
+        if (theme == PassageTheme.LOREM_IPSUM) {
+            return FetchResult(LoremScrambleGenerator.generateLoremDocument(levelSpec))
+        }
         if (theme == PassageTheme.GIBBERISH) {
-            return FetchResult(LoremScrambleGenerator.generateDocument(levelSpec))
+            return FetchResult(LoremScrambleGenerator.generateGibberishDocument(levelSpec))
         }
         if (theme == PassageTheme.WORD_SWARM) {
             return FetchResult(wordSwarmGenerator.generateDocument(levelSpec, attemptIndex))
@@ -123,49 +132,56 @@ class PassageRepository(
 
         val effectiveTheme = if (theme == PassageTheme.MIXED) {
             PassageTheme.entries.filter {
-                it != PassageTheme.MIXED && it != PassageTheme.GIBBERISH && it != PassageTheme.WORD_SWARM
+                it != PassageTheme.MIXED &&
+                    it != PassageTheme.GIBBERISH &&
+                    it != PassageTheme.LOREM_IPSUM &&
+                    it != PassageTheme.WORD_SWARM
             }.random()
         } else {
             theme
         }
 
         val keyword = effectiveTheme.keywords.random()
+        val wordCap = levelSpec.maxPassageWords
         val remoteAttempt = runCatching {
             when (effectiveTheme) {
                 PassageTheme.LITERATURE -> {
                     if (levelSpec.levelNumber % 2 == 0) {
-                        gutendexSource.fetchClassicExcerpt(keyword, effectiveTheme)
+                        gutendexSource.fetchClassicExcerpt(keyword, effectiveTheme, maxWords = wordCap)
                     } else {
-                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
+                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap)
                     }
                 }
                 PassageTheme.ASTRONOMY, PassageTheme.BIOLOGY, PassageTheme.TECHNOLOGY -> {
                     if (levelSpec.targetWordCount >= 8 && levelSpec.levelNumber % 4 == 0) {
                         runCatching { openAlexSource.fetchOpenAccessAbstract(keyword, effectiveTheme) }
-                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme) }
+                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap) }
                     } else {
-                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
+                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap)
                     }
                 }
                 PassageTheme.HISTORY -> {
-                    wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
+                    wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap)
                 }
                 PassageTheme.WORLD -> {
                     if (levelSpec.levelNumber % 3 == 0) {
-                        runCatching { wikiSource.fetchRandomPassage(isNews = true, theme = effectiveTheme) }
-                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme) }
+                        runCatching { wikiSource.fetchRandomPassage(isNews = true, theme = effectiveTheme, maxWords = wordCap) }
+                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap) }
                     } else {
-                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme)
+                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap)
                     }
                 }
                 PassageTheme.MIXED -> {
-                    wikiSource.fetchRandomPassage(simpleEnglish = false, theme = effectiveTheme)
+                    wikiSource.fetchRandomPassage(simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap)
                 }
                 PassageTheme.WORD_SWARM -> {
                     wordSwarmGenerator.generateDocument(levelSpec, attemptIndex)
                 }
+                PassageTheme.LOREM_IPSUM -> {
+                    LoremScrambleGenerator.generateLoremDocument(levelSpec)
+                }
                 PassageTheme.GIBBERISH -> {
-                    LoremScrambleGenerator.generateDocument(levelSpec)
+                    LoremScrambleGenerator.generateGibberishDocument(levelSpec)
                 }
             }
         }
@@ -197,6 +213,77 @@ class PassageRepository(
         )
     }
 
+    suspend fun fetchForHuntTopic(
+        topic: HuntTopic,
+        levelSpec: LevelSpec,
+        excludeDocumentId: String? = null
+    ): FetchResult {
+        val activeTopic = if (topic.id == "surprise_mix") {
+            HuntTopicsCatalog.all.filter { it.id != "surprise_mix" }.random()
+        } else {
+            topic
+        }
+        val keyword = activeTopic.keywords.random()
+        val theme = activeTopic.fallbackTheme
+
+        val wordCap = levelSpec.maxPassageWords
+        val remoteAttempt = runCatching {
+            when (activeTopic.sourceBias) {
+                TopicSourceBias.LITERATURE -> {
+                    if (levelSpec.levelNumber % 2 == 0) {
+                        gutendexSource.fetchClassicExcerpt(keyword, theme, maxWords = wordCap)
+                    } else {
+                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = theme, maxWords = wordCap)
+                    }
+                }
+                TopicSourceBias.RESEARCH -> {
+                    if (levelSpec.levelNumber >= 5) {
+                        runCatching { openAlexSource.fetchOpenAccessAbstract(keyword, theme) }
+                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = theme, maxWords = wordCap) }
+                    } else {
+                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = theme, maxWords = wordCap)
+                    }
+                }
+                TopicSourceBias.NEWS -> {
+                    runCatching { wikiSource.fetchRandomPassage(isNews = true, theme = theme, maxWords = wordCap) }
+                        .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = theme, maxWords = wordCap) }
+                }
+                TopicSourceBias.WIKI, TopicSourceBias.MIXED -> {
+                    wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = theme, maxWords = wordCap)
+                }
+            }
+        }
+
+        remoteAttempt.onSuccess { doc ->
+            val taggedDoc = doc.copy(
+                subtitle = "${activeTopic.title} · ${doc.wordCount} words"
+            )
+            cacheDao.upsertPassage(CachedPassageEntity.fromDomain(taggedDoc))
+            return FetchResult(taggedDoc)
+        }
+
+        val cached = cacheDao.getLatestByTheme(theme.name)?.toDomain()
+            ?.takeIf { it.id != excludeDocumentId }
+        if (cached != null) {
+            return FetchResult(
+                document = cached,
+                usedFallback = true,
+                statusNote = "Offline mode — loaded a saved ${activeTopic.title} passage."
+            )
+        }
+
+        val curatedPool = CuratedPassages.all.filter { it.id != excludeDocumentId }
+        val themeMatch = curatedPool.filter { it.theme == theme }.randomOrNull()
+            ?: curatedPool.randomOrNull()
+            ?: CuratedPassages.all.first()
+
+        return FetchResult(
+            document = themeMatch,
+            usedFallback = true,
+            statusNote = "Offline mode — loaded a curated ${activeTopic.title} passage."
+        )
+    }
+
     suspend fun buildEnrichedSession(
         document: PassageDocument,
         levelSpec: LevelSpec,
@@ -221,7 +308,10 @@ class PassageRepository(
     }
 
     fun createCustomDocument(titleInput: String, rawBody: String): PassageDocument {
-        val cleaned = TextCleaner.cleanCustomText(rawBody, maxWords = 10_000)
+        val cleaned = TextCleaner.cleanCustomText(
+            rawBody,
+            maxWords = com.example.domain.engine.HuntDifficultyCatalog.CUSTOM_PARAGRAPH_WORD_LIMIT
+        )
         val count = TextCleaner.countWords(cleaned)
         val cleanTitle = titleInput.trim().ifBlank { "Reader Submission" }
         return PassageDocument(

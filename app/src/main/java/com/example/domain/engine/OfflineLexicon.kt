@@ -227,6 +227,19 @@ object OfflineLexicon {
         return (entries.keys + commonWordSet + literaryWordSet).distinct()
     }
 
+    fun sampleWordNetSingleWords(limit: Int = 8_000): List<String> {
+        if (!wordNetLoaded) ensureLoadedBlocking(null)
+        if (wordNetRawMap.isEmpty()) return emptyList()
+        val result = ArrayList<String>(limit.coerceAtMost(wordNetRawMap.size))
+        for (word in wordNetRawMap.keys) {
+            if (word.length in 3..12 && word.all { it in 'a'..'z' }) {
+                result.add(word)
+                if (result.size >= limit) break
+            }
+        }
+        return result
+    }
+
     fun wordNetSize(): Int {
         if (!wordNetLoaded) ensureLoadedBlocking(null)
         return wordNetRawMap.size

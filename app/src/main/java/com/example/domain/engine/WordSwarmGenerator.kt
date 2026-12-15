@@ -26,52 +26,77 @@ class WordSwarmGenerator(private val context: Context? = null) {
         levelSpec: LevelSpec,
         attemptIndex: Int = 0
     ): PassageDocument {
-        val targetCount = levelSpec.targetWordCount.coerceIn(4, 10)
-        val desiredWords = levelSpec.maxPassageWords.coerceIn(1_000, 1_500)
+        val targetCount = levelSpec.targetWordCount.coerceIn(4, 15)
+        val desiredWords = levelSpec.maxPassageWords.coerceIn(300, 5_000)
         val safeAttempt = attemptIndex.coerceAtLeast(0)
+        val profile = levelSpec.difficultyProfile
 
         val pool = fullLexiconPool
         if (pool.isEmpty()) {
-            return LoremScrambleGenerator.generateDocument(levelSpec)
+            return LoremScrambleGenerator.generateLoremDocument(levelSpec)
         }
 
-        // Partition pool into 3 length bands so every swarm includes short (3-4), medium (5-7), and longer (8+) words
+        // Partition pool into 3 length bands and weight by level rarity preference
         val shortBand = pool.filter { it.length in 3..4 }
         val mediumBand = pool.filter { it.length in 5..7 }
         val longBand = pool.filter { it.length >= 8 }
 
-        val interleavedPool = interleaveBands(shortBand, mediumBand, longBand)
-        val totalPoolSize = interleavedPool.size
+        val commonPool = mutableListOf<String>()
+        val standardPool = mutableListOf<String>()
+        val rarePool = mutableListOf<String>()
+        for (w in interleaveBands(shortBand, mediumBand, longBand)) {
+            when (OfflineLexicon.rarityOf(w)) {
+                VocabRarity.COMMON -> commonPool.add(w)
+                VocabRarity.STANDARD -> standardPool.add(w)
+                VocabRarity.RARE_LITERARY -> rarePool.add(w)
+            }
+        }
 
-        // Use P&C coprime stride + cyclic offset to rotate the wall's primary candidate slice on every play
+        val orderedPool = when (profile.rarityPreference) {
+            com.example.domain.model.RarityPreference.COMMON ->
+                (commonPool + standardPool + rarePool).distinct()
+            com.example.domain.model.RarityPreference.BALANCED ->
+                interleaveBands(commonPool, standardPool, rarePool)
+            com.example.domain.model.RarityPreference.RARE_LITERARY ->
+                (rarePool + standardPool + commonPool).distinct()
+        }
+        val totalPoolSize = orderedPool.size.coerceAtLeast(1)
+
+        // P&C coprime stride + cyclic offset rotates the wall slice on every play
         val stride = nextCoprimeStride(safeAttempt + 3, totalPoolSize)
         val startOffset = ((safeAttempt.toLong() * (desiredWords / 3).coerceAtLeast(37)) % totalPoolSize).toInt()
 
         val chosenWords = ArrayList<String>(desiredWords)
-        val uniqueInWall = HashSet<String>(desiredWords)
+        val uniqueInWall = HashSet<String>(desiredWords * 2)
 
-        // First pass: pull distinct meaningful words across all length bands using P&C stepping
         var step = 0
         while (uniqueInWall.size < desiredWords && step < totalPoolSize * 2) {
             val idx = ((startOffset.toLong() + step.toLong() * stride.toLong()) % totalPoolSize).toInt()
-            val candidate = interleavedPool[idx]
+            val candidate = orderedPool[idx]
             if (uniqueInWall.add(candidate)) {
                 chosenWords.add(candidate)
             }
             step++
         }
 
-        // Add subtle look-alike decoy neighbors (sharing 2-3 char prefix) and pad up to desiredWords
-        val byPrefix2 = interleavedPool.groupBy { it.take(2) }
+        // Add prefix-neighbor lookalike decoys scaled by decoyPressure
+        val decoyInterval = when (profile.decoyPressure) {
+            com.example.domain.model.DecoyPressure.NONE -> Int.MAX_VALUE
+            com.example.domain.model.DecoyPressure.MILD -> 8
+            com.example.domain.model.DecoyPressure.HIGH -> 5
+        }
+        val prefixLen = if (profile.decoyPressure == com.example.domain.model.DecoyPressure.HIGH) 3 else 2
+        val byPrefix = orderedPool.groupBy { it.take(prefixLen) }
+
         val wallWords = ArrayList<String>(desiredWords + 40)
         var cursor = 0
         while (wallWords.size < desiredWords && cursor < chosenWords.size) {
             val word = chosenWords[cursor++]
             wallWords.add(word)
-            // Sprinkle a near-neighbor decoy every ~7 words so scanning feels engaging
-            if (cursor % 7 == 0 && wallWords.size < desiredWords) {
-                val neighbors = byPrefix2[word.take(2)].orEmpty()
-                val decoy = neighbors.firstOrNull { it != word }
+            if (decoyInterval != Int.MAX_VALUE && cursor % decoyInterval == 0 && wallWords.size < desiredWords) {
+                val neighbors = byPrefix[word.take(prefixLen)].orEmpty()
+                val decoy = neighbors.firstOrNull { it != word && it !in uniqueInWall }
+                    ?: neighbors.firstOrNull { it != word }
                 if (decoy != null) {
                     wallWords.add(decoy)
                 }
@@ -79,14 +104,15 @@ class WordSwarmGenerator(private val context: Context? = null) {
         }
         while (wallWords.size < desiredWords) {
             val idx = ((startOffset + wallWords.size * 13) % totalPoolSize)
-            wallWords.add(interleavedPool[idx])
+            wallWords.add(orderedPool[idx])
         }
 
-        // Format into 10 clean, readable paragraphs of 12-17 word clauses so PDF pagination & tap resolution shine
-        val totalParagraphs = 10
+        // Format into crisp ~95-word paragraphs of 10-16 word sentences for smooth mobile reading
+        val approxParaWords = if (desiredWords <= 600) 70 else 95
+        val totalParagraphs = (wallWords.size / approxParaWords).coerceIn(4, 52)
         val paragraphBuilders = StringBuilder()
         var wordCursor = 0
-        val wordsPerParagraph = (wallWords.size / totalParagraphs).coerceAtLeast(90)
+        val wordsPerParagraph = (wallWords.size / totalParagraphs).coerceAtLeast(45)
 
         for (p in 0 until totalParagraphs) {
             if (p > 0) paragraphBuilders.append("\n\n")
@@ -94,7 +120,7 @@ class WordSwarmGenerator(private val context: Context? = null) {
             val sentences = mutableListOf<String>()
             var sentIdx = 0
             while (wordCursor < paraLimit) {
-                val sentenceLen = 12 + ((p * 5 + sentIdx * 3 + safeAttempt) % 6)
+                val sentenceLen = 10 + ((p * 5 + sentIdx * 3 + safeAttempt) % 7)
                 val endIdx = (wordCursor + sentenceLen).coerceAtMost(paraLimit)
                 val slice = wallWords.subList(wordCursor, endIdx).toMutableList()
                 wordCursor = endIdx
@@ -118,7 +144,7 @@ class WordSwarmGenerator(private val context: Context? = null) {
         return PassageDocument(
             id = "swarm_${safeAttempt}_${levelSpec.levelNumber}_${System.currentTimeMillis()}",
             title = "${swarmTitles[safeAttempt % swarmTitles.size]} · Lv ${levelSpec.levelNumber}",
-            subtitle = "Word Swarm · $exactWordCount words ($distinctCount unique, $targetCount targets)",
+            subtitle = "Meaningful Words · $exactWordCount words ($distinctCount unique, $targetCount targets)",
             source = PassageSource.CURATED,
             theme = PassageTheme.WORD_SWARM,
             cleanedBody = bodyText,
@@ -142,7 +168,7 @@ class WordSwarmGenerator(private val context: Context? = null) {
     }
 
     private fun buildFullPool(): List<String> {
-        val collected = LinkedHashSet<String>(2_500)
+        val collected = LinkedHashSet<String>(9_500)
 
         fun addIfClean(raw: String) {
             val norm = PuzzleGenerator.normalizeWord(raw)
@@ -166,6 +192,11 @@ class WordSwarmGenerator(private val context: Context? = null) {
             wordRegex.findAll(doc.cleanedBody).forEach { match ->
                 addIfClean(match.value)
             }
+        }
+
+        // 5. Supplement from Open English WordNet so even 5,000-word Lv 10 walls stay 100% unique
+        if (collected.size < 6_500) {
+            OfflineLexicon.sampleWordNetSingleWords(limit = 7_500).forEach(::addIfClean)
         }
 
         return collected.toList()

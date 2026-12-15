@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
@@ -82,7 +83,8 @@ import com.example.domain.model.TargetDisplayMode
 import com.example.ui.LoadingUiState
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
-import com.example.ui.components.ClayTopicTile
+import com.example.ui.components.ClayThemeBadgeIcon
+import com.example.ui.components.ClayThemePalette
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.FloatingNewspaperDock
 import com.example.ui.components.MinimalHairlineSlider
@@ -127,15 +129,14 @@ fun HomeScreen(
     preferences: ReadingPreferences,
     loadingState: LoadingUiState,
     todayDateKey: String,
-    onPlayCustom: () -> Unit,
+    onPlayHuntMode: (PassageTheme) -> Unit,
+    onOpenTopics: () -> Unit,
     onPlayCampaignLevel: (Int) -> Unit,
     onPlayDailyChallenge: () -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenPasteText: () -> Unit,
-    onUpdateCustomLevel: (Int) -> Unit,
-    onUpdateTheme: (PassageTheme) -> Unit,
-    onUpdateDisplayMode: (TargetDisplayMode) -> Unit
+    onUpdateCustomLevel: (Int) -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Hunt, 1 = Levels, 2 = Daily
 
@@ -177,13 +178,12 @@ fun HomeScreen(
                     curatedPassages = curatedPassages,
                     recentCachedPassages = recentCachedPassages,
                     preferences = preferences,
-                    onPlayHunt = onPlayCustom,
+                    onPlayHuntMode = onPlayHuntMode,
+                    onOpenTopics = onOpenTopics,
                     onPlaySpecificPassage = onPlaySpecificPassage,
                     onStartInlineCustomText = onStartInlineCustomText,
                     onOpenFullPasteScreen = onOpenPasteText,
-                    onUpdateCustomLevel = onUpdateCustomLevel,
-                    onUpdateTheme = onUpdateTheme,
-                    onUpdateDisplayMode = onUpdateDisplayMode
+                    onUpdateCustomLevel = onUpdateCustomLevel
                 )
                 1 -> LevelsTabContent(
                     sectionSubtitle = sectionSubtitle,
@@ -247,16 +247,18 @@ private fun HuntTabContent(
     curatedPassages: List<PassageDocument>,
     recentCachedPassages: List<PassageDocument>,
     preferences: ReadingPreferences,
-    onPlayHunt: () -> Unit,
+    onPlayHuntMode: (PassageTheme) -> Unit,
+    onOpenTopics: () -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenFullPasteScreen: () -> Unit,
-    onUpdateCustomLevel: (Int) -> Unit,
-    onUpdateTheme: (PassageTheme) -> Unit,
-    onUpdateDisplayMode: (TargetDisplayMode) -> Unit
+    onUpdateCustomLevel: (Int) -> Unit
 ) {
-    val customSpec = remember(preferences.customLevel, preferences.displayMode) {
-        LevelSpec.forCustomDifficulty(preferences.customLevel, preferences.displayMode)
+    val customSpec = remember(preferences.customLevel) {
+        LevelSpec.forCustomDifficulty(preferences.customLevel, TargetDisplayMode.MIXED)
+    }
+    val difficultyLabel = remember(customSpec.levelNumber) {
+        huntDifficultyLabel(customSpec.levelNumber)
     }
 
     var pasteExpanded by remember { mutableStateOf(false) }
@@ -287,7 +289,7 @@ private fun HuntTabContent(
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Google-Color Clay Hero Card
+                // 1. Challenge Level Slider Card (above Your Own Paragraph)
                 ClayCard(
                     topColor = ClayWhite,
                     bottomColor = Color(0xFFEAF1FE),
@@ -306,16 +308,16 @@ private fun HuntTabContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SectionKicker(text = "Unlimited Hunt · Play Desk", accentColor = ClayBlue)
+                            SectionKicker(text = "Unlimited Hunt · Difficulty", accentColor = ClayBlue)
                             Surface(
                                 shape = CircleShape,
                                 color = ClayYellowContainer,
                                 border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.5f))
                             ) {
                                 Text(
-                                    text = "LV ${customSpec.levelNumber} · ${customSpec.tierName.uppercase()}",
+                                    text = "LV ${customSpec.levelNumber} · ${difficultyLabel.uppercase()}",
                                     fontFamily = FredokaFontFamily,
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     color = OnClayYellowContainer,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                 )
@@ -329,17 +331,17 @@ private fun HuntTabContent(
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "Pick a topic, set difficulty, and spot the hidden words!",
+                                    text = "Set your challenge level, then pick a hunt mode below",
                                     fontFamily = FredokaFontFamily,
-                                    fontSize = 21.sp,
-                                    lineHeight = 27.sp,
+                                    fontSize = 19.sp,
+                                    lineHeight = 25.sp,
                                     color = ClayInk
                                 )
                                 Text(
-                                    text = "${preferences.selectedTheme.label} · ${customSpec.targetWordCount} targets · ~${customSpec.maxPassageWords}w",
+                                    text = "$difficultyLabel · ${customSpec.targetWordCount} targets · Up to ${customSpec.maxPassageWords}w",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ClayMutedInk
                                 )
@@ -350,60 +352,33 @@ private fun HuntTabContent(
                                 contentDescription = "WordHunt 3D clay magnifying glass",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(106.dp)
-                                    .shadow(4.dp, RoundedCornerShape(20.dp))
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .border(1.5.dp, Color.White, RoundedCornerShape(20.dp))
+                                    .size(82.dp)
+                                    .shadow(4.dp, RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .border(1.5.dp, Color.White, RoundedCornerShape(18.dp))
                             )
                         }
 
-                        // Minimalist Challenge Level Slider
                         MinimalHairlineSlider(
-                            value = preferences.customLevel.toFloat(),
-                            onValueChange = { onUpdateCustomLevel(it.roundToInt().coerceIn(1, 10)) },
-                            label = "CHALLENGE LEVEL (1–10)",
-                            valueText = "Lv ${customSpec.levelNumber} · ${customSpec.targetWordCount} words",
-                            valueRange = 1f..10f,
+                            value = preferences.customLevel.toFloat().coerceIn(0f, 10f),
+                            onValueChange = { onUpdateCustomLevel(it.roundToInt().coerceIn(0, 10)) },
+                            label = "CHALLENGE LEVEL (0–10)",
+                            valueText = "Lv ${customSpec.levelNumber} · $difficultyLabel",
+                            valueRange = 0f..10f,
                             accentColor = ClayBlue,
                             modifier = Modifier.testTag("custom_level_slider")
                         )
-
-                        ClayButton(
-                            onClick = onPlayHunt,
-                            topColor = ClayBlueTop,
-                            baseColor = ClayBlue,
-                            lipColor = ClayBlueLip,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("hunt_play_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Start Unlimited Hunt",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 17.5.sp,
-                                    letterSpacing = 0.3.sp,
-                                    color = Color.White
-                                )
-                            }
-                        }
                     }
                 }
 
-                // Inline Own Paragraph Clay Card
+                // 2. Full-Width Play Your Own Paragraph Clay Card
                 ClayCard(
+                    topColor = ClayWhite,
+                    bottomColor = ClayGreenContainer.copy(alpha = 0.5f),
+                    lipColor = ClayWhiteLip,
                     cornerRadius = 22.dp,
-                    lipHeight = 5.dp
+                    lipHeight = 5.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
@@ -415,7 +390,7 @@ private fun HuntTabContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { pasteExpanded = !pasteExpanded }
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = 52.dp)
                                 .testTag("toggle_inline_paste_button"),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -430,13 +405,14 @@ private fun HuntTabContent(
                                     contentDescription = "Custom text clay pad",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(48.dp)
                                         .clip(RoundedCornerShape(14.dp))
                                 )
-                                Column {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = "Play Your Own Paragraph",
-                                        style = MaterialTheme.typography.titleMedium,
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 17.5.sp,
                                         color = ClayInk
                                     )
                                     Text(
@@ -549,62 +525,58 @@ private fun HuntTabContent(
                     }
                 }
 
-                // Clue Format Clay Chips
-                SectionKicker(text = "Clue Format", accentColor = ClayRed)
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(TargetDisplayMode.entries) { mode ->
-                        val selected = preferences.displayMode == mode
-                        ClayCard(
-                            topColor = if (selected) ClayRedTop else ClayWhite,
-                            bottomColor = if (selected) ClayRed else ClayWhite,
-                            lipColor = if (selected) ClayRedLip else ClayWhiteLip,
-                            cornerRadius = 16.dp,
-                            lipHeight = 3.dp,
-                            onClick = { onUpdateDisplayMode(mode) },
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .testTag("mode_chip_${mode.name.lowercase()}")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                            ) {
-                                Text(
-                                    text = mode.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) Color.White else ClayInk
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Topics Grid with Custom 3D Clay Icons (Blue, Red, Yellow, Green)
-                SectionKicker(text = "Topics & Beats", accentColor = ClayBlue)
-                val themeRows = PassageTheme.entries.chunked(2)
+                // 3. Four Hunt Modes in a clean 2-Column Grid
+                SectionKicker(text = "Hunt Modes", accentColor = ClayBlue)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    themeRows.forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            pair.forEach { theme ->
-                                val selected = preferences.selectedTheme == theme
-                                ClayTopicTile(
-                                    theme = theme,
-                                    selected = selected,
-                                    onClick = { onUpdateTheme(theme) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("theme_card_${theme.name.lowercase()}")
-                                )
-                            }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HuntModeGridCard(
+                            title = "Meaningful Words",
+                            subtitle = "Pure vocabulary wall",
+                            badgeTheme = PassageTheme.WORD_SWARM,
+                            palette = clayPaletteForTheme(PassageTheme.WORD_SWARM),
+                            onClick = { onPlayHuntMode(PassageTheme.WORD_SWARM) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hunt_mode_meaningful_words")
+                        )
+                        HuntModeGridCard(
+                            title = "Lorem Ipsum",
+                            subtitle = "Pronounceable P&C text",
+                            badgeTheme = PassageTheme.LOREM_IPSUM,
+                            palette = clayPaletteForTheme(PassageTheme.LOREM_IPSUM),
+                            onClick = { onPlayHuntMode(PassageTheme.LOREM_IPSUM) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hunt_mode_lorem_ipsum")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HuntModeGridCard(
+                            title = "Gibberish",
+                            subtitle = "26-letter P&C clusters",
+                            badgeTheme = PassageTheme.GIBBERISH,
+                            palette = clayPaletteForTheme(PassageTheme.GIBBERISH),
+                            onClick = { onPlayHuntMode(PassageTheme.GIBBERISH) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hunt_mode_gibberish")
+                        )
+                        HuntModeGridCard(
+                            title = "Topics",
+                            subtitle = "${HuntTopicsCatalog.all.size} topics · Browse all →",
+                            badgeTheme = PassageTheme.BIOLOGY,
+                            palette = ClayThemePalette(ClayGreenTop, ClayGreen, ClayGreenLip, ClayGreenContainer, OnClayGreenContainer),
+                            onClick = onOpenTopics,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hunt_mode_topics")
+                        )
                     }
                 }
 
@@ -1205,6 +1177,62 @@ private fun ClayStatTile(
                 color = valueColor.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+private fun huntDifficultyLabel(level: Int): String =
+    com.example.domain.engine.HuntDifficultyCatalog.labelFor(level)
+
+@Composable
+private fun HuntModeGridCard(
+    title: String,
+    subtitle: String,
+    badgeTheme: PassageTheme,
+    palette: ClayThemePalette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = palette.containerColor.copy(alpha = 0.52f),
+        lipColor = ClayWhiteLip,
+        borderColor = Color.White,
+        cornerRadius = 22.dp,
+        lipHeight = 4.dp,
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 112.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ClayThemeBadgeIcon(
+                theme = badgeTheme,
+                palette = palette,
+                selected = false,
+                modifier = Modifier.size(42.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 16.5.sp,
+                    lineHeight = 20.sp,
+                    color = ClayInk,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.onContainerColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

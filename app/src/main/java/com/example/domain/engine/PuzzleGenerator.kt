@@ -71,7 +71,12 @@ object PuzzleGenerator {
         gameMode: com.example.domain.model.GameMode = if (isJourneyMode) com.example.domain.model.GameMode.LEVELS else com.example.domain.model.GameMode.HUNT,
         attemptIndex: Int = 0
     ): PuzzleSession {
-        val cappedBody = TextCleaner.cleanCustomText(document.cleanedBody, maxWords = levelSpec.maxPassageWords)
+        val wordCap = if (document.source == com.example.domain.model.PassageSource.CUSTOM) {
+            HuntDifficultyCatalog.CUSTOM_PARAGRAPH_WORD_LIMIT
+        } else {
+            levelSpec.maxPassageWords
+        }
+        val cappedBody = TextCleaner.cleanCustomText(document.cleanedBody, maxWords = wordCap)
         val scopedDoc = document.copy(
             cleanedBody = cappedBody,
             wordCount = TextCleaner.countWords(cappedBody)
@@ -228,14 +233,15 @@ object PuzzleGenerator {
         val capitalizedCountByNorm = mutableMapOf<String, Int>()
         val midSentenceCapCountByNorm = mutableMapOf<String, Int>()
         val totalCountByNorm = mutableMapOf<String, Int>()
-        val isLoremMode = theme == PassageTheme.GIBBERISH
+        val isLoremMode = theme == PassageTheme.GIBBERISH || theme == PassageTheme.LOREM_IPSUM
         val isWordSwarmMode = theme == PassageTheme.WORD_SWARM
-        val effectiveMinLength = if (isWordSwarmMode) 3 else levelSpec.minWordLength
+        val effectiveMinLength = if (isWordSwarmMode && levelSpec.levelNumber <= 4) 3 else levelSpec.minWordLength
 
         wordTokens.forEachIndexed { wordPos, token ->
             val norm = token.normalizedWord
             if (isLoremMode) {
-                if (norm !in handcraftedClues.keys) return@forEachIndexed
+                if (norm.length < effectiveMinLength) return@forEachIndexed
+                if (token.text.contains('\'') || token.text.contains('’')) return@forEachIndexed
             } else {
                 if (norm.length < effectiveMinLength) return@forEachIndexed
                 if (norm in stopWords) return@forEachIndexed
@@ -255,6 +261,12 @@ object PuzzleGenerator {
             }
         }
 
+        val allWordsByLength = if (isLoremMode) {
+            positionsByNorm.keys.groupBy { it.length }
+        } else {
+            emptyMap()
+        }
+
         val bestPerRoot = mutableMapOf<String, CandidateInfo>()
         for (norm in positionsByNorm.keys) {
             val positions = positionsByNorm[norm].orEmpty()
@@ -262,6 +274,57 @@ object PuzzleGenerator {
             val capCount = capitalizedCountByNorm[norm] ?: 0
             val midCapCount = midSentenceCapCountByNorm[norm] ?: 0
             val isHandcrafted = handcraftedClues.containsKey(norm)
+
+            if (isLoremMode) {
+                val lengthScore = when (profile.camouflageStrictness) {
+                    com.example.domain.model.CamouflageStrictness.RELAXED -> when (norm.length) {
+                        in 4..6 -> 18
+                        in 7..8 -> 12
+                        else -> 8
+                    }
+                    com.example.domain.model.CamouflageStrictness.STANDARD -> when (norm.length) {
+                        in 5..8 -> 18
+                        in 9..10 -> 14
+                        else -> 8
+                    }
+                    com.example.domain.model.CamouflageStrictness.STRICT_MID_SENTENCE -> when (norm.length) {
+                        in 6..10 -> 22
+                        in 11..12 -> 18
+                        else -> 10
+                    }
+                }
+                val camouflageBonus = when (profile.camouflageStrictness) {
+                    com.example.domain.model.CamouflageStrictness.RELAXED -> 0
+                    com.example.domain.model.CamouflageStrictness.STANDARD -> if (capCount == 0) 8 else -4
+                    com.example.domain.model.CamouflageStrictness.STRICT_MID_SENTENCE -> if (capCount == 0) 16 else -14
+                }
+                val frequencyScore = when (profile.frequencyPreference) {
+                    com.example.domain.model.FrequencyPreference.REPEAT_FRIENDLY -> if (freq >= 1) 10 else 0
+                    com.example.domain.model.FrequencyPreference.LOW_REPEAT -> if (freq == 1) 14 else 4
+                    com.example.domain.model.FrequencyPreference.STRICT_UNIQUE_ONE -> if (freq == 1) 24 else -10
+                }
+                val prefixNeighbors = (allDistinctPrefix3[norm.take(3)]?.size ?: 1) - 1
+                val decoyScore = when (profile.decoyPressure) {
+                    com.example.domain.model.DecoyPressure.NONE -> 0
+                    com.example.domain.model.DecoyPressure.MILD -> if (prefixNeighbors >= 1) 14 else 0
+                    com.example.domain.model.DecoyPressure.HIGH -> when {
+                        prefixNeighbors >= 2 -> 26
+                        prefixNeighbors >= 1 -> 16
+                        else -> 0
+                    }
+                }
+                val candidate = CandidateInfo(
+                    normalized = norm,
+                    displayWord = firstDisplayByNorm[norm] ?: norm,
+                    rootKey = norm,
+                    score = lengthScore + camouflageBonus + frequencyScore + decoyScore,
+                    isProperNoun = false,
+                    positions = positions,
+                    sentenceIndices = sentenceIndicesByNorm[norm]?.toSet() ?: emptySet()
+                )
+                bestPerRoot[norm] = candidate
+                continue
+            }
 
             // Only treat as Proper Noun if it is capitalized mid-sentence AND always capitalized (fixes sentence-start false positives)
             val isProperNoun = !isHandcrafted && midCapCount > 0 && capCount == freq
@@ -398,7 +461,12 @@ object PuzzleGenerator {
         // Guarantee top target pills do NOT mirror passage reading order
         val displayOrdered = scrambleTargetDisplayOrder(picked)
         val allowedKinds = when {
-            isLoremMode -> listOf(WordClueKind.JUMBLED)
+            isLoremMode -> {
+                val filtered = levelSpec.allowedClueKinds.filter {
+                    it == WordClueKind.DIRECT || it == WordClueKind.BLANKS || it == WordClueKind.CONTEXT
+                }
+                filtered.ifEmpty { listOf(WordClueKind.DIRECT) }
+            }
             isWordSwarmMode -> {
                 val filtered = levelSpec.allowedClueKinds.map { kind ->
                     if (kind == WordClueKind.CONTEXT) WordClueKind.DEFINITION else kind
@@ -411,7 +479,9 @@ object PuzzleGenerator {
         return displayOrdered.mapIndexed { idx, cand ->
             val rawKind = allowedKinds[(idx + safeAttempt) % allowedKinds.size]
             // Smart Proper Noun clue routing: never assign SYNONYM/ANTONYM/RHYME to Proper Nouns
-            val assignedKind = if (cand.isProperNoun) {
+            val assignedKind = if (isLoremMode) {
+                rawKind
+            } else if (cand.isProperNoun) {
                 val safeForProper = allowedKinds.filter { kind ->
                     kind in setOf(WordClueKind.DIRECT, WordClueKind.BLANKS, WordClueKind.JUMBLED, WordClueKind.CONTEXT) ||
                         (kind == WordClueKind.DEFINITION && handcraftedClues.containsKey(cand.normalized))
@@ -422,7 +492,6 @@ object PuzzleGenerator {
                     else -> if ((idx + safeAttempt) % 2 == 0) WordClueKind.BLANKS else WordClueKind.JUMBLED
                 }
             } else if (
-                !isLoremMode &&
                 rawKind in setOf(WordClueKind.SYNONYM, WordClueKind.ANTONYM, WordClueKind.DEFINITION, WordClueKind.RHYME) &&
                 !handcraftedClues.containsKey(cand.normalized) &&
                 !OfflineLexicon.supportsClueKindOffline(cand.normalized, rawKind)
@@ -435,10 +504,18 @@ object PuzzleGenerator {
                 rawKind
             }
 
-            val blanked = buildBlankedWord(cand.displayWord, profile.blankRevealRatio)
+            val blanked = if (isLoremMode) {
+                buildUniqueBlankedWord(
+                    word = cand.displayWord,
+                    revealRatio = profile.blankRevealRatio,
+                    sameLengthNorms = allWordsByLength[cand.normalized.length].orEmpty()
+                )
+            } else {
+                buildBlankedWord(cand.displayWord, profile.blankRevealRatio)
+            }
             val jumbled = scrambleWord(cand.displayWord)
             val fallbackClue = handcraftedClues[cand.normalized]
-                ?: buildContextClue(
+                ?: buildUniqueContextClue(
                     sentences = sentences,
                     normalizedTarget = cand.normalized,
                     displayWord = cand.displayWord,
@@ -742,6 +819,89 @@ object PuzzleGenerator {
         return upper.mapIndexed { index, c ->
             if (index in revealed) c.toString() else "_"
         }.joinToString(" ")
+    }
+
+    /**
+     * Disambiguates [buildBlankedWord] for P&C passages so no other word of the same length
+     * matches the exact revealed character positions.
+     */
+    fun buildUniqueBlankedWord(
+        word: String,
+        revealRatio: Float,
+        sameLengthNorms: List<String>
+    ): String {
+        val initial = buildBlankedWord(word, revealRatio)
+        val norm = word.lowercase(Locale.ROOT)
+        if (sameLengthNorms.size <= 1) return initial
+
+        val slots = initial.split(' ').toMutableList()
+        if (slots.size != norm.length) return initial
+
+        val revealed = mutableSetOf<Int>()
+        slots.forEachIndexed { idx, token ->
+            if (token != "_") revealed.add(idx)
+        }
+
+        fun collidingWords(): List<String> = sameLengthNorms.filter { other ->
+            other != norm &&
+                other.length == norm.length &&
+                revealed.all { pos -> other[pos] == norm[pos] }
+        }
+
+        var collisions = collidingWords()
+        while (collisions.isNotEmpty() && revealed.size < norm.length) {
+            val hiddenPositions = (0 until norm.length).filter { it !in revealed }
+            val bestPos = hiddenPositions.maxByOrNull { pos ->
+                collisions.count { other -> other[pos] != norm[pos] }
+            } ?: break
+            revealed.add(bestPos)
+            slots[bestPos] = norm[bestPos].uppercaseChar().toString()
+            collisions = collidingWords()
+        }
+
+        return slots.joinToString(" ")
+    }
+
+    private fun buildUniqueContextClue(
+        sentences: List<SentenceChunk>,
+        normalizedTarget: String,
+        displayWord: String,
+        windowRadius: Int = 3,
+        showLength: Boolean = true
+    ): String {
+        val sentence = sentences.firstOrNull { chunk ->
+            chunk.tokens.any { it.isWord && it.normalizedWord == normalizedTarget }
+        } ?: return "${displayWord.length} letters"
+
+        val wordTokens = sentence.tokens.filter { !it.text.isBlank() }
+        val targetPos = wordTokens.indexOfFirst { it.isWord && it.normalizedWord == normalizedTarget }
+        if (targetPos == -1) return "${displayWord.length} letters"
+
+        var radius = windowRadius.coerceIn(1, 4)
+        while (radius < 4) {
+            val leftAnchor = if (targetPos - 1 >= 0) wordTokens[targetPos - 1].normalizedWord else ""
+            val rightAnchor = if (targetPos + 1 < wordTokens.size) wordTokens[targetPos + 1].normalizedWord else ""
+            if (radius >= 2 || (leftAnchor.isNotEmpty() && rightAnchor.isNotEmpty())) {
+                val matchCount = sentences.sumOf { s ->
+                    val sToks = s.tokens.filter { !it.text.isBlank() }
+                    sToks.indices.count { i ->
+                        sToks[i].isWord &&
+                            (if (leftAnchor.isEmpty()) i == 0 else i > 0 && sToks[i - 1].normalizedWord == leftAnchor) &&
+                            (if (rightAnchor.isEmpty()) i == sToks.lastIndex else i < sToks.lastIndex && sToks[i + 1].normalizedWord == rightAnchor)
+                    }
+                }
+                if (matchCount <= 1) break
+            }
+            radius++
+        }
+
+        return buildContextClue(
+            sentences = sentences,
+            normalizedTarget = normalizedTarget,
+            displayWord = displayWord,
+            windowRadius = radius,
+            showLength = showLength
+        )
     }
 
     private fun buildContextClue(

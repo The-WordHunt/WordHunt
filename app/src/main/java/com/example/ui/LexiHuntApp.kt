@@ -10,10 +10,12 @@ import androidx.navigation.compose.rememberNavController
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PasteTextScreen
+import com.example.ui.screens.TopicsScreen
 
 const val ROUTE_HOME = "home"
 const val ROUTE_GAME = "game"
 const val ROUTE_PASTE = "paste"
+const val ROUTE_TOPICS = "topics"
 
 @Composable
 fun LexiHuntApp(
@@ -37,10 +39,13 @@ fun LexiHuntApp(
                 preferences = preferences,
                 loadingState = loadingState,
                 todayDateKey = viewModel.todayDateKey(),
-                onPlayCustom = {
-                    viewModel.playCustomGame {
+                onPlayHuntMode = { theme ->
+                    viewModel.playHuntMode(theme) {
                         navController.navigate(ROUTE_GAME)
                     }
+                },
+                onOpenTopics = {
+                    navController.navigate(ROUTE_TOPICS)
                 },
                 onPlayCampaignLevel = { level ->
                     viewModel.playCampaignLevel(level) {
@@ -70,9 +75,20 @@ fun LexiHuntApp(
                 onOpenPasteText = {
                     navController.navigate(ROUTE_PASTE)
                 },
-                onUpdateCustomLevel = viewModel::setCustomLevel,
-                onUpdateTheme = viewModel::setTheme,
-                onUpdateDisplayMode = viewModel::setDisplayMode
+                onUpdateCustomLevel = viewModel::setCustomLevel
+            )
+        }
+
+        composable(ROUTE_TOPICS) {
+            TopicsScreen(
+                customLevel = preferences.customLevel,
+                loadingState = loadingState,
+                onBack = { navController.popBackStack() },
+                onSelectTopic = { topic ->
+                    viewModel.playHuntTopic(topic) {
+                        navController.navigate(ROUTE_GAME)
+                    }
+                }
             )
         }
 

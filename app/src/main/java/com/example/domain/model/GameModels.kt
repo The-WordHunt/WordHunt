@@ -35,8 +35,9 @@ enum class PassageTheme(
     LITERATURE("Stories & Novels", "Literature", listOf("detective", "voyage", "library", "adventure", "mystery")),
     TECHNOLOGY("Technology & AI", "Tech", listOf("neural network", "cryptography", "typography", "robotics", "quantum")),
     WORLD("Culture & Earth", "World", listOf("architecture", "geology", "glacier", "typography", "urban transit")),
-    WORD_SWARM("Word Swarm", "Swarm", listOf("vocabulary", "words", "lexicon")),
-    GIBBERISH("Lorem Scramble", "Lorem", listOf("lorem", "scramble", "gibberish"))
+    WORD_SWARM("Meaningful Words", "Swarm", listOf("vocabulary", "words", "lexicon")),
+    LOREM_IPSUM("Lorem Ipsum", "Lorem", listOf("lorem", "ipsum", "latin")),
+    GIBBERISH("Gibberish", "Gibberish", listOf("scramble", "gibberish", "cipher"))
 }
 
 enum class WordClueKind(val tag: String, val fullName: String) {
@@ -184,52 +185,17 @@ data class LevelSpec(
             )
         }
 
-        fun forCustomDifficulty(customLevel: Int, displayMode: TargetDisplayMode): LevelSpec {
-            val lvl = customLevel.coerceIn(1, 10)
-            val wordCount = when {
-                lvl <= 2 -> 4
-                lvl <= 4 -> 5
-                lvl <= 6 -> 6
-                lvl <= 8 -> 8
-                else -> 10
-            }
-            val maxPassageWords = when {
-                lvl <= 2 -> 1_050
-                lvl <= 5 -> 1_200
-                lvl <= 8 -> 1_350
-                else -> 1_500
-            }
-            val minLen = if (lvl >= 7) 6 else 5
-            val allowedKinds = when (displayMode) {
-                TargetDisplayMode.MIXED -> when {
-                    lvl <= 2 -> listOf(WordClueKind.DIRECT, WordClueKind.BLANKS)
-                    lvl <= 5 -> listOf(WordClueKind.DIRECT, WordClueKind.JUMBLED, WordClueKind.SYNONYM, WordClueKind.BLANKS)
-                    lvl <= 8 -> listOf(WordClueKind.JUMBLED, WordClueKind.SYNONYM, WordClueKind.ANTONYM, WordClueKind.DEFINITION, WordClueKind.RHYME)
-                    else -> listOf(WordClueKind.SYNONYM, WordClueKind.ANTONYM, WordClueKind.DEFINITION, WordClueKind.JUMBLED, WordClueKind.CONTEXT)
-                }
-                TargetDisplayMode.DIRECT -> listOf(WordClueKind.DIRECT)
-                TargetDisplayMode.JUMBLED -> listOf(WordClueKind.JUMBLED)
-                TargetDisplayMode.BLANKS -> listOf(WordClueKind.BLANKS)
-                TargetDisplayMode.SYNONYM -> listOf(WordClueKind.SYNONYM)
-                TargetDisplayMode.ANTONYM -> listOf(WordClueKind.ANTONYM)
-                TargetDisplayMode.DEFINITION -> listOf(WordClueKind.DEFINITION)
-            }
-            val tier = when {
-                lvl <= 2 -> "Casual"
-                lvl <= 5 -> "Standard"
-                lvl <= 8 -> "Scholar"
-                else -> "Master"
-            }
-            return LevelSpec(
-                levelNumber = lvl,
-                targetWordCount = wordCount,
-                minWordLength = minLen,
-                maxPassageWords = maxPassageWords,
-                allowedClueKinds = allowedKinds,
-                tierName = tier,
-                isSimpleLanguagePreferred = false
-            )
-        }
+        fun forCustomDifficulty(
+            customLevel: Int,
+            displayMode: TargetDisplayMode = TargetDisplayMode.MIXED,
+            theme: PassageTheme = PassageTheme.MIXED,
+            isCustomParagraph: Boolean = false
+        ): LevelSpec = com.example.domain.engine.HuntDifficultyCatalog.specFor(
+            customLevel = customLevel,
+            displayMode = displayMode,
+            theme = theme,
+            isCustomParagraph = isCustomParagraph
+        )
     }
 }
 

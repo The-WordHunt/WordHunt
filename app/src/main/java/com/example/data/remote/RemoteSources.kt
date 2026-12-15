@@ -38,7 +38,8 @@ class WikiRemoteSource(
     suspend fun fetchRandomPassage(
         isNews: Boolean = false,
         simpleEnglish: Boolean = false,
-        theme: PassageTheme = PassageTheme.MIXED
+        theme: PassageTheme = PassageTheme.MIXED,
+        maxWords: Int = 1_400
     ): PassageDocument = withContext(Dispatchers.IO) {
         val host = when {
             isNews -> "en.wikinews.org"
@@ -62,7 +63,7 @@ class WikiRemoteSource(
                 .build()
 
             val body = executeGet(url.toString())
-            val candidate = parseMediaWikiPages(body, sourceType, theme, subtitlePrefix)
+            val candidate = parseMediaWikiPages(body, sourceType, theme, subtitlePrefix, maxWords)
             if (candidate != null) return@withContext candidate
         }
         error("No sufficiently long ${sourceType.label} passage returned.")
@@ -72,7 +73,8 @@ class WikiRemoteSource(
         query: String,
         isNews: Boolean = false,
         simpleEnglish: Boolean = false,
-        theme: PassageTheme = PassageTheme.MIXED
+        theme: PassageTheme = PassageTheme.MIXED,
+        maxWords: Int = 1_400
     ): PassageDocument = withContext(Dispatchers.IO) {
         val host = when {
             isNews -> "en.wikinews.org"
@@ -94,7 +96,7 @@ class WikiRemoteSource(
             .build()
 
         val body = executeGet(url.toString())
-        parseMediaWikiPages(body, sourceType, theme, theme.shortLabel)
+        parseMediaWikiPages(body, sourceType, theme, theme.shortLabel, maxWords)
             ?: error("Could not find a passage for \"$query\".")
     }
 
@@ -102,12 +104,14 @@ class WikiRemoteSource(
         jsonRaw: String,
         sourceType: PassageSource,
         theme: PassageTheme,
-        subtitlePrefix: String
+        subtitlePrefix: String,
+        maxWords: Int
     ): PassageDocument? {
         val root = JSONObject(jsonRaw)
         val queryObj = root.optJSONObject("query") ?: return null
         val pagesObj = queryObj.optJSONObject("pages") ?: return null
 
+        val safeMaxWords = maxWords.coerceIn(300, 5_000)
         val keys = pagesObj.keys()
         val candidates = mutableListOf<PassageDocument>()
         while (keys.hasNext()) {
@@ -118,9 +122,9 @@ class WikiRemoteSource(
             val fullUrl = page.optString("fullurl").takeIf { it.isNotBlank() }
             if (title.isBlank() || extract.isBlank()) continue
 
-            val cleaned = TextCleaner.cleanWikiExtract(extract, maxWords = 1400)
+            val cleaned = TextCleaner.cleanWikiExtract(extract, maxWords = safeMaxWords)
             val wordCount = TextCleaner.countWords(cleaned)
-            if (wordCount >= 320) {
+            if (wordCount >= 220) {
                 candidates.add(
                     PassageDocument(
                         id = "${sourceType.name.lowercase()}_${key}_${System.currentTimeMillis()}",
@@ -135,7 +139,8 @@ class WikiRemoteSource(
                 )
             }
         }
-        val substantial = candidates.filter { it.wordCount >= 900 }
+        val minPreferred = (safeMaxWords * 0.6f).toInt().coerceAtMost(900)
+        val substantial = candidates.filter { it.wordCount >= minPreferred }
         val pool = if (substantial.isNotEmpty()) substantial else candidates
         return pool.sortedByDescending { it.wordCount }.take(3).randomOrNull()
     }
@@ -154,8 +159,10 @@ class GutendexRemoteSource(
 ) {
     suspend fun fetchClassicExcerpt(
         topic: String? = null,
-        theme: PassageTheme = PassageTheme.LITERATURE
+        theme: PassageTheme = PassageTheme.LITERATURE,
+        maxWords: Int = 1_400
     ): PassageDocument = withContext(Dispatchers.IO) {
+        val safeMaxWords = maxWords.coerceIn(300, 5_000)
         val urlBuilder = "https://gutendex.com/books".toHttpUrl().newBuilder()
             .addQueryParameter("languages", "en")
             .addQueryParameter("mime_type", "text/plain")
@@ -184,12 +191,12 @@ class GutendexRemoteSource(
             }
 
             val rawChunk = runCatching {
-                executeGetLimited(textUrl, maxBytes = 160_000)
+                executeGetLimited(textUrl, maxBytes = if (safeMaxWords > 2_000) 320_000 else 160_000)
             }.getOrNull() ?: continue
 
-            val cleaned = TextCleaner.cleanGutenbergExcerpt(rawChunk, maxWords = 1400)
+            val cleaned = TextCleaner.cleanGutenbergExcerpt(rawChunk, maxWords = safeMaxWords)
             val wordCount = TextCleaner.countWords(cleaned)
-            if (wordCount >= 600) {
+            if (wordCount >= 260) {
                 val bookId = book.optInt("id", idx)
                 return@withContext PassageDocument(
                     id = "novel_${bookId}_${System.currentTimeMillis()}",

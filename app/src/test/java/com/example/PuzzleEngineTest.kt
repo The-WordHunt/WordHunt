@@ -599,5 +599,117 @@ class PuzzleEngineTest {
             assertTrue("Expected offline flag for '$word'", ready.isOffline)
         }
     }
+
+    @Test
+    fun huntTopicsCatalog_andSeparateLoremGibberishGeneratorsWorkCleanly() {
+        assertTrue(com.example.domain.engine.HuntTopicsCatalog.all.size >= 24)
+        assertTrue(
+            com.example.domain.engine.HuntTopicsCatalog.all.all {
+                it.title.isNotBlank() && it.keywords.isNotEmpty()
+            }
+        )
+
+        val spec = LevelSpec.forCustomDifficulty(4, TargetDisplayMode.MIXED, PassageTheme.LOREM_IPSUM)
+        val gibSpec = LevelSpec.forCustomDifficulty(4, TargetDisplayMode.MIXED, PassageTheme.GIBBERISH)
+        val loremDoc = com.example.domain.engine.LoremScrambleGenerator.generateLoremDocument(spec)
+        val gibberishDoc = com.example.domain.engine.LoremScrambleGenerator.generateGibberishDocument(gibSpec)
+
+        assertEquals(PassageTheme.LOREM_IPSUM, loremDoc.theme)
+        assertEquals(PassageTheme.GIBBERISH, gibberishDoc.theme)
+        assertTrue(loremDoc.handcraftedClues.isEmpty())
+        assertTrue(gibberishDoc.handcraftedClues.isEmpty())
+        assertTrue(loremDoc.cleanedBody.startsWith("Lorem ipsum", ignoreCase = true))
+        assertFalse(gibberishDoc.cleanedBody.startsWith("Lorem ipsum", ignoreCase = true))
+
+        val loremSession = PuzzleGenerator.buildSession(loremDoc, spec, isJourneyMode = false)
+        val gibberishSession = PuzzleGenerator.buildSession(gibberishDoc, gibSpec, isJourneyMode = false)
+        assertEquals(spec.targetWordCount, loremSession.targetWords.size)
+        assertEquals(gibSpec.targetWordCount, gibberishSession.targetWords.size)
+
+        val allowedPnCClues = setOf(
+            com.example.domain.model.WordClueKind.DIRECT,
+            com.example.domain.model.WordClueKind.BLANKS,
+            com.example.domain.model.WordClueKind.CONTEXT
+        )
+        assertTrue(loremSession.targetWords.all { it.clueKind in allowedPnCClues })
+        assertTrue(gibberishSession.targetWords.all { it.clueKind in allowedPnCClues })
+    }
+
+    @Test
+    fun huntDifficultyCurves_andPnCLoremGibberishRulesHold() {
+        // Level 0 baseline across every point: 4 DIRECT prey words
+        val tracks = listOf(
+            LevelSpec.forCustomDifficulty(0, TargetDisplayMode.MIXED, PassageTheme.WORD_SWARM, isCustomParagraph = false),
+            LevelSpec.forCustomDifficulty(0, TargetDisplayMode.MIXED, PassageTheme.ASTRONOMY, isCustomParagraph = false),
+            LevelSpec.forCustomDifficulty(0, TargetDisplayMode.MIXED, PassageTheme.LOREM_IPSUM, isCustomParagraph = false),
+            LevelSpec.forCustomDifficulty(0, TargetDisplayMode.MIXED, PassageTheme.GIBBERISH, isCustomParagraph = false),
+            LevelSpec.forCustomDifficulty(0, TargetDisplayMode.MIXED, PassageTheme.MIXED, isCustomParagraph = true)
+        )
+        for (lv0 in tracks) {
+            assertEquals(0, lv0.levelNumber)
+            assertEquals(4, lv0.targetWordCount)
+            assertEquals(listOf(com.example.domain.model.WordClueKind.DIRECT), lv0.allowedClueKinds)
+        }
+
+        // Level 10 caps: 15 prey words & 5,000 generated passage words; custom user text stays untruncated
+        val lorem10 = LevelSpec.forCustomDifficulty(10, TargetDisplayMode.MIXED, PassageTheme.LOREM_IPSUM)
+        val gib10 = LevelSpec.forCustomDifficulty(10, TargetDisplayMode.MIXED, PassageTheme.GIBBERISH)
+        val swarm10 = LevelSpec.forCustomDifficulty(10, TargetDisplayMode.MIXED, PassageTheme.WORD_SWARM)
+        val custom10 = LevelSpec.forCustomDifficulty(10, TargetDisplayMode.MIXED, PassageTheme.MIXED, isCustomParagraph = true)
+
+        assertEquals(15, lorem10.targetWordCount)
+        assertEquals(5_000, lorem10.maxPassageWords)
+        assertEquals(15, gib10.targetWordCount)
+        assertEquals(5_000, gib10.maxPassageWords)
+        assertEquals(15, swarm10.targetWordCount)
+        assertEquals(5_000, swarm10.maxPassageWords)
+        assertEquals(15, custom10.targetWordCount)
+        assertTrue(custom10.maxPassageWords >= 20_000)
+
+        // Check strict clue exclusion for Lorem & Gibberish even at Lv 10
+        val forbiddenSemantic = setOf(
+            com.example.domain.model.WordClueKind.SYNONYM,
+            com.example.domain.model.WordClueKind.ANTONYM,
+            com.example.domain.model.WordClueKind.DEFINITION,
+            com.example.domain.model.WordClueKind.JUMBLED,
+            com.example.domain.model.WordClueKind.RHYME
+        )
+        assertTrue(lorem10.allowedClueKinds.none { it in forbiddenSemantic })
+        assertTrue(gib10.allowedClueKinds.none { it in forbiddenSemantic })
+
+        // Verify Lv 10 5,000-word generation & unique target selection in Lorem + Gibberish + Word Swarm
+        val gibDoc10 = com.example.domain.engine.LoremScrambleGenerator.generateGibberishDocument(gib10)
+        assertTrue("Expected ~5000w gibberish doc, got ${gibDoc10.wordCount}", gibDoc10.wordCount in 4_950..5_000)
+        val gibSession10 = PuzzleGenerator.buildSession(gibDoc10, gib10, isJourneyMode = false)
+        assertEquals(15, gibSession10.targetWords.size)
+        assertTrue(gibSession10.targetWords.none { it.clueKind in forbiddenSemantic })
+
+        // Verify unique blank disambiguation on Lorem/Gibberish
+        val loremDoc10 = com.example.domain.engine.LoremScrambleGenerator.generateLoremDocument(lorem10)
+        assertTrue("Expected ~5000w lorem doc, got ${loremDoc10.wordCount}", loremDoc10.wordCount in 4_950..5_000)
+        val loremSession10 = PuzzleGenerator.buildSession(loremDoc10, lorem10, isJourneyMode = false)
+        assertEquals(15, loremSession10.targetWords.size)
+        assertTrue(loremSession10.targetWords.none { it.clueKind in forbiddenSemantic })
+
+        val allTokensNorm = loremSession10.allSentences.flatMap { it.tokens }
+            .filter { it.isWord }
+            .map { it.normalizedWord }
+            .distinct()
+        for (t in loremSession10.targetWords.filter { it.clueKind == com.example.domain.model.WordClueKind.BLANKS }) {
+            val maskSlots = t.blankedDisplay.split(' ')
+            assertEquals(t.normalizedWord.length, maskSlots.size)
+            val matches = allTokensNorm.filter { cand ->
+                cand.length == t.normalizedWord.length &&
+                    maskSlots.indices.all { i -> maskSlots[i] == "_" || maskSlots[i].equals(cand[i].toString(), ignoreCase = true) }
+            }
+            assertEquals("Blank pattern ${t.blankedDisplay} matched multiple words: $matches", 1, matches.size)
+        }
+
+        // Verify Meaningful Words scales cleanly to 5,000w at Lv 10
+        val swarmDoc10 = com.example.domain.engine.WordSwarmGenerator().generateDocument(swarm10)
+        assertTrue("Expected ~5000w swarm doc, got ${swarmDoc10.wordCount}", swarmDoc10.wordCount in 4_900..5_050)
+        val swarmSession10 = PuzzleGenerator.buildSession(swarmDoc10, swarm10, isJourneyMode = false)
+        assertEquals(15, swarmSession10.targetWords.size)
+    }
 }
 

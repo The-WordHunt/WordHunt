@@ -726,7 +726,8 @@ fun clayPaletteForTheme(theme: PassageTheme): ClayThemePalette = when (theme) {
     PassageTheme.TECHNOLOGY -> ClayThemePalette(ClayGreenTop, ClayGreen, ClayGreenLip, ClayGreenContainer, OnClayGreenContainer)
     PassageTheme.WORLD -> ClayThemePalette(ClayRedTop, ClayRed, ClayRedLip, ClayRedContainer, OnClayRedContainer)
     PassageTheme.WORD_SWARM -> ClayThemePalette(ClayBlueTop, ClayBlue, ClayBlueLip, ClayBlueContainer, OnClayBlueContainer)
-    PassageTheme.GIBBERISH -> ClayThemePalette(ClayYellowTop, ClayYellow, ClayYellowLip, ClayYellowContainer, OnClayYellowContainer, useDarkTextOnFilled = true)
+    PassageTheme.LOREM_IPSUM -> ClayThemePalette(ClayYellowTop, ClayYellow, ClayYellowLip, ClayYellowContainer, OnClayYellowContainer, useDarkTextOnFilled = true)
+    PassageTheme.GIBBERISH -> ClayThemePalette(ClayRedTop, ClayRed, ClayRedLip, ClayRedContainer, OnClayRedContainer)
 }
 
 @Composable
@@ -980,6 +981,36 @@ fun ClayThemeBadgeIcon(
                         cornerRadius = CornerRadius(4.dp.toPx())
                     )
                 }
+                PassageTheme.LOREM_IPSUM -> {
+                    // Classic folio sheet with Latin lines
+                    drawRoundRect(
+                        color = if (selected) ClayYellowLip else Color.White,
+                        topLeft = Offset(cx - w * 0.30f, cy - h * 0.34f),
+                        size = Size(w * 0.60f, h * 0.68f),
+                        cornerRadius = CornerRadius(5.dp.toPx())
+                    )
+                    drawLine(
+                        color = if (selected) Color.White else ClayYellowLip,
+                        start = Offset(cx - w * 0.16f, cy - h * 0.14f),
+                        end = Offset(cx + w * 0.16f, cy - h * 0.14f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = if (selected) Color.White else ClayYellowLip,
+                        start = Offset(cx - w * 0.16f, cy + h * 0.02f),
+                        end = Offset(cx + w * 0.10f, cy + h * 0.02f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = if (selected) Color.White else ClayYellowLip,
+                        start = Offset(cx - w * 0.16f, cy + h * 0.18f),
+                        end = Offset(cx + w * 0.16f, cy + h * 0.18f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
                 PassageTheme.GIBBERISH -> {
                     // 2 playful tilted clay blocks
                     rotate(-12f, pivot = Offset(cx - w * 0.14f, cy)) {
@@ -992,7 +1023,7 @@ fun ClayThemeBadgeIcon(
                     }
                     rotate(14f, pivot = Offset(cx + w * 0.16f, cy + h * 0.08f)) {
                         drawRoundRect(
-                            color = if (selected) ClayBlue else ClayYellowLip,
+                            color = if (selected) ClayBlue else ClayRedLip,
                             topLeft = Offset(cx - w * 0.02f, cy - h * 0.08f),
                             size = Size(w * 0.34f, h * 0.34f),
                             cornerRadius = CornerRadius(4.dp.toPx())
