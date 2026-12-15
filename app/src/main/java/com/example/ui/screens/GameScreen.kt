@@ -152,18 +152,20 @@ import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
 import com.example.ui.theme.ClayYellowTop
 import com.example.ui.theme.FredokaFontFamily
-import com.example.ui.theme.NixieOneFontFamily
 import com.example.ui.theme.NunitoFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
+import com.example.ui.theme.PlusJakartaSansFontFamily
+import com.example.ui.theme.ReadingCharcoalInk
+import com.example.ui.theme.ReadingPaperEdge
+import com.example.ui.theme.ReadingPaperWarm
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val PdfViewerCanvasBg = Color(0xFFE8EEF9)
-private val PdfSheetEdge = Color(0xFFD0DBF0)
 
 @Composable
 fun GameScreen(
@@ -762,8 +764,8 @@ private fun PdfSinglePageSheet(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, PdfSheetEdge),
+        color = ReadingPaperWarm,
+        border = BorderStroke(1.dp, ReadingPaperEdge),
         shadowElevation = 6.dp,
         modifier = modifier.fillMaxWidth()
     ) {
@@ -776,21 +778,23 @@ private fun PdfSinglePageSheet(
             if (title != null) {
                 Text(
                     text = title,
-                    fontFamily = NixieOneFontFamily,
+                    fontFamily = PlusJakartaSansFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = (preferences.fontSizeSp + 4f).sp,
-                    lineHeight = ((preferences.fontSizeSp + 4f) * 1.25f).sp,
-                    color = ClayInk
+                    lineHeight = ((preferences.fontSizeSp + 4f) * 1.28f).sp,
+                    letterSpacing = 0.1.sp,
+                    color = ReadingCharcoalInk
                 )
             }
 
             Text(
                 text = annotatedPage,
-                fontFamily = NixieOneFontFamily,
+                fontFamily = PlusJakartaSansFontFamily,
                 fontSize = preferences.fontSizeSp.sp,
-                lineHeight = (preferences.fontSizeSp * 1.56f).sp,
+                lineHeight = (preferences.fontSizeSp * 1.6f).sp,
+                letterSpacing = 0.15.sp,
                 textAlign = TextAlign.Start,
-                color = ClayInk,
+                color = ReadingCharcoalInk,
                 onTextLayout = { layout -> textLayoutResult = layout },
                 modifier = Modifier
                     .fillMaxWidth()

@@ -15,6 +15,11 @@ val ClaySurfaceHigh = Color(0xFFDCE6F9)
 val ClayBorder = Color(0xFFD2DDF3)
 val ClayWhiteLip = Color(0xFFC5D3EC)
 
+// Reading Sheet Surface & Ink
+val ReadingPaperWarm = Color(0xFFFFFDF8)
+val ReadingPaperEdge = Color(0xFFE6DFD1)
+val ReadingCharcoalInk = Color(0xFF111827)
+
 // Google Blue Clay
 val ClayBlue = Color(0xFF4285F4)
 val ClayBlueTop = Color(0xFF6DA3FF)

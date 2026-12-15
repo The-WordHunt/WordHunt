@@ -43,6 +43,13 @@ val NixieOneFontFamily = FontFamily(
     Font(R.font.nixie_one, FontWeight.Bold)
 )
 
+val PlusJakartaSansFontFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+)
+
 val LexiHuntTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = CherryBombOneFontFamily,
@@ -75,10 +82,11 @@ val LexiHuntTypography = Typography(
         lineHeight = 21.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = NixieOneFontFamily,
+        fontFamily = PlusJakartaSansFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 18.sp,
-        lineHeight = 29.sp
+        lineHeight = 28.8.sp,
+        letterSpacing = 0.15.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = NunitoFontFamily,
