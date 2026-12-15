@@ -15,8 +15,9 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.text.style.ForegroundColorSpan
+import android.text.style.CharacterStyle
 import android.text.style.MetricAffectingSpan
+import android.text.style.UpdateAppearance
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -51,11 +52,9 @@ import com.example.domain.model.GameMode
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.ui.theme.ClayBlue
-import com.example.ui.theme.ClayGreenContainer
+import com.example.ui.theme.ClayGreenLip
 import com.example.ui.theme.ClayRed
 import com.example.ui.theme.ClayYellowContainer
-import com.example.ui.theme.OnClayGreenContainer
-import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.ReadingCharcoalInk
 import com.example.ui.theme.ReadingPaperEdge
 import com.example.ui.theme.ReadingPaperWarm
@@ -87,14 +86,27 @@ private data class NativeChunkColors(
     val paperWarm: Int,
     val paperEdge: Int,
     val charcoalInk: Int,
-    val foundBg: Int,
     val foundFg: Int,
-    val wrongBg: Int,
     val wrongFg: Int,
-    val wrongStroke: Int,
     val hintBg: Int,
     val gapMarkerFg: Int
 )
+
+/**
+ * Draw-only span: changes ink color, weight, and underline purely at draw time
+ * without touching StaticLayout text measurement, preventing any line wrap shift.
+ */
+private class DrawOnlyInkSpan(
+    private val color: Int,
+    private val isBold: Boolean,
+    private val isUnderline: Boolean
+) : CharacterStyle(), UpdateAppearance {
+    override fun updateDrawState(tp: TextPaint) {
+        tp.color = color
+        if (isBold) tp.isFakeBoldText = true
+        if (isUnderline) tp.isUnderlineText = true
+    }
+}
 
 private class BoldItalicColorSpan(
     private val color: Int,
@@ -202,11 +214,8 @@ internal fun NativePaperPassageReader(
             paperWarm = ReadingPaperWarm.toArgb(),
             paperEdge = ReadingPaperEdge.toArgb(),
             charcoalInk = ReadingCharcoalInk.toArgb(),
-            foundBg = ClayGreenContainer.toArgb(),
-            foundFg = OnClayGreenContainer.toArgb(),
-            wrongBg = ClayRed.copy(alpha = 0.24f).toArgb(),
-            wrongFg = OnClayRedContainer.toArgb(),
-            wrongStroke = ClayRed.copy(alpha = 0.55f).toArgb(),
+            foundFg = ClayGreenLip.toArgb(),
+            wrongFg = ClayRed.toArgb(),
             hintBg = ClayYellowContainer.toArgb(),
             gapMarkerFg = ClayBlue.copy(alpha = 0.78f).toArgb()
         )
@@ -388,7 +397,6 @@ private class NativeReaderController(
     val highlightPadXPx: Float = dpToPxF(2.5f)
     val highlightPadYPx: Float = dpToPxF(1.5f)
     val highlightRadiusPx: Float = dpToPxF(5f)
-    val wrongStrokeWidthPx: Float = dpToPxF(1.1f)
 
     val adapter = ChunkAdapter()
 
@@ -602,11 +610,21 @@ private class NativeReaderController(
         val ssb = SpannableStringBuilder(chunk.baseSpanned)
         for (foundId in found) {
             val span = chunk.spanByTokenId[foundId] ?: continue
-            ssb.setSpan(ForegroundColorSpan(colors.foundFg), span.start, span.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            ssb.setSpan(
+                DrawOnlyInkSpan(color = colors.foundFg, isBold = true, isUnderline = false),
+                span.start,
+                span.end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
         }
         if (wrong != null) {
             chunk.spanByTokenId[wrong]?.let { span ->
-                ssb.setSpan(ForegroundColorSpan(colors.wrongFg), span.start, span.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                ssb.setSpan(
+                    DrawOnlyInkSpan(color = colors.wrongFg, isBold = true, isUnderline = true),
+                    span.start,
+                    span.end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
             }
         }
         return ssb
@@ -732,11 +750,6 @@ private class NativeReaderController(
         private val highlightRect = RectF()
         private val highlightFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-        }
-        private val wrongBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = controller.colors.wrongStroke
-            style = Paint.Style.STROKE
-            strokeWidth = controller.wrongStrokeWidthPx
         }
         private var cornerRadii = FloatArray(8)
 
@@ -883,20 +896,6 @@ private class NativeReaderController(
                         chunk.spanByTokenId[hintId]?.let { span ->
                             drawTokenHighlight(this, bodyLayout, span, highlightFillPaint, strokePaint = null)
                         }
-                    }
-                }
-                if (layouts.foundIds.isNotEmpty()) {
-                    highlightFillPaint.color = controller.colors.foundBg
-                    for (foundId in layouts.foundIds) {
-                        chunk.spanByTokenId[foundId]?.let { span ->
-                            drawTokenHighlight(this, bodyLayout, span, highlightFillPaint, strokePaint = null)
-                        }
-                    }
-                }
-                layouts.wrongId?.let { wrongId ->
-                    chunk.spanByTokenId[wrongId]?.let { span ->
-                        highlightFillPaint.color = controller.colors.wrongBg
-                        drawTokenHighlight(this, bodyLayout, span, highlightFillPaint, strokePaint = wrongBorderPaint)
                     }
                 }
                 bodyLayout.draw(this)
