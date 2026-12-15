@@ -438,7 +438,7 @@ fun GameScreen(
         )
     }
 
-    if (wordMeaningState != null && session?.gameMode == GameMode.HUNT) {
+    if (wordMeaningState != null && (session?.gameMode == GameMode.HUNT || session?.gameMode == GameMode.LEVELS)) {
         WordMeaningDialog(
             state = wordMeaningState,
             onDismiss = onDismissWordMeaning
@@ -542,6 +542,22 @@ private fun PdfStackedPagesViewer(
         session.targetWords.filter { it.found }.map { it.normalizedWord }.toSet()
     }
 
+    val foundTokenIds = remember(session.visibleSentences, foundNormWords) {
+        if (foundNormWords.isEmpty()) {
+            emptySet()
+        } else {
+            buildSet {
+                for (sentence in session.visibleSentences) {
+                    for (token in sentence.tokens) {
+                        if (token.isWord && foundNormWords.any { PuzzleGenerator.matchesTarget(it, token.normalizedWord) }) {
+                            add(token.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     val tokenLookup = remember(session.visibleSentences) {
         session.visibleSentences
             .flatMap { it.tokens }
@@ -567,33 +583,39 @@ private fun PdfStackedPagesViewer(
             .pointerInput(session.document.id, session.shrinkLevel) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    var pastTouchSlop = false
+                    var gestureActive = false
                     var totalPan = Offset.Zero
                     var totalZoom = 1f
                     val touchSlop = viewConfiguration.touchSlop
 
                     do {
                         val event = awaitPointerEvent()
+                        val pointerCount = event.changes.count { it.pressed }
+                        // Fast path: let LazyColumn own 1-finger vertical scroll & fling natively
+                        if (pointerCount == 1 && scale <= 1.01f && !gestureActive) {
+                            continue
+                        }
+
                         val canceled = event.changes.any { it.isConsumed }
                         if (!canceled) {
                             val zoomChange = event.calculateZoom()
                             val panChange = event.calculatePan()
-                            val pointerCount = event.changes.count { it.pressed }
 
-                            if (!pastTouchSlop) {
+                            if (!gestureActive) {
                                 totalZoom *= zoomChange
                                 totalPan += panChange
                                 val centroidSize = event.calculateCentroidSize(useCurrent = false)
                                 val zoomMotion = abs(1f - totalZoom) * centroidSize
-                                val horizontalPan = abs(totalPan.x)
-                                val isZooming = pointerCount > 1 || zoomMotion > touchSlop
-                                val isZoomedPan = scale > 1.02f && horizontalPan > touchSlop
-                                if (isZooming || isZoomedPan) {
-                                    pastTouchSlop = true
+                                val isPinching = pointerCount > 1 && (zoomMotion > touchSlop || abs(1f - totalZoom) > 0.02f)
+                                val isZoomedHorizontalPan = scale > 1.02f &&
+                                    abs(totalPan.x) > touchSlop &&
+                                    abs(totalPan.x) > abs(totalPan.y) * 1.15f
+                                if (isPinching || isZoomedHorizontalPan) {
+                                    gestureActive = true
                                 }
                             }
 
-                            if (pastTouchSlop) {
+                            if (gestureActive) {
                                 val nextScale = (scale * zoomChange).coerceIn(1f, 2.8f)
                                 val centroid = event.calculateCentroid(useCurrent = false)
                                 val factor = nextScale / scale
@@ -606,7 +628,7 @@ private fun PdfStackedPagesViewer(
                                 panX = clampPanX(rawNextX, nextScale)
                                 onScaleChanged(nextScale)
 
-                                if (panChange.y != 0f) {
+                                if (pointerCount > 1 && panChange.y != 0f) {
                                     listState.dispatchRawDelta(-panChange.y / nextScale)
                                 }
                                 event.changes.forEach {
@@ -614,7 +636,7 @@ private fun PdfStackedPagesViewer(
                                 }
                             }
                         }
-                    } while (!canceled && event.changes.any { it.pressed })
+                    } while (event.changes.any { it.pressed })
                 }
             }
     ) {
@@ -636,19 +658,32 @@ private fun PdfStackedPagesViewer(
         ) {
             itemsIndexed(
                 items = readingChunks,
-                key = { chunkIndex, _ -> "${session.document.id}_${session.shrinkLevel}_$chunkIndex" }
+                key = { chunkIndex, _ -> "${session.document.id}_${session.shrinkLevel}_$chunkIndex" },
+                contentType = { _, _ -> "reading_chunk" }
             ) { chunkIndex, chunkBlock ->
+                val chunkFoundIds = remember(foundTokenIds, chunkBlock) {
+                    if (foundTokenIds.isEmpty()) emptySet() else chunkBlock.tokenIds.intersect(foundTokenIds)
+                }
+                val chunkHintIds = remember(activeHintTokenIds, chunkBlock) {
+                    if (activeHintTokenIds.isEmpty()) emptySet() else chunkBlock.tokenIds.intersect(activeHintTokenIds)
+                }
+                val chunkWrongTokenId = if (wrongTokenId != null && wrongTokenId in chunkBlock.tokenIds) {
+                    wrongTokenId
+                } else {
+                    null
+                }
+
                 ContinuousReadingChunk(
                     title = if (chunkIndex == 0) session.document.title else null,
                     isFirst = chunkIndex == 0,
                     isLast = chunkIndex == readingChunks.lastIndex,
                     block = chunkBlock,
-                    foundNormWords = foundNormWords,
+                    chunkFoundTokenIds = chunkFoundIds,
+                    chunkHintTokenIds = chunkHintIds,
+                    chunkWrongTokenId = chunkWrongTokenId,
                     tokenLookup = tokenLookup,
-                    activeHintTokenIds = activeHintTokenIds,
-                    wrongTokenId = wrongTokenId,
                     preferences = preferences,
-                    allowLongPressMeaning = session.gameMode == GameMode.HUNT,
+                    allowLongPressMeaning = session.gameMode == GameMode.HUNT || session.gameMode == GameMode.LEVELS,
                     onWordTapped = onWordTapped,
                     onWordLongPressed = onWordLongPressed,
                     modifier = Modifier.widthIn(max = 680.dp)
@@ -664,10 +699,10 @@ private fun ContinuousReadingChunk(
     isFirst: Boolean,
     isLast: Boolean,
     block: ReadingChunkBlock,
-    foundNormWords: Set<String>,
+    chunkFoundTokenIds: Set<String>,
+    chunkHintTokenIds: Set<String>,
+    chunkWrongTokenId: String?,
     tokenLookup: Map<String, PassageToken>,
-    activeHintTokenIds: Set<String>,
-    wrongTokenId: String?,
     preferences: ReadingPreferences,
     allowLongPressMeaning: Boolean,
     onWordTapped: (PassageToken) -> Unit,
@@ -677,9 +712,9 @@ private fun ContinuousReadingChunk(
     val sentences = block.sentences
     val (annotatedPage, tokenSpans) = remember(
         block,
-        foundNormWords,
-        activeHintTokenIds,
-        wrongTokenId
+        chunkFoundTokenIds,
+        chunkHintTokenIds,
+        chunkWrongTokenId
     ) {
         val spans = mutableListOf<TokenCharSpan>()
         val text = buildAnnotatedString {
@@ -714,12 +749,10 @@ private fun ContinuousReadingChunk(
                 }
 
                 sentence.tokens.forEach { token ->
-                    val isHintedToken = token.id in activeHintTokenIds
+                    val isHintedToken = token.id in chunkHintTokenIds
                     if (token.isWord) {
-                        val isFound = foundNormWords.any {
-                            PuzzleGenerator.matchesTarget(it, token.normalizedWord)
-                        }
-                        val isWrong = token.id == wrongTokenId
+                        val isFound = token.id in chunkFoundTokenIds
+                        val isWrong = token.id == chunkWrongTokenId
 
                         val spanStyle = when {
                             isFound -> SpanStyle(
@@ -759,28 +792,16 @@ private fun ContinuousReadingChunk(
         text to spans
     }
 
-    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val tokenHitBoxes = remember(textLayoutResult, tokenSpans) {
-        val layout = textLayoutResult ?: return@remember emptyList()
-        buildWordHitBoxes(layout = layout, tokenSpans = tokenSpans)
-    }
+    var textLayoutResult by remember(block, preferences.fontSizeSp) { mutableStateOf<TextLayoutResult?>(null) }
     val haptic = LocalHapticFeedback.current
     val tapTolerancePx = with(LocalDensity.current) { 12.dp.toPx() }
-    val latestHitBoxes by rememberUpdatedState(tokenHitBoxes)
+    val latestLayout by rememberUpdatedState(textLayoutResult)
+    val latestTokenSpans by rememberUpdatedState(tokenSpans)
     val latestTokenLookup by rememberUpdatedState(tokenLookup)
     val latestOnWordTapped by rememberUpdatedState(onWordTapped)
     val latestOnWordLongPressed by rememberUpdatedState(onWordLongPressed)
     val latestAllowLongPress by rememberUpdatedState(allowLongPressMeaning)
     val latestTapTolerancePx by rememberUpdatedState(tapTolerancePx)
-
-    val sheetShape = remember(isFirst, isLast) {
-        RoundedCornerShape(
-            topStart = if (isFirst) 16.dp else 0.dp,
-            topEnd = if (isFirst) 16.dp else 0.dp,
-            bottomStart = if (isLast) 16.dp else 0.dp,
-            bottomEnd = if (isLast) 16.dp else 0.dp
-        )
-    }
 
     val topPadding = when {
         isFirst -> 24.dp
@@ -789,10 +810,22 @@ private fun ContinuousReadingChunk(
     }
     val bottomPadding = if (isLast) 26.dp else 0.dp
 
+    val containerModifier = if (isFirst || isLast) {
+        val cornerShape = remember(isFirst, isLast) {
+            RoundedCornerShape(
+                topStart = if (isFirst) 16.dp else 0.dp,
+                topEnd = if (isFirst) 16.dp else 0.dp,
+                bottomStart = if (isLast) 16.dp else 0.dp,
+                bottomEnd = if (isLast) 16.dp else 0.dp
+            )
+        }
+        modifier.fillMaxWidth().clip(cornerShape)
+    } else {
+        modifier.fillMaxWidth()
+    }
+
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(sheetShape)
+        modifier = containerModifier
             .background(ReadingPaperWarm)
             .drawBehind {
                 val strokePx = 1.dp.toPx()
@@ -857,14 +890,16 @@ private fun ContinuousReadingChunk(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("passage_interactive_text")
-                    .pointerInput(sentences, preferences.fontSizeSp, allowLongPressMeaning) {
+                    .pointerInput(allowLongPressMeaning) {
                         detectTapGestures(
                             onLongPress = if (latestAllowLongPress) {
                                 { pressOffset ->
-                                    val pressedId = resolveTappedTokenId(
+                                    val layout = latestLayout ?: return@detectTapGestures
+                                    val pressedId = resolveTappedTokenIdFromLayout(
+                                        layout = layout,
                                         tapX = pressOffset.x,
                                         tapY = pressOffset.y,
-                                        hitBoxes = latestHitBoxes,
+                                        tokenSpans = latestTokenSpans,
                                         maxTolerancePx = latestTapTolerancePx
                                     ) ?: return@detectTapGestures
                                     latestTokenLookup[pressedId]?.let { token ->
@@ -876,10 +911,12 @@ private fun ContinuousReadingChunk(
                                 null
                             },
                             onTap = { tapOffset ->
-                                val tappedId = resolveTappedTokenId(
+                                val layout = latestLayout ?: return@detectTapGestures
+                                val tappedId = resolveTappedTokenIdFromLayout(
+                                    layout = layout,
                                     tapX = tapOffset.x,
                                     tapY = tapOffset.y,
-                                    hitBoxes = latestHitBoxes,
+                                    tokenSpans = latestTokenSpans,
                                     maxTolerancePx = latestTapTolerancePx
                                 ) ?: return@detectTapGestures
                                 latestTokenLookup[tappedId]?.let(latestOnWordTapped)
@@ -894,7 +931,8 @@ private fun ContinuousReadingChunk(
 internal data class ReadingChunkBlock(
     val sentences: List<SentenceChunk>,
     val startsNewParagraph: Boolean,
-    val hasShrinkGapBefore: Boolean
+    val hasShrinkGapBefore: Boolean,
+    val tokenIds: Set<String>
 )
 
 /**
@@ -922,11 +960,19 @@ internal fun splitSentencesIntoReadingChunks(
         subChunks.forEachIndexed { subIdx, slice ->
             val firstIdx = slice.first().index
             val hasShrinkGap = previousGlobalSentenceIdx != null && firstIdx > previousGlobalSentenceIdx + 1
+            val chunkTokenIds = buildSet(slice.size * 16) {
+                for (sentence in slice) {
+                    for (token in sentence.tokens) {
+                        add(token.id)
+                    }
+                }
+            }
             blocks.add(
                 ReadingChunkBlock(
                     sentences = slice,
                     startsNewParagraph = (subIdx == 0 && blocks.isNotEmpty()),
-                    hasShrinkGapBefore = hasShrinkGap
+                    hasShrinkGapBefore = hasShrinkGap,
+                    tokenIds = chunkTokenIds
                 )
             )
             previousGlobalSentenceIdx = slice.last().index
@@ -984,7 +1030,7 @@ private fun TargetWordsIntroDialog(
                 }
 
                 Text(
-                    text = if (session.gameMode == GameMode.HUNT) {
+                    text = if (session.gameMode == GameMode.HUNT || session.gameMode == GameMode.LEVELS) {
                         "Memorize or note these clues, then tap matching words on the page. Tip: Long-press any word anytime to learn its meaning!"
                     } else {
                         "Memorize or note these clues, then tap the matching words inside the reading page. Open the top-right gear anytime to view them again."

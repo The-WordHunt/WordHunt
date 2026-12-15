@@ -35,7 +35,11 @@ data class LexiconEntry(
  */
 object OfflineLexicon {
 
-    private const val WORDNET_ASSET = "wordnet_lexicon.tsv.gz"
+    private val wordNetAssetCandidates = listOf(
+        "wordnet_lexicon.bin",
+        "wordnet_lexicon.tsv",
+        "wordnet_lexicon.tsv.gz"
+    )
 
     private val entries: Map<String, LexiconEntry> by lazy { buildEntries() }
     private val commonWordSet: Set<String> by lazy { buildCommonWordSet() }
@@ -57,42 +61,55 @@ object OfflineLexicon {
         if (wordNetLoaded) return
         synchronized(loadLock) {
             if (wordNetLoaded) return
-            val stream = openWordNetStream(context)
-            if (stream != null) {
-                runCatching {
-                    GZIPInputStream(stream).use { gz ->
-                        BufferedReader(InputStreamReader(gz, Charsets.UTF_8)).use { reader ->
-                            var line = reader.readLine()
-                            while (line != null) {
-                                val tabIdx = line.indexOf('\t')
-                                if (tabIdx > 0) {
-                                    val word = line.substring(0, tabIdx)
-                                    val packed = line.substring(tabIdx + 1)
-                                    wordNetRawMap[word] = packed
-                                }
-                                line = reader.readLine()
+            val stream = openWordNetStream(context) ?: return
+            runCatching {
+                java.io.BufferedInputStream(stream, 16 * 1024).use { buffered ->
+                    buffered.mark(4)
+                    val b1 = buffered.read()
+                    val b2 = buffered.read()
+                    buffered.reset()
+                    val isGzip = (b1 == 0x1f && b2 == 0x8b)
+                    val dataStream: InputStream = if (isGzip) GZIPInputStream(buffered) else buffered
+                    BufferedReader(InputStreamReader(dataStream, Charsets.UTF_8)).use { reader ->
+                        var line = reader.readLine()
+                        while (line != null) {
+                            val tabIdx = line.indexOf('\t')
+                            if (tabIdx > 0) {
+                                val word = line.substring(0, tabIdx)
+                                val packed = line.substring(tabIdx + 1)
+                                wordNetRawMap[word] = packed
                             }
+                            line = reader.readLine()
                         }
                     }
                 }
             }
-            wordNetLoaded = true
+            if (wordNetRawMap.isNotEmpty()) {
+                wordNetLoaded = true
+            }
         }
     }
 
     private fun openWordNetStream(context: Context?): InputStream? {
         if (context != null) {
-            runCatching { return context.assets.open(WORDNET_ASSET) }
+            for (assetName in wordNetAssetCandidates) {
+                runCatching { return context.assets.open(assetName) }
+            }
         }
-        val devPaths = listOf(
-            "app/src/main/assets/$WORDNET_ASSET",
-            "src/main/assets/$WORDNET_ASSET"
-        )
-        for (path in devPaths) {
-            val f = File(path)
-            if (f.isFile) return f.inputStream()
+        val devPrefixes = listOf("app/src/main/assets/", "src/main/assets/")
+        for (prefix in devPrefixes) {
+            for (assetName in wordNetAssetCandidates) {
+                val f = File(prefix + assetName)
+                if (f.isFile) return f.inputStream()
+            }
         }
-        return OfflineLexicon::class.java.classLoader?.getResourceAsStream(WORDNET_ASSET)
+        val cl = OfflineLexicon::class.java.classLoader
+        if (cl != null) {
+            for (assetName in wordNetAssetCandidates) {
+                cl.getResourceAsStream(assetName)?.let { return it }
+            }
+        }
+        return null
     }
 
     fun entryFor(normalizedWord: String): LexiconEntry? {

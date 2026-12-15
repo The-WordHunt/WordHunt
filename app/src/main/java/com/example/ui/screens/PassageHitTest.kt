@@ -135,3 +135,116 @@ internal fun resolveTappedTokenId(
     }
     return bestTokenId
 }
+
+/**
+ * Zero-allocation O(log N) word hit-testing executed strictly on tap / long-press.
+ * Avoids precomputing per-character bounding boxes during LazyColumn scrolling.
+ */
+internal fun resolveTappedTokenIdFromLayout(
+    layout: TextLayoutResult,
+    tapX: Float,
+    tapY: Float,
+    tokenSpans: List<TokenCharSpan>,
+    maxTolerancePx: Float
+): String? {
+    if (tokenSpans.isEmpty()) return null
+    val textLength = layout.layoutInput.text.length
+    if (textLength == 0) return null
+
+    val layoutHeight = layout.size.height.toFloat()
+    if (layoutHeight <= 0f) return null
+    if (tapY < -maxTolerancePx || tapY > layoutHeight + maxTolerancePx) return null
+
+    val clampedY = tapY.coerceIn(0f, (layoutHeight - 1f).coerceAtLeast(0f))
+    val line = layout.getLineForVerticalPosition(clampedY)
+    val lineTop = layout.getLineTop(line)
+    val lineBottom = layout.getLineBottom(line)
+    if (tapY < lineTop - maxTolerancePx || tapY > lineBottom + maxTolerancePx) return null
+
+    val lineLeft = layout.getLineLeft(line)
+    val lineRight = layout.getLineRight(line)
+    if (tapX < lineLeft - maxTolerancePx || tapX > lineRight + maxTolerancePx) return null
+
+    val clampedX = tapX.coerceIn(lineLeft, lineRight.coerceAtLeast(lineLeft))
+    val offset = layout.getOffsetForPosition(androidx.compose.ui.geometry.Offset(clampedX, clampedY))
+        .coerceIn(0, textLength)
+
+    // Binary search for the rightmost span with start <= offset
+    var low = 0
+    var high = tokenSpans.lastIndex
+    var candidateIdx = -1
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        if (tokenSpans[mid].start <= offset) {
+            candidateIdx = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+
+    // Evaluate at most 3 adjacent spans (candidate, candidate - 1, candidate + 1)
+    val indicesToCheck = listOfNotNull(
+        candidateIdx.takeIf { it >= 0 },
+        (candidateIdx - 1).takeIf { it - 1 >= 0 },
+        (candidateIdx + 1).takeIf { candidateIdx + 1 in tokenSpans.indices }
+    )
+
+    var bestId: String? = null
+    var bestDist = maxTolerancePx
+    var bestCenterDist = Float.POSITIVE_INFINITY
+
+    for (idx in indicesToCheck) {
+        val span = tokenSpans[idx]
+        val safeStart = span.start.coerceIn(0, textLength)
+        val safeEnd = span.end.coerceIn(safeStart, textLength)
+        if (safeStart >= safeEnd) continue
+
+        var minLeft = Float.POSITIVE_INFINITY
+        var minTop = Float.POSITIVE_INFINITY
+        var maxRight = Float.NEGATIVE_INFINITY
+        var maxBottom = Float.NEGATIVE_INFINITY
+        var foundOnLine = false
+
+        for (charIdx in safeStart until safeEnd) {
+            if (layout.getLineForOffset(charIdx) != line) continue
+            val box = layout.getBoundingBox(charIdx)
+            if (box.right <= box.left && box.bottom <= box.top) continue
+            minLeft = minOf(minLeft, box.left)
+            minTop = minOf(minTop, box.top)
+            maxRight = maxOf(maxRight, box.right)
+            maxBottom = maxOf(maxBottom, box.bottom)
+            foundOnLine = true
+        }
+
+        if (!foundOnLine) continue
+
+        val dx = when {
+            tapX < minLeft -> minLeft - tapX
+            tapX > maxRight -> tapX - maxRight
+            else -> 0f
+        }
+        val dy = when {
+            tapY < minTop -> minTop - tapY
+            tapY > maxBottom -> tapY - maxBottom
+            else -> 0f
+        }
+        if (dx == 0f && dy == 0f) {
+            return span.tokenId
+        }
+        if (dx > maxTolerancePx || dy > maxTolerancePx) continue
+
+        val dist = hypot(dx, dy)
+        if (dist > maxTolerancePx) continue
+
+        val centerDist = abs(tapX - (minLeft + maxRight) * 0.5f)
+        if (dist < bestDist - 0.5f || (abs(dist - bestDist) <= 0.5f && centerDist < bestCenterDist)) {
+            bestDist = dist
+            bestCenterDist = centerDist
+            bestId = span.tokenId
+        }
+    }
+
+    return bestId
+}
+

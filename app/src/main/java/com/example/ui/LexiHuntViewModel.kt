@@ -104,6 +104,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private var wordSwarmAttemptCount: Int = 0
     private val huntReplayAttempts = mutableMapOf<String, Int>()
 
+    init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.domain.engine.OfflineLexicon.ensureLoaded(application)
+        }
+    }
+
     fun todayDateKey(): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         return sdf.format(Date())
@@ -300,12 +306,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * Long-press word dictionary meaning lookup.
-     * Strictly gated to Hunt mode only (never available on Levels paragraphs) and never penalizes accuracy.
+     * Available in both Hunt and Levels modes and never penalizes accuracy.
      */
     fun onWordLongPressed(token: PassageToken) {
         if (!token.isWord) return
         val session = _gameState.value.session ?: return
-        if (session.gameMode != GameMode.HUNT) return
+        if (session.gameMode != GameMode.HUNT && session.gameMode != GameMode.LEVELS) return
 
         val displayWord = token.text.trim().ifBlank { token.normalizedWord }
             .replaceFirstChar { it.uppercaseChar() }

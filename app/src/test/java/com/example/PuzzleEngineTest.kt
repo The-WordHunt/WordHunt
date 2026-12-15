@@ -487,9 +487,17 @@ class PuzzleEngineTest {
         val observed = lexicon.entryFor("observed")
         val stories = lexicon.entryFor("stories")
         val silently = lexicon.entryFor("silently")
+        val arm = lexicon.entryFor("arm")
+        val arms = lexicon.entryFor("arms")
+        val hydrogen = lexicon.entryFor("hydrogen")
+        val gravity = lexicon.entryFor("gravity")
         assertTrue("Expected lemma lookup for 'observed'", observed?.definition?.isNotBlank() == true)
         assertTrue("Expected lemma lookup for 'stories'", stories?.definition?.isNotBlank() == true)
         assertTrue("Expected lemma lookup for 'silently'", silently?.definition?.isNotBlank() == true)
+        assertTrue("Expected offline entry for 'arm'", arm?.definition?.isNotBlank() == true)
+        assertTrue("Expected offline lemma lookup for 'arms'", arms?.definition?.isNotBlank() == true)
+        assertTrue("Expected offline entry for 'hydrogen'", hydrogen?.definition?.isNotBlank() == true)
+        assertTrue("Expected offline entry for 'gravity'", gravity?.definition?.isNotBlank() == true)
 
         val sampleWords = listOf("planet", "nebula", "ancient", "observed", "glacier", "chronometer")
         val kinds = listOf(
@@ -578,6 +586,18 @@ class PuzzleEngineTest {
                     block.sentences.zipWithNext().any { (a, b) -> b.index > a.index + 1 }
                 }
         )
+    }
+
+    @Test
+    fun wordClueEnricher_resolvesArmHydrogenGravityOffline() = kotlinx.coroutines.test.runTest {
+        val enricher = com.example.data.remote.WordClueEnricher()
+        for (word in listOf("arm", "arms", "hydrogen", "gravity")) {
+            val state = enricher.lookupWordMeaning(word)
+            assertTrue("Expected Ready state offline for '$word', got $state", state is com.example.data.remote.WordMeaningState.Ready)
+            val ready = state as com.example.data.remote.WordMeaningState.Ready
+            assertTrue("Expected non-blank definition for '$word'", ready.definition.isNotBlank())
+            assertTrue("Expected offline flag for '$word'", ready.isOffline)
+        }
     }
 }
 
