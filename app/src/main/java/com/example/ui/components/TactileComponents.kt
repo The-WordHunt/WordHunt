@@ -470,7 +470,7 @@ fun MinimalPxSlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     label: String = "Text Size",
-    valueRange: ClosedFloatingPointRange<Float> = 14f..22f
+    valueRange: ClosedFloatingPointRange<Float> = 12f..40f
 ) {
     val displayPx = value.coerceIn(valueRange.start, valueRange.endInclusive).roundToInt()
     MinimalHairlineSlider(

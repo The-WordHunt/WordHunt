@@ -50,7 +50,7 @@ class PreferencesRepository(private val context: Context) {
     }
 
     val preferences: Flow<ReadingPreferences> = context.readingPrefsDataStore.data.map { prefs ->
-        val fontSize = (prefs[Keys.FONT_SIZE_SP] ?: 18f).coerceIn(14f, 22f)
+        val fontSize = (prefs[Keys.FONT_SIZE_SP] ?: 18f).coerceIn(12f, 40f)
         val customLevel = (prefs[Keys.CUSTOM_LEVEL] ?: 4).coerceIn(1, 10)
         val theme = prefs[Keys.SELECTED_THEME]?.let {
             runCatching { PassageTheme.valueOf(it) }.getOrNull()
@@ -100,7 +100,7 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setFontSize(sizeSp: Float) {
-        context.readingPrefsDataStore.edit { it[Keys.FONT_SIZE_SP] = sizeSp.coerceIn(14f, 22f) }
+        context.readingPrefsDataStore.edit { it[Keys.FONT_SIZE_SP] = sizeSp.coerceIn(12f, 40f) }
     }
 
     suspend fun setCustomLevel(level: Int) {

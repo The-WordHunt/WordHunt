@@ -15,13 +15,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculateCentroidSize
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -32,15 +25,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,9 +42,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.UnfoldMore
-import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -71,53 +60,34 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.remote.WordMeaningState
-import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.StarRatingEngine
 import com.example.domain.model.GameMode
 import com.example.domain.model.LevelSpec
@@ -148,29 +118,20 @@ import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClayRed
 import com.example.ui.theme.ClayRedContainer
 import com.example.ui.theme.ClayRedLip
-import com.example.ui.theme.ClayRedTop
 import com.example.ui.theme.ClaySoftTray
 import com.example.ui.theme.ClayWhite
 import com.example.ui.theme.ClayWhiteLip
-import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
-import com.example.ui.theme.ClayYellowTop
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.NunitoFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
-import com.example.ui.theme.PlusJakartaSansFontFamily
-import com.example.ui.theme.ReadingCharcoalInk
-import com.example.ui.theme.ReadingPaperEdge
-import com.example.ui.theme.ReadingPaperWarm
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -199,8 +160,6 @@ fun GameScreen(
     var showSettingsPopup by remember { mutableStateOf(false) }
     var showIntroWordsPopup by remember { mutableStateOf(false) }
     var lastIntroSessionSignature by remember { mutableStateOf<String?>(null) }
-    var zoomResetTrigger by remember { mutableStateOf(0) }
-    var currentScale by remember { mutableFloatStateOf(1f) }
     var foundToastWord by remember { mutableStateOf<String?>(null) }
 
     val wrongShakeX = remember { Animatable(0f) }
@@ -260,19 +219,17 @@ fun GameScreen(
                 Text("Select a passage to begin.", style = MaterialTheme.typography.bodyLarge, color = ClayInk)
             }
         } else {
-            // Distraction-Free Zoomable & Pannable White PDF Pages (Nixie One) with shake feedback
+            // Native RecyclerView + StaticLayout Warm Paper Reader with crisp reflowable px text
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .offset { IntOffset(wrongShakeX.value.roundToInt(), 0) }
             ) {
-                PdfStackedPagesViewer(
+                NativePaperPassageReader(
                     session = session,
                     fontSizeSp = preferences.fontSizeSp,
                     activeHintTokenIds = gameState.activeHintTokenIds,
                     wrongTokenId = gameState.wrongTokenId,
-                    zoomResetTrigger = zoomResetTrigger,
-                    onScaleChanged = { currentScale = it },
                     onWordTapped = onWordTapped,
                     onWordLongPressed = onWordLongPressed,
                     modifier = Modifier.fillMaxSize()
@@ -422,7 +379,6 @@ fun GameScreen(
             elapsedSeconds = liveElapsedSeconds,
             session = session,
             preferences = preferences,
-            currentScale = currentScale,
             onDismiss = { showSettingsPopup = false },
             onUseHint = {
                 onUseHint()
@@ -439,10 +395,6 @@ fun GameScreen(
             onNextPassage = {
                 showSettingsPopup = false
                 onNextPassage()
-            },
-            onResetZoom = {
-                zoomResetTrigger++
-                showSettingsPopup = false
             },
             onFontSizeChange = onUpdateFontSize
         )
@@ -519,473 +471,6 @@ private fun FloatingCornerCircleButton(
     }
 }
 
-@Immutable
-private data class ImmutableTokenLookup(
-    val map: Map<String, PassageToken>
-)
-
-@Immutable
-private data class ChunkHighlights(
-    val foundIds: Set<String> = emptySet(),
-    val hintIds: Set<String> = emptySet(),
-    val wrongTokenId: String? = null
-) {
-    val isEmpty: Boolean
-        get() = foundIds.isEmpty() && hintIds.isEmpty() && wrongTokenId == null
-}
-
-@Immutable
-private data class PreparedReadingChunk(
-    val block: ReadingChunkBlock,
-    val baseText: AnnotatedString,
-    val tokenSpans: List<TokenCharSpan>,
-    val spanByTokenId: Map<String, TokenCharSpan>
-)
-
-private fun prepareReadingChunk(block: ReadingChunkBlock): PreparedReadingChunk {
-    val spans = ArrayList<TokenCharSpan>(block.sentences.size * 22)
-    val spanMap = HashMap<String, TokenCharSpan>(block.sentences.size * 22)
-    val base = buildAnnotatedString {
-        var lastSentenceIdx = -1
-
-        if (block.hasShrinkGapBefore) {
-            withStyle(
-                SpanStyle(
-                    color = ClayBlue.copy(alpha = 0.78f),
-                    fontStyle = FontStyle.Italic,
-                    fontWeight = FontWeight.SemiBold
-                )
-            ) {
-                append("[ ... ] ")
-            }
-        }
-
-        for (sentence in block.sentences) {
-            if (lastSentenceIdx != -1) {
-                append(" ")
-                if (sentence.index > lastSentenceIdx + 1) {
-                    withStyle(
-                        SpanStyle(
-                            color = ClayBlue.copy(alpha = 0.78f),
-                            fontStyle = FontStyle.Italic,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    ) {
-                        append("[ ... ] ")
-                    }
-                }
-            }
-
-            for (token in sentence.tokens) {
-                val startIdx = length
-                append(token.text)
-                val endIdx = length
-                val span = TokenCharSpan(tokenId = token.id, start = startIdx, end = endIdx)
-                spanMap[token.id] = span
-                if (token.isWord) {
-                    spans.add(span)
-                }
-            }
-
-            lastSentenceIdx = sentence.index
-        }
-    }
-    return PreparedReadingChunk(
-        block = block,
-        baseText = base,
-        tokenSpans = spans,
-        spanByTokenId = spanMap
-    )
-}
-
-@Composable
-private fun PdfStackedPagesViewer(
-    session: PuzzleSession,
-    fontSizeSp: Float,
-    activeHintTokenIds: Set<String>,
-    wrongTokenId: String?,
-    zoomResetTrigger: Int,
-    onScaleChanged: (Float) -> Unit,
-    onWordTapped: (PassageToken) -> Unit,
-    onWordLongPressed: (PassageToken) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var scale by remember(session.document.id, session.shrinkLevel) { mutableFloatStateOf(1f) }
-    var panX by remember(session.document.id, session.shrinkLevel) { mutableFloatStateOf(0f) }
-    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(zoomResetTrigger) {
-        if (zoomResetTrigger > 0) {
-            scale = 1f
-            panX = 0f
-            onScaleChanged(1f)
-        }
-    }
-
-    val readingChunks = remember(session.visibleSentences) {
-        splitSentencesIntoReadingChunks(session.visibleSentences, maxSentencesPerChunk = 5)
-    }
-
-    val initialPreparedChunks = remember(readingChunks) {
-        readingChunks.take(10).map(::prepareReadingChunk)
-    }
-    val preparedChunks by produceState(
-        initialValue = initialPreparedChunks,
-        key1 = readingChunks
-    ) {
-        value = initialPreparedChunks
-        if (readingChunks.size > initialPreparedChunks.size) {
-            value = withContext(Dispatchers.Default) {
-                readingChunks.map(::prepareReadingChunk)
-            }
-        }
-    }
-
-    val foundNormWords = remember(session.targetWords) {
-        session.targetWords.filter { it.found }.map { it.normalizedWord }.toSet()
-    }
-
-    val foundTokenIds = remember(session.visibleSentences, foundNormWords) {
-        if (foundNormWords.isEmpty()) {
-            emptySet()
-        } else {
-            buildSet {
-                for (sentence in session.visibleSentences) {
-                    for (token in sentence.tokens) {
-                        if (token.isWord && foundNormWords.any { PuzzleGenerator.matchesTarget(it, token.normalizedWord) }) {
-                            add(token.id)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    val tokenLookup = remember(session.visibleSentences) {
-        val map = buildMap {
-            for (sentence in session.visibleSentences) {
-                for (token in sentence.tokens) {
-                    put(token.id, token)
-                }
-            }
-        }
-        ImmutableTokenLookup(map)
-    }
-
-    fun clampPanX(rawX: Float, targetScale: Float): Float {
-        if (viewportSize.width == 0 || targetScale <= 1f) return 0f
-        val extraWidth = viewportSize.width * (targetScale - 1f)
-        return rawX.coerceIn(-extraWidth, 0f)
-    }
-
-    LaunchedEffect(viewportSize, scale) {
-        if (viewportSize != IntSize.Zero) {
-            panX = clampPanX(panX, scale)
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .clipToBounds()
-            .onSizeChanged { viewportSize = it }
-            .pointerInput(session.document.id, session.shrinkLevel) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    var gestureActive = false
-                    var totalPan = Offset.Zero
-                    var totalZoom = 1f
-                    val touchSlop = viewConfiguration.touchSlop
-
-                    do {
-                        val event = awaitPointerEvent()
-                        val pointerCount = event.changes.count { it.pressed }
-                        // Fast path: let LazyColumn own 1-finger vertical scroll & fling natively
-                        if (pointerCount == 1 && scale <= 1.01f && !gestureActive) {
-                            continue
-                        }
-
-                        val canceled = event.changes.any { it.isConsumed }
-                        if (!canceled) {
-                            val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-
-                            if (!gestureActive) {
-                                totalZoom *= zoomChange
-                                totalPan += panChange
-                                val centroidSize = event.calculateCentroidSize(useCurrent = false)
-                                val zoomMotion = abs(1f - totalZoom) * centroidSize
-                                val isPinching = pointerCount > 1 && (zoomMotion > touchSlop || abs(1f - totalZoom) > 0.02f)
-                                val isZoomedHorizontalPan = scale > 1.02f &&
-                                    abs(totalPan.x) > touchSlop &&
-                                    abs(totalPan.x) > abs(totalPan.y) * 1.15f
-                                if (isPinching || isZoomedHorizontalPan) {
-                                    gestureActive = true
-                                }
-                            }
-
-                            if (gestureActive) {
-                                val nextScale = (scale * zoomChange).coerceIn(1f, 2.8f)
-                                val centroid = event.calculateCentroid(useCurrent = false)
-                                val factor = nextScale / scale
-                                val rawNextX = if (centroid != Offset.Unspecified) {
-                                    centroid.x - (centroid.x - panX) * factor + panChange.x
-                                } else {
-                                    panX + panChange.x
-                                }
-                                scale = nextScale
-                                panX = clampPanX(rawNextX, nextScale)
-                                onScaleChanged(nextScale)
-
-                                if (pointerCount > 1 && panChange.y != 0f) {
-                                    listState.dispatchRawDelta(-panChange.y / nextScale)
-                                }
-                                event.changes.forEach {
-                                    if (it.positionChanged()) it.consume()
-                                }
-                            }
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
-            }
-    ) {
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(top = 66.dp, bottom = 28.dp, start = 14.dp, end = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .graphicsLayer {
-                    transformOrigin = TransformOrigin(0f, 0f)
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = panX
-                }
-        ) {
-            val totalChunkCount = readingChunks.size
-            val allowLongPress = session.gameMode == GameMode.HUNT || session.gameMode == GameMode.LEVELS
-            itemsIndexed(
-                items = preparedChunks,
-                key = { chunkIndex, _ -> "${session.document.id}_${session.shrinkLevel}_$chunkIndex" },
-                contentType = { _, _ -> "reading_chunk" }
-            ) { chunkIndex, preparedChunk ->
-                val chunkBlock = preparedChunk.block
-                val chunkHighlights = remember(foundTokenIds, activeHintTokenIds, wrongTokenId, chunkBlock) {
-                    val found = if (foundTokenIds.isEmpty()) emptySet() else chunkBlock.tokenIds.intersect(foundTokenIds)
-                    val hints = if (activeHintTokenIds.isEmpty()) emptySet() else chunkBlock.tokenIds.intersect(activeHintTokenIds)
-                    val wrong = if (wrongTokenId != null && wrongTokenId in chunkBlock.tokenIds) wrongTokenId else null
-                    ChunkHighlights(foundIds = found, hintIds = hints, wrongTokenId = wrong)
-                }
-
-                ContinuousReadingChunk(
-                    title = if (chunkIndex == 0) session.document.title else null,
-                    isFirst = chunkIndex == 0,
-                    isLast = chunkIndex == totalChunkCount - 1,
-                    prepared = preparedChunk,
-                    highlights = chunkHighlights,
-                    tokenLookup = tokenLookup,
-                    fontSizeSp = fontSizeSp,
-                    allowLongPressMeaning = allowLongPress,
-                    onWordTapped = onWordTapped,
-                    onWordLongPressed = onWordLongPressed,
-                    modifier = Modifier.widthIn(max = 680.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContinuousReadingChunk(
-    title: String?,
-    isFirst: Boolean,
-    isLast: Boolean,
-    prepared: PreparedReadingChunk,
-    highlights: ChunkHighlights,
-    tokenLookup: ImmutableTokenLookup,
-    fontSizeSp: Float,
-    allowLongPressMeaning: Boolean,
-    onWordTapped: (PassageToken) -> Unit,
-    onWordLongPressed: (PassageToken) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val block = prepared.block
-    val annotatedPage = remember(prepared, highlights) {
-        if (highlights.isEmpty) {
-            prepared.baseText
-        } else {
-            val builder = AnnotatedString.Builder(prepared.baseText)
-            for (hintId in highlights.hintIds) {
-                val span = prepared.spanByTokenId[hintId] ?: continue
-                builder.addStyle(SpanStyle(background = ClayYellowContainer), span.start, span.end)
-            }
-            for (foundId in highlights.foundIds) {
-                val span = prepared.spanByTokenId[foundId] ?: continue
-                builder.addStyle(
-                    SpanStyle(
-                        background = ClayGreenContainer,
-                        color = OnClayGreenContainer,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    span.start,
-                    span.end
-                )
-            }
-            highlights.wrongTokenId?.let { wrongId ->
-                prepared.spanByTokenId[wrongId]?.let { span ->
-                    builder.addStyle(
-                        SpanStyle(
-                            background = ClayRed.copy(alpha = 0.26f),
-                            color = OnClayRedContainer,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        span.start,
-                        span.end
-                    )
-                }
-            }
-            builder.toAnnotatedString()
-        }
-    }
-
-    var textLayoutResult by remember(prepared, fontSizeSp) { mutableStateOf<TextLayoutResult?>(null) }
-    val haptic = LocalHapticFeedback.current
-    val tapTolerancePx = with(LocalDensity.current) { 12.dp.toPx() }
-    val latestLayout by rememberUpdatedState(textLayoutResult)
-    val latestTokenSpans by rememberUpdatedState(prepared.tokenSpans)
-    val latestTokenLookup by rememberUpdatedState(tokenLookup)
-    val latestOnWordTapped by rememberUpdatedState(onWordTapped)
-    val latestOnWordLongPressed by rememberUpdatedState(onWordLongPressed)
-    val latestAllowLongPress by rememberUpdatedState(allowLongPressMeaning)
-    val latestTapTolerancePx by rememberUpdatedState(tapTolerancePx)
-
-    val topPadding = when {
-        isFirst -> 24.dp
-        block.startsNewParagraph -> 14.dp
-        else -> 0.dp
-    }
-    val bottomPadding = if (isLast) 26.dp else 0.dp
-
-    val containerModifier = if (isFirst || isLast) {
-        val cornerShape = remember(isFirst, isLast) {
-            RoundedCornerShape(
-                topStart = if (isFirst) 16.dp else 0.dp,
-                topEnd = if (isFirst) 16.dp else 0.dp,
-                bottomStart = if (isLast) 16.dp else 0.dp,
-                bottomEnd = if (isLast) 16.dp else 0.dp
-            )
-        }
-        modifier.fillMaxWidth().clip(cornerShape)
-    } else {
-        modifier.fillMaxWidth()
-    }
-
-    Box(
-        modifier = containerModifier
-            .background(ReadingPaperWarm)
-            .drawBehind {
-                val strokePx = 1.dp.toPx()
-                // Crisp outer sheet edge without horizontal seams between chunks
-                drawLine(
-                    color = ReadingPaperEdge,
-                    start = Offset(0f, 0f),
-                    end = Offset(0f, size.height),
-                    strokeWidth = strokePx
-                )
-                drawLine(
-                    color = ReadingPaperEdge,
-                    start = Offset(size.width, 0f),
-                    end = Offset(size.width, size.height),
-                    strokeWidth = strokePx
-                )
-                if (isFirst) {
-                    drawLine(
-                        color = ReadingPaperEdge,
-                        start = Offset(0f, 0f),
-                        end = Offset(size.width, 0f),
-                        strokeWidth = strokePx
-                    )
-                }
-                if (isLast) {
-                    drawLine(
-                        color = ReadingPaperEdge,
-                        start = Offset(0f, size.height),
-                        end = Offset(size.width, size.height),
-                        strokeWidth = strokePx
-                    )
-                }
-            }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = topPadding, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (title != null) {
-                Text(
-                    text = title,
-                    fontFamily = PlusJakartaSansFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (fontSizeSp + 4f).sp,
-                    lineHeight = ((fontSizeSp + 4f) * 1.28f).sp,
-                    letterSpacing = 0.1.sp,
-                    color = ReadingCharcoalInk
-                )
-            }
-
-            Text(
-                text = annotatedPage,
-                fontFamily = PlusJakartaSansFontFamily,
-                fontSize = fontSizeSp.sp,
-                lineHeight = (fontSizeSp * 1.6f).sp,
-                letterSpacing = 0.15.sp,
-                textAlign = TextAlign.Start,
-                color = ReadingCharcoalInk,
-                onTextLayout = { layout -> textLayoutResult = layout },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("passage_interactive_text")
-                    .pointerInput(allowLongPressMeaning) {
-                        detectTapGestures(
-                            onLongPress = if (latestAllowLongPress) {
-                                { pressOffset ->
-                                    val layout = latestLayout ?: return@detectTapGestures
-                                    val pressedId = resolveTappedTokenIdFromLayout(
-                                        layout = layout,
-                                        tapX = pressOffset.x,
-                                        tapY = pressOffset.y,
-                                        tokenSpans = latestTokenSpans,
-                                        maxTolerancePx = latestTapTolerancePx
-                                    ) ?: return@detectTapGestures
-                                    latestTokenLookup.map[pressedId]?.let { token ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        latestOnWordLongPressed(token)
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                            onTap = { tapOffset ->
-                                val layout = latestLayout ?: return@detectTapGestures
-                                val tappedId = resolveTappedTokenIdFromLayout(
-                                    layout = layout,
-                                    tapX = tapOffset.x,
-                                    tapY = tapOffset.y,
-                                    tokenSpans = latestTokenSpans,
-                                    maxTolerancePx = latestTapTolerancePx
-                                ) ?: return@detectTapGestures
-                                latestTokenLookup.map[tappedId]?.let(latestOnWordTapped)
-                            }
-                        )
-                    }
-            )
-        }
-    }
-}
 
 @Immutable
 internal data class ReadingChunkBlock(
@@ -1137,20 +622,35 @@ private fun GameSettingsGearDialog(
     elapsedSeconds: Int,
     session: PuzzleSession,
     preferences: ReadingPreferences,
-    currentScale: Float,
     onDismiss: () -> Unit,
     onUseHint: () -> Unit,
     onShrinkPassage: () -> Unit,
     onRestoreFullText: () -> Unit,
     onNextPassage: () -> Unit,
-    onResetZoom: () -> Unit,
     onFontSizeChange: (Float) -> Unit
 ) {
     val foundCount = session.targetWords.count { it.found }
     val totalCount = session.targetWords.size
+    var sliderFontSize by remember(preferences.fontSizeSp) {
+        mutableFloatStateOf(preferences.fontSizeSp)
+    }
+
+    LaunchedEffect(sliderFontSize) {
+        if (abs(sliderFontSize - preferences.fontSizeSp) > 0.25f) {
+            delay(90)
+            onFontSizeChange(sliderFontSize)
+        }
+    }
+
+    val closeDialog = {
+        if (abs(sliderFontSize - preferences.fontSizeSp) > 0.05f) {
+            onFontSizeChange(sliderFontSize)
+        }
+        onDismiss()
+    }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = closeDialog,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         ClayCard(
@@ -1196,7 +696,7 @@ private fun GameSettingsGearDialog(
                         )
                     }
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = closeDialog,
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
@@ -1293,18 +793,21 @@ private fun GameSettingsGearDialog(
                         )
                     }
 
-                    if (currentScale > 1.04f) {
+                    if (sliderFontSize.roundToInt() != 18) {
                         PopupClayActionTile(
-                            icon = Icons.Rounded.ZoomOutMap,
-                            label = "Reset ${(currentScale * 100).roundToInt()}%",
+                            icon = Icons.Rounded.RestartAlt,
+                            label = "Default 18px",
                             topColor = ClayBlueContainer,
                             bottomColor = Color(0xFFD5E5FE),
                             lipColor = Color(0xFFA7C5F5),
                             contentTint = ClayBlue,
-                            onClick = onResetZoom,
+                            onClick = {
+                                sliderFontSize = 18f
+                                onFontSizeChange(18f)
+                            },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("pdf_zoom_reset_button")
+                                .testTag("font_size_reset_button")
                         )
                     }
 
@@ -1325,8 +828,8 @@ private fun GameSettingsGearDialog(
                 HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
 
                 MinimalPxSlider(
-                    value = preferences.fontSizeSp,
-                    onValueChange = onFontSizeChange,
+                    value = sliderFontSize,
+                    onValueChange = { sliderFontSize = it },
                     label = "Text size",
                     modifier = Modifier.testTag("font_size_slider")
                 )
