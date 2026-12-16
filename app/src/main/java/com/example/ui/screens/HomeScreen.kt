@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,9 +34,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.OfflinePin
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -684,251 +680,19 @@ private fun LevelsTabContent(
     val visibleLevelEnd = preferences.visibleCampaignLevelEnd
     val currentFocusLevel = preferences.nextRecommendedCampaignLevel
     val starsInBatch = preferences.starsInActiveBatch
-    val completedLevels = preferences.completedCampaignLevels
-    val levelStars = preferences.campaignLevelStars
     val focusSpec = remember(currentFocusLevel) { LevelSpec.forCampaignLevel(currentFocusLevel) }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
-    val levelRows = remember(visibleLevelEnd) {
-        (1..visibleLevelEnd).toList().chunked(4)
-    }
-
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .widthIn(max = 720.dp),
-        contentPadding = PaddingValues(bottom = 114.dp)
-    ) {
-        item(key = "levels_masthead", contentType = "masthead") {
-            NewspaperMasthead(
-                sectionSubtitle = sectionSubtitle,
-                accentColor = ClayGreen,
-                accentContainerColor = ClayGreenContainer,
-                onAccentContainerColor = OnClayGreenContainer
-            )
-        }
-
-        item(key = "levels_hero", contentType = "hero") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                ClayCard(
-                    topColor = ClayWhite,
-                    bottomColor = Color(0xFFEAF7EE),
-                    lipColor = Color(0xFFB3DCBE),
-                    cornerRadius = 26.dp,
-                    lipHeight = 6.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "Level $currentFocusLevel",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 28.sp,
-                                    color = ClayInk
-                                )
-                                Text(
-                                    text = "Spot ${focusSpec.targetWordCount} hidden words to clear this level.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ClayMutedInk
-                                )
-                            }
-
-                            Image(
-                                painter = painterResource(id = R.drawable.img_clay_hero_levels_1796890319371),
-                                contentDescription = "Levels 3D clay staircase",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(98.dp)
-                                    .shadow(4.dp, RoundedCornerShape(20.dp))
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .border(1.5.dp, Color.White, RoundedCornerShape(20.dp))
-                            )
-                        }
-
-                        ClayButton(
-                            onClick = { onPlayLevel(currentFocusLevel) },
-                            topColor = ClayGreenTop,
-                            baseColor = ClayGreen,
-                            lipColor = ClayGreenLip,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("play_current_level_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Play Level $currentFocusLevel",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 17.5.sp,
-                                    letterSpacing = 0.3.sp,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-
-                SectionKicker(text = "Levels", accentColor = ClayGreen)
-            }
-        }
-
-        // High-FPS lightweight 4-column grid (no per-cell shadow/intrinsic pass lag during fast scrolling)
-        items(
-            items = levelRows,
-            key = { row -> row.first() },
-            contentType = { "level_row" }
-        ) { rowLevels ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                rowLevels.forEach { lvl ->
-                    val isCleared = lvl in completedLevels
-                    val isCurrent = lvl == currentFocusLevel
-                    val earnedStars = levelStars[lvl] ?: 0
-
-                    ClayLevelCell(
-                        level = lvl,
-                        isCleared = isCleared,
-                        isCurrent = isCurrent,
-                        earnedStars = earnedStars,
-                        onClick = { onPlayLevel(lvl) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("campaign_level_cell_$lvl")
-                    )
-                }
-                repeat(4 - rowLevels.size) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
-
-        if (visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL) {
-            item(key = "levels_batch_note", contentType = "footer_note") {
-                Text(
-                    text = "Collect ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} stars in the current ${LevelSpec.BATCH_SIZE} levels to unlock the next ${LevelSpec.BATCH_SIZE} levels ($starsInBatch/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ClayMutedInk,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 18.dp)
-                        .testTag("levels_batch_unlock_note")
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ClayLevelCell(
-    level: Int,
-    isCleared: Boolean,
-    isCurrent: Boolean,
-    earnedStars: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val top = when {
-        isCurrent -> ClayBlueTop
-        isCleared -> ClayGreenContainer
-        else -> ClayWhite
-    }
-    val bottom = when {
-        isCurrent -> ClayBlue
-        isCleared -> Color(0xFFD3EEDB)
-        else -> Color(0xFFF6F9FF)
-    }
-    val lip = when {
-        isCurrent -> ClayBlueLip
-        isCleared -> Color(0xFFA7D9B6)
-        else -> ClayWhiteLip
-    }
-    val shape = remember { RoundedCornerShape(18.dp) }
-    val fillBrush = remember(top, bottom) { Brush.verticalGradient(listOf(top, bottom)) }
-
-    Box(
-        modifier = modifier
-            .heightIn(min = 68.dp)
-            .padding(bottom = 4.dp)
-            .clip(shape)
-            .background(lip)
-            .padding(bottom = 4.dp)
-            .clip(shape)
-            .background(fillBrush)
-            .border(1.dp, Color.White.copy(alpha = 0.85f), shape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            if (isCleared || earnedStars > 0) {
-                val displayStars = earnedStars.coerceIn(1, 5)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = "$displayStars stars",
-                        tint = if (isCurrent) Color.White else ClayYellowLip,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "$displayStars",
-                        fontFamily = FredokaFontFamily,
-                        fontSize = 12.5.sp,
-                        color = if (isCurrent) Color.White else OnClayGreenContainer
-                    )
-                }
-            }
-            Text(
-                text = "$level",
-                fontFamily = FredokaFontFamily,
-                fontSize = 19.sp,
-                color = when {
-                    isCurrent -> Color.White
-                    isCleared -> OnClayGreenContainer
-                    else -> ClayInk
-                }
-            )
-        }
-    }
+    NativeLevelsGrid(
+        sectionSubtitle = sectionSubtitle,
+        visibleLevelEnd = visibleLevelEnd,
+        currentFocusLevel = currentFocusLevel,
+        targetWordCount = focusSpec.targetWordCount,
+        starsInBatch = starsInBatch,
+        completedLevels = preferences.completedCampaignLevels,
+        levelStars = preferences.campaignLevelStars,
+        onPlayLevel = onPlayLevel,
+        modifier = Modifier.fillMaxSize()
+    )
 }
 
 @Composable

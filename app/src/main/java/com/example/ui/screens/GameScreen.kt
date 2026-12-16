@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
@@ -70,6 +71,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -104,6 +106,8 @@ import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.GoogleClayBeads
 import com.example.ui.components.MinimalPxSlider
+import com.example.ui.components.puffyInnerClayShading
+import com.example.ui.components.puffyOuterShadow
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
@@ -431,43 +435,57 @@ private fun FloatingCornerCircleButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1f,
+        targetValue = if (isPressed) 0.91f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "floating_clay_circle"
+        label = "floating_clay_circle_scale"
     )
+    val pressOffsetY by animateDpAsState(
+        targetValue = if (isPressed) 2.dp else 0.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "floating_clay_circle_offset"
+    )
+    val skyTint = remember { Color(0xFF91C0FF) }
+    val clayTint = remember(accentTint) { lerp(skyTint, accentTint, 0.24f) }
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .padding(bottom = 3.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(y = 3.dp)
-                .shadow(6.dp, CircleShape, ambientColor = ClayWhiteLip, spotColor = ClayWhiteLip)
-                .clip(CircleShape)
-                .background(ClayWhiteLip)
-        )
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(ClayWhite, Color(0xFFF3F7FF))))
-                .border(1.5.dp, accentTint.copy(alpha = 0.25f), CircleShape)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick
+            .offset(y = pressOffsetY)
+            .puffyOuterShadow(
+                cornerRadius = 24.dp,
+                shadowColor = clayTint,
+                blurRadius = if (isPressed) 6.dp else 12.dp,
+                offsetY = if (isPressed) 2.5.dp else 5.dp,
+                alpha = 0.38f
+            )
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        ClayWhite.copy(alpha = 0.96f),
+                        Color(0xFFF3F7FF).copy(alpha = 0.94f)
+                    )
                 )
-        ) {
-            content()
-        }
+            )
+            .puffyInnerClayShading(
+                cornerRadius = 24.dp,
+                bottomShadeColor = clayTint,
+                bottomShadeAlpha = 0.46f,
+                topHighlightAlpha = 0.92f
+            )
+            .border(1.1.dp, Color.White.copy(alpha = 0.92f), CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        content()
     }
 }
 
