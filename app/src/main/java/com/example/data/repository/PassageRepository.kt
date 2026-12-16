@@ -15,6 +15,7 @@ import com.example.data.remote.WikiFlavor
 import com.example.data.remote.WikiRemoteSource
 import com.example.data.remote.WordClueEnricher
 import com.example.data.remote.WordMeaningState
+import com.example.domain.engine.HuntNewsTopic
 import com.example.domain.engine.HuntTopic
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.LoremScrambleGenerator
@@ -295,6 +296,46 @@ class PassageRepository(
         )
     }
 
+    suspend fun fetchForNewsTopic(
+        newsTopic: HuntNewsTopic,
+        levelSpec: LevelSpec,
+        excludeDocumentId: String? = null,
+        attemptIndex: Int = 0
+    ): FetchResult {
+        val wordCap = levelSpec.maxPassageWords
+        val effectiveAttempt = attemptIndex + newsTopic.feedOffset
+        val keyword = newsTopic.fallbackKeywords[attemptIndex.coerceAtLeast(0) % newsTopic.fallbackKeywords.size]
+        val secondaryKeyword = newsTopic.fallbackKeywords[(attemptIndex + 1).coerceAtLeast(0) % newsTopic.fallbackKeywords.size]
+
+        val attempts = mutableListOf<suspend () -> PassageDocument>()
+        if (newsTopic.preferSpaceflightApi && attemptIndex % 2 == 1) {
+            attempts += { spaceflightSource.fetchLatestDispatches(keyword, newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
+        }
+        attempts += { rssNewsSource.fetchCategoryNews(newsTopic.rssCategory, newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
+        if (newsTopic.preferSpaceflightApi) {
+            attempts += { spaceflightSource.fetchLatestDispatches(null, newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
+        }
+        attempts += { wikiSource.fetchWikipediaFeaturedNewsOrToday(newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
+        attempts += { wikiSource.fetchRandomPassage(flavor = WikiFlavor.WIKINEWS, theme = newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
+        attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = attemptIndex) }
+        attempts += { wikiSource.searchTopicPassage(secondaryKeyword, flavor = WikiFlavor.SIMPLE_WIKI, theme = newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = attemptIndex) }
+
+        val remoteDoc = tryFailoverChain(attempts)
+        if (remoteDoc != null) {
+            val taggedDoc = remoteDoc.copy(
+                subtitle = "${newsTopic.title} · Live News · ${remoteDoc.wordCount} words"
+            )
+            cacheDao.upsertPassage(CachedPassageEntity.fromDomain(taggedDoc))
+            return FetchResult(taggedDoc)
+        }
+
+        return loadLocalFallback(
+            theme = newsTopic.fallbackTheme,
+            topicLabel = newsTopic.title,
+            excludeDocumentId = excludeDocumentId
+        )
+    }
+
     private fun buildFailoverAttemptsForTopic(
         topic: HuntTopic,
         keyword: String,
@@ -306,32 +347,9 @@ class PassageRepository(
     ): List<suspend () -> PassageDocument> {
         val attempts = mutableListOf<suspend () -> PassageDocument>()
         val rssCat = topic.rssCategory
-        val preferFreshNewsNow = rssCat != null && (
-            topic.id == "daily_world_news" ||
-                (levelNumber <= 5 && (attemptIndex + levelNumber) % 2 == 0)
-            )
 
-        // 1. Primary News route for Daily World News or Hybrid news-turn on Lv 0..5
-        if (topic.id == "daily_world_news") {
-            attempts += { rssNewsSource.fetchCategoryNews(RssTopicCategory.WORLD_NEWS, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-            attempts += { wikiSource.fetchWikipediaFeaturedNewsOrToday(theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-            attempts += { wikiSource.fetchRandomPassage(flavor = WikiFlavor.WIKINEWS, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-            attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-            attempts += { wikiSource.searchTopicPassage(secondaryKeyword, flavor = WikiFlavor.SIMPLE_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-            return attempts
-        }
-
-        if (preferFreshNewsNow && rssCat != null) {
-            if (topic.preferSpaceflightNews && attemptIndex % 2 == 1) {
-                attempts += { spaceflightSource.fetchLatestDispatches(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-            }
-            attempts += { rssNewsSource.fetchCategoryNews(rssCat, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-            if (topic.preferSpaceflightNews) {
-                attempts += { spaceflightSource.fetchLatestDispatches(null, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-            }
-        }
-
-        // 2. Primary Domain route by SourceBias
+        // Regular Knowledge Topics ALWAYS prioritize Wikipedia / Research / Literature first.
+        // Live RSS news is only appended at the end as a resilient emergency fallback.
         when (topic.sourceBias) {
             TopicSourceBias.LITERATURE -> {
                 if (levelNumber % 2 == 0) {
@@ -345,7 +363,7 @@ class PassageRepository(
                 }
             }
             TopicSourceBias.RESEARCH -> {
-                if (levelNumber >= 5) {
+                if (levelNumber >= 5 && attemptIndex % 2 == 1) {
                     if (topic.preferEuropePmc) {
                         attempts += { europePmcSource.fetchOpenAccessAbstract(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
                     }
@@ -361,14 +379,7 @@ class PassageRepository(
                     attempts += { arxivSource.fetchResearchAbstract(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
                 }
             }
-            TopicSourceBias.NEWS -> {
-                if (!preferFreshNewsNow && rssCat != null) {
-                    attempts += { rssNewsSource.fetchCategoryNews(rssCat, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-                }
-                attempts += { wikiSource.fetchRandomPassage(flavor = WikiFlavor.WIKINEWS, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-                attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-            }
-            TopicSourceBias.WIKI, TopicSourceBias.MIXED -> {
+            TopicSourceBias.NEWS, TopicSourceBias.WIKI, TopicSourceBias.MIXED -> {
                 if (levelNumber <= 1 && WikiFlavor.SIMPLE_WIKI in topic.secondaryWikis && attemptIndex % 2 == 1) {
                     attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.SIMPLE_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
                 }
@@ -376,23 +387,24 @@ class PassageRepository(
                 if (topic.preferEuropePmc) {
                     attempts += { europePmcSource.fetchOpenAccessAbstract(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
                 }
-                if (topic.preferSpaceflightNews) {
-                    attempts += { spaceflightSource.fetchLatestDispatches(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
-                }
             }
         }
 
-        // 3. Always add English Wiki secondary keyword + all Wikimedia secondary flavors + RSS news fallback
+        // Secondary Wikipedia keyword + all Wikimedia flavors (Wikivoyage, Wikisource, Wikibooks, SimpleWiki)
         attempts += { wikiSource.searchTopicPassage(secondaryKeyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
         for (secondaryFlavor in topic.secondaryWikis) {
             if (secondaryFlavor != WikiFlavor.ENGLISH_WIKI) {
                 attempts += { wikiSource.searchTopicPassage(keyword, flavor = secondaryFlavor, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
             }
         }
-        if (!preferFreshNewsNow && rssCat != null) {
+        attempts += { wikiSource.fetchWikipediaFeaturedNewsOrToday(theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+        // Last-resort live failover to topic-matched RSS / Spaceflight if all Wikimedia/Research APIs fail
+        if (rssCat != null) {
             attempts += { rssNewsSource.fetchCategoryNews(rssCat, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
         }
-        attempts += { wikiSource.fetchWikipediaFeaturedNewsOrToday(theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+        if (topic.preferSpaceflightNews) {
+            attempts += { spaceflightSource.fetchLatestDispatches(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+        }
         return attempts
     }
 

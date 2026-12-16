@@ -7,6 +7,8 @@ import com.example.data.local.LexiHuntDatabase
 import com.example.data.local.PreferencesRepository
 import com.example.data.remote.WordMeaningState
 import com.example.data.repository.PassageRepository
+import com.example.domain.engine.HuntNewsCatalog
+import com.example.domain.engine.HuntNewsTopic
 import com.example.domain.engine.HuntTopic
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.PuzzleGenerator
@@ -99,13 +101,14 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _elapsedSeconds = MutableStateFlow(0)
     val elapsedSeconds: StateFlow<Int> = _elapsedSeconds.asStateFlow()
 
-    private enum class PlayKind { LEVELS, HUNT, TOPIC, LOREM, DAILY }
+    private enum class PlayKind { LEVELS, HUNT, TOPIC, NEWS_TOPIC, LOREM, DAILY }
 
     private var timerJob: Job? = null
     private var wrongFlashJob: Job? = null
     private var meaningLookupJob: Job? = null
     private var lastPlayKind: PlayKind = PlayKind.HUNT
     private var lastSelectedTopic: HuntTopic = HuntTopicsCatalog.all.first()
+    private var lastSelectedNewsTopic: HuntNewsTopic = HuntNewsCatalog.all.first()
     private var activeCampaignLevel: Int = 1
     private var wordSwarmAttemptCount: Int = 0
     private val huntReplayAttempts = mutableMapOf<String, Int>()
@@ -285,6 +288,43 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun playNewsTopic(newsTopic: HuntNewsTopic, onReady: () -> Unit) {
+        viewModelScope.launch {
+            lastSelectedNewsTopic = newsTopic
+            lastPlayKind = PlayKind.NEWS_TOPIC
+            prefsRepository.setTheme(newsTopic.fallbackTheme)
+            val prefs = readingPreferences.value
+            val levelSpec = LevelSpec.forCustomDifficulty(
+                customLevel = prefs.customLevel,
+                displayMode = TargetDisplayMode.MIXED,
+                theme = newsTopic.fallbackTheme,
+                isCustomParagraph = false
+            )
+            _loadingState.value = LoadingUiState(
+                isLoading = true,
+                statusText = "Fetching ${newsTopic.title}..."
+            )
+            val currentDocId = _gameState.value.session?.document?.id
+            val newsAttempt = nextHuntAttempt("news_${newsTopic.id}_lv_${prefs.customLevel}")
+            val fetched = passageRepository.fetchForNewsTopic(
+                newsTopic = newsTopic,
+                levelSpec = levelSpec,
+                excludeDocumentId = currentDocId,
+                attemptIndex = newsAttempt
+            )
+            val session = passageRepository.buildEnrichedSession(
+                document = fetched.document,
+                levelSpec = levelSpec,
+                isJourneyMode = false,
+                gameMode = GameMode.HUNT,
+                attemptIndex = newsAttempt
+            )
+            _loadingState.value = LoadingUiState(isLoading = false)
+            activateSession(session, fetched.statusNote)
+            onReady()
+        }
+    }
+
     fun playSpecificPassage(document: PassageDocument, onReady: () -> Unit) {
         viewModelScope.launch {
             val prefs = readingPreferences.value
@@ -340,6 +380,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             }
             PlayKind.DAILY -> playDailyChallenge {}
             PlayKind.TOPIC -> playHuntTopic(lastSelectedTopic) {}
+            PlayKind.NEWS_TOPIC -> playNewsTopic(lastSelectedNewsTopic) {}
             PlayKind.HUNT, PlayKind.LOREM -> playCustomGame {}
         }
     }

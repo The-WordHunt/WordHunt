@@ -9,6 +9,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.NewsTopicsScreen
 import com.example.ui.screens.PasteTextScreen
 import com.example.ui.screens.TopicsScreen
 
@@ -16,6 +17,7 @@ const val ROUTE_HOME = "home"
 const val ROUTE_GAME = "game"
 const val ROUTE_PASTE = "paste"
 const val ROUTE_TOPICS = "topics"
+const val ROUTE_NEWS_TOPICS = "news_topics"
 
 @Composable
 fun LexiHuntApp(
@@ -46,6 +48,9 @@ fun LexiHuntApp(
                 },
                 onOpenTopics = {
                     navController.navigate(ROUTE_TOPICS)
+                },
+                onOpenNewsTopics = {
+                    navController.navigate(ROUTE_NEWS_TOPICS)
                 },
                 onPlayCampaignLevel = { level ->
                     viewModel.playCampaignLevel(level) {
@@ -86,6 +91,19 @@ fun LexiHuntApp(
                 onBack = { navController.popBackStack() },
                 onSelectTopic = { topic ->
                     viewModel.playHuntTopic(topic) {
+                        navController.navigate(ROUTE_GAME)
+                    }
+                }
+            )
+        }
+
+        composable(ROUTE_NEWS_TOPICS) {
+            NewsTopicsScreen(
+                customLevel = preferences.customLevel,
+                loadingState = loadingState,
+                onBack = { navController.popBackStack() },
+                onSelectNewsTopic = { newsTopic ->
+                    viewModel.playNewsTopic(newsTopic) {
                         navController.navigate(ROUTE_GAME)
                     }
                 }

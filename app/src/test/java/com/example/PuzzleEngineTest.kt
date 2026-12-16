@@ -760,8 +760,11 @@ class PuzzleEngineTest {
         assertFalse(cleanedNews.contains("<p>"))
         assertFalse(cleanedNews.contains("Continue reading"))
 
-        val newsTopic = com.example.domain.engine.HuntTopicsCatalog.byId("daily_world_news")
-        assertEquals("Daily World News", newsTopic.title)
+        val topNewsTopic = com.example.domain.engine.HuntNewsCatalog.byId("news_top_headlines")
+        assertEquals("Top Headlines", topNewsTopic.title)
+        assertEquals(24, com.example.domain.engine.HuntTopicsCatalog.all.size)
+        assertEquals(12, com.example.domain.engine.HuntNewsCatalog.all.size)
         assertTrue(com.example.domain.engine.HuntTopicsCatalog.all.all { it.keywords.isNotEmpty() })
+        assertTrue(com.example.domain.engine.HuntNewsCatalog.all.all { it.fallbackKeywords.isNotEmpty() })
     }
 }

@@ -1,14 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,6 +23,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,10 +50,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.domain.engine.HuntNewsCatalog
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.LevelSpec
@@ -131,6 +128,7 @@ fun HomeScreen(
     todayDateKey: String,
     onPlayHuntMode: (PassageTheme) -> Unit,
     onOpenTopics: () -> Unit,
+    onOpenNewsTopics: () -> Unit,
     onPlayCampaignLevel: (Int) -> Unit,
     onPlayDailyChallenge: () -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
@@ -138,16 +136,14 @@ fun HomeScreen(
     onOpenPasteText: () -> Unit,
     onUpdateCustomLevel: (Int) -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Hunt, 1 = Levels, 2 = Daily
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val coroutineScope = rememberCoroutineScope()
+    val selectedTab = pagerState.targetPage
 
-    BackHandler(enabled = selectedTab != 0) {
-        selectedTab = 0
-    }
-
-    val sectionSubtitle = when (selectedTab) {
-        0 -> "Unlimited Word Hunt · Custom & Live"
-        1 -> "Stage Challenge · Spot & Advance"
-        else -> "Daily Edition · Streak & Dispatch"
+    BackHandler(enabled = pagerState.currentPage != 0) {
+        coroutineScope.launch {
+            pagerState.animateScrollToPage(0)
+        }
     }
 
     val dockItems = remember {
@@ -163,35 +159,32 @@ fun HomeScreen(
             .fillMaxSize()
             .background(ClayCanvas)
     ) {
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                val direction = if (targetState > initialState) 1 else -1
-                (slideInHorizontally(tween(240)) { it / 6 * direction } + fadeIn(tween(220)))
-                    .togetherWith(slideOutHorizontally(tween(200)) { -it / 6 * direction } + fadeOut(tween(180)))
-            },
-            label = "home_tab_transition"
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            modifier = Modifier.fillMaxSize()
         ) { tab ->
             when (tab) {
                 0 -> HuntTabContent(
-                    sectionSubtitle = sectionSubtitle,
+                    sectionSubtitle = "Unlimited Word Hunt · Custom & Live",
                     curatedPassages = curatedPassages,
                     recentCachedPassages = recentCachedPassages,
                     preferences = preferences,
                     onPlayHuntMode = onPlayHuntMode,
                     onOpenTopics = onOpenTopics,
+                    onOpenNewsTopics = onOpenNewsTopics,
                     onPlaySpecificPassage = onPlaySpecificPassage,
                     onStartInlineCustomText = onStartInlineCustomText,
                     onOpenFullPasteScreen = onOpenPasteText,
                     onUpdateCustomLevel = onUpdateCustomLevel
                 )
                 1 -> LevelsTabContent(
-                    sectionSubtitle = sectionSubtitle,
+                    sectionSubtitle = "Stage Challenge · Spot & Advance",
                     preferences = preferences,
                     onPlayLevel = onPlayCampaignLevel
                 )
                 else -> DailyTabContent(
-                    sectionSubtitle = sectionSubtitle,
+                    sectionSubtitle = "Daily Edition · Streak & Dispatch",
                     preferences = preferences,
                     todayDateKey = todayDateKey,
                     onPlayDaily = onPlayDailyChallenge
@@ -199,11 +192,15 @@ fun HomeScreen(
             }
         }
 
-        // Floating 3-button Google-color clay navigation dock
+        // Floating 3-button Google-color puffy clay navigation dock (supports tap + horizontal swipe)
         FloatingNewspaperDock(
             items = dockItems,
             selectedIndex = selectedTab,
-            onSelect = { selectedTab = it },
+            onSelect = { target ->
+                coroutineScope.launch {
+                    pagerState.animateScrollToPage(target)
+                }
+            },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
@@ -249,6 +246,7 @@ private fun HuntTabContent(
     preferences: ReadingPreferences,
     onPlayHuntMode: (PassageTheme) -> Unit,
     onOpenTopics: () -> Unit,
+    onOpenNewsTopics: () -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenFullPasteScreen: () -> Unit,
@@ -525,7 +523,74 @@ private fun HuntTabContent(
                     }
                 }
 
-                // 3. Four Hunt Modes in a clean 2-Column Grid
+                // 3. Full-Width Daily News Topics Clay Card (right below Play Your Own Paragraph)
+                ClayCard(
+                    topColor = ClayWhite,
+                    bottomColor = ClayRedContainer.copy(alpha = 0.52f),
+                    lipColor = ClayWhiteLip,
+                    cornerRadius = 22.dp,
+                    lipHeight = 5.dp,
+                    onClick = onOpenNewsTopics,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_news_topics_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                            .heightIn(min = 52.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        Brush.verticalGradient(listOf(ClayRedTop, ClayRed))
+                                    )
+                                    .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Newspaper,
+                                    contentDescription = "Daily News icon",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Daily News",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 17.5.sp,
+                                    color = ClayInk
+                                )
+                                Text(
+                                    text = "${HuntNewsCatalog.all.size} live news topics · World, Tech, Science & more",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = OnClayRedContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Open Daily News topics",
+                            tint = ClayRed,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                // 4. Four Hunt Modes in a clean 2-Column Grid
                 SectionKicker(text = "Hunt Modes", accentColor = ClayBlue)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(

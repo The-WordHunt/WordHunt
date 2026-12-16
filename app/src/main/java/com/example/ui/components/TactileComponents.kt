@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.graphics.BlurMaskFilter
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -12,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -46,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -54,12 +60,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +80,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.PassageTheme
@@ -102,8 +115,161 @@ import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
 import kotlin.math.roundToInt
 
+private val DefaultClaySkyTint = Color(0xFF91C0FF)
+
 /**
- * Tactile 3D Claymorphism Card with soft top sheen, puffy rounded corners, and a 3D bottom lip.
+ * Draws soft tinted outer bloom drop-shadow (CSS box-shadow outer layer scaled for mobile Compose).
+ */
+fun Modifier.puffyOuterShadow(
+    cornerRadius: Dp,
+    shadowColor: Color = DefaultClaySkyTint,
+    blurRadius: Dp = 14.dp,
+    offsetY: Dp = 6.dp,
+    alpha: Float = 0.34f
+): Modifier = this.drawWithCache {
+    val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+    val blurPx = blurRadius.toPx().coerceAtLeast(1f)
+    val dy = offsetY.toPx()
+    val paint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        color = shadowColor.copy(alpha = alpha).toArgb()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+    onDrawBehind {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRoundRect(
+                    1.dp.toPx(),
+                    dy,
+                    size.width - 1.dp.toPx(),
+                    size.height + dy,
+                    radiusPx,
+                    radiusPx,
+                    paint
+                )
+            }
+        } else {
+            // Clean multi-ring fallback for API 24-27
+            for (step in 1..3) {
+                val expand = step * 2.dp.toPx()
+                drawRoundRect(
+                    color = shadowColor.copy(alpha = alpha / (step * 1.8f)),
+                    topLeft = Offset(-expand * 0.4f, dy * 0.6f + expand * 0.3f),
+                    size = Size(size.width + expand * 0.8f, size.height + expand * 0.6f),
+                    cornerRadius = CornerRadius(radiusPx + expand * 0.3f)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Draws realistic inset top-left white highlight + inset bottom tinted shade inside clipped clay bounds.
+ */
+fun Modifier.puffyInnerClayShading(
+    cornerRadius: Dp,
+    bottomShadeColor: Color = DefaultClaySkyTint,
+    bottomShadeAlpha: Float = 0.42f,
+    topHighlightAlpha: Float = 0.85f
+): Modifier = this.drawWithCache {
+    val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+    val clipPath = Path().apply {
+        addRoundRect(
+            androidx.compose.ui.geometry.RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                cornerRadius = CornerRadius(radiusPx, radiusPx)
+            )
+        )
+    }
+
+    val useMask = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+    val bottomAndroidPath = if (useMask) {
+        val margin = 28.dp.toPx()
+        val shiftUp = 5.5.dp.toPx()
+        val outer = android.graphics.Path().apply {
+            addRect(-margin, -margin, size.width + margin, size.height + margin, android.graphics.Path.Direction.CW)
+        }
+        val inner = android.graphics.Path().apply {
+            addRoundRect(
+                0f,
+                -shiftUp,
+                size.width,
+                size.height - shiftUp,
+                radiusPx,
+                radiusPx,
+                android.graphics.Path.Direction.CW
+            )
+        }
+        outer.apply { op(inner, android.graphics.Path.Op.DIFFERENCE) }
+    } else null
+
+    val topAndroidPath = if (useMask) {
+        val margin = 28.dp.toPx()
+        val shiftDown = 5.5.dp.toPx()
+        val shiftRight = 2.dp.toPx()
+        val outer = android.graphics.Path().apply {
+            addRect(-margin, -margin, size.width + margin, size.height + margin, android.graphics.Path.Direction.CW)
+        }
+        val inner = android.graphics.Path().apply {
+            addRoundRect(
+                shiftRight,
+                shiftDown,
+                size.width + shiftRight,
+                size.height + shiftDown,
+                radiusPx,
+                radiusPx,
+                android.graphics.Path.Direction.CW
+            )
+        }
+        outer.apply { op(inner, android.graphics.Path.Op.DIFFERENCE) }
+    } else null
+
+    val bottomPaint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        color = bottomShadeColor.copy(alpha = bottomShadeAlpha).toArgb()
+        if (useMask) {
+            maskFilter = BlurMaskFilter(9.dp.toPx().coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+    val topPaint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        color = Color.White.copy(alpha = topHighlightAlpha).toArgb()
+        if (useMask) {
+            maskFilter = BlurMaskFilter(11.dp.toPx().coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+
+    onDrawWithContent {
+        drawContent()
+        clipPath(clipPath) {
+            if (useMask && bottomAndroidPath != null && topAndroidPath != null) {
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawPath(bottomAndroidPath, bottomPaint)
+                    canvas.nativeCanvas.drawPath(topAndroidPath, topPaint)
+                }
+            } else {
+                // Smooth fallback shading for API 24-27
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = topHighlightAlpha * 0.45f),
+                        0.28f to Color.Transparent,
+                        0.76f to Color.Transparent,
+                        1f to bottomShadeColor.copy(alpha = bottomShadeAlpha * 0.55f)
+                    )
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Tactile 3D Claymorphism Card with soft tinted outer bloom, milky top-left inner glow,
+ * and curved bottom inner clay cushion.
  */
 @Composable
 fun ClayCard(
@@ -111,9 +277,9 @@ fun ClayCard(
     topColor: Color = ClayWhite,
     bottomColor: Color = Color(0xFFF6F9FF),
     lipColor: Color = ClayWhiteLip,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = 26.dp,
     lipHeight: Dp = 5.dp,
-    borderColor: Color = Color.White.copy(alpha = 0.85f),
+    borderColor: Color = Color.White.copy(alpha = 0.92f),
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
@@ -121,17 +287,20 @@ fun ClayCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (onClick != null && isPressed && enabled) 0.965f else 1f,
+        targetValue = if (onClick != null && isPressed && enabled) 0.968f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "clay_card_scale"
     )
     val pressOffsetY by animateDpAsState(
-        targetValue = if (onClick != null && isPressed && enabled) (lipHeight - 1.dp) else 0.dp,
+        targetValue = if (onClick != null && isPressed && enabled) 2.5.dp else 0.dp,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "clay_card_offset"
     )
 
     val shape = RoundedCornerShape(cornerRadius)
+    val isLightSurface = (topColor.red + topColor.green + topColor.blue) / 3f > 0.72f
+    val outerGlowTint = if (lipColor == ClayWhiteLip) DefaultClaySkyTint else lipColor
+    val bottomPadding = (lipHeight * 0.7f).coerceAtLeast(3.dp)
 
     Box(
         modifier = modifier
@@ -139,26 +308,35 @@ fun ClayCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .padding(bottom = lipHeight)
+            .padding(bottom = bottomPadding)
     ) {
-        // 3D clay bottom lip + soft ambient shadow
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(y = lipHeight)
-                .shadow(elevation = 6.dp, shape = shape, ambientColor = lipColor, spotColor = lipColor)
-                .clip(shape)
-                .background(lipColor)
-        )
-
-        // Main puffy clay body
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset(y = pressOffsetY)
+                .puffyOuterShadow(
+                    cornerRadius = cornerRadius,
+                    shadowColor = outerGlowTint,
+                    blurRadius = if (onClick != null && isPressed) 8.dp else 14.dp,
+                    offsetY = if (onClick != null && isPressed) 3.dp else 6.dp,
+                    alpha = if (isLightSurface) 0.36f else 0.30f
+                )
                 .clip(shape)
-                .background(Brush.verticalGradient(listOf(topColor, bottomColor)))
-                .border(BorderStroke(1.2.dp, borderColor), shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            topColor.copy(alpha = if (isLightSurface) 0.95f else 0.98f),
+                            bottomColor.copy(alpha = if (isLightSurface) 0.94f else 0.98f)
+                        )
+                    )
+                )
+                .puffyInnerClayShading(
+                    cornerRadius = cornerRadius,
+                    bottomShadeColor = outerGlowTint,
+                    bottomShadeAlpha = if (isLightSurface) 0.44f else 0.52f,
+                    topHighlightAlpha = if (isLightSurface) 0.92f else 0.42f
+                )
+                .border(BorderStroke(1.1.dp, borderColor), shape)
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(
@@ -177,7 +355,7 @@ fun ClayCard(
 }
 
 /**
- * Squishy 3D Clay Button with Google 4-color support and spring press physics.
+ * Squishy 3D Puffy Clay Button with Google 4-color support and spring press physics.
  */
 @Composable
 fun ClayButton(
@@ -188,7 +366,7 @@ fun ClayButton(
     lipColor: Color = ClayBlueLip,
     contentColor: Color = Color.White,
     enabled: Boolean = true,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 24.dp,
     lipHeight: Dp = 5.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -200,7 +378,7 @@ fun ClayButton(
         label = "clay_btn_scale"
     )
     val pressOffsetY by animateDpAsState(
-        targetValue = if (isPressed && enabled) (lipHeight - 1.dp) else 0.dp,
+        targetValue = if (isPressed && enabled) 2.5.dp else 0.dp,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "clay_btn_offset"
     )
@@ -209,6 +387,7 @@ fun ClayButton(
     val actualBase = if (enabled) baseColor else ClayBorder
     val actualLip = if (enabled) lipColor else ClayWhiteLip
     val shape = RoundedCornerShape(cornerRadius)
+    val bottomPadding = (lipHeight * 0.6f).coerceAtLeast(3.dp)
 
     Box(
         modifier = modifier
@@ -217,26 +396,30 @@ fun ClayButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .padding(bottom = lipHeight)
+            .padding(bottom = bottomPadding)
     ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(y = lipHeight)
-                .shadow(elevation = 6.dp, shape = shape, ambientColor = actualLip, spotColor = actualLip)
-                .clip(shape)
-                .background(actualLip)
-        )
-
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
                 .offset(y = pressOffsetY)
+                .puffyOuterShadow(
+                    cornerRadius = cornerRadius,
+                    shadowColor = actualLip,
+                    blurRadius = if (isPressed && enabled) 7.dp else 13.dp,
+                    offsetY = if (isPressed && enabled) 3.dp else 6.dp,
+                    alpha = if (enabled) 0.38f else 0.20f
+                )
                 .clip(shape)
                 .background(Brush.verticalGradient(listOf(actualTop, actualBase)))
-                .border(BorderStroke(1.2.dp, Color.White.copy(alpha = if (enabled) 0.45f else 0.7f)), shape)
+                .puffyInnerClayShading(
+                    cornerRadius = cornerRadius,
+                    bottomShadeColor = actualLip,
+                    bottomShadeAlpha = if (enabled) 0.65f else 0.35f,
+                    topHighlightAlpha = if (enabled) 0.48f else 0.72f
+                )
+                .border(BorderStroke(1.1.dp, Color.White.copy(alpha = if (enabled) 0.55f else 0.75f)), shape)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -600,7 +783,8 @@ data class NewspaperDockItem(
 )
 
 /**
- * Floating Google 4-color Clay bottom navigation pill dock (Hunt | Levels | Daily).
+ * Floating Google 4-color Puffy Clay bottom navigation pill dock (Hunt | Levels | Daily).
+ * Supports BOTH tapping and horizontal swiping/scrubbing across the dock.
  */
 @Composable
 fun FloatingNewspaperDock(
@@ -609,6 +793,40 @@ fun FloatingNewspaperDock(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current
+    var rowWidthPx by remember { mutableIntStateOf(0) }
+    val latestSelected by rememberUpdatedState(selectedIndex)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val dockRadius = 50.dp
+    val dockShape = RoundedCornerShape(dockRadius)
+    val activeItem = items.getOrNull(selectedIndex) ?: items.first()
+
+    val animatedPillColor by animateColorAsState(
+        targetValue = activeItem.activeColor,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "dock_active_pill_color"
+    )
+    val animatedPillLip by animateColorAsState(
+        targetValue = activeItem.activeLipColor,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "dock_active_pill_lip"
+    )
+
+    val rowWidthDp = with(density) { rowWidthPx.toDp() }
+    val gapDp = 4.dp
+    val segmentWidthDp = if (items.isNotEmpty() && rowWidthDp > 0.dp) {
+        ((rowWidthDp - gapDp * (items.size - 1)) / items.size).coerceAtLeast(0.dp)
+    } else 0.dp
+    val targetIndicatorOffset = (segmentWidthDp + gapDp) * selectedIndex
+    val indicatorOffsetDp by animateDpAsState(
+        targetValue = targetIndicatorOffset,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "dock_pill_slide"
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -619,40 +837,108 @@ fun FloatingNewspaperDock(
         Box(
             modifier = Modifier
                 .widthIn(max = 460.dp)
-                .padding(bottom = 4.dp)
+                .fillMaxWidth()
+                .puffyOuterShadow(
+                    cornerRadius = dockRadius,
+                    shadowColor = DefaultClaySkyTint,
+                    blurRadius = 16.dp,
+                    offsetY = 7.dp,
+                    alpha = 0.42f
+                )
+                .clip(dockShape)
+                .background(ClayWhite.copy(alpha = 0.94f))
+                .puffyInnerClayShading(
+                    cornerRadius = dockRadius,
+                    bottomShadeColor = DefaultClaySkyTint,
+                    bottomShadeAlpha = 0.46f,
+                    topHighlightAlpha = 0.95f
+                )
+                .border(1.2.dp, Color.White.copy(alpha = 0.95f), dockShape)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
-            // Soft 3D clay base lip
             Box(
                 modifier = Modifier
-                    .matchParentSize()
-                    .offset(y = 4.dp)
-                    .shadow(12.dp, CircleShape, ambientColor = ClayWhiteLip, spotColor = ClayWhiteLip)
-                    .clip(CircleShape)
-                    .background(ClayWhiteLip)
-            )
-
-            Surface(
-                shape = CircleShape,
-                color = ClayWhite.copy(alpha = 0.98f),
-                border = BorderStroke(1.5.dp, Color.White),
-                modifier = Modifier.fillMaxWidth()
+                    .fillMaxWidth()
+                    .onSizeChanged { rowWidthPx = it.width }
+                    .pointerInput(items.size) {
+                        var totalDragX = 0f
+                        var initialIdx = 0
+                        var changedViaPosition = false
+                        detectHorizontalDragGestures(
+                            onDragStart = { startOffset ->
+                                totalDragX = 0f
+                                initialIdx = latestSelected
+                                changedViaPosition = false
+                                if (rowWidthPx > 0 && items.isNotEmpty()) {
+                                    val idx = ((startOffset.x / rowWidthPx) * items.size)
+                                        .toInt()
+                                        .coerceIn(0, items.lastIndex)
+                                    if (idx != latestSelected) {
+                                        changedViaPosition = true
+                                        latestOnSelect(idx)
+                                    }
+                                }
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                totalDragX += dragAmount
+                                if (rowWidthPx > 0 && items.isNotEmpty()) {
+                                    val idx = ((change.position.x / rowWidthPx) * items.size)
+                                        .toInt()
+                                        .coerceIn(0, items.lastIndex)
+                                    if (idx != latestSelected) {
+                                        changedViaPosition = true
+                                        latestOnSelect(idx)
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                if (!changedViaPosition && items.isNotEmpty()) {
+                                    val minFlickPx = 22.dp.toPx()
+                                    if (totalDragX > minFlickPx && initialIdx < items.lastIndex) {
+                                        latestOnSelect(initialIdx + 1)
+                                    } else if (totalDragX < -minFlickPx && initialIdx > 0) {
+                                        latestOnSelect(initialIdx - 1)
+                                    }
+                                }
+                            }
+                        )
+                    }
             ) {
+                // Sliding puffy active clay pill behind the 3 items
+                if (segmentWidthDp > 0.dp) {
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(indicatorOffsetDp.roundToPx(), 0) }
+                            .width(segmentWidthDp)
+                            .height(48.dp)
+                            .puffyOuterShadow(
+                                cornerRadius = 40.dp,
+                                shadowColor = animatedPillLip,
+                                blurRadius = 8.dp,
+                                offsetY = 3.dp,
+                                alpha = 0.34f
+                            )
+                            .clip(CircleShape)
+                            .background(animatedPillColor)
+                            .puffyInnerClayShading(
+                                cornerRadius = 40.dp,
+                                bottomShadeColor = animatedPillLip,
+                                bottomShadeAlpha = 0.62f,
+                                topHighlightAlpha = 0.45f
+                            )
+                    )
+                }
+
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gapDp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     items.forEach { item ->
                         val selected = item.index == selectedIndex
-                        val pillBg by animateColorAsState(
-                            targetValue = if (selected) item.activeColor else Color.Transparent,
-                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                            label = "dock_bg_${item.index}"
-                        )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (selected) 1.12f else 1f,
+                            targetValue = if (selected) 1.10f else 1f,
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioMediumBouncy,
                                 stiffness = Spring.StiffnessMedium
@@ -666,8 +952,10 @@ fun FloatingNewspaperDock(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
-                                .background(pillBg)
-                                .clickable { onSelect(item.index) }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { onSelect(item.index) }
                                 .padding(horizontal = 8.dp, vertical = 8.dp)
                                 .testTag(item.testTag),
                             contentAlignment = Alignment.Center
@@ -1051,38 +1339,37 @@ fun HeaderBackButton(
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "back_btn_scale"
     )
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(18.dp)
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .padding(bottom = 3.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(y = 3.dp)
-                .shadow(4.dp, shape, ambientColor = ClayWhiteLip, spotColor = ClayWhiteLip)
-                .clip(shape)
-                .background(ClayWhiteLip)
-        )
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(shape)
-                .background(ClayWhite)
-                .border(1.2.dp, ClayBorder, shape)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick
-                ),
-            content = content
-        )
-    }
+            .puffyOuterShadow(
+                cornerRadius = 18.dp,
+                shadowColor = DefaultClaySkyTint,
+                blurRadius = if (isPressed) 6.dp else 10.dp,
+                offsetY = if (isPressed) 2.dp else 4.dp,
+                alpha = 0.34f
+            )
+            .clip(shape)
+            .background(ClayWhite.copy(alpha = 0.95f))
+            .puffyInnerClayShading(
+                cornerRadius = 18.dp,
+                bottomShadeColor = DefaultClaySkyTint,
+                bottomShadeAlpha = 0.42f,
+                topHighlightAlpha = 0.90f
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.9f), shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
+        content = content
+    )
 }

@@ -23,7 +23,8 @@ enum class RssTopicCategory(val label: String) {
     MEDICINE_HEALTH("Health & Medicine"),
     ECONOMICS_BUSINESS("Economy & Trade"),
     CULTURE_ARTS("Culture & Arts"),
-    ARCHAEOLOGY_HISTORY("History & Discovery")
+    ARCHAEOLOGY_HISTORY("History & Discovery"),
+    SPORTS("Sports")
 }
 
 private data class RssFeedSpec(
@@ -92,6 +93,10 @@ class RssNewsRemoteSource(
         RssTopicCategory.ARCHAEOLOGY_HISTORY to listOf(
             RssFeedSpec("ScienceDaily Ruins", "https://www.sciencedaily.com/rss/fossils_ruins/ancient_civilizations.xml"),
             RssFeedSpec("The Guardian Science", "https://www.theguardian.com/science/rss")
+        ),
+        RssTopicCategory.SPORTS to listOf(
+            RssFeedSpec("The Guardian Sport", "https://www.theguardian.com/sport/rss"),
+            RssFeedSpec("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml")
         )
     )
 

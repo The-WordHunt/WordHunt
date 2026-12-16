@@ -43,18 +43,6 @@ object HuntTopicsCatalog {
             secondaryWikis = listOf(WikiFlavor.SIMPLE_WIKI, WikiFlavor.WIKIVOYAGE)
         ),
         HuntTopic(
-            id = "daily_world_news",
-            title = "Daily World News",
-            subtitle = "Today's fresh dispatches & global stories",
-            category = "Featured",
-            keywords = listOf("global summit", "international affairs", "scientific breakthrough", "public policy", "environmental report"),
-            fallbackTheme = PassageTheme.WORLD,
-            sourceBias = TopicSourceBias.NEWS,
-            colorSlot = 1,
-            rssCategory = RssTopicCategory.WORLD_NEWS,
-            secondaryWikis = listOf(WikiFlavor.WIKINEWS, WikiFlavor.ENGLISH_WIKI, WikiFlavor.SIMPLE_WIKI)
-        ),
-        HuntTopic(
             id = "astronomy_cosmos",
             title = "Astronomy & Cosmos",
             subtitle = "Exoplanets, nebulae & deep space news",
