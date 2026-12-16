@@ -276,32 +276,57 @@ object PuzzleGenerator {
             val isHandcrafted = handcraftedClues.containsKey(norm)
 
             if (isLoremMode) {
-                val lengthScore = when (profile.camouflageStrictness) {
-                    com.example.domain.model.CamouflageStrictness.RELAXED -> when (norm.length) {
-                        in 4..6 -> 18
-                        in 7..8 -> 12
-                        else -> 8
+                val lengthScore = when {
+                    norm.length <= 2 -> -12
+                    norm.length in 3..4 -> 10
+                    else -> when (profile.camouflageStrictness) {
+                        com.example.domain.model.CamouflageStrictness.RELAXED -> when (norm.length) {
+                            in 5..7 -> 18
+                            in 8..9 -> 13
+                            else -> 9
+                        }
+                        com.example.domain.model.CamouflageStrictness.STANDARD -> when (norm.length) {
+                            in 5..8 -> 20
+                            in 9..10 -> 15
+                            else -> 9
+                        }
+                        com.example.domain.model.CamouflageStrictness.STRICT_MID_SENTENCE -> when (norm.length) {
+                            in 5..10 -> 24
+                            else -> 14
+                        }
                     }
-                    com.example.domain.model.CamouflageStrictness.STANDARD -> when (norm.length) {
-                        in 5..8 -> 18
-                        in 9..10 -> 14
-                        else -> 8
-                    }
-                    com.example.domain.model.CamouflageStrictness.STRICT_MID_SENTENCE -> when (norm.length) {
-                        in 6..10 -> 22
-                        in 11..12 -> 18
-                        else -> 10
-                    }
+                }
+                val isPureLorem = theme == PassageTheme.LOREM_IPSUM
+                val rareLetterAdjustment = if (
+                    isPureLorem &&
+                    profile.camouflageStrictness == com.example.domain.model.CamouflageStrictness.STRICT_MID_SENTENCE
+                ) {
+                    if (norm.any { it in rareGiveawayLetters }) -8 else 6
+                } else {
+                    0 // Pure 26-letter Gibberish treats all letters equally without q/x/z/j penalty
                 }
                 val camouflageBonus = when (profile.camouflageStrictness) {
                     com.example.domain.model.CamouflageStrictness.RELAXED -> 0
                     com.example.domain.model.CamouflageStrictness.STANDARD -> if (capCount == 0) 8 else -4
                     com.example.domain.model.CamouflageStrictness.STRICT_MID_SENTENCE -> if (capCount == 0) 16 else -14
-                }
+                } + rareLetterAdjustment
                 val frequencyScore = when (profile.frequencyPreference) {
-                    com.example.domain.model.FrequencyPreference.REPEAT_FRIENDLY -> if (freq >= 1) 10 else 0
-                    com.example.domain.model.FrequencyPreference.LOW_REPEAT -> if (freq == 1) 14 else 4
-                    com.example.domain.model.FrequencyPreference.STRICT_UNIQUE_ONE -> if (freq == 1) 24 else -10
+                    com.example.domain.model.FrequencyPreference.REPEAT_FRIENDLY -> when {
+                        freq >= 3 -> 22
+                        freq == 2 -> 16
+                        else -> 4
+                    }
+                    com.example.domain.model.FrequencyPreference.LOW_REPEAT -> when (freq) {
+                        2 -> 18
+                        1 -> 14
+                        3 -> 6
+                        else -> -6
+                    }
+                    com.example.domain.model.FrequencyPreference.STRICT_UNIQUE_ONE -> when (freq) {
+                        1 -> 26
+                        2 -> 4
+                        else -> -12
+                    }
                 }
                 val prefixNeighbors = (allDistinctPrefix3[norm.take(3)]?.size ?: 1) - 1
                 val decoyScore = when (profile.decoyPressure) {
@@ -443,9 +468,10 @@ object PuzzleGenerator {
             }
         }
 
+        val tieSalt = (wordTokens.size * 1315423911) xor (wordTokens.firstOrNull()?.normalizedWord?.hashCode() ?: 0)
         val candidates = bestPerRoot.values.sortedWith(
             compareByDescending<CandidateInfo> { it.score }
-                .thenBy { it.normalized }
+                .thenBy { nonAlphabeticalTieKey(it.normalized, tieSalt) }
         )
         val targetCount = levelSpec.targetWordCount
         val totalWordPositions = wordTokens.size.coerceAtLeast(1)
@@ -455,7 +481,8 @@ object PuzzleGenerator {
             candidates = candidates,
             targetCount = targetCount,
             totalWordPositions = totalWordPositions,
-            attemptIndex = safeAttempt
+            attemptIndex = safeAttempt,
+            tieSalt = tieSalt
         )
 
         // Guarantee top target pills do NOT mirror passage reading order
@@ -581,7 +608,8 @@ object PuzzleGenerator {
         candidates: List<CandidateInfo>,
         targetCount: Int,
         totalWordPositions: Int,
-        attemptIndex: Int
+        attemptIndex: Int,
+        tieSalt: Int = 0
     ): List<CandidateInfo> {
         if (candidates.isEmpty() || targetCount <= 0) return emptyList()
         if (candidates.size <= targetCount) return candidates
@@ -625,7 +653,7 @@ object PuzzleGenerator {
         for (z in 0 until k) {
             zoneBuckets[z].sortWith(
                 compareByDescending<CandidateInfo> { it.score }
-                    .thenBy { it.normalized }
+                    .thenBy { nonAlphabeticalTieKey(it.normalized, tieSalt xor (z * 2654435761L).toInt()) }
             )
         }
 
@@ -681,6 +709,16 @@ object PuzzleGenerator {
             candidate++
         }
         return 1
+    }
+
+    private fun nonAlphabeticalTieKey(word: String, salt: Int): Int {
+        var h = word.hashCode() xor salt
+        h = h xor (h ushr 16)
+        h *= -0x7a143595
+        h = h xor (h ushr 13)
+        h *= -0x3d4d51cb
+        h = h xor (h ushr 16)
+        return h
     }
 
     private fun gcd(a: Int, b: Int): Int {

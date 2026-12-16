@@ -612,14 +612,17 @@ class PuzzleEngineTest {
         val spec = LevelSpec.forCustomDifficulty(4, TargetDisplayMode.MIXED, PassageTheme.LOREM_IPSUM)
         val gibSpec = LevelSpec.forCustomDifficulty(4, TargetDisplayMode.MIXED, PassageTheme.GIBBERISH)
         val loremDoc = com.example.domain.engine.LoremScrambleGenerator.generateLoremDocument(spec)
+        val loremDoc2 = com.example.domain.engine.LoremScrambleGenerator.generateLoremDocument(spec)
         val gibberishDoc = com.example.domain.engine.LoremScrambleGenerator.generateGibberishDocument(gibSpec)
 
         assertEquals(PassageTheme.LOREM_IPSUM, loremDoc.theme)
         assertEquals(PassageTheme.GIBBERISH, gibberishDoc.theme)
         assertTrue(loremDoc.handcraftedClues.isEmpty())
         assertTrue(gibberishDoc.handcraftedClues.isEmpty())
-        assertTrue(loremDoc.cleanedBody.startsWith("Lorem ipsum", ignoreCase = true))
-        assertFalse(gibberishDoc.cleanedBody.startsWith("Lorem ipsum", ignoreCase = true))
+        assertFalse(loremDoc.cleanedBody.startsWith("Lorem ipsum", ignoreCase = true))
+        val firstLine1 = loremDoc.cleanedBody.substringBefore('.')
+        val firstLine2 = loremDoc2.cleanedBody.substringBefore('.')
+        assertTrue("Expected fresh Lorem first lines, got identical '$firstLine1'", firstLine1 != firstLine2)
 
         val loremSession = PuzzleGenerator.buildSession(loremDoc, spec, isJourneyMode = false)
         val gibberishSession = PuzzleGenerator.buildSession(gibberishDoc, gibSpec, isJourneyMode = false)
@@ -633,6 +636,14 @@ class PuzzleEngineTest {
         )
         assertTrue(loremSession.targetWords.all { it.clueKind in allowedPnCClues })
         assertTrue(gibberishSession.targetWords.all { it.clueKind in allowedPnCClues })
+
+        // Verify natural 1-2 letter prose texture & 2-4x session repeats without picking 1-2 letter prey
+        val loremWords = loremSession.allSentences.flatMap { it.tokens }.filter { it.isWord }.map { it.normalizedWord }
+        assertTrue("Expected 1-2 letter filler words in Lorem prose", loremWords.any { it.length <= 2 })
+        val freqMap = loremWords.groupingBy { it }.eachCount()
+        assertTrue("Expected natural 2+ repeats in Lorem session vocab", freqMap.values.any { it >= 2 })
+        assertTrue("Never pick 1-2 letter words as prey", loremSession.targetWords.none { it.normalizedWord.length <= 2 })
+        assertTrue("Never pick 1-2 letter words as prey in Gibberish", gibberishSession.targetWords.none { it.normalizedWord.length <= 2 })
     }
 
     @Test
@@ -705,11 +716,52 @@ class PuzzleEngineTest {
             assertEquals("Blank pattern ${t.blankedDisplay} matched multiple words: $matches", 1, matches.size)
         }
 
-        // Verify Meaningful Words scales cleanly to 5,000w at Lv 10
+        // Verify Meaningful Words scales cleanly to 5,000w at Lv 10 and avoids alphabetical first-letter clustering
         val swarmDoc10 = com.example.domain.engine.WordSwarmGenerator().generateDocument(swarm10)
         assertTrue("Expected ~5000w swarm doc, got ${swarmDoc10.wordCount}", swarmDoc10.wordCount in 4_900..5_050)
         val swarmSession10 = PuzzleGenerator.buildSession(swarmDoc10, swarm10, isJourneyMode = false)
         assertEquals(15, swarmSession10.targetWords.size)
+        val distinctInitials = swarmSession10.targetWords.map { it.normalizedWord.first() }.toSet()
+        assertTrue("Expected diverse non-alphabetical initials across Meaningful Words targets, got $distinctInitials", distinctInitials.size >= 6)
+    }
+
+    @Test
+    fun textCleaner_stripsWikiHeadingsCastAndRssHtml() {
+        val rawWiki = """
+            Solar observation instruments evolved dramatically across the nineteenth century as glassmakers refined lens clarity and brass tracking mounts.
+
+            == History ==
+            Observatories perched atop dry mountain ridges reduced atmospheric shimmer during long photographic exposures of distant nebulae.
+
+            === Cast ===
+            John Smith as Astronomer
+            Clara Vance as Observatory Director
+
+            == Track listing ==
+            1. Dawn Telescope Overture
+            2. Nebula Drift
+
+            == References ==
+            Available at https://example.org/ref [1]
+        """.trimIndent()
+
+        val cleanedWiki = com.example.domain.engine.TextCleaner.cleanWikiExtract(rawWiki, maxWords = 500)
+        assertTrue(cleanedWiki.contains("Solar observation instruments"))
+        assertTrue(cleanedWiki.contains("Observatories perched atop dry mountain ridges"))
+        assertFalse("Should strip == History == heading", cleanedWiki.contains("History"))
+        assertFalse("Should drop Cast section entirely", cleanedWiki.contains("John Smith"))
+        assertFalse("Should drop Track listing section entirely", cleanedWiki.contains("Dawn Telescope Overture"))
+        assertFalse("Should drop References section", cleanedWiki.contains("Available at"))
+
+        val rawRssHtml = "<p>Scientists announced &amp; confirmed fresh volcanic ridges beneath icy moons today. <a href=\"https://example.com\">Continue reading...</a></p><p>Follow-up orbital radar scans will map deeper subsurface oceans next autumn across the outer system.</p>"
+        val cleanedNews = com.example.domain.engine.TextCleaner.cleanNewsSummaryOrArticle(rawRssHtml, maxWords = 500)
+        assertTrue(cleanedNews.contains("Scientists announced & confirmed"))
+        assertTrue(cleanedNews.contains("Follow-up orbital radar scans"))
+        assertFalse(cleanedNews.contains("<p>"))
+        assertFalse(cleanedNews.contains("Continue reading"))
+
+        val newsTopic = com.example.domain.engine.HuntTopicsCatalog.byId("daily_world_news")
+        assertEquals("Daily World News", newsTopic.title)
+        assertTrue(com.example.domain.engine.HuntTopicsCatalog.all.all { it.keywords.isNotEmpty() })
     }
 }
-

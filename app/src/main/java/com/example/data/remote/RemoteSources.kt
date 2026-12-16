@@ -19,17 +19,32 @@ import java.util.concurrent.TimeUnit
 object NetworkClient {
     val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(14, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
                     .header("User-Agent", "WordHuntAndroid/1.0 (https://github.com/chaptain-chamerica/WordHunt)")
-                    .header("Accept", "application/json, text/plain, application/xml")
+                    .header("Accept", "application/json, text/plain, application/xml, text/xml")
                     .build()
                 chain.proceed(req)
             }
             .build()
     }
+}
+
+enum class WikiFlavor(
+    val host: String,
+    val sourceType: PassageSource,
+    val label: String
+) {
+    ENGLISH_WIKI("en.wikipedia.org", PassageSource.WIKIPEDIA, "Wikipedia"),
+    SIMPLE_WIKI("simple.wikipedia.org", PassageSource.WIKIPEDIA, "Simple Wikipedia"),
+    WIKIVOYAGE("en.wikivoyage.org", PassageSource.WIKIPEDIA, "Wikivoyage"),
+    WIKISOURCE("en.wikisource.org", PassageSource.LITERATURE, "Wikisource"),
+    WIKIBOOKS("en.wikibooks.org", PassageSource.WIKIPEDIA, "Wikibooks"),
+    WIKINEWS("en.wikinews.org", PassageSource.NEWS, "Wikinews")
 }
 
 class WikiRemoteSource(
@@ -39,34 +54,42 @@ class WikiRemoteSource(
         isNews: Boolean = false,
         simpleEnglish: Boolean = false,
         theme: PassageTheme = PassageTheme.MIXED,
-        maxWords: Int = 1_400
+        maxWords: Int = 1_400,
+        flavor: WikiFlavor? = null,
+        attemptIndex: Int = 0
     ): PassageDocument = withContext(Dispatchers.IO) {
-        val host = when {
-            isNews -> "en.wikinews.org"
-            simpleEnglish -> "simple.wikipedia.org"
-            else -> "en.wikipedia.org"
+        val resolvedFlavor = flavor ?: when {
+            isNews -> WikiFlavor.WIKINEWS
+            simpleEnglish -> WikiFlavor.SIMPLE_WIKI
+            else -> WikiFlavor.ENGLISH_WIKI
         }
-        val sourceType = if (isNews) PassageSource.NEWS else PassageSource.WIKIPEDIA
-        val subtitlePrefix = if (isNews) "Current Dispatch" else theme.shortLabel
+        val subtitlePrefix = if (resolvedFlavor == WikiFlavor.WIKINEWS) "Current Dispatch" else theme.shortLabel
 
-        repeat(3) {
-            val url = "https://$host/w/api.php".toHttpUrl().newBuilder()
+        repeat(3) { retryIdx ->
+            val url = "https://${resolvedFlavor.host}/w/api.php".toHttpUrl().newBuilder()
                 .addQueryParameter("action", "query")
                 .addQueryParameter("generator", "random")
                 .addQueryParameter("grnnamespace", "0")
-                .addQueryParameter("grnlimit", "8")
+                .addQueryParameter("grnlimit", "10")
                 .addQueryParameter("prop", "extracts|info")
                 .addQueryParameter("explaintext", "1")
-                .addQueryParameter("exsectionformat", "plain")
+                .addQueryParameter("exsectionformat", "wiki")
                 .addQueryParameter("inprop", "url")
                 .addQueryParameter("format", "json")
                 .build()
 
             val body = executeGet(url.toString())
-            val candidate = parseMediaWikiPages(body, sourceType, theme, subtitlePrefix, maxWords)
+            val candidate = parseMediaWikiPages(
+                jsonRaw = body,
+                sourceType = resolvedFlavor.sourceType,
+                theme = theme,
+                subtitlePrefix = subtitlePrefix,
+                maxWords = maxWords,
+                attemptIndex = attemptIndex + retryIdx
+            )
             if (candidate != null) return@withContext candidate
         }
-        error("No sufficiently long ${sourceType.label} passage returned.")
+        error("No sufficiently long ${resolvedFlavor.label} passage returned.")
     }
 
     suspend fun searchTopicPassage(
@@ -74,30 +97,93 @@ class WikiRemoteSource(
         isNews: Boolean = false,
         simpleEnglish: Boolean = false,
         theme: PassageTheme = PassageTheme.MIXED,
-        maxWords: Int = 1_400
+        maxWords: Int = 1_400,
+        flavor: WikiFlavor? = null,
+        attemptIndex: Int = 0
     ): PassageDocument = withContext(Dispatchers.IO) {
-        val host = when {
-            isNews -> "en.wikinews.org"
-            simpleEnglish -> "simple.wikipedia.org"
-            else -> "en.wikipedia.org"
+        val resolvedFlavor = flavor ?: when {
+            isNews -> WikiFlavor.WIKINEWS
+            simpleEnglish -> WikiFlavor.SIMPLE_WIKI
+            else -> WikiFlavor.ENGLISH_WIKI
         }
-        val sourceType = if (isNews) PassageSource.NEWS else PassageSource.WIKIPEDIA
 
-        val url = "https://$host/w/api.php".toHttpUrl().newBuilder()
+        val url = "https://${resolvedFlavor.host}/w/api.php".toHttpUrl().newBuilder()
             .addQueryParameter("action", "query")
             .addQueryParameter("generator", "search")
             .addQueryParameter("gsrsearch", query.trim())
-            .addQueryParameter("gsrlimit", "8")
+            .addQueryParameter("gsrlimit", "10")
             .addQueryParameter("prop", "extracts|info")
             .addQueryParameter("explaintext", "1")
-            .addQueryParameter("exsectionformat", "plain")
+            .addQueryParameter("exsectionformat", "wiki")
             .addQueryParameter("inprop", "url")
             .addQueryParameter("format", "json")
             .build()
 
         val body = executeGet(url.toString())
-        parseMediaWikiPages(body, sourceType, theme, theme.shortLabel, maxWords)
-            ?: error("Could not find a passage for \"$query\".")
+        parseMediaWikiPages(
+            jsonRaw = body,
+            sourceType = resolvedFlavor.sourceType,
+            theme = theme,
+            subtitlePrefix = resolvedFlavor.label,
+            maxWords = maxWords,
+            attemptIndex = attemptIndex
+        ) ?: error("Could not find a ${resolvedFlavor.label} passage for \"$query\".")
+    }
+
+    /**
+     * Fetches Wikipedia REST v1 Featured / Current Events article extract for fresh daily content.
+     */
+    suspend fun fetchWikipediaFeaturedNewsOrToday(
+        theme: PassageTheme = PassageTheme.MIXED,
+        maxWords: Int = 1_400,
+        attemptIndex: Int = 0
+    ): PassageDocument = withContext(Dispatchers.IO) {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        val year = cal.get(java.util.Calendar.YEAR)
+        val month = (cal.get(java.util.Calendar.MONTH) + 1).toString().padStart(2, '0')
+        val day = cal.get(java.util.Calendar.DAY_OF_MONTH).toString().padStart(2, '0')
+        val feedUrl = "https://en.wikipedia.org/api/rest_v1/feed/featured/$year/$month/$day"
+
+        val feedJson = JSONObject(executeGet(feedUrl))
+        val candidateTitles = mutableListOf<String>()
+
+        feedJson.optJSONObject("tfa")?.optString("normalizedtitle")
+            ?.takeIf { it.isNotBlank() }?.let { candidateTitles.add(it) }
+
+        val newsArr = feedJson.optJSONArray("news")
+        if (newsArr != null) {
+            for (i in 0 until newsArr.length()) {
+                val links = newsArr.optJSONObject(i)?.optJSONArray("links") ?: continue
+                for (j in 0 until links.length()) {
+                    val title = links.optJSONObject(j)?.optString("normalizedtitle").orEmpty().trim()
+                    if (title.isNotBlank()) candidateTitles.add(title)
+                }
+            }
+        }
+
+        val distinctTitles = candidateTitles.distinct()
+        if (distinctTitles.isEmpty()) error("No Wikipedia featured titles available.")
+
+        val pickedTitle = distinctTitles[attemptIndex.coerceAtLeast(0) % distinctTitles.size]
+        val extractUrl = "https://en.wikipedia.org/w/api.php".toHttpUrl().newBuilder()
+            .addQueryParameter("action", "query")
+            .addQueryParameter("titles", pickedTitle)
+            .addQueryParameter("prop", "extracts|info")
+            .addQueryParameter("explaintext", "1")
+            .addQueryParameter("exsectionformat", "wiki")
+            .addQueryParameter("inprop", "url")
+            .addQueryParameter("format", "json")
+            .build()
+
+        val body = executeGet(extractUrl.toString())
+        parseMediaWikiPages(
+            jsonRaw = body,
+            sourceType = PassageSource.WIKIPEDIA,
+            theme = theme,
+            subtitlePrefix = "Wikipedia Featured",
+            maxWords = maxWords,
+            attemptIndex = attemptIndex
+        ) ?: error("Featured Wikipedia article prose too short.")
     }
 
     private fun parseMediaWikiPages(
@@ -105,13 +191,14 @@ class WikiRemoteSource(
         sourceType: PassageSource,
         theme: PassageTheme,
         subtitlePrefix: String,
-        maxWords: Int
+        maxWords: Int,
+        attemptIndex: Int = 0
     ): PassageDocument? {
         val root = JSONObject(jsonRaw)
         val queryObj = root.optJSONObject("query") ?: return null
         val pagesObj = queryObj.optJSONObject("pages") ?: return null
 
-        val safeMaxWords = maxWords.coerceIn(300, 5_000)
+        val safeMaxWords = maxWords.coerceIn(250, 5_000)
         val keys = pagesObj.keys()
         val candidates = mutableListOf<PassageDocument>()
         while (keys.hasNext()) {
@@ -124,7 +211,7 @@ class WikiRemoteSource(
 
             val cleaned = TextCleaner.cleanWikiExtract(extract, maxWords = safeMaxWords)
             val wordCount = TextCleaner.countWords(cleaned)
-            if (wordCount >= 220) {
+            if (wordCount >= 140) {
                 candidates.add(
                     PassageDocument(
                         id = "${sourceType.name.lowercase()}_${key}_${System.currentTimeMillis()}",
@@ -139,10 +226,44 @@ class WikiRemoteSource(
                 )
             }
         }
-        val minPreferred = (safeMaxWords * 0.6f).toInt().coerceAtMost(900)
-        val substantial = candidates.filter { it.wordCount >= minPreferred }
-        val pool = if (substantial.isNotEmpty()) substantial else candidates
-        return pool.sortedByDescending { it.wordCount }.take(3).randomOrNull()
+        if (candidates.isEmpty()) return null
+
+        val minPreferred = (safeMaxWords * 0.58f).toInt().coerceIn(220, 1_100)
+        val substantial = candidates
+            .filter { it.wordCount >= minPreferred }
+            .sortedByDescending { it.wordCount }
+        if (substantial.isNotEmpty()) {
+            val topPool = substantial.take(4)
+            return topPool[attemptIndex.coerceAtLeast(0) % topPool.size]
+        }
+
+        // If individual articles are shorter than the requested level budget, combine 2-3 matching articles cleanly
+        val sortedByLength = candidates.sortedByDescending { it.wordCount }
+        if (safeMaxWords >= 650 && sortedByLength.size >= 2 && sortedByLength.first().wordCount < safeMaxWords * 0.5f) {
+            val rotated = sortedByLength.indices.map { idx ->
+                sortedByLength[(idx + attemptIndex.coerceAtLeast(0)) % sortedByLength.size]
+            }
+            val combinedParagraphs = mutableListOf<String>()
+            var accumulated = 0
+            for (doc in rotated.take(3)) {
+                combinedParagraphs.add(doc.cleanedBody)
+                accumulated += doc.wordCount
+                if (accumulated >= safeMaxWords) break
+            }
+            val mergedBody = TextCleaner.capToCompleteSentences(combinedParagraphs.joinToString("\n\n"), safeMaxWords)
+            val finalWords = TextCleaner.countWords(mergedBody)
+            if (finalWords >= 200) {
+                val lead = rotated.first()
+                return lead.copy(
+                    subtitle = "$subtitlePrefix • $finalWords words",
+                    cleanedBody = mergedBody,
+                    wordCount = finalWords
+                )
+            }
+        }
+
+        val fallbackPool = sortedByLength.filter { it.wordCount >= 180 }.ifEmpty { sortedByLength }
+        return fallbackPool[attemptIndex.coerceAtLeast(0) % fallbackPool.size]
     }
 
     private fun executeGet(url: String): String {
@@ -178,7 +299,7 @@ class GutendexRemoteSource(
         if (results.length() == 0) error("No classic books matched query")
 
         val indices = (0 until results.length()).shuffled()
-        for (idx in indices.take(5)) {
+        for (idx in indices.take(4)) {
             val book = results.optJSONObject(idx) ?: continue
             val title = book.optString("title").trim()
             val formats = book.optJSONObject("formats") ?: continue
@@ -252,12 +373,15 @@ class OpenAlexRemoteSource(
 ) {
     suspend fun fetchOpenAccessAbstract(
         topic: String,
-        theme: PassageTheme
+        theme: PassageTheme,
+        maxWords: Int = 1_400,
+        attemptIndex: Int = 0
     ): PassageDocument = withContext(Dispatchers.IO) {
+        val safeMaxWords = maxWords.coerceIn(250, 5_000)
         val url = "https://api.openalex.org/works".toHttpUrl().newBuilder()
             .addQueryParameter("search", topic)
             .addQueryParameter("filter", "is_oa:true,has_abstract:true,language:en")
-            .addQueryParameter("per-page", "10")
+            .addQueryParameter("per-page", "12")
             .build()
 
         val req = Request.Builder().url(url).build()
@@ -268,29 +392,44 @@ class OpenAlexRemoteSource(
 
         val root = JSONObject(jsonRaw)
         val results = root.optJSONArray("results") ?: error("No OpenAlex results")
-        val indices = (0 until results.length()).shuffled()
+        val collected = mutableListOf<Triple<String, String, String?>>()
 
-        for (i in indices) {
+        for (i in 0 until results.length()) {
             val work = results.optJSONObject(i) ?: continue
             val title = work.optString("title").trim()
             val inverted = work.optJSONObject("abstract_inverted_index") ?: continue
             val reconstructed = reconstructAbstract(inverted)
             val cleaned = TextCleaner.cleanArxivAbstract(reconstructed)
             val wordCount = TextCleaner.countWords(cleaned)
-            if (title.isNotBlank() && wordCount in 180..620) {
-                return@withContext PassageDocument(
-                    id = "oa_${work.optString("id").hashCode()}_${System.currentTimeMillis()}",
-                    title = title,
-                    subtitle = "${theme.shortLabel} Research • $wordCount words",
-                    source = PassageSource.RESEARCH,
-                    theme = theme,
-                    cleanedBody = cleaned,
-                    wordCount = wordCount,
-                    sourceUrl = work.optString("id").takeIf { it.startsWith("http") }
-                )
+            if (title.isNotBlank() && wordCount in 140..700) {
+                collected.add(Triple(title, cleaned, work.optString("id").takeIf { it.startsWith("http") }))
             }
         }
-        error("No suitable OpenAlex abstract found.")
+        if (collected.isEmpty()) error("No suitable OpenAlex abstract found.")
+
+        val start = attemptIndex.coerceAtLeast(0) % collected.size
+        val rotated = collected.indices.map { idx -> collected[(start + idx) % collected.size] }
+        val paragraphs = mutableListOf<String>()
+        var total = 0
+        for ((_, body, _) in rotated) {
+            paragraphs.add(body)
+            total += TextCleaner.countWords(body)
+            if (total >= safeMaxWords || (safeMaxWords <= 600 && total >= 180)) break
+        }
+        val finalBody = TextCleaner.capToCompleteSentences(paragraphs.joinToString("\n\n"), safeMaxWords)
+        val finalWords = TextCleaner.countWords(finalBody)
+        if (finalWords < 140) error("OpenAlex prose too short")
+
+        PassageDocument(
+            id = "oa_${rotated.first().first.hashCode()}_${System.currentTimeMillis()}",
+            title = rotated.first().first,
+            subtitle = "${theme.shortLabel} Research • $finalWords words",
+            source = PassageSource.RESEARCH,
+            theme = theme,
+            cleanedBody = finalBody,
+            wordCount = finalWords,
+            sourceUrl = rotated.first().third
+        )
     }
 
     private fun reconstructAbstract(invertedIndex: JSONObject): String {
@@ -320,19 +459,22 @@ class ArxivRemoteSource(
 
     suspend fun fetchResearchAbstract(
         query: String? = null,
-        theme: PassageTheme = PassageTheme.MIXED
+        theme: PassageTheme = PassageTheme.MIXED,
+        maxWords: Int = 1_400,
+        attemptIndex: Int = 0
     ): PassageDocument = withContext(Dispatchers.IO) {
+        val safeMaxWords = maxWords.coerceIn(250, 5_000)
         val searchQuery = if (query.isNullOrBlank()) {
-            defaultTopics.random()
+            defaultTopics[attemptIndex.coerceAtLeast(0) % defaultTopics.size]
         } else {
             "all:${query.trim()}"
         }
-        val startOffset = if (query.isNullOrBlank()) (0..15).random() else 0
+        val startOffset = if (query.isNullOrBlank()) (attemptIndex * 3) % 18 else 0
 
         val url = "https://export.arxiv.org/api/query".toHttpUrl().newBuilder()
             .addQueryParameter("search_query", searchQuery)
             .addQueryParameter("start", startOffset.toString())
-            .addQueryParameter("max_results", "8")
+            .addQueryParameter("max_results", "10")
             .addQueryParameter("sortBy", "submittedDate")
             .addQueryParameter("sortOrder", "descending")
             .build()
@@ -344,21 +486,38 @@ class ArxivRemoteSource(
         }
 
         val entries = parseAtomEntries(xml)
-        val eligible = entries.filter { TextCleaner.countWords(it.abstractText) >= 180 }
-        val chosen = eligible.randomOrNull() ?: entries.maxByOrNull { TextCleaner.countWords(it.abstractText) }
-            ?: error("No arXiv abstracts found.")
+        val eligible = entries.filter { TextCleaner.countWords(it.abstractText) >= 130 }
+            .ifEmpty { entries }
+        if (eligible.isEmpty()) error("No arXiv abstracts found.")
 
-        val cleaned = TextCleaner.cleanArxivAbstract(chosen.abstractText)
-        val wordCount = TextCleaner.countWords(cleaned)
+        val start = attemptIndex.coerceAtLeast(0) % eligible.size
+        val rotated = eligible.indices.map { idx -> eligible[(start + idx) % eligible.size] }
+        val paragraphs = mutableListOf<String>()
+        var words = 0
+        for (entry in rotated) {
+            val cleaned = TextCleaner.cleanArxivAbstract(entry.abstractText)
+            val wc = TextCleaner.countWords(cleaned)
+            if (wc >= 90) {
+                paragraphs.add(cleaned)
+                words += wc
+                if (words >= safeMaxWords || (safeMaxWords <= 600 && words >= 180)) break
+            }
+        }
+
+        val merged = TextCleaner.capToCompleteSentences(paragraphs.joinToString("\n\n"), safeMaxWords)
+        val finalCount = TextCleaner.countWords(merged)
+        if (finalCount < 110) error("No sufficiently long arXiv prose found.")
+
+        val lead = rotated.first()
         PassageDocument(
-            id = "arxiv_${chosen.id.hashCode()}_${System.currentTimeMillis()}",
-            title = chosen.title,
-            subtitle = "${chosen.firstAuthor} • ${theme.shortLabel}",
+            id = "arxiv_${lead.id.hashCode()}_${System.currentTimeMillis()}",
+            title = lead.title,
+            subtitle = "${lead.firstAuthor} • ${theme.shortLabel} • $finalCount words",
             source = PassageSource.RESEARCH,
             theme = theme,
-            cleanedBody = cleaned,
-            wordCount = wordCount,
-            sourceUrl = chosen.id.takeIf { it.startsWith("http") }
+            cleanedBody = merged,
+            wordCount = finalCount,
+            sourceUrl = lead.id.takeIf { it.startsWith("http") }
         )
     }
 

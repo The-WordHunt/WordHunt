@@ -4,8 +4,14 @@ import android.content.Context
 import com.example.data.local.CachedPassageEntity
 import com.example.data.local.CuratedPassages
 import com.example.data.local.PassageCacheDao
+import com.example.data.remote.ArxivRemoteSource
+import com.example.data.remote.EuropePmcRemoteSource
 import com.example.data.remote.GutendexRemoteSource
 import com.example.data.remote.OpenAlexRemoteSource
+import com.example.data.remote.RssNewsRemoteSource
+import com.example.data.remote.RssTopicCategory
+import com.example.data.remote.SpaceflightNewsSource
+import com.example.data.remote.WikiFlavor
 import com.example.data.remote.WikiRemoteSource
 import com.example.data.remote.WordClueEnricher
 import com.example.data.remote.WordMeaningState
@@ -40,6 +46,10 @@ class PassageRepository(
     private val wikiSource: WikiRemoteSource = WikiRemoteSource(),
     private val gutendexSource: GutendexRemoteSource = GutendexRemoteSource(),
     private val openAlexSource: OpenAlexRemoteSource = OpenAlexRemoteSource(),
+    private val rssNewsSource: RssNewsRemoteSource = RssNewsRemoteSource(),
+    private val spaceflightSource: SpaceflightNewsSource = SpaceflightNewsSource(),
+    private val europePmcSource: EuropePmcRemoteSource = EuropePmcRemoteSource(),
+    private val arxivSource: ArxivRemoteSource = ArxivRemoteSource(),
     private val clueEnricher: WordClueEnricher = WordClueEnricher()
 ) {
     private val appContext = context.applicationContext
@@ -78,17 +88,38 @@ class PassageRepository(
         val dailyTheme = themePool[seed % themePool.size]
         val keyword = dailyTheme.keywords[seed % dailyTheme.keywords.size]
 
-        val remoteAttempt = runCatching {
-            wikiSource.searchTopicPassage(
-                query = keyword,
-                simpleEnglish = false,
-                theme = dailyTheme
+        val remoteDoc = tryFailoverChain(
+            listOf(
+                {
+                    wikiSource.searchTopicPassage(
+                        query = keyword,
+                        flavor = WikiFlavor.ENGLISH_WIKI,
+                        theme = dailyTheme,
+                        maxWords = levelSpec.maxPassageWords,
+                        attemptIndex = seed % 4
+                    )
+                },
+                {
+                    wikiSource.fetchWikipediaFeaturedNewsOrToday(
+                        theme = dailyTheme,
+                        maxWords = levelSpec.maxPassageWords,
+                        attemptIndex = seed % 5
+                    )
+                },
+                {
+                    rssNewsSource.fetchCategoryNews(
+                        category = RssTopicCategory.WORLD_NEWS,
+                        theme = dailyTheme,
+                        maxWords = levelSpec.maxPassageWords,
+                        attemptIndex = seed % 4
+                    )
+                }
             )
-        }
-        remoteAttempt.onSuccess { doc ->
-            val dailyDoc = doc.copy(
-                id = "daily_${dateKey}_${doc.id}",
-                subtitle = "Daily Edition · $dateKey · ${doc.wordCount} words"
+        )
+        if (remoteDoc != null) {
+            val dailyDoc = remoteDoc.copy(
+                id = "daily_${dateKey}_${remoteDoc.id}",
+                subtitle = "Daily Edition · $dateKey · ${remoteDoc.wordCount} words"
             )
             cacheDao.upsertPassage(CachedPassageEntity.fromDomain(dailyDoc))
             return FetchResult(document = dailyDoc)
@@ -141,134 +172,265 @@ class PassageRepository(
             theme
         }
 
-        val keyword = effectiveTheme.keywords.random()
+        val keyword = effectiveTheme.keywords[attemptIndex.coerceAtLeast(0) % effectiveTheme.keywords.size]
         val wordCap = levelSpec.maxPassageWords
-        val remoteAttempt = runCatching {
-            when (effectiveTheme) {
-                PassageTheme.LITERATURE -> {
-                    if (levelSpec.levelNumber % 2 == 0) {
-                        gutendexSource.fetchClassicExcerpt(keyword, effectiveTheme, maxWords = wordCap)
-                    } else {
-                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap)
-                    }
-                }
-                PassageTheme.ASTRONOMY, PassageTheme.BIOLOGY, PassageTheme.TECHNOLOGY -> {
-                    if (levelSpec.targetWordCount >= 8 && levelSpec.levelNumber % 4 == 0) {
-                        runCatching { openAlexSource.fetchOpenAccessAbstract(keyword, effectiveTheme) }
-                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap) }
-                    } else {
-                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap)
-                    }
-                }
-                PassageTheme.HISTORY -> {
-                    wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap)
-                }
-                PassageTheme.WORLD -> {
-                    if (levelSpec.levelNumber % 3 == 0) {
-                        runCatching { wikiSource.fetchRandomPassage(isNews = true, theme = effectiveTheme, maxWords = wordCap) }
-                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap) }
-                    } else {
-                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap)
-                    }
-                }
-                PassageTheme.MIXED -> {
-                    wikiSource.fetchRandomPassage(simpleEnglish = false, theme = effectiveTheme, maxWords = wordCap)
-                }
-                PassageTheme.WORD_SWARM -> {
-                    wordSwarmGenerator.generateDocument(levelSpec, attemptIndex)
-                }
-                PassageTheme.LOREM_IPSUM -> {
-                    LoremScrambleGenerator.generateLoremDocument(levelSpec)
-                }
-                PassageTheme.GIBBERISH -> {
-                    LoremScrambleGenerator.generateGibberishDocument(levelSpec)
-                }
-            }
-        }
-
-        remoteAttempt.onSuccess { doc ->
-            cacheDao.upsertPassage(CachedPassageEntity.fromDomain(doc))
-            return FetchResult(doc)
-        }
-
-        val cached = cacheDao.getLatestByTheme(effectiveTheme.name)?.toDomain()
-            ?.takeIf { it.id != excludeDocumentId }
-        if (cached != null) {
-            return FetchResult(
-                document = cached,
-                usedFallback = true,
-                statusNote = "Offline mode — loaded a saved ${effectiveTheme.shortLabel} passage."
+        val remoteDoc = when (effectiveTheme) {
+            PassageTheme.LITERATURE -> tryFailoverChain(
+                listOf(
+                    {
+                        if (levelSpec.levelNumber % 2 == 0) {
+                            gutendexSource.fetchClassicExcerpt(keyword, effectiveTheme, maxWords = wordCap)
+                        } else {
+                            wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex)
+                        }
+                    },
+                    { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.WIKISOURCE, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) },
+                    { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) },
+                    { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.SIMPLE_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                )
             )
+            PassageTheme.ASTRONOMY, PassageTheme.BIOLOGY, PassageTheme.TECHNOLOGY -> tryFailoverChain(
+                listOf(
+                    {
+                        if (levelSpec.levelNumber >= 5 && attemptIndex % 2 == 1) {
+                            openAlexSource.fetchOpenAccessAbstract(keyword, effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex)
+                        } else {
+                            wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex)
+                        }
+                    },
+                    { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) },
+                    { arxivSource.fetchResearchAbstract(keyword, effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) },
+                    { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.SIMPLE_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                )
+            )
+            PassageTheme.HISTORY -> tryFailoverChain(
+                listOf(
+                    { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) },
+                    { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.WIKISOURCE, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) },
+                    { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.SIMPLE_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                )
+            )
+            PassageTheme.WORLD -> tryFailoverChain(
+                listOf(
+                    {
+                        if (levelSpec.levelNumber % 3 == 0) {
+                            rssNewsSource.fetchCategoryNews(RssTopicCategory.WORLD_NEWS, effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex)
+                        } else {
+                            wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex)
+                        }
+                    },
+                    { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.WIKIVOYAGE, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) },
+                    { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                )
+            )
+            PassageTheme.MIXED -> tryFailoverChain(
+                listOf(
+                    { wikiSource.fetchWikipediaFeaturedNewsOrToday(effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) },
+                    { wikiSource.fetchRandomPassage(flavor = WikiFlavor.ENGLISH_WIKI, theme = effectiveTheme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                )
+            )
+            PassageTheme.WORD_SWARM -> wordSwarmGenerator.generateDocument(levelSpec, attemptIndex)
+            PassageTheme.LOREM_IPSUM -> LoremScrambleGenerator.generateLoremDocument(levelSpec)
+            PassageTheme.GIBBERISH -> LoremScrambleGenerator.generateGibberishDocument(levelSpec)
         }
 
-        val curatedPool = CuratedPassages.all.filter { it.id != excludeDocumentId }
-        val themeMatch = curatedPool.filter { it.theme == effectiveTheme }.randomOrNull()
-            ?: curatedPool.randomOrNull()
-            ?: CuratedPassages.all.first()
+        if (remoteDoc != null) {
+            cacheDao.upsertPassage(CachedPassageEntity.fromDomain(remoteDoc))
+            return FetchResult(remoteDoc)
+        }
 
-        return FetchResult(
-            document = themeMatch,
-            usedFallback = true,
-            statusNote = "Offline mode — loaded a curated ${themeMatch.theme.shortLabel} passage."
+        return loadLocalFallback(
+            theme = effectiveTheme,
+            topicLabel = effectiveTheme.shortLabel,
+            excludeDocumentId = excludeDocumentId
         )
     }
 
     suspend fun fetchForHuntTopic(
         topic: HuntTopic,
         levelSpec: LevelSpec,
-        excludeDocumentId: String? = null
+        excludeDocumentId: String? = null,
+        attemptIndex: Int = 0
     ): FetchResult {
         val activeTopic = if (topic.id == "surprise_mix") {
-            HuntTopicsCatalog.all.filter { it.id != "surprise_mix" }.random()
+            val pool = HuntTopicsCatalog.all.filter { it.id != "surprise_mix" }
+            pool[attemptIndex.coerceAtLeast(0) % pool.size]
         } else {
             topic
         }
-        val keyword = activeTopic.keywords.random()
+        val keyword = activeTopic.keywords[attemptIndex.coerceAtLeast(0) % activeTopic.keywords.size]
+        val secondaryKeyword = activeTopic.keywords[(attemptIndex + 1).coerceAtLeast(0) % activeTopic.keywords.size]
         val theme = activeTopic.fallbackTheme
-
         val wordCap = levelSpec.maxPassageWords
-        val remoteAttempt = runCatching {
-            when (activeTopic.sourceBias) {
-                TopicSourceBias.LITERATURE -> {
-                    if (levelSpec.levelNumber % 2 == 0) {
-                        gutendexSource.fetchClassicExcerpt(keyword, theme, maxWords = wordCap)
-                    } else {
-                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = theme, maxWords = wordCap)
-                    }
-                }
-                TopicSourceBias.RESEARCH -> {
-                    if (levelSpec.levelNumber >= 5) {
-                        runCatching { openAlexSource.fetchOpenAccessAbstract(keyword, theme) }
-                            .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = theme, maxWords = wordCap) }
-                    } else {
-                        wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = theme, maxWords = wordCap)
-                    }
-                }
-                TopicSourceBias.NEWS -> {
-                    runCatching { wikiSource.fetchRandomPassage(isNews = true, theme = theme, maxWords = wordCap) }
-                        .getOrElse { wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = theme, maxWords = wordCap) }
-                }
-                TopicSourceBias.WIKI, TopicSourceBias.MIXED -> {
-                    wikiSource.searchTopicPassage(keyword, simpleEnglish = false, theme = theme, maxWords = wordCap)
-                }
-            }
-        }
 
-        remoteAttempt.onSuccess { doc ->
-            val taggedDoc = doc.copy(
-                subtitle = "${activeTopic.title} · ${doc.wordCount} words"
+        val attempts = buildFailoverAttemptsForTopic(
+            topic = activeTopic,
+            keyword = keyword,
+            secondaryKeyword = secondaryKeyword,
+            theme = theme,
+            wordCap = wordCap,
+            levelNumber = levelSpec.levelNumber,
+            attemptIndex = attemptIndex
+        )
+
+        val remoteDoc = tryFailoverChain(attempts)
+        if (remoteDoc != null) {
+            val sourceTag = when (remoteDoc.source) {
+                PassageSource.NEWS -> "Fresh News"
+                PassageSource.RESEARCH -> "Research"
+                PassageSource.LITERATURE -> "Classic"
+                else -> activeTopic.title
+            }
+            val taggedDoc = remoteDoc.copy(
+                subtitle = "${activeTopic.title} · $sourceTag · ${remoteDoc.wordCount} words"
             )
             cacheDao.upsertPassage(CachedPassageEntity.fromDomain(taggedDoc))
             return FetchResult(taggedDoc)
         }
 
-        val cached = cacheDao.getLatestByTheme(theme.name)?.toDomain()
-            ?.takeIf { it.id != excludeDocumentId }
-        if (cached != null) {
+        return loadLocalFallback(
+            theme = theme,
+            topicLabel = activeTopic.title,
+            excludeDocumentId = excludeDocumentId
+        )
+    }
+
+    private fun buildFailoverAttemptsForTopic(
+        topic: HuntTopic,
+        keyword: String,
+        secondaryKeyword: String,
+        theme: PassageTheme,
+        wordCap: Int,
+        levelNumber: Int,
+        attemptIndex: Int
+    ): List<suspend () -> PassageDocument> {
+        val attempts = mutableListOf<suspend () -> PassageDocument>()
+        val rssCat = topic.rssCategory
+        val preferFreshNewsNow = rssCat != null && (
+            topic.id == "daily_world_news" ||
+                (levelNumber <= 5 && (attemptIndex + levelNumber) % 2 == 0)
+            )
+
+        // 1. Primary News route for Daily World News or Hybrid news-turn on Lv 0..5
+        if (topic.id == "daily_world_news") {
+            attempts += { rssNewsSource.fetchCategoryNews(RssTopicCategory.WORLD_NEWS, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+            attempts += { wikiSource.fetchWikipediaFeaturedNewsOrToday(theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+            attempts += { wikiSource.fetchRandomPassage(flavor = WikiFlavor.WIKINEWS, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+            attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+            attempts += { wikiSource.searchTopicPassage(secondaryKeyword, flavor = WikiFlavor.SIMPLE_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+            return attempts
+        }
+
+        if (preferFreshNewsNow && rssCat != null) {
+            if (topic.preferSpaceflightNews && attemptIndex % 2 == 1) {
+                attempts += { spaceflightSource.fetchLatestDispatches(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+            }
+            attempts += { rssNewsSource.fetchCategoryNews(rssCat, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+            if (topic.preferSpaceflightNews) {
+                attempts += { spaceflightSource.fetchLatestDispatches(null, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+            }
+        }
+
+        // 2. Primary Domain route by SourceBias
+        when (topic.sourceBias) {
+            TopicSourceBias.LITERATURE -> {
+                if (levelNumber % 2 == 0) {
+                    attempts += { gutendexSource.fetchClassicExcerpt(keyword, theme, maxWords = wordCap) }
+                    attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.WIKISOURCE, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                    attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                } else {
+                    attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                    attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.WIKISOURCE, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                    attempts += { gutendexSource.fetchClassicExcerpt(keyword, theme, maxWords = wordCap) }
+                }
+            }
+            TopicSourceBias.RESEARCH -> {
+                if (levelNumber >= 5) {
+                    if (topic.preferEuropePmc) {
+                        attempts += { europePmcSource.fetchOpenAccessAbstract(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                    }
+                    attempts += { openAlexSource.fetchOpenAccessAbstract(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                    attempts += { arxivSource.fetchResearchAbstract(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                    attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                } else {
+                    attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                    if (topic.preferEuropePmc) {
+                        attempts += { europePmcSource.fetchOpenAccessAbstract(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                    }
+                    attempts += { openAlexSource.fetchOpenAccessAbstract(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                    attempts += { arxivSource.fetchResearchAbstract(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                }
+            }
+            TopicSourceBias.NEWS -> {
+                if (!preferFreshNewsNow && rssCat != null) {
+                    attempts += { rssNewsSource.fetchCategoryNews(rssCat, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                }
+                attempts += { wikiSource.fetchRandomPassage(flavor = WikiFlavor.WIKINEWS, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+            }
+            TopicSourceBias.WIKI, TopicSourceBias.MIXED -> {
+                if (levelNumber <= 1 && WikiFlavor.SIMPLE_WIKI in topic.secondaryWikis && attemptIndex % 2 == 1) {
+                    attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.SIMPLE_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                }
+                attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                if (topic.preferEuropePmc) {
+                    attempts += { europePmcSource.fetchOpenAccessAbstract(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                }
+                if (topic.preferSpaceflightNews) {
+                    attempts += { spaceflightSource.fetchLatestDispatches(keyword, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+                }
+            }
+        }
+
+        // 3. Always add English Wiki secondary keyword + all Wikimedia secondary flavors + RSS news fallback
+        attempts += { wikiSource.searchTopicPassage(secondaryKeyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+        for (secondaryFlavor in topic.secondaryWikis) {
+            if (secondaryFlavor != WikiFlavor.ENGLISH_WIKI) {
+                attempts += { wikiSource.searchTopicPassage(keyword, flavor = secondaryFlavor, theme = theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+            }
+        }
+        if (!preferFreshNewsNow && rssCat != null) {
+            attempts += { rssNewsSource.fetchCategoryNews(rssCat, theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+        }
+        attempts += { wikiSource.fetchWikipediaFeaturedNewsOrToday(theme, maxWords = wordCap, attemptIndex = attemptIndex) }
+        return attempts
+    }
+
+    private suspend fun tryFailoverChain(
+        attempts: List<suspend () -> PassageDocument>
+    ): PassageDocument? {
+        for (attempt in attempts) {
+            val doc = runCatching { attempt() }.getOrNull()
+            if (doc != null && doc.wordCount >= 110 && doc.cleanedBody.isNotBlank()) {
+                return doc
+            }
+        }
+        return null
+    }
+
+    private suspend fun loadLocalFallback(
+        theme: PassageTheme,
+        topicLabel: String,
+        excludeDocumentId: String?
+    ): FetchResult {
+        val recentThemeCached = cacheDao.getRecentByTheme(theme.name)
+            .map { it.toDomain() }
+            .firstOrNull { it.id != excludeDocumentId }
+        if (recentThemeCached != null) {
             return FetchResult(
-                document = cached,
+                document = recentThemeCached,
                 usedFallback = true,
-                statusNote = "Offline mode — loaded a saved ${activeTopic.title} passage."
+                statusNote = "Offline mode — loaded a saved $topicLabel passage."
+            )
+        }
+
+        val anyCached = cacheDao.getAnyRandomCached()?.toDomain()
+            ?.takeIf { it.id != excludeDocumentId }
+        if (anyCached != null) {
+            return FetchResult(
+                document = anyCached,
+                usedFallback = true,
+                statusNote = "Offline mode — loaded a saved passage from your library."
             )
         }
 
@@ -280,7 +442,7 @@ class PassageRepository(
         return FetchResult(
             document = themeMatch,
             usedFallback = true,
-            statusNote = "Offline mode — loaded a curated ${activeTopic.title} passage."
+            statusNote = "Offline mode — loaded a curated $topicLabel passage."
         )
     }
 

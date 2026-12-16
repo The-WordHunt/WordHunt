@@ -52,16 +52,142 @@ object TextCleaner {
         return result
     }
 
+    private val droppedWikiSectionTitleRegex = Regex(
+        """^(?:cast|main\s+cast|voice\s+cast|supporting\s+cast|recurring\s+cast|starring|characters|track\s+listing|tracklist|discography|filmography|videography|bibliography|selected\s+works|works|publications|awards(?:\s+and\s+nominations)?|accolades|honors|honours|chart\s+performance|charts|weekly\s+charts|year-end\s+charts|certifications|release\s+history|personnel|credits|production\s+credits|see\s+also|references|external\s+links|further\s+reading|further\s+information|notes|sources|footnotes|citations|gallery|citations\s+and\s+notes|explanatory\s+notes)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val bulletOrListLineRegex = Regex("""^\s*(?:[-*•·▪◦]|(?:\d{1,3}[.)]))\s+""")
+    private val castLineRegex = Regex("""^[A-Z][A-Za-z.'\- ]{1,35}\s+(?:as|—|-|:)\s+[A-Z].*$""")
+    private val htmlTagRegex = Regex("""<[^>]+>""")
+    private val htmlBlockBreakRegex = Regex("""(?i)<\s*/?(?:p|div|br|li|h[1-6]|blockquote)\b[^>]*>""")
+    private val htmlScriptStyleRegex = Regex("""(?is)<(?:script|style|figure|figcaption)[^>]*>.*?</(?:script|style|figure|figcaption)>""")
+
+    fun stripHtmlToPlainText(rawHtml: String): String {
+        if (rawHtml.isBlank()) return ""
+        val withoutScripts = rawHtml
+            .replace(htmlScriptStyleRegex, " ")
+            .replace(htmlBlockBreakRegex, "\n\n")
+            .replace(htmlTagRegex, " ")
+        val decoded = withoutScripts
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&rsquo;", "'")
+            .replace("&lsquo;", "'")
+            .replace("&rdquo;", "\"")
+            .replace("&ldquo;", "\"")
+            .replace("&ndash;", "–")
+            .replace("&mdash;", "—")
+            .replace("&hellip;", "...")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace(Regex("""&#\d+;""")) { match ->
+                val code = match.value.removePrefix("&#").removeSuffix(";").toIntOrNull()
+                if (code != null && code in 32..126) code.toChar().toString() else " "
+            }
+        return stripLinksAndNoise(decoded)
+    }
+
+    private val inlineNewsCtaRegex = Regex(
+        """(?i)(?:\s*(?:Continue reading(?:\s+the\s+main\s+story)?|Read more(?:\s+here)?|Click here to read more)(?:\.\.\.|…)?\s*)+$"""
+    )
+
+    fun cleanNewsSummaryOrArticle(rawHtmlOrText: String, maxWords: Int = 1400): String {
+        val plain = stripHtmlToPlainText(rawHtmlOrText)
+        val paragraphs = plain
+            .split(Regex("""\n{2,}"""))
+            .map {
+                it.replace('\n', ' ')
+                    .replace(multiSpaceRegex, " ")
+                    .replace(inlineNewsCtaRegex, "")
+                    .trim()
+            }
+            .filter { para ->
+                val wc = countWords(para)
+                val isBoilerplate = para.startsWith("Continue reading", ignoreCase = true) ||
+                    para.startsWith("Read more", ignoreCase = true) ||
+                    para.startsWith("Sign up for", ignoreCase = true) ||
+                    para.startsWith("Subscribe ", ignoreCase = true) ||
+                    para.startsWith("Photograph:", ignoreCase = true) ||
+                    para.startsWith("Image credit", ignoreCase = true) ||
+                    (para.contains("newsletter", ignoreCase = true) && wc < 30)
+                wc >= 10 && !isBoilerplate
+            }
+        val merged = mergeShortParagraphs(paragraphs, minParaWords = 40)
+        return capToCompleteSentences(merged.joinToString("\n\n"), maxWords)
+    }
+
     fun cleanWikiExtract(rawText: String, maxWords: Int = 1400): String {
-        val cleaned = stripLinksAndNoise(
-            rawText
-                .replace("\r\n", "\n")
-                .replace(wikiHeadingRegex, "\n")
-        )
+        val normalized = rawText.replace("\r\n", "\n")
+        val lines = normalized.lines()
+        val keptProseLines = mutableListOf<String>()
+        var skippingSection = false
+
+        for (rawLine in lines) {
+            val trimmed = rawLine.trim()
+            if (trimmed.isEmpty()) {
+                if (!skippingSection && keptProseLines.lastOrNull()?.isNotEmpty() == true) {
+                    keptProseLines.add("")
+                }
+                continue
+            }
+
+            // Detect explicit MediaWiki heading markers (== Heading ==) when exsectionformat=wiki is used
+            val headingMatch = Regex("""^={2,6}\s*(.*?)\s*={2,6}$""").matchEntire(trimmed)
+            if (headingMatch != null) {
+                val title = headingMatch.groupValues[1].trim()
+                skippingSection = droppedWikiSectionTitleRegex.matches(title)
+                if (!skippingSection && keptProseLines.lastOrNull()?.isNotEmpty() == true) {
+                    keptProseLines.add("")
+                }
+                continue
+            }
+
+            if (skippingSection) continue
+
+            // Fallback check for plain headings (e.g. custom pasted wiki text without ==)
+            if (droppedWikiSectionTitleRegex.matches(trimmed)) {
+                skippingSection = true
+                continue
+            }
+
+            // Skip bullet items, table-like rows, and cast-style "Actor as Role" lines
+            if (bulletOrListLineRegex.containsMatchIn(trimmed) ||
+                castLineRegex.matches(trimmed) ||
+                trimmed.startsWith("|") ||
+                trimmed.startsWith("!")
+            ) {
+                continue
+            }
+
+            keptProseLines.add(trimmed)
+        }
+
+        val cleaned = stripLinksAndNoise(keptProseLines.joinToString("\n"))
 
         val rawParagraphs = cleaned
             .split(Regex("""\n{2,}"""))
-            .map { it.trim() }
+            .map { block ->
+                // Strip any residual short heading lines inside a paragraph block
+                val proseLines = block.lines()
+                    .map { it.trim() }
+                    .filter { line ->
+                        if (line.isBlank()) return@filter false
+                        val words = line.split(Regex("""\s+"""))
+                        val looksLikeInlineHeading = words.size <= 6 &&
+                            !line.endsWith(".") &&
+                            !line.endsWith("!") &&
+                            !line.endsWith("?") &&
+                            !line.endsWith("\"") &&
+                            !line.endsWith("”") &&
+                            !line.endsWith(",") &&
+                            !line.endsWith(";")
+                        !looksLikeInlineHeading && !droppedWikiSectionTitleRegex.matches(line)
+                    }
+                proseLines.joinToString(" ").replace(multiSpaceRegex, " ").trim()
+            }
             .filter { paragraph ->
                 if (paragraph.isBlank()) return@filter false
                 val words = paragraph.split(Regex("""\s+"""))
@@ -83,7 +209,7 @@ object TextCleaner {
                     paragraph.startsWith("Archived from", ignoreCase = true) ||
                     paragraph.startsWith("Retrieved ", ignoreCase = true) ||
                     paragraph.startsWith("Category:", ignoreCase = true)
-                !looksLikeHeading && !isBoilerplate && words.size >= 8
+                !looksLikeHeading && !isBoilerplate && words.size >= 10
             }
 
         val mergedParagraphs = mergeShortParagraphs(rawParagraphs, minParaWords = 45)
@@ -205,7 +331,7 @@ object TextCleaner {
         return merged
     }
 
-    private fun capToCompleteSentences(text: String, maxWords: Int): String {
+    fun capToCompleteSentences(text: String, maxWords: Int): String {
         val paragraphs = text.split(Regex("""\n{2,}""")).map { it.trim() }.filter { it.isNotEmpty() }
         if (paragraphs.isEmpty()) return ""
 

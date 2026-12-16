@@ -198,6 +198,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         playHuntMode(readingPreferences.value.selectedTheme, onReady)
     }
 
+    private fun nextHuntAttempt(key: String): Int {
+        val next = huntReplayAttempts[key] ?: 0
+        huntReplayAttempts[key] = next + 1
+        return next
+    }
+
     fun playHuntMode(theme: PassageTheme, onReady: () -> Unit) {
         viewModelScope.launch {
             prefsRepository.setTheme(theme)
@@ -218,22 +224,23 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Typesetting ${theme.label}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
-            val swarmAttempt = if (theme == PassageTheme.WORD_SWARM) {
+            val modeAttempt = if (theme == PassageTheme.WORD_SWARM) {
                 wordSwarmAttemptCount++
             } else {
-                0
+                nextHuntAttempt("mode_${theme.name}_lv_${prefs.customLevel}")
             }
             val fetched = passageRepository.fetchForThemeAndLevel(
                 theme = theme,
                 levelSpec = levelSpec,
                 excludeDocumentId = currentDocId,
-                attemptIndex = swarmAttempt
+                attemptIndex = modeAttempt
             )
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
                 levelSpec = levelSpec,
                 isJourneyMode = false,
-                gameMode = GameMode.HUNT
+                gameMode = GameMode.HUNT,
+                attemptIndex = modeAttempt
             )
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, fetched.statusNote)
@@ -258,16 +265,19 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Fetching ${topic.title}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
+            val topicAttempt = nextHuntAttempt("topic_${topic.id}_lv_${prefs.customLevel}")
             val fetched = passageRepository.fetchForHuntTopic(
                 topic = topic,
                 levelSpec = levelSpec,
-                excludeDocumentId = currentDocId
+                excludeDocumentId = currentDocId,
+                attemptIndex = topicAttempt
             )
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
                 levelSpec = levelSpec,
                 isJourneyMode = false,
-                gameMode = GameMode.HUNT
+                gameMode = GameMode.HUNT,
+                attemptIndex = topicAttempt
             )
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, fetched.statusNote)
@@ -286,12 +296,14 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 isCustomParagraph = isCustom
             )
             lastPlayKind = PlayKind.HUNT
+            val docAttempt = nextHuntAttempt("doc_${document.id}_lv_${prefs.customLevel}")
             _loadingState.value = LoadingUiState(isLoading = true, statusText = "Building clues...")
             val session = passageRepository.buildEnrichedSession(
                 document = document,
                 levelSpec = levelSpec,
                 isJourneyMode = false,
-                gameMode = GameMode.HUNT
+                gameMode = GameMode.HUNT,
+                attemptIndex = docAttempt
             )
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, null)

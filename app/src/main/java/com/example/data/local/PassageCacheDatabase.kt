@@ -66,6 +66,9 @@ interface PassageCacheDao {
     @Query("SELECT * FROM cached_passages WHERE themeName = :themeName ORDER BY cachedAtMillis DESC LIMIT 1")
     suspend fun getLatestByTheme(themeName: String): CachedPassageEntity?
 
+    @Query("SELECT * FROM cached_passages WHERE themeName = :themeName ORDER BY cachedAtMillis DESC LIMIT 12")
+    suspend fun getRecentByTheme(themeName: String): List<CachedPassageEntity>
+
     @Query("SELECT * FROM cached_passages ORDER BY RANDOM() LIMIT 1")
     suspend fun getAnyRandomCached(): CachedPassageEntity?
 
