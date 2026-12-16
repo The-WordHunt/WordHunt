@@ -45,7 +45,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -248,8 +250,13 @@ private fun HuntTabContent(
     onOpenFullPasteScreen: () -> Unit,
     onUpdateCustomLevel: (Int) -> Unit
 ) {
-    val customSpec = remember(preferences.customLevel) {
-        LevelSpec.forCustomDifficulty(preferences.customLevel, TargetDisplayMode.MIXED)
+    var sliderLevel by remember { mutableFloatStateOf(preferences.customLevel.toFloat().coerceIn(0f, 10f)) }
+    LaunchedEffect(preferences.customLevel) {
+        sliderLevel = preferences.customLevel.toFloat().coerceIn(0f, 10f)
+    }
+    val activeSliderInt = sliderLevel.roundToInt().coerceIn(0, 10)
+    val customSpec = remember(activeSliderInt) {
+        LevelSpec.forCustomDifficulty(activeSliderInt, TargetDisplayMode.MIXED)
     }
     val difficultyLabel = remember(customSpec.levelNumber) {
         huntDifficultyLabel(customSpec.levelNumber)
@@ -335,7 +342,7 @@ private fun HuntTabContent(
                                     color = ClayInk
                                 )
                                 Text(
-                                    text = "$difficultyLabel · ${customSpec.targetWordCount} targets · Up to ${customSpec.maxPassageWords}w",
+                                    text = "$difficultyLabel · ${customSpec.targetWordCount} targets · ${customSpec.maxPassageWords}w generated (full pasted)",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ClayMutedInk
                                 )
@@ -354,8 +361,14 @@ private fun HuntTabContent(
                         }
 
                         MinimalHairlineSlider(
-                            value = preferences.customLevel.toFloat().coerceIn(0f, 10f),
-                            onValueChange = { onUpdateCustomLevel(it.roundToInt().coerceIn(0, 10)) },
+                            value = sliderLevel,
+                            onValueChange = { sliderLevel = it.roundToInt().coerceIn(0, 10).toFloat() },
+                            onValueChangeFinished = {
+                                val committed = sliderLevel.roundToInt().coerceIn(0, 10)
+                                if (committed != preferences.customLevel) {
+                                    onUpdateCustomLevel(committed)
+                                }
+                            },
                             label = "CHALLENGE LEVEL (0–10)",
                             valueText = "Lv ${customSpec.levelNumber} · $difficultyLabel",
                             valueRange = 0f..10f,

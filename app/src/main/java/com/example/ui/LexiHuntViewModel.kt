@@ -255,7 +255,6 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             lastSelectedTopic = topic
             lastPlayKind = PlayKind.TOPIC
-            prefsRepository.setTheme(topic.fallbackTheme)
             val prefs = readingPreferences.value
             val levelSpec = LevelSpec.forCustomDifficulty(
                 customLevel = prefs.customLevel,
@@ -292,7 +291,6 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             lastSelectedNewsTopic = newsTopic
             lastPlayKind = PlayKind.NEWS_TOPIC
-            prefsRepository.setTheme(newsTopic.fallbackTheme)
             val prefs = readingPreferences.value
             val levelSpec = LevelSpec.forCustomDifficulty(
                 customLevel = prefs.customLevel,

@@ -767,4 +767,30 @@ class PuzzleEngineTest {
         assertTrue(com.example.domain.engine.HuntTopicsCatalog.all.all { it.keywords.isNotEmpty() })
         assertTrue(com.example.domain.engine.HuntNewsCatalog.all.all { it.fallbackKeywords.isNotEmpty() })
     }
+
+    @Test
+    fun offlineLexicon_cmudictRhymesAndFrequencyRarityWorkOffline() {
+        val lexicon = com.example.domain.engine.OfflineLexicon
+        assertTrue("Expected >= 75,000 CMUdict rhyme words, got ${lexicon.rhymeIndexSize()}", lexicon.rhymeIndexSize() >= 75_000)
+        assertTrue("Expected >= 75,000 frequency-ranked words, got ${lexicon.frequencyIndexSize()}", lexicon.frequencyIndexSize() >= 75_000)
+
+        // Real rhymes resolved 100% offline for words beyond curated entries
+        for (word in listOf("planet", "ocean", "observed", "stories", "ephemeral", "telescope", "astronomy", "curiosity", "gravity")) {
+            assertTrue("Expected offline RHYME support for '$word'", lexicon.supportsClueKindOffline(word, com.example.domain.model.WordClueKind.RHYME))
+            val resolved = lexicon.resolveOfflineClue(word, com.example.domain.model.WordClueKind.RHYME)
+            assertEquals("Expected RHYME clue kind for '$word'", com.example.domain.model.WordClueKind.RHYME, resolved?.first)
+            val clueText = resolved?.second.orEmpty().lowercase()
+            assertFalse("Rhyme clue leaked '$word': $clueText", clueText.contains(word))
+            assertTrue("Expected 'Rhymes with' formatting: $clueText", clueText.startsWith("rhymes with"))
+        }
+
+        // Frequency-based rarity accurately treats long everyday words as COMMON and rare short words as RARE_LITERARY
+        assertEquals(com.example.domain.engine.VocabRarity.COMMON, lexicon.rarityOf("everything"))
+        assertEquals(com.example.domain.engine.VocabRarity.COMMON, lexicon.rarityOf("understand"))
+        assertEquals(com.example.domain.engine.VocabRarity.COMMON, lexicon.rarityOf("mountain"))
+        assertEquals(com.example.domain.engine.VocabRarity.STANDARD, lexicon.rarityOf("barometer"))
+        assertEquals(com.example.domain.engine.VocabRarity.RARE_LITERARY, lexicon.rarityOf("astrolabe"))
+        assertEquals(com.example.domain.engine.VocabRarity.RARE_LITERARY, lexicon.rarityOf("chiaroscuro"))
+        assertEquals(com.example.domain.engine.VocabRarity.RARE_LITERARY, lexicon.rarityOf("ephemeral"))
+    }
 }

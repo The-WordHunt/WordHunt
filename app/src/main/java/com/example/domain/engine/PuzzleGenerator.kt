@@ -579,7 +579,7 @@ object PuzzleGenerator {
                         initialDisplay = offlineResolved.second
                     } else {
                         initialKind = assignedKind
-                        initialDisplay = cand.displayWord.replaceFirstChar { it.uppercaseChar() }
+                        initialDisplay = blanked
                     }
                 }
             }
