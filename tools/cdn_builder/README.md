@@ -1,6 +1,6 @@
 # WordHunt CDN Pack Builder (`tools/cdn_builder/`)
 
-Builds static `.json.gz` dictionary & campaign level packs plus `manifest.json` (with SHA-256 checksums and `< 45 MiB` file-size verification) for hosting in a **separate public GitHub repository** (e.g., `wordhunt-cdn-data`) served globally via **jsDelivr CDN** or **GitHub Pages** — zero credit card required.
+Builds static `.json.gz` dictionary & campaign level packs plus `manifest.json` (with SHA-256 checksums, Kaikki noise filtering, and mobile RAM safety caps) for hosting in a **separate public GitHub repository** (e.g., `wordhunt-cdn-data`) served globally via **jsDelivr CDN** or **GitHub Pages** — zero credit card required.
 
 ---
 
@@ -16,73 +16,67 @@ This verifies deterministic gzipping, SHA-256 integrity, and JSON schema structu
 
 ---
 
-## 2. Full Production Dictionary + Levels Build (Local PC or Google Colab)
+## 2. Mobile-Friendly 1-Command Google Colab (Production Dictionary Publish)
 
-### Recommended Single Dictionary Source (Kaikki / Wiktionary Combined English Dump)
-Instead of clicking dozens of letter index links manually, download or stream **one** combined English JSONL file from Kaikki:
-- **URL:** `https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl` (or `.jsonl.gz` if mirrored/compressed locally)
-- Download locally or in Colab:
-  ```bash
-  curl -L -o kaikki-en.jsonl https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl
-  ```
+For Android phone / Google Colab users updating **only `dict/*.json.gz`** on an existing `wordhunt-cdn-data` repository while keeping existing `levels/` batches intact via `--preserve-manifest`:
 
-### Campaign Levels Folder (`--levels-input`)
-Place curated `.txt` or `.txt.gz` files named `level_0001.txt` … `level_10000.txt` inside a folder (e.g., `./campaign_levels/`).
-- Line 1 (if <= 14 words and no trailing `.`, `!`, or `?`) becomes the passage headline; remaining lines become paragraph body.
-- Word counts are validated against the `LevelSpec.offlineCampaignWordCount` curve (`1,000` words at Level 1 → `20,000` words at Level 10,000). Pass `--allow-short-levels` only for local experiments.
+Run these two flat lines in a Colab cell (no Python indentation needed; store `GITHUB_TOKEN` in Colab **Secrets** or enter when prompted):
 
-### Build Command
+```bash
+!git clone --depth 1 https://github.com/chaptain-chamerica/WordHunt.git /content/WordHunt
+!python3 /content/WordHunt/tools/cdn_builder/colab_publish_dict.py --github-user <YOUR_GITHUB_USER>
+```
+
+What `colab_publish_dict.py` automatically handles:
+1. Clones `https://github.com/<YOUR_GITHUB_USER>/wordhunt-cdn-data.git`.
+2. Downloads Kaikki's combined English JSONL (`kaikki.org-dictionary-English.jsonl`) with resume support.
+3. Filters noisy `form-of` / `alt-of` / `obsolete` / `archaic` stubs & `[[wikilinks]]` (retaining words present in `wordnet_lexicon.bin`, `word_freq.bin`, and `cmudict_rhyme.bin`), merges WordNet baseline entries, and caps every `dict_<letter>.json.gz` at **<= 4 MiB compressed / <= 15 MiB uncompressed** for low-RAM Android phones.
+4. Passes `--preserve-manifest` so existing `levelBatches` stay untouched.
+5. Commits & pushes `manifest.json` + `dict/` and prints the jsDelivr **CDN** & **Purge** URLs.
+
+---
+
+## 3. Manual CLI Usage (Kaikki + `--preserve-manifest` + Levels)
+
+### Dictionary-Only Incremental Build (Preserving Existing `levels/`)
 ```bash
 python3 tools/cdn_builder/build_cdn_packs.py \
-  --dict-input ./kaikki-en.jsonl \
-  --wordnet-bin app/src/main/assets/wordnet_lexicon.bin \
-  --levels-input ./campaign_levels \
-  --out ./dist_cdn \
-  --content-version 2026.12.17.1
+  --download-kaikki \
+  --preserve-manifest ./wordhunt-cdn-data/manifest.json \
+  --out ./wordhunt-cdn-data \
+  --content-version 2026.12.17.2
 ```
 
-Every output `.json.gz` file is automatically checked to stay under **45 MiB** (well below jsDelivr's 50 MB and GitHub's 100 MB per-file caps).
-
----
-
-## 3. Hosting on a Separate Public GitHub Repo (`wordhunt-cdn-data`)
-
-Keep CDN data in its own dedicated repo so the Android app repo stays small and fast:
+### Campaign Levels Build (`--levels-input`, Preserving Existing `dict/`)
+Place `.txt` or `.txt.gz` files named `level_0001.txt` … `level_10000.txt` inside `./campaign_levels/`:
+- Line 1 (if <= 14 words and no trailing `.`, `!`, or `?`) becomes the passage headline; remaining lines become paragraph body.
+- Word counts are validated against `LevelSpec.offlineCampaignWordCount` (`1,000` words at Level 1 → `20,000` words at Level 10,000). Pass `--allow-short-levels` only for local experiments.
 
 ```bash
-# 1. Create/clone an empty public GitHub repo named wordhunt-cdn-data
-git clone https://github.com/<your-username>/wordhunt-cdn-data.git
-cd wordhunt-cdn-data
-
-# 2. Copy generated manifest + dict/ + levels/ from dist_cdn
-cp -r /path/to/WordHunt/dist_cdn/* .
-
-# 3. Commit and push to main (and optionally tag a version for immutable CDN caching)
-git add manifest.json dict levels
-git commit -m "Publish WordHunt CDN packs v2026.12.17.1"
-git push origin main
-
-# Optional immutable release tag:
-git tag v1
-git push origin v1
+python3 tools/cdn_builder/build_cdn_packs.py \
+  --levels-input ./campaign_levels \
+  --preserve-manifest ./wordhunt-cdn-data/manifest.json \
+  --out ./wordhunt-cdn-data \
+  --content-version 2026.12.17.3
 ```
+
+Every output `.json.gz` file is automatically checked to stay under **4 MiB compressed / 15 MiB uncompressed** (dictionary packs) and **45 MiB** (level batches, safely below jsDelivr's 50 MB and GitHub's 100 MB per-file caps).
 
 ---
 
-## 4. Configuring `CDN_BASE_URL` in the Android App
+## 4. Configuring `CDN_BASE_URL` & Purging jsDelivr Cache
 
-Choose either **jsDelivr** (recommended) or **GitHub Pages**:
-- **jsDelivr (`@main` or `@v1` tag):**
+- **jsDelivr (`@main` or immutable `@v1` tag):**
   `https://cdn.jsdelivr.net/gh/<your-username>/wordhunt-cdn-data@main`
 - **GitHub Pages (Settings → Pages → Deploy from `main` / root):**
   `https://<your-username>.github.io/wordhunt-cdn-data`
 
-Set it in your root `.env` (or AI Studio Secrets panel):
+Set it in your root `.env`, AI Studio **Secrets**, or GitHub Actions Variables/Secrets:
 ```properties
 CDN_BASE_URL=https://cdn.jsdelivr.net/gh/<your-username>/wordhunt-cdn-data@main
 ```
 
 ### Cache Busting / Purging on jsDelivr
-- If you overwrite `manifest.json` on `@main`, jsDelivr caches `@main` files briefly; you can purge immediately via:
+- After updating `manifest.json` on `@main`, purge immediately by opening:
   `https://purge.jsdelivr.net/gh/<your-username>/wordhunt-cdn-data@main/manifest.json`
-- For large updates, bumping a Git tag (`@v1` → `@v2`) gives instant global cache updates without waiting for TTL expiry.
+- For full production releases, tagging (`git tag v1 && git push origin v1`) and pointing `CDN_BASE_URL` to `@v1` avoids stale edge caches completely.

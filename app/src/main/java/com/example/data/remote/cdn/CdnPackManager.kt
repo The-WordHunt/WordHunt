@@ -20,8 +20,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.ByteArrayInputStream
+import okio.BufferedSource
+import okio.buffer
+import okio.source
+import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -67,7 +71,7 @@ class CdnPackManager(
     private val packMutexes = ConcurrentHashMap<String, Mutex>()
 
     private val cacheLock = Any()
-    private val parsedDictCache = object : LinkedHashMap<String, Map<String, CdnDictionaryEntry>>(6, 0.75f, true) {
+    private val parsedDictCache = object : LinkedHashMap<String, Map<String, CdnDictionaryEntry>>(3, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, CdnDictionaryEntry>>?): Boolean {
             return size > MAX_CACHED_DICT_BUCKETS
         }
@@ -244,8 +248,11 @@ class CdnPackManager(
             parsedDictCache[packId]?.let { return@withLock it }
         }
 
-        val jsonText = withContext(Dispatchers.IO) { readPackUtf8(localFile) } ?: return@withLock null
-        val parsed = parseDictPackJson(jsonText) ?: return@withLock null
+        val parsed = withContext(Dispatchers.IO) {
+            openPackBufferedSource(localFile)?.use { source ->
+                parseDictPackSource(source)
+            }
+        } ?: return@withLock null
         synchronized(cacheLock) {
             parsedDictCache[packId] = parsed
         }
@@ -275,8 +282,11 @@ class CdnPackManager(
             parsedLevelBatchCache[packId]?.let { return@withLock it }
         }
 
-        val jsonText = withContext(Dispatchers.IO) { readPackUtf8(localFile) } ?: return@withLock null
-        val parsed = parseLevelBatchJson(jsonText) ?: return@withLock null
+        val parsed = withContext(Dispatchers.IO) {
+            openPackBufferedSource(localFile)?.use { source ->
+                parseLevelBatchSource(source)
+            }
+        } ?: return@withLock null
         synchronized(cacheLock) {
             parsedLevelBatchCache[packId] = parsed
         }
@@ -383,8 +393,8 @@ class CdnPackManager(
                     return@use false
                 }
 
-                val bytes = tmpFile.readBytes()
-                if (!isGzipBytes(bytes) && !looksLikeJsonObject(bytes)) {
+                val headerPrefix = readHeaderPrefix(tmpFile, maxBytes = 64)
+                if (!isGzipBytes(headerPrefix) && !looksLikeJsonObject(headerPrefix)) {
                     tmpFile.delete()
                     return@use false
                 }
@@ -415,19 +425,32 @@ class CdnPackManager(
         }
     }
 
-    private fun readPackUtf8(file: File): String? {
-        if (!file.isFile) return null
+    private fun readHeaderPrefix(file: File, maxBytes: Int = 64): ByteArray {
+        val buf = ByteArray(maxBytes)
+        val count = FileInputStream(file).use { it.read(buf) }
+        return if (count <= 0) ByteArray(0) else buf.copyOf(count)
+    }
+
+    private fun openPackBufferedSource(file: File): BufferedSource? {
+        if (!file.isFile || file.length() <= 0L) return null
         return runCatching {
-            val bytes = file.readBytes()
-            if (bytes.isEmpty()) return@runCatching null
-            if (isGzipBytes(bytes)) {
-                GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader(Charsets.UTF_8).use {
-                    it.readText()
+            val buffered = BufferedInputStream(FileInputStream(file), STREAM_BUFFER_BYTES)
+            buffered.mark(64)
+            val header = ByteArray(64)
+            val readCount = buffered.read(header)
+            if (readCount <= 0) {
+                buffered.close()
+                return@runCatching null
+            }
+            val prefix = header.copyOf(readCount)
+            buffered.reset()
+            when {
+                isGzipBytes(prefix) -> GZIPInputStream(buffered, STREAM_BUFFER_BYTES).source().buffer()
+                looksLikeJsonObject(prefix) -> buffered.source().buffer()
+                else -> {
+                    buffered.close()
+                    null
                 }
-            } else if (looksLikeJsonObject(bytes)) {
-                bytes.toString(Charsets.UTF_8)
-            } else {
-                null
             }
         }.getOrNull()
     }
@@ -549,7 +572,8 @@ class CdnPackManager(
         private const val SUPPORTED_SCHEMA_VERSION = 1
         private const val MANIFEST_TTL_MS = 6L * 60L * 60L * 1000L
         private const val MAX_PACK_BYTES = 48L * 1024L * 1024L
-        private const val MAX_CACHED_DICT_BUCKETS = 4
-        private const val MAX_CACHED_LEVEL_BATCHES = 2
+        private const val STREAM_BUFFER_BYTES = 16 * 1024
+        private const val MAX_CACHED_DICT_BUCKETS = 2
+        private const val MAX_CACHED_LEVEL_BATCHES = 1
     }
 }

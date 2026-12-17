@@ -12,12 +12,11 @@ Usage examples:
   # Quick sample dataset in /tmp/cdn_test
   python3 tools/cdn_builder/build_cdn_packs.py --sample --out /tmp/cdn_test
 
-  # Full build from Kaikki English JSONL + WordNet baseline + levels directory
+  # Production dictionary-only build (downloads Kaikki, filters noise, preserves existing levels/)
   python3 tools/cdn_builder/build_cdn_packs.py \
-      --dict-input kaikki.org-dictionary-English.jsonl.gz \
-      --wordnet-bin app/src/main/assets/wordnet_lexicon.bin \
-      --levels-input ./campaign_levels \
-      --out ./dist_cdn
+      --download-kaikki \
+      --preserve-manifest ./wordhunt-cdn-data/manifest.json \
+      --out ./wordhunt-cdn-data
 """
 
 from __future__ import annotations
@@ -30,12 +29,19 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+
+KAIKKI_ENGLISH_URL = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl"
 
 MAX_PACK_BYTES = 45 * 1024 * 1024  # 45 MiB guard (safely below jsDelivr 50 MB / GitHub 100 MB cap)
+DEFAULT_MAX_DICT_COMPRESSED_BYTES = 4 * 1024 * 1024  # 4 MiB compressed cap per dict pack
+DEFAULT_MAX_DICT_UNCOMPRESSED_BYTES = 15 * 1024 * 1024  # 15 MiB uncompressed JSON cap (mobile RAM safe)
+
 MAX_CAMPAIGN_LEVEL = 10_000
 BATCH_SIZE = 100
 MIN_PASSAGE_WORDS = 1_000
@@ -48,6 +54,34 @@ MAX_ANTONYMS = 8
 WORD_KEY_RE = re.compile(r"^[a-z]+$")
 LEVEL_FILE_RE = re.compile(r"^level_(\d+)\.txt(?:\.gz)?$", re.IGNORECASE)
 WHITESPACE_RE = re.compile(r"\s+")
+WIKILINK_PIPE_RE = re.compile(r"\[\[[^\]|]+\|([^\]]+)\]\]")
+WIKILINK_PLAIN_RE = re.compile(r"\[\[([^\]]+)\]\]")
+TEMPLATE_BRACES_RE = re.compile(r"\{\{[^{}]*\}\}")
+HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+NOISE_TAGS = frozenset({
+    "form-of",
+    "alt-of",
+    "obsolete",
+    "archaic",
+    "misspelling",
+    "eye-dialect",
+    "rare-dialect",
+    "nonstandard",
+})
+
+STUB_GLOSS_PREFIXES = (
+    "plural of ",
+    "alternative form of ",
+    "alternative spelling of ",
+    "obsolete form of ",
+    "obsolete spelling of ",
+    "archaic form of ",
+    "archaic spelling of ",
+    "misspelling of ",
+    "eye dialect spelling of ",
+    "pronunciation spelling of ",
+)
 
 POS_DISPLAY_MAP = {
     "n": "Noun",
@@ -115,12 +149,46 @@ def capitalize_first(text: str) -> str:
     return s[0].upper() + s[1:]
 
 
+def clean_wiktionary_text(text: Optional[str]) -> str:
+    """Strips [[target|label]] / [[word]] wikilinks, HTML tags, and stray template noise."""
+    if not text:
+        return ""
+    cleaned = str(text)
+    cleaned = WIKILINK_PIPE_RE.sub(r"\1", cleaned)
+    cleaned = WIKILINK_PLAIN_RE.sub(r"\1", cleaned)
+    # Strip any remaining raw brackets if malformed
+    cleaned = cleaned.replace("[[", "").replace("]]", "")
+    # Iteratively strip simple {{...}} template tokens
+    for _ in range(3):
+        next_cleaned = TEMPLATE_BRACES_RE.sub("", cleaned)
+        if next_cleaned == cleaned:
+            break
+        cleaned = next_cleaned
+    cleaned = HTML_TAG_RE.sub("", cleaned)
+    cleaned = WHITESPACE_RE.sub(" ", cleaned).strip()
+    return cleaned
+
+
+def is_stub_gloss(defn: str) -> bool:
+    low = defn.strip().lower()
+    return any(low.startswith(prefix) for prefix in STUB_GLOSS_PREFIXES)
+
+
+def has_noise_tag(tags: Any) -> bool:
+    if not isinstance(tags, list):
+        return False
+    for t in tags:
+        if isinstance(t, str) and t.strip().lower() in NOISE_TAGS:
+            return True
+    return False
+
+
 def dedupe_preserve_order(items: Iterable[str], limit: int, exclude_lower: Optional[str] = None) -> List[str]:
     seen = set()
     out: List[str] = []
     for item in items:
-        clean = capitalize_first(WHITESPACE_RE.sub(" ", item).strip())
-        if not clean or len(clean) > 40:
+        clean = capitalize_first(clean_wiktionary_text(item))
+        if not clean or len(clean) > 40 or "{{" in clean or "}}" in clean:
             continue
         low = clean.lower()
         if exclude_lower and low == exclude_lower:
@@ -149,16 +217,31 @@ def gzip_deterministic(raw_bytes: bytes) -> bytes:
     return buf.getvalue()
 
 
-def write_gzip_json(path: Path, payload: Any) -> Tuple[str, int]:
+def serialize_compact_json_bytes(payload: Any) -> bytes:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=False).encode("utf-8")
+
+
+def write_gzip_json(
+    path: Path,
+    payload: Any,
+    max_compressed_bytes: int = MAX_PACK_BYTES,
+    max_uncompressed_bytes: Optional[int] = None,
+) -> Tuple[str, int, int]:
     path.parent.mkdir(parents=True, exist_ok=True)
-    raw_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=False).encode("utf-8")
-    compressed = gzip_deterministic(raw_json)
-    if len(compressed) > MAX_PACK_BYTES:
+    raw_json = serialize_compact_json_bytes(payload)
+    if max_uncompressed_bytes is not None and len(raw_json) > max_uncompressed_bytes:
         raise ValueError(
-            f"Pack {path.name} is {len(compressed)} bytes, exceeding safety limit of {MAX_PACK_BYTES} bytes (45 MiB)."
+            f"Pack {path.name} uncompressed size is {len(raw_json)} bytes, "
+            f"exceeding safety limit of {max_uncompressed_bytes} bytes."
+        )
+    compressed = gzip_deterministic(raw_json)
+    if len(compressed) > max_compressed_bytes:
+        raise ValueError(
+            f"Pack {path.name} compressed size is {len(compressed)} bytes, "
+            f"exceeding safety limit of {max_compressed_bytes} bytes."
         )
     path.write_bytes(compressed)
-    return sha256_bytes(compressed), len(compressed)
+    return sha256_bytes(compressed), len(compressed), len(raw_json)
 
 
 def open_text_stream(source: str) -> io.TextIOBase:
@@ -181,6 +264,95 @@ def open_text_stream(source: str) -> io.TextIOBase:
     return io.TextIOWrapper(buffered, encoding="utf-8", errors="replace")
 
 
+def download_kaikki_dump(
+    url: str,
+    dest_path: Path,
+    force: bool = False,
+) -> Path:
+    """Downloads the combined Kaikki English JSONL dump with resume support."""
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    if dest_path.is_file() and dest_path.stat().st_size > 100_000_000 and not force:
+        print(f"[kaikki] Reusing cached dump at {dest_path} ({dest_path.stat().st_size / (1024 * 1024):.1f} MiB)")
+        return dest_path
+
+    print(f"[kaikki] Downloading combined English dump from {url} -> {dest_path} ...")
+    curl_bin = shutil.which("curl")
+    if curl_bin:
+        cmd = [
+            curl_bin,
+            "-fL",
+            "--retry",
+            "3",
+            "--retry-delay",
+            "3",
+        ]
+        if not force and dest_path.is_file():
+            cmd.extend(["-C", "-"])
+        cmd.extend(["-o", str(dest_path), url])
+        subprocess.run(cmd, check=True)
+        return dest_path
+
+    tmp_path = dest_path.with_suffix(dest_path.suffix + ".part")
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "WordHunt-CdnBuilder/1.0 (+https://github.com/chaptain-chamerica/WordHunt)"},
+    )
+    downloaded = 0
+    with urllib.request.urlopen(req, timeout=120) as resp, open(tmp_path, "wb") as out_fh:
+        while True:
+            chunk = resp.read(1024 * 1024)
+            if not chunk:
+                break
+            out_fh.write(chunk)
+            downloaded += len(chunk)
+            if downloaded % (128 * 1024 * 1024) == 0:
+                print(f"[kaikki] Downloaded {downloaded / (1024 * 1024):.0f} MiB...")
+    tmp_path.replace(dest_path)
+    return dest_path
+
+
+def load_baseline_vocab(
+    wordnet_path: Optional[Path],
+    wordfreq_path: Optional[Path],
+    cmudict_path: Optional[Path],
+) -> Tuple[Set[str], Dict[str, int]]:
+    """Loads baseline vocabulary sets + frequency rank map from bundled Android binary assets."""
+    baseline: Set[str] = set()
+    freq_ranks: Dict[str, int] = {}
+
+    if wordnet_path and wordnet_path.is_file():
+        with open_text_stream(str(wordnet_path)) as fh:
+            for line in fh:
+                tab = line.find("\t")
+                if tab > 0:
+                    norm = normalize_word_key(line[:tab])
+                    if norm:
+                        baseline.add(norm)
+
+    if wordfreq_path and wordfreq_path.is_file():
+        rank = 0
+        with open_text_stream(str(wordfreq_path)) as fh:
+            for line in fh:
+                norm = normalize_word_key(line.strip())
+                if norm:
+                    baseline.add(norm)
+                    if norm not in freq_ranks:
+                        freq_ranks[norm] = rank
+                    rank += 1
+
+    if cmudict_path and cmudict_path.is_file():
+        with open_text_stream(str(cmudict_path)) as fh:
+            for line in fh:
+                tab = line.find("\t")
+                if tab > 0:
+                    for token in line[tab + 1 :].strip().split(" "):
+                        norm = normalize_word_key(token)
+                        if norm:
+                            baseline.add(norm)
+
+    return baseline, freq_ranks
+
+
 def merge_dict_entry(
     store: Dict[str, Dict[str, Any]],
     norm_word: str,
@@ -195,17 +367,21 @@ def merge_dict_entry(
         return
 
     entry = store.get(norm_word)
+    clean_phonetic = clean_wiktionary_text(phonetic) if phonetic else None
+    if clean_phonetic == "":
+        clean_phonetic = None
+
     if entry is None:
         entry = {
             "word": capitalize_first(display_word or norm_word),
-            "phonetic": phonetic,
+            "phonetic": clean_phonetic,
             "meanings": [],
             "synonyms": [],
             "antonyms": [],
         }
         store[norm_word] = entry
-    elif not entry.get("phonetic") and phonetic:
-        entry["phonetic"] = phonetic
+    elif not entry.get("phonetic") and clean_phonetic:
+        entry["phonetic"] = clean_phonetic
 
     # Find or create POS group
     group = next((g for g in entry["meanings"] if g["partOfSpeech"].lower() == pos.lower()), None)
@@ -222,13 +398,15 @@ def merge_dict_entry(
     for sense in senses:
         if len(group["senses"]) >= MAX_SENSES_PER_POS:
             break
-        clean_def = capitalize_first(sense.get("definition", ""))
-        if len(clean_def) < 4:
+        clean_def = capitalize_first(clean_wiktionary_text(sense.get("definition", "")))
+        if len(clean_def) < 4 or "{{" in clean_def or "}}" in clean_def:
             continue
         if clean_def.lower() in existing_defs:
             continue
         existing_defs.add(clean_def.lower())
-        clean_ex = capitalize_first(sense.get("example") or "")
+        clean_ex = capitalize_first(clean_wiktionary_text(sense.get("example") or ""))
+        if "{{" in clean_ex or "}}" in clean_ex:
+            clean_ex = ""
         s_syns = dedupe_preserve_order(sense.get("synonyms", []), 4, exclude_lower=norm_word)
         s_ants = dedupe_preserve_order(sense.get("antonyms", []), 4, exclude_lower=norm_word)
         group["senses"].append(
@@ -239,6 +417,13 @@ def merge_dict_entry(
                 "antonyms": s_ants,
             }
         )
+
+    if not group["senses"]:
+        if group in entry["meanings"] and not group["senses"]:
+            entry["meanings"].remove(group)
+        if not entry["meanings"]:
+            store.pop(norm_word, None)
+        return
 
     group["synonyms"] = dedupe_preserve_order(group["synonyms"] + pos_synonyms, 6, exclude_lower=norm_word)
     group["antonyms"] = dedupe_preserve_order(group["antonyms"] + pos_antonyms, 6, exclude_lower=norm_word)
@@ -270,14 +455,23 @@ def ingest_wordnet_baseline(wordnet_path: Path, store: Dict[str, Dict[str, Any]]
             norm = normalize_word_key(raw_word)
             if not norm or not definition.strip():
                 continue
-            # Only add if missing or if existing entry has no senses yet
-            if norm in store and store[norm].get("meanings"):
-                # Still enrich synonyms/antonyms gently if empty
-                if syn and not store[norm]["synonyms"]:
-                    store[norm]["synonyms"] = dedupe_preserve_order([syn], MAX_SYNONYMS, exclude_lower=norm)
-                if ant and not store[norm]["antonyms"]:
-                    store[norm]["antonyms"] = dedupe_preserve_order([ant], MAX_ANTONYMS, exclude_lower=norm)
-                continue
+
+            existing = store.get(norm)
+            if existing and existing.get("meanings"):
+                # Enrich empty synonyms/antonyms, and if Kaikki only gave a form-of stub, enrich definition too
+                all_defs = [
+                    sn["definition"]
+                    for grp in existing["meanings"]
+                    for sn in grp.get("senses", [])
+                ]
+                only_stubs = bool(all_defs) and all(is_stub_gloss(d) for d in all_defs)
+                if not only_stubs:
+                    if syn and not existing["synonyms"]:
+                        existing["synonyms"] = dedupe_preserve_order([syn], MAX_SYNONYMS, exclude_lower=norm)
+                    if ant and not existing["antonyms"]:
+                        existing["antonyms"] = dedupe_preserve_order([ant], MAX_ANTONYMS, exclude_lower=norm)
+                    continue
+
             syns = [s.strip() for s in syn.split(",") if s.strip()] if syn else []
             ants = [a.strip() for a in ant.split(",") if a.strip()] if ant else []
             merge_dict_entry(
@@ -294,9 +488,15 @@ def ingest_wordnet_baseline(wordnet_path: Path, store: Dict[str, Dict[str, Any]]
     return added
 
 
-def ingest_kaikki_or_json(dict_source: str, store: Dict[str, Dict[str, Any]]) -> int:
+def ingest_kaikki_or_json(
+    dict_source: str,
+    store: Dict[str, Dict[str, Any]],
+    baseline_vocab: Optional[Set[str]] = None,
+) -> int:
     """Streams Kaikki JSONL(.gz) or parses FreeDictionary/custom JSON(.gz) into `store`."""
+    vocab_guard = baseline_vocab or set()
     count = 0
+    lines_seen = 0
     with open_text_stream(dict_source) as fh:
         first_char = ""
         buffered_lines: List[str] = []
@@ -315,15 +515,14 @@ def ingest_kaikki_or_json(dict_source: str, store: Dict[str, Dict[str, Any]]) ->
             full_text = "".join(buffered_lines) + fh.read()
             payload = json.loads(full_text)
             if isinstance(payload, dict):
-                # Map of word -> entry
                 for k, v in payload.items():
                     if isinstance(v, dict):
-                        count += _ingest_single_dict_object(v, store, fallback_word=k)
+                        count += _ingest_single_dict_object(v, store, vocab_guard, fallback_word=k)
                 return count
             if isinstance(payload, list):
                 for item in payload:
                     if isinstance(item, dict):
-                        count += _ingest_single_dict_object(item, store)
+                        count += _ingest_single_dict_object(item, store, vocab_guard)
                 return count
             return 0
 
@@ -336,6 +535,9 @@ def ingest_kaikki_or_json(dict_source: str, store: Dict[str, Dict[str, Any]]) ->
             line = raw_line.strip()
             if not line:
                 continue
+            lines_seen += 1
+            if lines_seen % 250_000 == 0:
+                print(f"[dict] Processed {lines_seen:,} JSONL lines ({len(store):,} unique words kept)...")
             try:
                 obj = json.loads(line)
             except json.JSONDecodeError:
@@ -349,7 +551,7 @@ def ingest_kaikki_or_json(dict_source: str, store: Dict[str, Dict[str, Any]]) ->
                 continue
             if not lang_code and lang_name and lang_name != "english":
                 continue
-            count += _ingest_single_dict_object(obj, store)
+            count += _ingest_single_dict_object(obj, store, vocab_guard)
     return count
 
 
@@ -357,7 +559,6 @@ def _looks_like_pretty_or_single_json(first_line: str, fh: io.TextIOBase) -> boo
     """Distinguishes single-line JSONL object from a multi-line pretty JSON object."""
     try:
         obj = json.loads(first_line)
-        # Valid single JSON object on line 1 => JSONL unless it has neither 'word' nor 'senses'/'meanings'
         if isinstance(obj, dict) and ("word" in obj or "senses" in obj or "meanings" in obj):
             return False
         return True
@@ -368,7 +569,7 @@ def _looks_like_pretty_or_single_json(first_line: str, fh: io.TextIOBase) -> boo
 def _extract_phonetic(obj: Dict[str, Any]) -> Optional[str]:
     direct = obj.get("phonetic")
     if isinstance(direct, str) and direct.strip():
-        return direct.strip()
+        return clean_wiktionary_text(direct)
     for arr_key in ("sounds", "phonetics"):
         arr = obj.get(arr_key)
         if isinstance(arr, list):
@@ -377,18 +578,31 @@ def _extract_phonetic(obj: Dict[str, Any]) -> Optional[str]:
                     continue
                 val = item.get("ipa") or item.get("text")
                 if isinstance(val, str) and val.strip():
-                    return val.strip()
+                    cleaned = clean_wiktionary_text(val)
+                    if cleaned:
+                        return cleaned
     return None
 
 
 def _ingest_single_dict_object(
     obj: Dict[str, Any],
     store: Dict[str, Dict[str, Any]],
+    baseline_vocab: Set[str],
     fallback_word: Optional[str] = None,
 ) -> int:
     raw_word = str(obj.get("word") or fallback_word or "").strip()
+    # Skip multi-word phrases, hyphenated compounds, and punctuation prefixes in raw Kaikki
+    if " " in raw_word or "-" in raw_word or "'" in raw_word:
+        return 0
     norm = normalize_word_key(raw_word)
-    if not norm or len(norm) > 36:
+    if not norm or len(norm) > 28:
+        return 0
+    in_baseline = norm in baseline_vocab
+    if len(norm) < 2 and not in_baseline:
+        return 0
+
+    # Skip top-level obsolete/archaic/form-of entries unless present in bundled baseline vocab
+    if not in_baseline and has_noise_tag(obj.get("tags")):
         return 0
 
     phonetic = _extract_phonetic(obj)
@@ -408,13 +622,20 @@ def _ingest_single_dict_object(
             for s in raw_senses:
                 if not isinstance(s, dict):
                     continue
-                defn = str(s.get("definition") or "").strip()
-                if not defn:
+                defn = clean_wiktionary_text(str(s.get("definition") or ""))
+                if not defn or len(defn) < 4:
+                    continue
+                if not in_baseline and (
+                    has_noise_tag(s.get("tags"))
+                    or is_stub_gloss(defn)
+                    or s.get("form_of")
+                    or s.get("alt_of")
+                ):
                     continue
                 senses.append(
                     {
                         "definition": defn,
-                        "example": s.get("example"),
+                        "example": clean_wiktionary_text(s.get("example")) if s.get("example") else None,
                         "synonyms": _extract_word_list(s.get("synonyms")),
                         "antonyms": _extract_word_list(s.get("antonyms")),
                     }
@@ -436,22 +657,29 @@ def _ingest_single_dict_object(
             glosses = ks.get("glosses") or ks.get("raw_glosses") or []
             defn = ""
             if isinstance(glosses, list) and glosses:
-                defn = str(glosses[-1]).strip()
+                defn = clean_wiktionary_text(str(glosses[-1]))
             elif isinstance(ks.get("definition"), str):
-                defn = ks["definition"].strip()
-            if not defn:
+                defn = clean_wiktionary_text(ks["definition"])
+            if not defn or len(defn) < 4:
                 continue
+            if not in_baseline:
+                if has_noise_tag(ks.get("tags")) or ks.get("form_of") or ks.get("alt_of") or is_stub_gloss(defn):
+                    continue
 
             example_text = None
             examples = ks.get("examples")
             if isinstance(examples, list):
                 for ex in examples:
-                    if isinstance(ex, dict) and isinstance(ex.get("text"), str) and ex["text"].strip():
-                        example_text = ex["text"].strip()
-                        break
-                    if isinstance(ex, str) and ex.strip():
-                        example_text = ex.strip()
-                        break
+                    raw_ex = None
+                    if isinstance(ex, dict) and isinstance(ex.get("text"), str):
+                        raw_ex = ex["text"]
+                    elif isinstance(ex, str):
+                        raw_ex = ex
+                    if raw_ex:
+                        cleaned_ex = clean_wiktionary_text(raw_ex)
+                        if len(cleaned_ex) >= 6:
+                            example_text = cleaned_ex
+                            break
 
             senses_out.append(
                 {
@@ -480,6 +708,69 @@ def _extract_word_list(raw: Any) -> List[str]:
             if isinstance(w, str) and w.strip():
                 out.append(w.strip())
     return out
+
+
+def _cap_dict_bucket(
+    bucket_name: str,
+    bucket_map: Dict[str, Dict[str, Any]],
+    baseline_vocab: Set[str],
+    freq_ranks: Dict[str, int],
+    max_compressed_bytes: int,
+    max_uncompressed_bytes: int,
+) -> Dict[str, Dict[str, Any]]:
+    """Enforces <= 4 MiB compressed & <= 15 MiB uncompressed caps per bucket by pruning rarest entries first."""
+    raw_bytes = serialize_compact_json_bytes(bucket_map)
+    comp_bytes = gzip_deterministic(raw_bytes)
+    if len(raw_bytes) <= max_uncompressed_bytes and len(comp_bytes) <= max_compressed_bytes:
+        return bucket_map
+
+    def priority_key(word: str) -> Tuple[int, int, int, int]:
+        entry = bucket_map[word]
+        in_base = 0 if word in baseline_vocab else 1
+        rank = freq_ranks.get(word, 999_999)
+        has_example = 0 if any(
+            sn.get("example")
+            for grp in entry.get("meanings", [])
+            for sn in grp.get("senses", [])
+        ) else 1
+        return (in_base, rank, has_example, len(word))
+
+    ranked_words = sorted(bucket_map.keys(), key=priority_key)
+    lo = 1
+    hi = len(ranked_words)
+    best_count = 0
+
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        candidate_keys = sorted(ranked_words[:mid])
+        candidate = {k: bucket_map[k] for k in candidate_keys}
+        cand_raw = serialize_compact_json_bytes(candidate)
+        if len(cand_raw) <= max_uncompressed_bytes:
+            cand_comp = gzip_deterministic(cand_raw)
+            fits = len(cand_comp) <= max_compressed_bytes
+        else:
+            fits = False
+
+        if fits:
+            best_count = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+
+    if best_count == 0:
+        raise ValueError(
+            f"Bucket dict_{bucket_name} single top entry still exceeds size cap "
+            f"(max_uncompressed={max_uncompressed_bytes}, max_compressed={max_compressed_bytes})."
+        )
+
+    kept_keys = sorted(ranked_words[:best_count])
+    pruned = len(ranked_words) - best_count
+    print(
+        f"[cap] dict_{bucket_name}: trimmed {pruned:,} rare entries -> kept {best_count:,} "
+        f"to satisfy <= {max_uncompressed_bytes // (1024 * 1024)} MiB raw / "
+        f"<= {max_compressed_bytes // (1024 * 1024)} MiB gz."
+    )
+    return {k: bucket_map[k] for k in kept_keys}
 
 
 def parse_level_text_file(path: Path, level_num: int) -> Dict[str, Any]:
@@ -527,7 +818,6 @@ def ingest_levels_dir(levels_dir: Path, allow_short_levels: bool) -> Dict[int, D
         lvl = int(m.group(1))
         if not (1 <= lvl <= MAX_CAMPAIGN_LEVEL):
             continue
-        # Prefer .txt over .txt.gz if duplicate, or first found
         if lvl in levels_by_num:
             continue
         parsed = parse_level_text_file(entry, lvl)
@@ -584,7 +874,6 @@ def build_sample_dictionary() -> Dict[str, Dict[str, Any]]:
             pos_synonyms=syns,
             pos_antonyms=ants,
         )
-    # Add an extra noun+verb sense to 'aurora' / 'beacon' / 'spring' to exercise multi-sense UI
     merge_dict_entry(
         store=store,
         norm_word="aurora",
@@ -666,73 +955,128 @@ def build_sample_levels(repo_root: Path) -> Dict[int, Dict[str, Any]]:
     return levels
 
 
+def _merge_level_batches(
+    preserved: List[Dict[str, Any]],
+    newly_written: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    by_id: Dict[str, Dict[str, Any]] = {}
+    for item in preserved:
+        if isinstance(item, dict) and item.get("id"):
+            by_id[str(item["id"])] = item
+    for item in newly_written:
+        by_id[str(item["id"])] = item
+    return sorted(by_id.values(), key=lambda x: (int(x.get("batchIndex", 0)), str(x.get("id", ""))))
+
+
 def shard_and_write_packs(
     out_dir: Path,
     dict_store: Dict[str, Dict[str, Any]],
     levels_by_num: Dict[int, Dict[str, Any]],
     content_version: str,
-) -> Dict[str, Any]:
+    baseline_vocab: Optional[Set[str]] = None,
+    freq_ranks: Optional[Dict[str, int]] = None,
+    max_dict_compressed_bytes: int = DEFAULT_MAX_DICT_COMPRESSED_BYTES,
+    max_dict_uncompressed_bytes: int = DEFAULT_MAX_DICT_UNCOMPRESSED_BYTES,
+    preserved_manifest: Optional[Dict[str, Any]] = None,
+) -> Tuple[Dict[str, Any], Set[str], Set[str]]:
     out_dir.mkdir(parents=True, exist_ok=True)
     dict_dir = out_dir / "dict"
     levels_dir = out_dir / "levels"
+    vocab = baseline_vocab or set()
+    ranks = freq_ranks or {}
+
+    written_dict_ids: Set[str] = set()
+    written_level_ids: Set[str] = set()
 
     # 1. Shard dictionary by starting letter a..z + other
-    buckets: Dict[str, Dict[str, Dict[str, Any]]] = {}
-    for norm_word in sorted(dict_store.keys()):
-        b = bucket_for_word(norm_word)
-        buckets.setdefault(b, {})[norm_word] = dict_store[norm_word]
-
     dict_descriptors: List[Dict[str, Any]] = []
-    ordered_buckets = [chr(c) for c in range(ord("a"), ord("z") + 1)] + ["other"]
-    for b in ordered_buckets:
-        bucket_map = buckets.get(b)
-        if not bucket_map:
-            continue
-        pack_id = f"dict_{b}"
-        rel_path = f"dict/{pack_id}.json.gz"
-        sha, byte_len = write_gzip_json(dict_dir / f"{pack_id}.json.gz", bucket_map)
-        dict_descriptors.append(
-            {
-                "id": pack_id,
-                "bucket": b,
-                "path": rel_path,
-                "sha256": sha,
-                "compressedBytes": byte_len,
-                "entryCount": len(bucket_map),
-            }
-        )
+    if dict_store:
+        buckets: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        for norm_word in sorted(dict_store.keys()):
+            b = bucket_for_word(norm_word)
+            buckets.setdefault(b, {})[norm_word] = dict_store[norm_word]
+
+        ordered_buckets = [chr(c) for c in range(ord("a"), ord("z") + 1)] + ["other"]
+        for b in ordered_buckets:
+            bucket_map = buckets.get(b)
+            if not bucket_map:
+                continue
+            capped_map = _cap_dict_bucket(
+                bucket_name=b,
+                bucket_map=bucket_map,
+                baseline_vocab=vocab,
+                freq_ranks=ranks,
+                max_compressed_bytes=max_dict_compressed_bytes,
+                max_uncompressed_bytes=max_dict_uncompressed_bytes,
+            )
+            pack_id = f"dict_{b}"
+            rel_path = f"dict/{pack_id}.json.gz"
+            sha, byte_len, _ = write_gzip_json(
+                dict_dir / f"{pack_id}.json.gz",
+                capped_map,
+                max_compressed_bytes=max_dict_compressed_bytes,
+                max_uncompressed_bytes=max_dict_uncompressed_bytes,
+            )
+            written_dict_ids.add(pack_id)
+            dict_descriptors.append(
+                {
+                    "id": pack_id,
+                    "bucket": b,
+                    "path": rel_path,
+                    "sha256": sha,
+                    "compressedBytes": byte_len,
+                    "entryCount": len(capped_map),
+                }
+            )
+    elif preserved_manifest and isinstance(preserved_manifest.get("dictionaryPacks"), list):
+        dict_descriptors = list(preserved_manifest["dictionaryPacks"])
 
     # 2. Group levels into batches of 100 (levels_0001_0100.json.gz .. levels_9901_10000.json.gz)
-    batches: Dict[int, List[Dict[str, Any]]] = {}
-    for lvl in sorted(levels_by_num.keys()):
-        batch_idx = (lvl - 1) // BATCH_SIZE
-        batches.setdefault(batch_idx, []).append(levels_by_num[lvl])
+    newly_written_levels: List[Dict[str, Any]] = []
+    if levels_by_num:
+        batches: Dict[int, List[Dict[str, Any]]] = {}
+        for lvl in sorted(levels_by_num.keys()):
+            batch_idx = (lvl - 1) // BATCH_SIZE
+            batches.setdefault(batch_idx, []).append(levels_by_num[lvl])
 
-    level_descriptors: List[Dict[str, Any]] = []
-    for batch_idx in sorted(batches.keys()):
-        start_lvl = batch_idx * BATCH_SIZE + 1
-        end_lvl = (batch_idx + 1) * BATCH_SIZE
-        batch_id = f"levels_{start_lvl:04d}_{end_lvl:04d}"
-        rel_path = f"levels/{batch_id}.json.gz"
-        payload = {
-            "batchIndex": batch_idx,
-            "startLevel": start_lvl,
-            "endLevel": end_lvl,
-            "levels": batches[batch_idx],
-        }
-        sha, byte_len = write_gzip_json(levels_dir / f"{batch_id}.json.gz", payload)
-        level_descriptors.append(
-            {
-                "id": batch_id,
+        for batch_idx in sorted(batches.keys()):
+            start_lvl = batch_idx * BATCH_SIZE + 1
+            end_lvl = (batch_idx + 1) * BATCH_SIZE
+            batch_id = f"levels_{start_lvl:04d}_{end_lvl:04d}"
+            rel_path = f"levels/{batch_id}.json.gz"
+            payload = {
                 "batchIndex": batch_idx,
                 "startLevel": start_lvl,
                 "endLevel": end_lvl,
-                "path": rel_path,
-                "sha256": sha,
-                "compressedBytes": byte_len,
-                "levelCount": len(batches[batch_idx]),
+                "levels": batches[batch_idx],
             }
-        )
+            sha, byte_len, _ = write_gzip_json(
+                levels_dir / f"{batch_id}.json.gz",
+                payload,
+                max_compressed_bytes=MAX_PACK_BYTES,
+                max_uncompressed_bytes=None,
+            )
+            written_level_ids.add(batch_id)
+            newly_written_levels.append(
+                {
+                    "id": batch_id,
+                    "batchIndex": batch_idx,
+                    "startLevel": start_lvl,
+                    "endLevel": end_lvl,
+                    "path": rel_path,
+                    "sha256": sha,
+                    "compressedBytes": byte_len,
+                    "levelCount": len(batches[batch_idx]),
+                }
+            )
+
+    if preserved_manifest and isinstance(preserved_manifest.get("levelBatches"), list):
+        if newly_written_levels:
+            level_descriptors = _merge_level_batches(preserved_manifest["levelBatches"], newly_written_levels)
+        else:
+            level_descriptors = list(preserved_manifest["levelBatches"])
+    else:
+        level_descriptors = newly_written_levels
 
     manifest = {
         "schemaVersion": 1,
@@ -743,10 +1087,16 @@ def shard_and_write_packs(
     }
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     (out_dir / "manifest.json").write_bytes(manifest_bytes)
-    return manifest
+    return manifest, written_dict_ids, written_level_ids
 
 
-def validate_output_directory(out_dir: Path) -> None:
+def validate_output_directory(
+    out_dir: Path,
+    written_dict_ids: Optional[Set[str]] = None,
+    written_level_ids: Optional[Set[str]] = None,
+    max_dict_compressed_bytes: int = DEFAULT_MAX_DICT_COMPRESSED_BYTES,
+    max_dict_uncompressed_bytes: int = DEFAULT_MAX_DICT_UNCOMPRESSED_BYTES,
+) -> None:
     manifest_path = out_dir / "manifest.json"
     if not manifest_path.is_file():
         raise AssertionError(f"Missing manifest.json in {out_dir}")
@@ -756,17 +1106,34 @@ def validate_output_directory(out_dir: Path) -> None:
 
     for desc in manifest.get("dictionaryPacks", []):
         pack_path = out_dir / desc["path"]
-        assert pack_path.is_file(), f"Missing dictionary pack {pack_path}"
+        must_exist = written_dict_ids is None or desc["id"] in written_dict_ids
+        if not pack_path.is_file():
+            if must_exist:
+                raise AssertionError(f"Missing dictionary pack {pack_path}")
+            # Preserved externally from another directory; verify descriptor shape cleanly
+            assert desc.get("sha256") and desc.get("path"), f"Malformed preserved dict descriptor {desc}"
+            continue
         raw_gz = pack_path.read_bytes()
         assert len(raw_gz) == desc["compressedBytes"], f"Byte mismatch for {desc['id']}"
-        assert len(raw_gz) <= MAX_PACK_BYTES, f"Pack {desc['id']} exceeds {MAX_PACK_BYTES} bytes"
+        assert len(raw_gz) <= max_dict_compressed_bytes, (
+            f"Pack {desc['id']} exceeds compressed cap {max_dict_compressed_bytes} bytes"
+        )
         assert sha256_bytes(raw_gz) == desc["sha256"], f"SHA-256 mismatch for {desc['id']}"
-        unpacked = json.loads(gzip.decompress(raw_gz).decode("utf-8"))
+        raw_json_bytes = gzip.decompress(raw_gz)
+        assert len(raw_json_bytes) <= max_dict_uncompressed_bytes, (
+            f"Pack {desc['id']} exceeds uncompressed RAM cap {max_dict_uncompressed_bytes} bytes"
+        )
+        unpacked = json.loads(raw_json_bytes.decode("utf-8"))
         assert isinstance(unpacked, dict) and len(unpacked) == desc["entryCount"], f"Entry count mismatch for {desc['id']}"
 
     for desc in manifest.get("levelBatches", []):
         batch_path = out_dir / desc["path"]
-        assert batch_path.is_file(), f"Missing level batch {batch_path}"
+        must_exist = written_level_ids is None or desc["id"] in written_level_ids
+        if not batch_path.is_file():
+            if must_exist:
+                raise AssertionError(f"Missing level batch {batch_path}")
+            assert desc.get("sha256") and desc.get("path"), f"Malformed preserved level descriptor {desc}"
+            continue
         raw_gz = batch_path.read_bytes()
         assert len(raw_gz) == desc["compressedBytes"], f"Byte mismatch for {desc['id']}"
         assert len(raw_gz) <= MAX_PACK_BYTES, f"Batch {desc['id']} exceeds {MAX_PACK_BYTES} bytes"
@@ -779,13 +1146,54 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build & validate WordHunt static CDN packs for GitHub + jsDelivr.")
     parser.add_argument("--dict-input", help="Path or URL to Kaikki English .jsonl(.gz) or FreeDictionary/custom .json(.gz)")
     parser.add_argument(
+        "--download-kaikki",
+        action="store_true",
+        help="Download the official combined Kaikki English JSONL dump first and use it as --dict-input",
+    )
+    parser.add_argument(
+        "--kaikki-url",
+        default=KAIKKI_ENGLISH_URL,
+        help=f"Custom Kaikki English JSONL URL (default: {KAIKKI_ENGLISH_URL})",
+    )
+    parser.add_argument(
+        "--kaikki-cache",
+        default="/tmp/kaikki-en.jsonl",
+        help="Local cache path when using --download-kaikki (default: /tmp/kaikki-en.jsonl)",
+    )
+    parser.add_argument(
         "--wordnet-bin",
         default="app/src/main/assets/wordnet_lexicon.bin",
-        help="Optional WordNet baseline asset to merge into dictionary packs (default: app/src/main/assets/wordnet_lexicon.bin)",
+        help="WordNet baseline asset to merge into dictionary packs (default: app/src/main/assets/wordnet_lexicon.bin)",
+    )
+    parser.add_argument(
+        "--wordfreq-bin",
+        default="app/src/main/assets/word_freq.bin",
+        help="Bundled word frequency rank asset for Kaikki filtering & bucket priority (default: app/src/main/assets/word_freq.bin)",
+    )
+    parser.add_argument(
+        "--cmudict-bin",
+        default="app/src/main/assets/cmudict_rhyme.bin",
+        help="Bundled CMUdict rhyme asset for Kaikki baseline retention (default: app/src/main/assets/cmudict_rhyme.bin)",
     )
     parser.add_argument("--no-wordnet", action="store_true", help="Skip merging wordnet_lexicon.bin baseline")
     parser.add_argument("--levels-input", help="Directory containing level_0001.txt(.gz) .. level_10000.txt(.gz)")
     parser.add_argument("--allow-short-levels", action="store_true", help="Allow level files shorter than LevelSpec word-count curve")
+    parser.add_argument(
+        "--preserve-manifest",
+        help="Existing manifest.json path whose untouched sections (e.g. levelBatches during dict-only rebuilds) are preserved",
+    )
+    parser.add_argument(
+        "--max-dict-compressed-mb",
+        type=float,
+        default=4.0,
+        help="Max compressed MiB per dict_<letter>.json.gz pack (default: 4.0 MiB)",
+    )
+    parser.add_argument(
+        "--max-dict-uncompressed-mb",
+        type=float,
+        default=15.0,
+        help="Max uncompressed MiB per dict_<letter>.json for low-RAM Android devices (default: 15.0 MiB)",
+    )
     parser.add_argument("--sample", action="store_true", help="Generate a valid self-contained sample dataset (a..z + batch 0001_0100)")
     parser.add_argument("--out", default="./dist_cdn", help="Output directory (default: ./dist_cdn)")
     parser.add_argument(
@@ -795,11 +1203,37 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if not args.sample and not args.dict_input and not args.levels_input:
-        parser.error("Provide --sample and/or --dict-input / --levels-input.")
+    if not args.sample and not args.dict_input and not args.download_kaikki and not args.levels_input:
+        parser.error("Provide --sample, --download-kaikki, --dict-input, and/or --levels-input.")
 
     repo_root = Path(__file__).resolve().parents[2]
     out_dir = Path(args.out)
+
+    def resolve_asset(raw: Optional[str]) -> Optional[Path]:
+        if not raw:
+            return None
+        p = Path(raw)
+        return p if p.is_absolute() else (repo_root / p)
+
+    wn_path = None if args.no_wordnet else resolve_asset(args.wordnet_bin)
+    wf_path = resolve_asset(args.wordfreq_bin)
+    cmu_path = resolve_asset(args.cmudict_bin)
+    baseline_vocab, freq_ranks = load_baseline_vocab(wn_path, wf_path, cmu_path)
+    if baseline_vocab:
+        print(f"[vocab] Loaded {len(baseline_vocab):,} baseline words ({len(freq_ranks):,} ranked) from bundled assets.")
+
+    preserved_manifest: Optional[Dict[str, Any]] = None
+    if args.preserve_manifest:
+        pm_path = Path(args.preserve_manifest)
+        if pm_path.is_file():
+            preserved_manifest = json.loads(pm_path.read_text(encoding="utf-8"))
+            print(
+                f"[manifest] Preserving untouched sections from {pm_path} "
+                f"(dictPacks={len(preserved_manifest.get('dictionaryPacks', []))}, "
+                f"levelBatches={len(preserved_manifest.get('levelBatches', []))})."
+            )
+        else:
+            print(f"[manifest] Note: --preserve-manifest target {pm_path} not found yet; creating fresh manifest.")
 
     dict_store: Dict[str, Dict[str, Any]] = {}
     levels_by_num: Dict[int, Dict[str, Any]] = {}
@@ -808,17 +1242,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         dict_store = build_sample_dictionary()
         levels_by_num = build_sample_levels(repo_root)
 
-    if args.dict_input:
-        ingested = ingest_kaikki_or_json(args.dict_input, dict_store)
-        print(f"[dict] Ingested {ingested} dictionary records from {args.dict_input}")
+    dict_input = args.dict_input
+    if args.download_kaikki and not dict_input:
+        dict_input = str(download_kaikki_dump(args.kaikki_url, Path(args.kaikki_cache)))
 
-    if not args.no_wordnet and not args.sample:
-        wn_path = Path(args.wordnet_bin)
-        if not wn_path.is_absolute():
-            wn_path = repo_root / wn_path
-        wn_added = ingest_wordnet_baseline(wn_path, dict_store)
-        if wn_added:
-            print(f"[dict] Merged {wn_added} baseline entries from {wn_path}")
+    if dict_input:
+        ingested = ingest_kaikki_or_json(dict_input, dict_store, baseline_vocab=baseline_vocab)
+        print(f"[dict] Ingested {ingested:,} dictionary records from {dict_input} -> {len(dict_store):,} unique words")
+
+    if not args.no_wordnet and not args.sample and (dict_input or not args.levels_input):
+        if wn_path is not None:
+            wn_added = ingest_wordnet_baseline(wn_path, dict_store)
+            if wn_added:
+                print(f"[dict] Merged {wn_added:,} baseline entries from {wn_path}")
 
     if args.levels_input:
         levels_dir = Path(args.levels_input)
@@ -826,13 +1262,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         levels_by_num.update(parsed_levels)
         print(f"[levels] Ingested {len(parsed_levels)} levels from {levels_dir}")
 
-    manifest = shard_and_write_packs(
+    max_comp_bytes = int(args.max_dict_compressed_mb * 1024 * 1024)
+    max_raw_bytes = int(args.max_dict_uncompressed_mb * 1024 * 1024)
+
+    manifest, written_dict_ids, written_level_ids = shard_and_write_packs(
         out_dir=out_dir,
         dict_store=dict_store,
         levels_by_num=levels_by_num,
         content_version=args.content_version,
+        baseline_vocab=baseline_vocab,
+        freq_ranks=freq_ranks,
+        max_dict_compressed_bytes=max_comp_bytes,
+        max_dict_uncompressed_bytes=max_raw_bytes,
+        preserved_manifest=preserved_manifest,
     )
-    validate_output_directory(out_dir)
+    validate_output_directory(
+        out_dir,
+        written_dict_ids=written_dict_ids,
+        written_level_ids=written_level_ids,
+        max_dict_compressed_bytes=max_comp_bytes,
+        max_dict_uncompressed_bytes=max_raw_bytes,
+    )
 
     total_dict_bytes = sum(p["compressedBytes"] for p in manifest["dictionaryPacks"])
     total_lvl_bytes = sum(p["compressedBytes"] for p in manifest["levelBatches"])

@@ -402,6 +402,128 @@ class CdnPackManagerTest {
         }
     }
 
+    @Test
+    fun streamingParser_handlesLargeDictBucketsAndEvictsOldBucketsSafely() = runBlocking {
+        val tempDir = Files.createTempDirectory("cdn_streaming_lru_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+
+            fun letterSuffix(i: Int): String = "${'a' + (i / 26)}${'a' + (i % 26)}"
+
+            fun buildBucketJson(prefix: String, count: Int): String = buildString {
+                append('{')
+                for (i in 0 until count) {
+                    if (i > 0) append(',')
+                    val key = "${prefix}word${letterSuffix(i)}"
+                    append('"').append(key).append('"').append(':')
+                    append("""{"word":"$key","phonetic":"/tɛst/","meanings":[{"partOfSpeech":"Noun","senses":[{"definition":"Streaming sense number $i for memory safety verification.","example":"Sample sentence $i."}]}]}""")
+                }
+                append('}')
+            }
+
+            val packA = gzipUtf8(buildBucketJson("a", 400))
+            val packB = gzipUtf8(buildBucketJson("b", 400))
+            val packC = gzipUtf8(buildBucketJson("c", 400))
+            val shaA = sha256Hex(packA)
+            val shaB = sha256Hex(packB)
+            val shaC = sha256Hex(packC)
+
+            val manifestJson = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.17.2",
+                  "generatedAtUtc": "2026-12-17T08:00:00Z",
+                  "dictionaryPacks": [
+                    {"id":"dict_a","bucket":"a","path":"dict/dict_a.json.gz","sha256":"$shaA","compressedBytes":${packA.size},"entryCount":400},
+                    {"id":"dict_b","bucket":"b","path":"dict/dict_b.json.gz","sha256":"$shaB","compressedBytes":${packB.size},"entryCount":400},
+                    {"id":"dict_c","bucket":"c","path":"dict/dict_c.json.gz","sha256":"$shaC","compressedBytes":${packC.size},"entryCount":400}
+                  ],
+                  "levelBatches": []
+                }
+            """.trimIndent()
+
+            val packDownloads = mutableMapOf<String, Int>()
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    when {
+                        path.endsWith("/manifest.json") -> Response.Builder()
+                            .request(chain.request())
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(manifestJson.toResponseBody("application/json".toMediaType()))
+                            .build()
+                        path.endsWith("/dict/dict_a.json.gz") -> {
+                            packDownloads["a"] = (packDownloads["a"] ?: 0) + 1
+                            Response.Builder()
+                                .request(chain.request())
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body(packA.toResponseBody("application/gzip".toMediaType()))
+                                .build()
+                        }
+                        path.endsWith("/dict/dict_b.json.gz") -> {
+                            packDownloads["b"] = (packDownloads["b"] ?: 0) + 1
+                            Response.Builder()
+                                .request(chain.request())
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body(packB.toResponseBody("application/gzip".toMediaType()))
+                                .build()
+                        }
+                        path.endsWith("/dict/dict_c.json.gz") -> {
+                            packDownloads["c"] = (packDownloads["c"] ?: 0) + 1
+                            Response.Builder()
+                                .request(chain.request())
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body(packC.toResponseBody("application/gzip".toMediaType()))
+                                .build()
+                        }
+                        else -> Response.Builder()
+                            .request(chain.request())
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(404)
+                            .message("Not Found")
+                            .body(ByteArray(0).toResponseBody(null))
+                            .build()
+                    }
+                }
+                .build()
+
+            val manager = CdnPackManager(
+                context = null,
+                client = client,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/user/wordhunt-cdn-data@main" },
+                cacheRootDir = cacheDir
+            )
+
+            // Fetch across 3 distinct buckets (> MAX_CACHED_DICT_BUCKETS = 2) -> LRU evicts dict_a from RAM,
+            // then re-tapping dict_a re-streams smoothly from disk without re-downloading from network.
+            val hitA1 = manager.getOrFetchDictPackEntry("aword${letterSuffix(399)}")
+            val hitB = manager.getOrFetchDictPackEntry("bword${letterSuffix(250)}")
+            val hitC = manager.getOrFetchDictPackEntry("cword${letterSuffix(123)}")
+            val hitA2 = manager.getOrFetchDictPackEntry("aword${letterSuffix(0)}")
+
+            assertNotNull(hitA1)
+            assertNotNull(hitB)
+            assertNotNull(hitC)
+            assertNotNull(hitA2)
+            assertEquals("CDN", hitA2!!.sourceLabel)
+            assertEquals(1, packDownloads["a"])
+            assertEquals(1, packDownloads["b"])
+            assertEquals(1, packDownloads["c"])
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
     private fun createStateStore(dir: File): CdnStateStore {
         val ds = PreferenceDataStoreFactory.create(
             produceFile = { File(dir, "wordhunt_cdn_prefs.preferences_pb") }

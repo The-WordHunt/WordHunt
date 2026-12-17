@@ -2,8 +2,10 @@ package com.example.data.remote.cdn
 
 import androidx.compose.runtime.Immutable
 import com.squareup.moshi.JsonClass
+import com.squareup.moshi.JsonReader
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
+import okio.BufferedSource
 import java.util.Locale
 
 @Immutable
@@ -99,6 +101,7 @@ private object CdnMoshi {
         CdnDictionaryEntry::class.java
     )
     val dictPackAdapter = instance.adapter<Map<String, CdnDictionaryEntry>>(dictPackType)
+    val dictEntryAdapter = instance.adapter(CdnDictionaryEntry::class.java)
 
     val levelBatchAdapter = instance.adapter(CdnLevelBatchPayload::class.java)
 }
@@ -129,9 +132,32 @@ fun parseDictPackJson(rawJson: String): Map<String, CdnDictionaryEntry>? {
     }.getOrNull()
 }
 
+fun parseDictPackSource(source: BufferedSource): Map<String, CdnDictionaryEntry>? {
+    return runCatching {
+        val reader = JsonReader.of(source)
+        val result = LinkedHashMap<String, CdnDictionaryEntry>(1024)
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val normalizedKey = reader.nextName().trim().lowercase(Locale.ROOT)
+            val entry = CdnMoshi.dictEntryAdapter.fromJson(reader)
+            if (normalizedKey.isNotEmpty() && entry != null) {
+                result[normalizedKey] = entry
+            }
+        }
+        reader.endObject()
+        result
+    }.getOrNull()
+}
+
 fun parseLevelBatchJson(rawJson: String): CdnLevelBatchPayload? {
     if (rawJson.isBlank()) return null
     return runCatching {
         CdnMoshi.levelBatchAdapter.fromJson(rawJson)
+    }.getOrNull()
+}
+
+fun parseLevelBatchSource(source: BufferedSource): CdnLevelBatchPayload? {
+    return runCatching {
+        CdnMoshi.levelBatchAdapter.fromJson(source)
     }.getOrNull()
 }
