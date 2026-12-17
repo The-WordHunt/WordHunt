@@ -1195,19 +1195,25 @@ private fun WordMeaningDialog(
                         val badgeContainer = when (state.sourceLabel) {
                             "OFFLINE" -> ClayGreenContainer
                             "CACHED" -> ClayYellowContainer
+                            "CDN" -> ClaySoftTray
                             else -> ClayBlueContainer
                         }
                         val badgeContent = when (state.sourceLabel) {
                             "OFFLINE" -> OnClayGreenContainer
                             "CACHED" -> OnClayYellowContainer
+                            "CDN" -> OnClayBlueContainer
                             else -> OnClayBlueContainer
+                        }
+                        val badgeText = when (state.sourceLabel) {
+                            "CDN" -> "CDN PACK"
+                            else -> state.sourceLabel
                         }
                         Surface(
                             shape = CircleShape,
                             color = badgeContainer
                         ) {
                             Text(
-                                text = state.sourceLabel,
+                                text = badgeText,
                                 fontFamily = FredokaFontFamily,
                                 fontSize = 11.sp,
                                 color = badgeContent,

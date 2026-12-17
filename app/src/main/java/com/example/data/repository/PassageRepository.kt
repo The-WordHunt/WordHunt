@@ -16,6 +16,7 @@ import com.example.data.remote.WikiFlavor
 import com.example.data.remote.WikiRemoteSource
 import com.example.data.remote.WordClueEnricher
 import com.example.data.remote.WordMeaningState
+import com.example.data.remote.cdn.CdnPackManager
 import com.example.domain.engine.HuntNewsTopic
 import com.example.domain.engine.HuntTopic
 import com.example.domain.engine.HuntTopicsCatalog
@@ -50,6 +51,7 @@ class PassageRepository(
     context: Context,
     private val cacheDao: PassageCacheDao,
     wordMeaningCacheDao: WordMeaningCacheDao? = null,
+    private val cdnPackManager: CdnPackManager? = null,
     private val wikiSource: WikiRemoteSource = WikiRemoteSource(),
     private val gutendexSource: GutendexRemoteSource = GutendexRemoteSource(),
     private val openAlexSource: OpenAlexRemoteSource = OpenAlexRemoteSource(),
@@ -57,10 +59,13 @@ class PassageRepository(
     private val spaceflightSource: SpaceflightNewsSource = SpaceflightNewsSource(),
     private val europePmcSource: EuropePmcRemoteSource = EuropePmcRemoteSource(),
     private val arxivSource: ArxivRemoteSource = ArxivRemoteSource(),
-    private val clueEnricher: WordClueEnricher = WordClueEnricher(wordMeaningCacheDao = wordMeaningCacheDao)
+    private val clueEnricher: WordClueEnricher = WordClueEnricher(
+        wordMeaningCacheDao = wordMeaningCacheDao,
+        cdnPackManager = cdnPackManager
+    )
 ) {
     private val appContext = context.applicationContext
-    private val offlineLevelsSource = OfflineLevelsSource(appContext)
+    private val offlineLevelsSource = OfflineLevelsSource(appContext, cdnPackManager = cdnPackManager)
     private val wordSwarmGenerator = WordSwarmGenerator(appContext)
 
     fun observeWordMeaning(word: String): Flow<WordMeaningState> = kotlinx.coroutines.flow.flow {

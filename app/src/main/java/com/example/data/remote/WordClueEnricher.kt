@@ -2,6 +2,7 @@ package com.example.data.remote
 
 import com.example.data.local.CachedWordMeaningEntity
 import com.example.data.local.WordMeaningCacheDao
+import com.example.data.remote.cdn.CdnPackManager
 import com.example.domain.engine.OfflineLexicon
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.model.TargetWord
@@ -64,7 +65,8 @@ sealed interface WordMeaningState {
 
 class WordClueEnricher(
     private val client: OkHttpClient = NetworkClient.okHttpClient,
-    private val wordMeaningCacheDao: WordMeaningCacheDao? = null
+    private val wordMeaningCacheDao: WordMeaningCacheDao? = null,
+    private val cdnPackManager: CdnPackManager? = null
 ) {
     private val meaningCache = ConcurrentHashMap<String, WordMeaningState.Ready>()
     private val moshi = Moshi.Builder().build()
@@ -83,7 +85,7 @@ class WordClueEnricher(
 
         // 1. In-memory rich cache hit (already upgraded or cached)
         meaningCache[norm]?.let { cached ->
-            if (!cached.isOffline || cached.meanings.size >= 2 || cached.sourceLabel == "CACHED") {
+            if (!cached.isOffline || cached.meanings.size >= 2 || cached.sourceLabel == "CACHED" || cached.sourceLabel == "CDN") {
                 emit(cached.copy(word = displayWord, isRefreshingDetails = false))
                 return@flow
             }
@@ -97,7 +99,7 @@ class WordClueEnricher(
             return@flow
         }
 
-        // 3. Immediate offline WordNet preview while checking live dictionary
+        // 3. Immediate offline WordNet preview while checking Layer 2 CDN / Layer 3 live dictionary
         val offlinePreview = buildOfflinePreview(norm, displayWord)
         if (offlinePreview != null) {
             emit(offlinePreview.copy(isRefreshingDetails = true))
@@ -105,7 +107,26 @@ class WordClueEnricher(
             emit(WordMeaningState.Loading(displayWord))
         }
 
-        // 4. Fetch full multi-sense dictionary entry online and persist locally
+        // 4. Layer 2: Static CDN pack lookup (on-disk cache or SHA-256 verified batch download)
+        if (cdnPackManager != null) {
+            val cdnEntry = withTimeoutOrNull(8_000L) {
+                runCatching { cdnPackManager.getOrFetchDictPackEntry(norm) }.getOrNull()
+            }
+            if (cdnEntry != null) {
+                val enrichedCdn = mergeWithOfflineEntry(cdnEntry, OfflineLexicon.entryFor(norm))
+                    .copy(
+                        word = displayWord,
+                        sourceLabel = "CDN",
+                        isRefreshingDetails = false
+                    )
+                meaningCache[norm] = enrichedCdn
+                persistToRoomCache(norm, enrichedCdn)
+                emit(enrichedCdn)
+                return@flow
+            }
+        }
+
+        // 5. Layer 3: Live API fallback (rare cache miss only)
         val remote = withTimeoutOrNull(3_800L) {
             fetchRichMeaningOnline(norm, displayWord)
         }
@@ -143,6 +164,19 @@ class WordClueEnricher(
         buildOfflinePreview(norm, displayWord)?.let { offline ->
             meaningCache[norm] = offline
             return offline
+        }
+
+        if (cdnPackManager != null) {
+            val cdnEntry = withTimeoutOrNull(6_000L) {
+                runCatching { cdnPackManager.getOrFetchDictPackEntry(norm) }.getOrNull()
+            }
+            if (cdnEntry != null) {
+                val enrichedCdn = mergeWithOfflineEntry(cdnEntry, OfflineLexicon.entryFor(norm))
+                    .copy(word = displayWord, sourceLabel = "CDN", isRefreshingDetails = false)
+                meaningCache[norm] = enrichedCdn
+                persistToRoomCache(norm, enrichedCdn)
+                return enrichedCdn
+            }
         }
 
         val remote = withTimeoutOrNull(3_200L) {

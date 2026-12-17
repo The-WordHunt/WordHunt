@@ -3,9 +3,11 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.CdnStateStore
 import com.example.data.local.LexiHuntDatabase
 import com.example.data.local.PreferencesRepository
 import com.example.data.remote.WordMeaningState
+import com.example.data.remote.cdn.CdnPackManager
 import com.example.data.repository.PassageRepository
 import com.example.domain.engine.HuntNewsCatalog
 import com.example.domain.engine.HuntNewsTopic
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,10 +73,16 @@ data class LoadingUiState(
 class LexiHuntViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = LexiHuntDatabase.getInstance(application)
+    private val cdnStateStore = CdnStateStore(application)
+    private val cdnPackManager = CdnPackManager(
+        context = application,
+        cdnStateStore = cdnStateStore
+    )
     private val passageRepository = PassageRepository(
         context = application,
         cacheDao = database.passageCacheDao(),
-        wordMeaningCacheDao = database.wordMeaningCacheDao()
+        wordMeaningCacheDao = database.wordMeaningCacheDao(),
+        cdnPackManager = cdnPackManager
     )
     private val prefsRepository = PreferencesRepository(application)
 
@@ -120,6 +129,15 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             com.example.domain.engine.OfflineLexicon.ensureLoaded(application)
+            runCatching {
+                val manifest = cdnPackManager.refreshManifest(force = false)
+                if (manifest != null) {
+                    val currentLevel = runCatching {
+                        prefsRepository.preferences.first().nextRecommendedCampaignLevel
+                    }.getOrDefault(1)
+                    cdnPackManager.prewarmCampaignBatch(currentLevel)
+                }
+            }
         }
     }
 

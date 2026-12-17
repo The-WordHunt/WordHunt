@@ -168,7 +168,7 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 3 — Android `CdnPackManager` (Download, SHA-256 Verify, Atomic Disk Cache)
+### [x] Step 3 — Android `CdnPackManager` (Download, SHA-256 Verify, Atomic Disk Cache)
 **Goal:** Build the Android client layer that safely fetches `manifest.json` and on-demand `.json.gz` packs from GitHub/jsDelivr CDN and persists them in internal app storage.
 - **Files to create:**
   - `/app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt`
@@ -194,7 +194,7 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 4 — Wire 3-Layer Resolution into `WordClueEnricher`, `OfflineLevelsSource`, `PassageRepository`, & `LexiHuntViewModel`
+### [x] Step 4 — Wire 3-Layer Resolution into `WordClueEnricher`, `OfflineLevelsSource`, `PassageRepository`, & `LexiHuntViewModel`
 **Goal:** Connect Layer 2 (`CdnPackManager`) seamlessly between Layer 1 (Bundled Offline Assets) and Layer 3 (Live Fallback APIs).
 - **Files to edit:**
   - `/app/src/main/java/com/example/data/remote/WordClueEnricher.kt`:
@@ -223,7 +223,7 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 5 — End-to-End GitHub + jsDelivr CDN Smoke Test & Release Readiness Verification
+### [x] Step 5 — End-to-End GitHub + jsDelivr CDN Smoke Test & Release Readiness Verification
 **Goal:** Validate real GitHub public data repo (`https://cdn.jsdelivr.net/gh/<user>/wordhunt-cdn-data@main` or GitHub Pages) hosting with generated sample packs and confirm zero regressions.
 - **Tasks:**
   1. Verify generated `manifest.json` + sample `dict_*.json.gz` + `levels_0001_0100.json.gz` pushed to the separate GitHub data repo resolve cleanly over HTTPS via jsDelivr (`cdn.jsdelivr.net`) / GitHub Pages with valid gzip integrity (SHA-256 matches `manifest.json` and `GZIPInputStream` decompresses reliably).
@@ -249,5 +249,23 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
   - Created `/tools/cdn_builder/build_cdn_packs.py` (Python 3 stdlib-only streaming builder & validator) supporting `--sample`, `--dict-input` (Kaikki English `.jsonl`/`.jsonl.gz` + FreeDictionary/custom JSON), `--wordnet-bin` (`app/src/main/assets/wordnet_lexicon.bin` baseline merge), `--levels-input` (`level_0001.txt`..`level_10000.txt(.gz)` with `LevelSpec.offlineCampaignWordCount` validation & 100-level batching), deterministic gzip (`mtime=0`), SHA-256 checksum generation, `<= 45 MiB` pack-size guard, and post-build output validation.
   - Created `/tools/cdn_builder/README.md` with `--sample` smoke test commands, single combined Kaikki English URL instructions, Colab/local usage, `wordhunt-cdn-data` GitHub push commands, and jsDelivr/GitHub Pages + cache-purge instructions.
   - Verified `python3 tools/cdn_builder/build_cdn_packs.py --sample --out /tmp/cdn_test` exited `0` (26 dict packs `a`..`z` + `levels_0001_0100.json.gz` + `manifest.json` with matching SHA-256 checksums) and verified Kaikki JSONL + 68,809-entry WordNet merge + level ingestion; ready for **Step 3**.
+- **2026-12-17 (Step 3 Complete):**
+  - Created `/app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt` with per-pack & manifest `Mutex` deduplication, `Accept-Encoding: identity` header guard on `.json.gz` downloads, GZIP magic-byte (`0x1f, 0x8b`) verification, atomic `.tmp` → SHA-256 check → `Files.move` caching into `filesDir/cdn_packs/`, 6-hour manifest throttling + `If-None-Match` (`ETag`) `304` support, blank-URL no-op handling, lemma fallback via `OfflineLexicon.candidateLemmas`, and `PassageDocument(id = "cdn_lv_$level", source = PassageSource.OFFLINE_LEVEL)` mapping.
+  - Created pure JVM test suite `/app/src/test/java/com/example/CdnPackManagerTest.kt` verifying blank `baseUrl`, 6-hour throttling + `ETag`/`304`, `Accept-Encoding: identity` header, SHA-256 mismatch rejection & `.tmp` cleanup, concurrent `Mutex` deduplication, and offline reading of cached `.json.gz` packs.
+  - Verified `compile_applet` succeeded and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**35/35** + **4/4** = **39/39** tests); ready for **Step 4**.
+- **2026-12-17 (Step 4 Complete):**
+  - Updated `/app/src/main/java/com/example/data/remote/WordClueEnricher.kt` with optional `cdnPackManager: CdnPackManager? = null`, wiring Layer 2 (`getOrFetchDictPackEntry`) between Layer 1 offline preview/Room cache and Layer 3 (`fetchRichMeaningOnline`), persisting CDN hits to `WordMeaningCacheDao` with `sourceLabel = "CDN"` while keeping `lookupWordMeaning` offline-first and `fetchDictionaryDefinition` untouched.
+  - Updated `/app/src/main/java/com/example/domain/engine/OfflineLevelsSource.kt` and `/app/src/main/java/com/example/data/repository/PassageRepository.kt` so `fetchOfflineCampaignLevel` resolves Layer 1 (`assets/levels/`) → Layer 2 (`cdnPackManager.getOrFetchCampaignLevel`) → Layer 1 (`generateDummyOfflinePassage`).
+  - Updated `/app/src/main/java/com/example/ui/LexiHuntViewModel.kt` to instantiate `CdnStateStore` and `CdnPackManager`, pass `cdnPackManager` into `PassageRepository`, and refresh manifest + quietly pre-warm the active campaign batch on `Dispatchers.IO` inside `init {}`.
+  - Updated `/app/src/main/java/com/example/ui/screens/GameScreen.kt` (`WordMeaningDialog`) to render `"CDN"` as a distinct `"CDN PACK"` pill badge (`ClaySoftTray` / `OnClayBlueContainer`).
+  - Added 3-layer priority tests (`wordClueEnricher_threeLayerPriority_cdnHitSkipsLiveApi_missTriggersLiveApi_offlineFallsBackToLayer1` and `offlineLevelsSource_prefersLayer2CdnBatchAndFallsBackToDeterministicDummy`) to `/app/src/test/java/com/example/PuzzleEngineTest.kt`.
+  - Verified `compile_applet` succeeded and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**37/37** + **4/4** = **41/41** tests); ready for **Step 5**.
+- **2026-12-17 (Step 5 Complete):**
+  - Updated `/.env.example` with clear documentation explaining `CDN_BASE_URL` (jsDelivr `@main` and GitHub Pages URL examples vs leaving blank for pure Layer 1 + Layer 3 mode) and fixed a minor docstring typo (`kaikki`) in `/tools/cdn_builder/build_cdn_packs.py`.
+  - Added end-to-end test `endToEnd_pythonSamplePacks_servedOverRealHttp_verifySha256AndGzipDecompression` to `/app/src/test/java/com/example/PuzzleEngineTest.kt`, running `python3 tools/cdn_builder/build_cdn_packs.py --sample`, serving `manifest.json`, `dict_*.json.gz`, and `levels_0001_0100.json.gz` over a live local `HttpServer` (`Accept-Encoding: identity`), and verifying real `OkHttpClient` + `CdnPackManager` + `GZIPInputStream` decompression, SHA-256 verification, `WordClueEnricher` multi-sense lookup (`beacon`, `aurora`), `OfflineLevelsSource` level 1 & 42 loading, and subsequent offline disk cache serving.
+  - Verified `compile_applet` succeeded and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**38/38** + **4/4** = **42/42** tests, 0 failures, 0 skipped).
+  - External GitHub/jsDelivr live URL verification awaits user action to push `dist_cdn` packs to a separate public `wordhunt-cdn-data` repository and set `CDN_BASE_URL` in `.env` / AI Studio Secrets (and finalize the 10,000-level production corpus source mix before generating production level packs).
+
+
 
 

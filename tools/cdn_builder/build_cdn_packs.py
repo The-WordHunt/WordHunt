@@ -14,7 +14,7 @@ Usage examples:
 
   # Full build from Kaikki English JSONL + WordNet baseline + levels directory
   python3 tools/cdn_builder/build_cdn_packs.py \
-      --dict-input kaikiki.org-dictionary-English.jsonl.gz \
+      --dict-input kaikki.org-dictionary-English.jsonl.gz \
       --wordnet-bin app/src/main/assets/wordnet_lexicon.bin \
       --levels-input ./campaign_levels \
       --out ./dist_cdn

@@ -1172,4 +1172,439 @@ class PuzzleEngineTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun wordClueEnricher_threeLayerPriority_cdnHitSkipsLiveApi_missTriggersLiveApi_offlineFallsBackToLayer1() = kotlinx.coroutines.runBlocking {
+        val tempDir = java.nio.file.Files.createTempDirectory("three_layer_dict_test").toFile()
+        try {
+            val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                produceFile = { java.io.File(tempDir, "wordhunt_cdn_prefs.preferences_pb") }
+            )
+            val cdnStore = com.example.data.local.CdnStateStore(ds)
+
+            fun gzipText(s: String): ByteArray {
+                val bos = java.io.ByteArrayOutputStream()
+                java.util.zip.GZIPOutputStream(bos).use { it.write(s.toByteArray(Charsets.UTF_8)) }
+                return bos.toByteArray()
+            }
+            fun sha256(bytes: ByteArray): String =
+                java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(bytes)
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+            val dictAGz = gzipText(
+                """
+                {
+                  "aurora": {
+                    "word": "Aurora",
+                    "phonetic": "/ɔːˈɹɔːɹə/",
+                    "meanings": [
+                      {
+                        "partOfSpeech": "Noun",
+                        "synonyms": ["Polar lights"],
+                        "antonyms": ["Darkness"],
+                        "senses": [
+                          {
+                            "definition": "Luminous streamers of light visible in high-latitude night skies.",
+                            "example": "The aurora glowed green above the ridge."
+                          }
+                        ]
+                      }
+                    ],
+                    "synonyms": ["Polar lights"],
+                    "antonyms": ["Darkness"]
+                  }
+                }
+                """.trimIndent()
+            )
+            val dictASha = sha256(dictAGz)
+            val manifestJson = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.17.1",
+                  "generatedAtUtc": "2026-12-17T08:00:00Z",
+                  "dictionaryPacks": [
+                    {
+                      "id": "dict_a",
+                      "bucket": "a",
+                      "path": "dict/dict_a.json.gz",
+                      "sha256": "$dictASha",
+                      "compressedBytes": ${dictAGz.size},
+                      "entryCount": 1
+                    }
+                  ],
+                  "levelBatches": []
+                }
+            """.trimIndent()
+
+            val cdnClient = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    when {
+                        path.endsWith("/manifest.json") -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(manifestJson.toResponseBody("application/json".toMediaType()))
+                            .build()
+                        path.endsWith("/dict/dict_a.json.gz") -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(dictAGz.toResponseBody("application/gzip".toMediaType()))
+                            .build()
+                        else -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(404)
+                            .message("Not Found")
+                            .body(ByteArray(0).toResponseBody(null))
+                            .build()
+                    }
+                }
+                .build()
+
+            val cdnManager = com.example.data.remote.cdn.CdnPackManager(
+                context = null,
+                client = cdnClient,
+                cdnStateStore = cdnStore,
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/user/wordhunt-cdn-data@main" },
+                cacheRootDir = java.io.File(tempDir, "cdn_packs")
+            )
+
+            val liveApiCalls = java.util.concurrent.atomic.AtomicInteger(0)
+            val liveDictionaryJson = """
+                [
+                  {
+                    "word": "nebula",
+                    "phonetic": "/ˈnɛbjʊlə/",
+                    "meanings": [
+                      {
+                        "partOfSpeech": "noun",
+                        "definitions": [
+                          {
+                            "definition": "a giant interstellar cloud of dust and ionized gases in deep space.",
+                            "example": "Astronomers photographed the bright nebula."
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+            """.trimIndent()
+
+            val liveApiClient = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    liveApiCalls.incrementAndGet()
+                    okhttp3.Response.Builder()
+                        .request(chain.request())
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(liveDictionaryJson.toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+                .build()
+
+            val roomStore = linkedMapOf<String, com.example.data.local.CachedWordMeaningEntity>()
+            val fakeDao = object : com.example.data.local.WordMeaningCacheDao {
+                override suspend fun getByWord(normalizedWord: String) = roomStore[normalizedWord]
+                override suspend fun upsertMeaning(entity: com.example.data.local.CachedWordMeaningEntity) {
+                    roomStore[entity.normalizedWord] = entity
+                }
+                override suspend fun pruneOldEntries() = Unit
+            }
+
+            val enricher = com.example.data.remote.WordClueEnricher(
+                client = liveApiClient,
+                wordMeaningCacheDao = fakeDao,
+                cdnPackManager = cdnManager
+            )
+
+            // 1. Layer 2 CDN hit ("aurora") must NOT trigger live API
+            val cdnEmissions = mutableListOf<com.example.data.remote.WordMeaningState>()
+            enricher.observeWordMeaning("aurora").collect { cdnEmissions.add(it) }
+            val cdnFinal = cdnEmissions.last() as com.example.data.remote.WordMeaningState.Ready
+            assertEquals("CDN", cdnFinal.sourceLabel)
+            assertFalse(cdnFinal.isRefreshingDetails)
+            assertEquals("/ɔːˈɹɔːɹə/", cdnFinal.phonetic)
+            assertEquals("Expected Layer 2 CDN hit to skip live dictionaryapi.dev", 0, liveApiCalls.get())
+            assertTrue(roomStore.containsKey("aurora"))
+
+            // 2. Layer 2 CDN miss ("nebula" not in CDN) must trigger Layer 3 live API
+            val liveEmissions = mutableListOf<com.example.data.remote.WordMeaningState>()
+            enricher.observeWordMeaning("nebula").collect { liveEmissions.add(it) }
+            val liveFinal = liveEmissions.last() as com.example.data.remote.WordMeaningState.Ready
+            assertEquals("DICTIONARY", liveFinal.sourceLabel)
+            assertFalse(liveFinal.isRefreshingDetails)
+            assertTrue("Expected Layer 2 miss to call live API", liveApiCalls.get() >= 1)
+
+            // 3. Offline failure in Layer 2 & Layer 3 falls back cleanly to Layer 1 WordNet
+            val offlineFailingClient = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain -> throw java.io.IOException("Offline ${chain.request().url}") }
+                .build()
+            val offlineCdn = com.example.data.remote.cdn.CdnPackManager(
+                context = null,
+                client = offlineFailingClient,
+                cdnStateStore = cdnStore,
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/user/wordhunt-cdn-data@main" },
+                cacheRootDir = java.io.File(tempDir, "cdn_packs_empty")
+            )
+            val offlineEnricher = com.example.data.remote.WordClueEnricher(
+                client = offlineFailingClient,
+                wordMeaningCacheDao = null,
+                cdnPackManager = offlineCdn
+            )
+            val offlineEmissions = mutableListOf<com.example.data.remote.WordMeaningState>()
+            offlineEnricher.observeWordMeaning("gravity").collect { offlineEmissions.add(it) }
+            val offlineFinal = offlineEmissions.last() as com.example.data.remote.WordMeaningState.Ready
+            assertEquals("OFFLINE", offlineFinal.sourceLabel)
+            assertFalse(offlineFinal.isRefreshingDetails)
+            assertTrue(offlineFinal.isOffline)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun offlineLevelsSource_prefersLayer2CdnBatchAndFallsBackToDeterministicDummy() = kotlinx.coroutines.runBlocking {
+        val tempDir = java.nio.file.Files.createTempDirectory("three_layer_levels_test").toFile()
+        try {
+            val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                produceFile = { java.io.File(tempDir, "wordhunt_cdn_prefs.preferences_pb") }
+            )
+            val cdnStore = com.example.data.local.CdnStateStore(ds)
+
+            val batchJson = """
+                {
+                  "batchIndex": 0,
+                  "startLevel": 1,
+                  "endLevel": 100,
+                  "levels": [
+                    {
+                      "level": 1,
+                      "title": "CDN Ridge Observatory",
+                      "theme": "ASTRONOMY",
+                      "wordCount": 1015,
+                      "body": "Astronomers calibrated the brass telescope atop the high ridge.",
+                      "handcraftedClues": {}
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val bos = java.io.ByteArrayOutputStream()
+            java.util.zip.GZIPOutputStream(bos).use { it.write(batchJson.toByteArray(Charsets.UTF_8)) }
+            val batchGz = bos.toByteArray()
+            val batchSha = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(batchGz)
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+            val manifestJson = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.17.1",
+                  "generatedAtUtc": "2026-12-17T08:00:00Z",
+                  "dictionaryPacks": [],
+                  "levelBatches": [
+                    {
+                      "id": "levels_0001_0100",
+                      "batchIndex": 0,
+                      "startLevel": 1,
+                      "endLevel": 100,
+                      "path": "levels/levels_0001_0100.json.gz",
+                      "sha256": "$batchSha",
+                      "compressedBytes": ${batchGz.size},
+                      "levelCount": 1
+                    }
+                  ]
+                }
+            """.trimIndent()
+
+            val cdnClient = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    when {
+                        path.endsWith("/manifest.json") -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(manifestJson.toResponseBody("application/json".toMediaType()))
+                            .build()
+                        path.endsWith("/levels/levels_0001_0100.json.gz") -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(batchGz.toResponseBody("application/gzip".toMediaType()))
+                            .build()
+                        else -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(404)
+                            .message("Not Found")
+                            .body(ByteArray(0).toResponseBody(null))
+                            .build()
+                    }
+                }
+                .build()
+
+            val cdnManager = com.example.data.remote.cdn.CdnPackManager(
+                context = null,
+                client = cdnClient,
+                cdnStateStore = cdnStore,
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/user/wordhunt-cdn-data@main" },
+                cacheRootDir = java.io.File(tempDir, "cdn_packs")
+            )
+            val source = com.example.domain.engine.OfflineLevelsSource(
+                context = null,
+                cdnPackManager = cdnManager
+            )
+
+            // Level 1 served from Layer 2 CDN batch
+            val lv1 = source.loadLevelPassage(1)
+            assertEquals("cdn_lv_1", lv1.id)
+            assertEquals("CDN Ridge Observatory", lv1.title)
+            assertEquals(PassageSource.OFFLINE_LEVEL, lv1.source)
+            assertEquals(PassageTheme.ASTRONOMY, lv1.theme)
+
+            // Level 205 not in CDN batch -> falls back cleanly to deterministic Layer 1 generator
+            val lv205 = source.loadLevelPassage(205)
+            assertTrue(lv205.id.startsWith("offline_dummy_lv_205_"))
+            assertTrue(lv205.wordCount >= LevelSpec.offlineCampaignWordCount(205))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun endToEnd_pythonSamplePacks_servedOverRealHttp_verifySha256AndGzipDecompression() = kotlinx.coroutines.runBlocking {
+        val scriptFile = listOf(
+            java.io.File("tools/cdn_builder/build_cdn_packs.py"),
+            java.io.File("../tools/cdn_builder/build_cdn_packs.py")
+        ).firstOrNull { it.isFile }
+        assertNotNull("Expected tools/cdn_builder/build_cdn_packs.py to exist", scriptFile)
+
+        val tempRoot = java.nio.file.Files.createTempDirectory("cdn_e2e_smoke_test").toFile()
+        val cdnDistDir = java.io.File(tempRoot, "dist_cdn")
+        val appCacheDir = java.io.File(tempRoot, "app_cdn_cache")
+        val dsDir = java.io.File(tempRoot, "datastore")
+        dsDir.mkdirs()
+
+        var server: com.sun.net.httpserver.HttpServer? = null
+        try {
+            val proc = ProcessBuilder(
+                "python3",
+                scriptFile!!.absolutePath,
+                "--sample",
+                "--out",
+                cdnDistDir.absolutePath
+            )
+                .redirectErrorStream(true)
+                .start()
+            val cliOutput = proc.inputStream.bufferedReader().readText()
+            val exitCode = proc.waitFor()
+            assertEquals("Python sample builder failed: $cliOutput", 0, exitCode)
+
+            val recordedAcceptEncoding = java.util.Collections.synchronizedList(mutableListOf<Pair<String, String?>>())
+            server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+            server.createContext("/") { exchange ->
+                val relPath = exchange.requestURI.path.trimStart('/')
+                recordedAcceptEncoding.add(relPath to exchange.requestHeaders.getFirst("Accept-Encoding"))
+                val target = java.io.File(cdnDistDir, relPath).canonicalFile
+                if (!target.path.startsWith(cdnDistDir.canonicalPath) || !target.isFile) {
+                    exchange.sendResponseHeaders(404, -1)
+                    exchange.close()
+                    return@createContext
+                }
+                val bytes = target.readBytes()
+                val contentType = if (relPath.endsWith(".gz")) "application/gzip" else "application/json; charset=utf-8"
+                exchange.responseHeaders.set("Content-Type", contentType)
+                exchange.responseHeaders.set("ETag", "\"smoke-v1\"")
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            server.start()
+
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                produceFile = { java.io.File(dsDir, "wordhunt_cdn_prefs.preferences_pb") }
+            )
+            val cdnStore = com.example.data.local.CdnStateStore(ds)
+            val realClient = okhttp3.OkHttpClient.Builder().build()
+
+            val cdnManager = com.example.data.remote.cdn.CdnPackManager(
+                context = null,
+                client = realClient,
+                cdnStateStore = cdnStore,
+                baseUrlProvider = { baseUrl },
+                cacheRootDir = appCacheDir
+            )
+
+            val manifest = cdnManager.refreshManifest(force = true)
+            assertNotNull("Expected manifest fetched over HTTP", manifest)
+            assertEquals(26, manifest!!.dictionaryPacks.size)
+            assertEquals(1, manifest.levelBatches.size)
+
+            val enricher = com.example.data.remote.WordClueEnricher(
+                client = realClient,
+                wordMeaningCacheDao = null,
+                cdnPackManager = cdnManager
+            )
+
+            val beaconEmissions = mutableListOf<com.example.data.remote.WordMeaningState>()
+            enricher.observeWordMeaning("beacon").collect { beaconEmissions.add(it) }
+            val beaconReady = beaconEmissions.last() as com.example.data.remote.WordMeaningState.Ready
+            assertEquals("CDN", beaconReady.sourceLabel)
+            assertEquals("/ˈbiːkən/", beaconReady.phonetic)
+            assertEquals(2, beaconReady.meanings.size)
+            assertEquals("Noun", beaconReady.meanings[0].partOfSpeech)
+            assertEquals("Verb", beaconReady.meanings[1].partOfSpeech)
+
+            val auroraEmissions = mutableListOf<com.example.data.remote.WordMeaningState>()
+            enricher.observeWordMeaning("aurora").collect { auroraEmissions.add(it) }
+            val auroraReady = auroraEmissions.last() as com.example.data.remote.WordMeaningState.Ready
+            assertEquals("CDN", auroraReady.sourceLabel)
+            assertEquals(2, auroraReady.meanings.first().senses.size)
+
+            val levelsSource = com.example.domain.engine.OfflineLevelsSource(
+                context = null,
+                cdnPackManager = cdnManager
+            )
+            val lv1 = levelsSource.loadLevelPassage(1)
+            val lv42 = levelsSource.loadLevelPassage(42)
+            assertEquals("cdn_lv_1", lv1.id)
+            assertEquals("cdn_lv_42", lv42.id)
+            assertTrue("Expected Level 1 >= 950 words, got ${lv1.wordCount}", lv1.wordCount >= 950)
+            assertTrue("Expected Level 42 >= 1000 words, got ${lv42.wordCount}", lv42.wordCount >= 1_000)
+
+            // Confirm every .json.gz request explicitly sent Accept-Encoding: identity
+            val gzRequests = recordedAcceptEncoding.filter { it.first.endsWith(".json.gz") }
+            assertEquals(3, gzRequests.size)
+            assertTrue(gzRequests.all { it.second == "identity" })
+
+            // Shut down HTTP server and verify fresh CdnPackManager reads cached .json.gz packs offline
+            server.stop(0)
+            server = null
+
+            val offlineManager = com.example.data.remote.cdn.CdnPackManager(
+                context = null,
+                client = realClient,
+                cdnStateStore = cdnStore,
+                baseUrlProvider = { baseUrl },
+                cacheRootDir = appCacheDir
+            )
+            val offlineBeacon = offlineManager.getOrFetchDictPackEntry("beacon")
+            val offlineLv42 = offlineManager.getOrFetchCampaignLevel(42)
+            assertNotNull(offlineBeacon)
+            assertNotNull(offlineLv42)
+            assertEquals("CDN", offlineBeacon!!.sourceLabel)
+            assertEquals("cdn_lv_42", offlineLv42!!.id)
+        } finally {
+            server?.stop(0)
+            tempRoot.deleteRecursively()
+        }
+    }
 }

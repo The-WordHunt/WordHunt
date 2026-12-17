@@ -1,6 +1,7 @@
 package com.example.domain.engine
 
 import android.content.Context
+import com.example.data.remote.cdn.CdnPackManager
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageSource
@@ -26,22 +27,37 @@ import java.util.zip.GZIPInputStream
  *    unique, non-repeating offline dummy editorial passages matching the exact power-curve word
  *    count for that level (1,000 words at Level 1 -> 20,000 words at Level 10,000).
  */
-class OfflineLevelsSource(private val context: Context) {
+class OfflineLevelsSource(
+    private val context: Context?,
+    private val cdnPackManager: CdnPackManager? = null
+) {
+    constructor(context: Context) : this(context = context, cdnPackManager = null)
 
     suspend fun loadLevelPassage(level: Int): PassageDocument = withContext(Dispatchers.IO) {
         OfflineLexicon.ensureLoaded(context)
         val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
         val targetWordCount = LevelSpec.offlineCampaignWordCount(safeLevel)
 
+        // Layer 1: Bundled APK assets/levels/
         val assetCandidate = tryReadFromAssetsFolder(safeLevel, targetWordCount)
         if (assetCandidate != null) {
             return@withContext assetCandidate
         }
 
+        // Layer 2: CDN batch pack (local cache or online batch download)
+        val cdnCandidate = runCatching {
+            cdnPackManager?.getOrFetchCampaignLevel(safeLevel)
+        }.getOrNull()
+        if (cdnCandidate != null) {
+            return@withContext cdnCandidate
+        }
+
+        // Layer 1 guaranteed fallback
         generateDummyOfflinePassage(safeLevel, targetWordCount)
     }
 
     private fun tryReadFromAssetsFolder(level: Int, targetWordCount: Int): PassageDocument? {
+        val assetContext = context ?: return null
         val padded = String.format(Locale.US, "%04d", level)
         val candidates = listOf(
             "levels/level_$padded.txt" to false,
@@ -52,7 +68,7 @@ class OfflineLevelsSource(private val context: Context) {
 
         for ((assetPath, isGzip) in candidates) {
             val rawText = runCatching {
-                context.assets.open(assetPath).use { rawStream ->
+                assetContext.assets.open(assetPath).use { rawStream ->
                     val stream = if (isGzip) GZIPInputStream(rawStream) else rawStream
                     BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
                 }
