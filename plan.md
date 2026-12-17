@@ -1,4 +1,4 @@
-# WordHunt — 3-Layer Hybrid Architecture & Cloudflare R2 CDN Implementation Plan
+# WordHunt — 3-Layer Hybrid Architecture & GitHub + jsDelivr CDN Implementation Plan
 
 > **For Next AI Studio / Workspace:** Read this file completely before writing any code. Execute **ONLY the first unchecked `[ ]` step** per turn (unless explicitly asked otherwise), keep all builds green (`compile_applet` + `./gradlew :app:testDebugUnitTest`), preserve existing contracts, mark completed checkboxes `[x]`, and append a factual entry to the **Progress Log** before handing off.
 
@@ -13,12 +13,13 @@ WordHunt (`namespace = "com.example"`, `applicationId = "com.aistudio.lexihunt.k
 ### Why Not Live APIs Alone, and Why Not Full APK Bundling?
 - **Live API bottleneck at scale:** Calling `dictionaryapi.dev` / Datamuse / Wikipedia directly on every lookup fails when offline and hits API rate-limits (`429`) or latency spikes if the app reaches lakhs of installs.
 - **APK size limit:** Bundling 10,000 rich passages + 100,000+ full multi-sense dictionary entries inside the APK would exceed store/download limits.
-- **Chosen Architecture — 3-Layer Hybrid Model backed by Cloudflare R2:**
+- **Chosen Architecture — 3-Layer Hybrid Model backed by a Dedicated GitHub Data Repo + jsDelivr CDN (Zero Credit Card Required):**
   - **Layer 1 — Bundled Offline Base (Already Implemented in APK):**
     - Lightweight binary assets in `app/src/main/assets/`: `wordnet_lexicon.bin` (68,810 concise single-sense entries), `cmudict_rhyme.bin`, `word_freq.bin`, `CuratedPassages.kt`, and `OfflineLevelsSource` asset/deterministic generator fallback.
     - Guarantees zero-wait offline play even on first launch with no internet.
-  - **Layer 2 — Static CDN Batch Packs on Cloudflare R2 (To Build Next):**
-    - Pre-built, gzipped JSON packs (`.json.gz`) + a root `manifest.json` hosted as static objects on **Cloudflare R2** (zero egress fees, global edge cache).
+  - **Layer 2 — Static CDN Batch Packs on GitHub + jsDelivr / GitHub Pages (To Build Next):**
+    - Pre-built, gzipped JSON packs (`.json.gz`, each kept well under jsDelivr's 50 MB / GitHub's 100 MB file cap — typically 0.5–4 MB each) + a root `manifest.json` hosted in a **separate dedicated public GitHub repo** (e.g., `wordhunt-cdn-data`, kept separate from the Android app source repo so app git pulls stay fast!).
+    - Served globally via **jsDelivr CDN** (`https://cdn.jsdelivr.net/gh/<user>/wordhunt-cdn-data@main`) or **GitHub Pages** (`https://<user>.github.io/wordhunt-cdn-data`) — zero card required, zero server bills.
     - **Dictionary packs** sharded by starting letter (`dict/dict_a.json.gz` … `dict/dict_z.json.gz`, `dict/dict_other.json.gz`).
     - **Campaign level packs** batched 100 levels per file (`levels/levels_0001_0100.json.gz` … `levels/levels_9901_10000.json.gz`).
     - Downloaded lazily/in background, verified via SHA-256 checksum from `manifest.json`, and cached locally (Room + `filesDir/cdn_packs/`) so subsequent lookups and gameplay work **100% offline** with zero server cost.
@@ -37,9 +38,9 @@ WordHunt (`namespace = "com.example"`, `applicationId = "com.aistudio.lexihunt.k
 
 ---
 
-## 2. Exact Cloudflare R2 CDN File Layout & JSON Contracts
+## 2. Exact GitHub CDN File Layout & JSON Contracts
 
-Hosted root base URL (configured via `.env` / `.env.example` as `CDN_BASE_URL`, e.g. `https://pub-xxxxxxxx.r2.dev` or `https://cdn.yourdomain.com`, exposed as `BuildConfig.CDN_BASE_URL`):
+Hosted root base URL (user chose **GitHub + jsDelivr / GitHub Pages**, e.g. `https://cdn.jsdelivr.net/gh/<github-user>/wordhunt-cdn-data@main` or `https://<github-user>.github.io/wordhunt-cdn-data`; remains host-agnostic via `CDN_BASE_URL` in `.env` / `.env.example` exposed as `BuildConfig.CDN_BASE_URL`):
 
 ```text
 <CDN_BASE_URL>/
@@ -152,34 +153,36 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 ---
 
 ### [ ] Step 2 — Python CDN Data-Pack Builder & Validator Script (`tools/cdn_builder/`)
-**Goal:** Provide a reproducible, documented CLI script the developer can run locally or in CI to convert raw dictionary dumps + level text files into Cloudflare R2-ready `manifest.json` + `.json.gz` packs.
+**Goal:** Provide a reproducible, documented CLI script the developer can run locally or in Google Colab to stream public-domain dictionary dumps + level text files into GitHub/jsDelivr-ready `manifest.json` + `.json.gz` packs (strictly keeping every individual `.json.gz` < 25 MB, well under jsDelivr's 50 MB limit).
+> **User Agreement Note:** Build the builder script + `--sample` test packs first. Before actually downloading/generating the **full 10,000 production level paragraphs**, discuss the source mix (Project Gutenberg books vs Wikipedia topics, reading tone, and word-count curve) with the user first!
 - **Files to create:**
-  - `/tools/cdn_builder/build_cdn_packs.py` (Python 3, zero mandatory non-stdlib dependencies for core packing; optional streaming support for Kaikki/Wiktionary JSONL + WordNet baseline + raw `level_XXXX.txt` folder).
+  - `/tools/cdn_builder/build_cdn_packs.py` (Python 3, stdlib-first streaming; supports streaming Kaikki's single combined English dump `kaikki.org-dictionary-English.jsonl` / `.jsonl.gz` line-by-line without needing to download dozens of sub-pages manually, plus optional Gutenberg/Wikipedia level fetcher & local folder ingestion).
     - **Features required:**
-      1. `--dict-input <path>`: Accepts Kaikki/Wiktionary `.jsonl`/`.jsonl.gz` OR FreeDictionary/custom `.json` dump, normalizes keys (`[a-z]+`), extracts `phonetic`, grouped `meanings` (max 5 senses per POS), `example`, `synonyms` (max 8), `antonyms` (max 8), and optionally falls back/merges entries from `app/src/main/assets/wordnet_lexicon.bin` so every bundled word has an entry.
-      2. `--levels-input <dir>`: Reads `level_0001.txt`..`level_10000.txt` (or `.txt.gz`), splits title + body, validates minimum word count, groups into batches of 100 (`levels_0001_0100.json.gz`, etc.).
-      3. `--sample`: Generates a complete small valid test dataset (`manifest.json`, `dict/dict_a.json.gz`..`dict_z.json.gz` subset or populated sample words, and `levels/levels_0001_0100.json.gz`) in `./dist_cdn/` with real gzip + SHA-256 checksums so Cloudflare R2 upload can be tested immediately before full 10,000-level curation.
-      4. `--out <dir>`: Outputs `manifest.json`, `dict/*.json.gz`, `levels/*.json.gz` with deterministic `sha256`, `compressedBytes`, `entryCount`/`levelCount`.
-  - `/tools/cdn_builder/README.md`: Step-by-step usage guide (local dataset preparation, `--sample` quick test, full build command, and exact `wrangler r2 object put` / `rclone` commands with `Content-Type: application/json`, `Content-Encoding`/`Cache-Control` headers for Cloudflare R2).
+      1. `--dict-input <path|url>`: Streams Kaikki/Wiktionary combined English `.jsonl`/`.jsonl.gz` line-by-line (filtering to clean modern English entries), normalizes keys (`[a-z]+`), extracts `phonetic`, grouped `meanings` (max 5 senses per POS), `example`, `synonyms` (max 8), `antonyms` (max 8), and merges `app/src/main/assets/wordnet_lexicon.bin` as baseline so every bundled word is covered. Verifies every generated `dict_<letter>.json.gz` is well under 50 MB (jsDelivr limit).
+      2. `--levels-input <dir>`: Reads `level_0001.txt`..`level_10000.txt` (or `.txt.gz`), splits title + body, validates minimum word count matching `LevelSpec.offlineCampaignWordCount`, groups into batches of 100 (`levels_0001_0100.json.gz`..`levels_9901_10000.json.gz`).
+      3. `--sample`: Generates a complete small valid test dataset (`manifest.json`, `dict/dict_a.json.gz`..`dict_z.json.gz`, and `levels/levels_0001_0100.json.gz`) in `./dist_cdn/` with real gzip + SHA-256 checksums so GitHub repo upload + jsDelivr/GitHub Pages can be tested immediately before full 10,000-level curation.
+      4. `--out <dir>`: Outputs `manifest.json`, `dict/*.json.gz`, `levels/*.json.gz` with deterministic `sha256`, `compressedBytes`, `entryCount`/`levelCount`, plus an automatic file-size assertion (`<= 45 MB` per pack).
+  - `/tools/cdn_builder/README.md`: Step-by-step usage guide (which single Kaikki URL to use instead of the many index links, `--sample` quick test, Colab/PC execution, and exact `git` push commands for the separate `wordhunt-cdn-data` GitHub repo + enabling jsDelivr/GitHub Pages + jsDelivr cache-purge/tag-bump tips).
 - **Acceptance Criteria:**
   - Running `python3 tools/cdn_builder/build_cdn_packs.py --sample --out /tmp/cdn_test` exits `0` and produces valid gzipped packs + `manifest.json` whose SHA-256 hashes match the generated `.json.gz` files.
 
 ---
 
 ### [ ] Step 3 — Android `CdnPackManager` (Download, SHA-256 Verify, Atomic Disk Cache)
-**Goal:** Build the Android client layer that safely fetches `manifest.json` and on-demand `.json.gz` packs from Cloudflare R2 and persists them in internal app storage.
+**Goal:** Build the Android client layer that safely fetches `manifest.json` and on-demand `.json.gz` packs from GitHub/jsDelivr CDN and persists them in internal app storage.
 - **Files to create:**
   - `/app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt`
 - **Requirements:**
   - Constructor accepts `context: Context`, `client: OkHttpClient = NetworkClient.okHttpClient`, `cdnStateStore: CdnStateStore`, `baseUrlProvider: () -> String = { BuildConfig.CDN_BASE_URL.trim().trimEnd('/') }`.
   - Uses a mutex (`Mutex`) per pack ID / manifest refresh so concurrent word taps or scroll events never trigger duplicate downloads.
+  - **CRITICAL `.json.gz` OkHttp / CDN Guard:** When downloading `.json.gz` files from jsDelivr / GitHub Pages / GitHub Raw, explicitly pass `.header("Accept-Encoding", "identity")` on the request so OkHttp does NOT auto-inject `Accept-Encoding: gzip` and transparently strip/decompress the stream before SHA-256 hashing; and when reading local/downloaded bytes, verify GZIP magic bytes (`0x1f, 0x8b`) before wrapping in `GZIPInputStream` (if already plain JSON `{...}` due to an upstream proxy, gracefully hash/read appropriately).
   - **If `baseUrl` is blank:** returns cleanly (`null`/no-op) with zero exceptions so offline/local builds work identically.
   - **`refreshManifest(force: Boolean = false): CdnManifest?`:**
     - Throttles network manifest checks (e.g. skip if checked < 6 hours ago unless `force = true`, returning cached manifest from `CdnStateStore`).
     - Supports `If-None-Match` (`ETag`) → on `304 Not Modified`, updates `lastCheckedMs` and keeps cached manifest.
   - **`getOrFetchDictPackEntry(normalizedWord: String): WordMeaningState.Ready?`:**
     - Computes bucket from first ASCII char (`'a'..'z'`, else `"other"`).
-    - Checks `filesDir/cdn_packs/dict/dict_<bucket>.json` (or `.json.gz`) on disk first; if missing or `sha256` mismatches current manifest AND network is available, downloads `dict/dict_<bucket>.json.gz` atomically (`.tmp` → verify SHA-256 → move to final path → record SHA-256 in `CdnStateStore`).
+    - Checks `filesDir/cdn_packs/dict/dict_<bucket>.json.gz` on disk first; if missing or `sha256` mismatches current manifest AND network is available, downloads `dict/dict_<bucket>.json.gz` atomically (`.tmp` → verify SHA-256 → move to final path → record SHA-256 in `CdnStateStore`).
     - Looks up `normalizedWord` (and `OfflineLexicon.candidateLemmas(normalizedWord)`), converts to `WordMeaningState.Ready` with `sourceLabel = "CDN"`, `isOffline = false`.
   - **`getOrFetchCampaignLevel(level: Int): PassageDocument?`:**
     - Computes `batchIndex = (level - 1) / LevelSpec.BATCH_SIZE`.
@@ -187,7 +190,7 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
     - Extracts matching `level` into `PassageDocument(id = "cdn_lv_$level", source = PassageSource.OFFLINE_LEVEL, ...)`.
 - **Acceptance Criteria:**
   - `compile_applet` succeeds.
-  - Pure JVM unit tests with OkHttp mock interceptor + `@TemporaryFolder` / `Files.createTempDirectory` verify manifest ETag caching, SHA-256 mismatch rejection (corrupted download is discarded), atomic pack caching, and offline reading of already-downloaded `.json.gz` packs.
+  - Pure JVM unit tests with OkHttp mock interceptor + `Files.createTempDirectory` verify manifest ETag caching, SHA-256 mismatch rejection (corrupted download is discarded), `Accept-Encoding: identity` header presence, atomic pack caching, and offline reading of already-downloaded `.json.gz` packs.
 
 ---
 
@@ -220,10 +223,10 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 5 — End-to-End Cloudflare R2 Smoke Test & Release Readiness Verification
-**Goal:** Validate real Cloudflare R2 hosting (or live CDN URL) with generated sample packs and confirm zero regressions.
+### [ ] Step 5 — End-to-End GitHub + jsDelivr CDN Smoke Test & Release Readiness Verification
+**Goal:** Validate real GitHub public data repo (`https://cdn.jsdelivr.net/gh/<user>/wordhunt-cdn-data@main` or GitHub Pages) hosting with generated sample packs and confirm zero regressions.
 - **Tasks:**
-  1. Verify generated `manifest.json` + sample `dict_*.json.gz` + `levels_0001_0100.json.gz` uploaded to Cloudflare R2 resolve cleanly over HTTPS with valid `Content-Type` / `gzip` integrity (no double-compression bugs—important: `.json.gz` served as raw binary `application/gzip` when app itself uses `GZIPInputStream`, OR ensure `OkHttp` doesn't auto-strip gzip without app knowing! **Explicitly document and verify this in `CdnPackManager`**: if R2 stores `.json.gz` with `Content-Type: application/gzip` and NO `Content-Encoding: gzip`, `OkHttp` delivers raw `.json.gz` bytes intact so SHA-256 matches `manifest.json` and `GZIPInputStream` decompresses reliably!).
+  1. Verify generated `manifest.json` + sample `dict_*.json.gz` + `levels_0001_0100.json.gz` pushed to the separate GitHub data repo resolve cleanly over HTTPS via jsDelivr (`cdn.jsdelivr.net`) / GitHub Pages with valid gzip integrity (SHA-256 matches `manifest.json` and `GZIPInputStream` decompresses reliably).
   2. Add a unit test verifying `GZIPInputStream` + SHA-256 flow against real `.json.gz` output from `build_cdn_packs.py --sample`.
   3. Update `.env.example` documentation if needed, run full `compile_applet` and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest"`.
 
@@ -233,5 +236,6 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 - **2026-12-17 (Baseline Verified Before Step 1):**
   - Completed Long-Press Rich Dictionary UI (`WordMeaningDialog` in `GameScreen.kt`), Room `cached_word_meanings` cache (`LexiHuntDatabase` v3 in `PassageCacheDatabase.kt`), and Moshi multi-sense parsing (`WordClueEnricher.kt`).
   - Fixed high-difficulty custom paragraph clue fallback (`PuzzleGenerator.kt`), `NativeLevelsGrid.kt` 4-column grid jitter, and `FloatingNewspaperDock` hold-and-drag scrubbing (`TactileComponents.kt` + `HomeScreen.kt`).
+  - Fixed root `/.gitignore` to ignore `**/build/`, `.build-outputs/`, `*.apk`, `*.aab`, and `*.ap_`.
   - Verified `compile_applet` succeeded and `PuzzleEngineTest` passed **33/33** tests.
-  - Created `/plan.md` with full 3-layer Cloudflare R2 architecture & execution steps; ready for **Step 1**.
+  - Updated `/plan.md` to use **GitHub public data repo + jsDelivr CDN / GitHub Pages** (zero card required); ready for **Step 1**.
