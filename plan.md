@@ -257,8 +257,8 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 ### [ ] Step 7 — Live Sample + Full Production Dictionary Verification (User Colab Execution & App QA)
 **Goal:** Confirm end-to-end sample CDN works in the app first, then roll out full Kaikki English dictionary packs to the user's `wordhunt-cdn-data` GitHub repo.
 - **Tasks:**
-  1. Guide user to verify sample CDN in app (`aurora`/`beacon` → `CDN PACK` badge, offline re-tap → `CACHED`, Level 2 → `"Sample Editorial Folio No. 2"`).
-  2. Provide mobile-safe zero-indentation Colab script for the user to build & push **full Kaikki + WordNet dictionary packs** (`dict_a..dict_z` + `manifest.json` with preserved `levels_0001_0100.json.gz`), purge jsDelivr cache (`purge.jsdelivr.net`), and verify random everyday + rare + inflected words in the app.
+  1. ~~Guide user to verify sample CDN in app~~ **(Done by user in GitHub Actions APK: `CDN PACK` & `DICTIONARY` badges confirmed live).**
+  2. Provide mobile-safe **zero-indentation** Colab script for the user (Android phone workflow) to build & push **full Kaikki + WordNet dictionary packs** (`dict_a..dict_z` + `manifest.json` with preserved `levels_0001_0100.json.gz`), purge jsDelivr cache (`purge.jsdelivr.net`), and verify random everyday + rare + inflected words in the app (including offline `CACHED` re-tap).
   3. Confirm `DEF` in-game clue pills remain concise & anti-spoiler while Long-Press `WordMeaningDialog` shows rich multi-POS senses, phonetics, examples, and wrapping synonyms/antonyms.
 - **Acceptance Criteria:**
   - Live `https://cdn.jsdelivr.net/gh/<user>/<data-repo>@main/manifest.json` serves full `dict_a..dict_z` checksums + preserved levels batch, and app displays `CDN PACK` → `CACHED` cleanly across arbitrary English words.
@@ -278,12 +278,23 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 9 — Production Release Hardening, Open-Data Attribution & Tag Versioning
-**Goal:** Make the app Play-Store / production ready with clean cache invalidation, open-source licenses/attributions, and release build verification.
+### [ ] Step 9 — Offline/CDN Finalization Check (Before Phase 3 Multiplayer)
+**Goal:** Confirm all offline, Room cache, Kaikki dictionary CDN packs, and 10,000 level packs are rock-solid in debug builds (**HOLD Play Store release/version bump** — Multiplayer Phase 3 comes next before release!).
 - **Tasks:**
-  1. **Immutable Tag / Cache-Busting Support:** Document/recommend switching `CDN_BASE_URL` to versioned GitHub tags (`@v1`, `@v2`) for production releases or verify manifest refresh + `ETag` behavior on jsDelivr.
-  2. **Open-Data Attribution Screen/Dialog:** Add a concise "Content & Dictionary Credits" section in app Settings/About crediting Wiktionary/Kaikki (`CC BY-SA 4.0`), WordNet, CMUdict, Project Gutenberg, and Wikipedia (required for clean Play Store compliance).
-  3. **Release Build & Shrink Checks:** Verify `proguard-rules.pro` keeps Moshi `@JsonClass` adapters, Room entities/DAOs, and Retrofit/OkHttp models if `isMinifyEnabled` is enabled for release AABs; run full `compile_applet` and `./gradlew :app:testDebugUnitTest`.
+  1. **Tag Versioning & Cache Check:** Switch `CDN_BASE_URL` cleanly to versioned GitHub tag (`@v1`) once production dictionary + levels are uploaded so CDN cache updates reliably.
+  2. **Open-Data Attribution (Draft for Settings):** Keep open-data credits list ready (`Wiktionary/Kaikki CC BY-SA 4.0`, `WordNet`, `CMUdict`, `Project Gutenberg`, `Wikipedia`) — final Play Store release & `minifyEnabled` hardening will happen ONLY after Multiplayer is completed.
+  3. **Stop Gate:** Run full `compile_applet` + `./gradlew :app:testDebugUnitTest` and verify single-player + CDN baseline is 100% green before starting Phase 3 Multiplayer.
+
+---
+
+## 3C. Phase 3 — Multiplayer Mode (High Priority — Design Discussion Pending)
+
+> **User Priority:** Multiplayer is the most important upcoming feature and will be built **right after** all offline + CDN data work (Steps 6–8) finishes. Do **NOT** bump release version or finalize Play Store release until Phase 3 Multiplayer is designed and implemented.
+- **Pending Design Decisions (Discuss with User before writing Step 10+):**
+  - Mode type: **1v1 Real-Time Race** (same passage, first/highest score wins), **Turn-Based / Co-op Word Hunt**, and/or **Shared Room / Private Room Code + Random Matchmaking**?
+  - Win condition: **Shared target words race** (each hunted word claimed/locked globally vs independent progress racing the clock) + **WordSwarm vs Editorial/Topics**?
+  - Backend: **Firebase Firestore + Google Sign-In (`CredentialManager`)** (per platform rules: real-time snapshot rooms, zero anonymous auth) or **Async Challenges / Daily Leaderboard**?
+  - Exact Phase 3 implementation steps (`Step 10+`) will be written here once the user locks the multiplayer mechanics.
 
 ---
 
@@ -323,6 +334,12 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 - **2026-12-17 (Sample CDN Live & Phase 2 Plan Added):**
   - User confirmed `manifest.json` from the sample build is now live on their public GitHub + jsDelivr CDN (`CDN_BASE_URL` configured in AI Studio Secrets and GitHub Actions Secrets; `.github/workflows/build-debug-apk.yml` updated to forward `CDN_BASE_URL`).
   - Added Phase 2 production rollout (**Steps 6–9**) following user's strict order: (1) verify sample CDN in app, (2) optimize & upload full Kaikki + WordNet dictionary packs first via mobile-safe Google Colab flow (`--preserve-manifest` + RAM guard), (3) discuss & build 10,000-level production corpus last, and (4) production attribution/release hardening. Ready for **Step 6**.
+- **2026-12-17 (Release Held — Phase 3 Multiplayer Prioritized):**
+  - Updated Step 9 to hold Play Store release until after **Phase 3 Multiplayer** is designed and implemented. Added Phase 3 Multiplayer placeholder pending design discussion with the user.
+- **2026-12-17 (Handoff Ready — Sample CDN APK Verified by User):**
+  - User built the Debug APK via GitHub Actions and confirmed live sample CDN + dictionary lookups work (`CDN PACK` and `DICTIONARY` badges verified in app).
+  - **Next Studio Start Here:** Execute **`[ ] Step 6`** first (Kaikki quality filtering, `--preserve-manifest`, `CdnPackManager` low-RAM guard, and zero-indentation Colab runner), then guide user through **`[ ] Step 7`** (full dictionary upload via Android-phone Colab), then **`[ ] Step 8`** (discuss 10,000-level corpus mix with user first), **`[ ] Step 9`**, and finally **Phase 3 Multiplayer** discussion & build (user deferred Multiplayer discussion until after offline/CDN work or when ready). No Kotlin/Gradle files were modified after the last green `compile_applet` + 42/42 JVM tests (`PuzzleEngineTest` + `CdnPackManagerTest`).
+
 
 
 
