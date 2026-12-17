@@ -232,6 +232,61 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
+## 3B. Phase 2 — Production Data Rollout (User-Ordered: Dictionary First, 10,000 Levels Last)
+
+> **User Priority & Workflow Constraints:**
+> - **Order:** First verify sample CDN in app → then upgrade **Dictionary Packs (`dict/`)** to full Kaikki English + WordNet → **lastly** build the **10,000 Campaign Levels (`levels/`)**.
+> - **Device Constraint:** User runs builds from an **Android phone via Google Colab** (no PC CLI). Any Colab helper snippets or scripts MUST avoid fragile multi-line indentation issues and run cleanly in Colab.
+> - **Mandatory Discussion Gate:** Before generating/fetching the full **10,000 levels**, discuss the exact corpus mix (Project Gutenberg vs Wikipedia, topics, difficulty/reading curve) with the user first.
+
+### [ ] Step 6 — Production Dictionary Filtering, RAM Safety & `--preserve-manifest` (`tools/cdn_builder/`)
+**Goal:** Prepare `build_cdn_packs.py` (and a clean Colab-friendly runner) so full Kaikki English + WordNet dictionary packs stay compact, fast on low-RAM Android devices, and never erase existing `levelBatches` in `manifest.json`.
+- **Why this is needed before full Kaikki upload:**
+  - Raw `kaikki.org-dictionary-English.jsonl` (~2.5 GB, ~1.4M records) includes obscure botanical Latin, archaic spellings, and `"form-of"`/`"alt-of"` stub entries. Loading a 35–40 MB uncompressed `dict_s.json` map into RAM on a 2–3 GB RAM Android phone risks `OutOfMemoryError`.
+- **Tasks (`tools/cdn_builder/build_cdn_packs.py` + `tools/cdn_builder/README.md`):**
+  1. **Kaikki Quality Filter:** Skip pure `"form-of"` / `"alt-of"` / `"obsolete"` / `"archaic"` / Wiktionary markup noise unless the word already exists in `wordnet_lexicon.bin` / `word_freq.bin` / `cmudict_rhyme.bin`; clean `[[]]` / wikilink brackets; cap each letter pack sensibly (keeping every `dict_<bucket>.json.gz` **<= 4 MiB compressed / <= 15 MiB uncompressed** so mobile parsing is < 50 ms and OOM-safe).
+  2. **Incremental Manifest Preservation (`--preserve-manifest <path>`):** Add `--preserve-manifest` so rebuilding **only `dict/`** merges/keeps the existing `levelBatches` array from the current `manifest.json` (and rebuilding **only `levels/`** later preserves existing `dictionaryPacks`).
+  3. **Zero-Indentation Colab Runner Helper:** Add `tools/cdn_builder/colab_publish_dict.py` (or clean `--download-kaikki` flag directly inside `build_cdn_packs.py`) so the user on an Android phone can run a 1-command Colab cell that downloads Kaikki, merges `wordnet_lexicon.bin`, preserves existing `levels/` in their `wordhunt-cdn-data` repo, builds `dict/*.json.gz` + updated `manifest.json`, and pushes to GitHub + prints the jsDelivr purge link.
+  4. **Android Runtime Guard (`CdnPackManager.kt`):** Verify streaming/buffered `GZIPInputStream` → `Moshi` `JsonReader` (or verify `parsedDictCache` memory footprint) handles ~15 MB uncompressed letter packs smoothly without keeping multiple large letter maps pinned simultaneously (`MAX_CACHED_DICT_BUCKETS = 2` or lightweight LRU cache after persisting matched words to Room `WordMeaningCacheDao`).
+- **Acceptance Criteria:**
+  - `python3 tools/cdn_builder/build_cdn_packs.py` unit/CLI test passes with `--preserve-manifest` (preserving existing `levelBatches` when building dict-only).
+  - `compile_applet` and all unit tests in `PuzzleEngineTest` & `CdnPackManagerTest` pass.
+
+---
+
+### [ ] Step 7 — Live Sample + Full Production Dictionary Verification (User Colab Execution & App QA)
+**Goal:** Confirm end-to-end sample CDN works in the app first, then roll out full Kaikki English dictionary packs to the user's `wordhunt-cdn-data` GitHub repo.
+- **Tasks:**
+  1. Guide user to verify sample CDN in app (`aurora`/`beacon` → `CDN PACK` badge, offline re-tap → `CACHED`, Level 2 → `"Sample Editorial Folio No. 2"`).
+  2. Provide mobile-safe zero-indentation Colab script for the user to build & push **full Kaikki + WordNet dictionary packs** (`dict_a..dict_z` + `manifest.json` with preserved `levels_0001_0100.json.gz`), purge jsDelivr cache (`purge.jsdelivr.net`), and verify random everyday + rare + inflected words in the app.
+  3. Confirm `DEF` in-game clue pills remain concise & anti-spoiler while Long-Press `WordMeaningDialog` shows rich multi-POS senses, phonetics, examples, and wrapping synonyms/antonyms.
+- **Acceptance Criteria:**
+  - Live `https://cdn.jsdelivr.net/gh/<user>/<data-repo>@main/manifest.json` serves full `dict_a..dict_z` checksums + preserved levels batch, and app displays `CDN PACK` → `CACHED` cleanly across arbitrary English words.
+
+---
+
+### [ ] Step 8 — Discuss & Build 10,000-Level Production Corpus Generator (`tools/cdn_builder/fetch_levels_corpus.py`)
+**Goal:** After dictionary rollout is verified, discuss the 10,000-level reading corpus with the user, then build the Colab-ready fetcher/packer for `levels_0001_0100.json.gz` … `levels_9901_10000.json.gz`.
+> **MANDATORY USER GATE:** Do **NOT** auto-select/download the 10,000 levels without first confirming with the user: (a) Gutenberg vs Wikipedia vs mixed ratio, (b) topic categories, and (c) whether Batch 1 (`levels_0001_0100`) or top starter levels should stay CDN-only or also be bundled in APK assets.
+- **Tasks:**
+  1. Discuss & lock corpus preferences with the user.
+  2. Build `tools/cdn_builder/fetch_levels_corpus.py` (supports resumable checkpoints so Colab timeouts never lose progress, cleans boilerplate/HTML/citations matching Android `TextCleaner` rules, slices/assembles exact word counts matching `LevelSpec.offlineCampaignWordCount(1..10000)` from `1,000` words at Level 1 to `20,000` words at Level 10,000, deduplicates passages, and enforces `<= 45 MiB` per `.json.gz` batch pack).
+  3. Integrate with `build_cdn_packs.py --levels-input ... --preserve-manifest ...` so existing `dictionaryPacks` stay intact in `manifest.json`.
+  4. Provide zero-indentation Colab runner for the user to generate & push the 100 level batch packs (`levels_0001_0100.json.gz` … `levels_9901_10000.json.gz`) to `wordhunt-cdn-data`.
+- **Acceptance Criteria:**
+  - Resumable smoke test builds clean batches respecting exact `LevelSpec.offlineCampaignWordCount`, `build_cdn_packs.py` validator passes, and `compile_applet` + unit tests stay green.
+
+---
+
+### [ ] Step 9 — Production Release Hardening, Open-Data Attribution & Tag Versioning
+**Goal:** Make the app Play-Store / production ready with clean cache invalidation, open-source licenses/attributions, and release build verification.
+- **Tasks:**
+  1. **Immutable Tag / Cache-Busting Support:** Document/recommend switching `CDN_BASE_URL` to versioned GitHub tags (`@v1`, `@v2`) for production releases or verify manifest refresh + `ETag` behavior on jsDelivr.
+  2. **Open-Data Attribution Screen/Dialog:** Add a concise "Content & Dictionary Credits" section in app Settings/About crediting Wiktionary/Kaikki (`CC BY-SA 4.0`), WordNet, CMUdict, Project Gutenberg, and Wikipedia (required for clean Play Store compliance).
+  3. **Release Build & Shrink Checks:** Verify `proguard-rules.pro` keeps Moshi `@JsonClass` adapters, Room entities/DAOs, and Retrofit/OkHttp models if `isMinifyEnabled` is enabled for release AABs; run full `compile_applet` and `./gradlew :app:testDebugUnitTest`.
+
+---
+
 ## 4. Progress Log
 - **2026-12-17 (Baseline Verified Before Step 1):**
   - Completed Long-Press Rich Dictionary UI (`WordMeaningDialog` in `GameScreen.kt`), Room `cached_word_meanings` cache (`LexiHuntDatabase` v3 in `PassageCacheDatabase.kt`), and Moshi multi-sense parsing (`WordClueEnricher.kt`).
@@ -265,6 +320,9 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
   - Added end-to-end test `endToEnd_pythonSamplePacks_servedOverRealHttp_verifySha256AndGzipDecompression` to `/app/src/test/java/com/example/PuzzleEngineTest.kt`, running `python3 tools/cdn_builder/build_cdn_packs.py --sample`, serving `manifest.json`, `dict_*.json.gz`, and `levels_0001_0100.json.gz` over a live local `HttpServer` (`Accept-Encoding: identity`), and verifying real `OkHttpClient` + `CdnPackManager` + `GZIPInputStream` decompression, SHA-256 verification, `WordClueEnricher` multi-sense lookup (`beacon`, `aurora`), `OfflineLevelsSource` level 1 & 42 loading, and subsequent offline disk cache serving.
   - Verified `compile_applet` succeeded and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**38/38** + **4/4** = **42/42** tests, 0 failures, 0 skipped).
   - External GitHub/jsDelivr live URL verification awaits user action to push `dist_cdn` packs to a separate public `wordhunt-cdn-data` repository and set `CDN_BASE_URL` in `.env` / AI Studio Secrets (and finalize the 10,000-level production corpus source mix before generating production level packs).
+- **2026-12-17 (Sample CDN Live & Phase 2 Plan Added):**
+  - User confirmed `manifest.json` from the sample build is now live on their public GitHub + jsDelivr CDN (`CDN_BASE_URL` configured in AI Studio Secrets and GitHub Actions Secrets; `.github/workflows/build-debug-apk.yml` updated to forward `CDN_BASE_URL`).
+  - Added Phase 2 production rollout (**Steps 6–9**) following user's strict order: (1) verify sample CDN in app, (2) optimize & upload full Kaikki + WordNet dictionary packs first via mobile-safe Google Colab flow (`--preserve-manifest` + RAM guard), (3) discuss & build 10,000-level production corpus last, and (4) production attribution/release hardening. Ready for **Step 6**.
 
 
 
