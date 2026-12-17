@@ -14,7 +14,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -74,7 +75,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -113,6 +118,9 @@ import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private val DefaultClaySkyTint = Color(0xFF91C0FF)
@@ -784,48 +792,64 @@ data class NewspaperDockItem(
 
 /**
  * Floating Google 4-color Puffy Clay bottom navigation pill dock (Hunt | Levels | Daily).
- * Supports BOTH tapping and horizontal swiping/scrubbing across the dock.
+ * Supports tapping, hold-and-drag continuous scrubbing, and horizontal flinging across the dock.
  */
 @Composable
 fun FloatingNewspaperDock(
     items: List<NewspaperDockItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pagerProgress: Float? = null,
+    onScrub: ((Float) -> Unit)? = null
 ) {
     val density = LocalDensity.current
     var rowWidthPx by remember { mutableIntStateOf(0) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     val latestSelected by rememberUpdatedState(selectedIndex)
     val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestOnScrub by rememberUpdatedState(onScrub)
     val dockRadius = 50.dp
     val dockShape = RoundedCornerShape(dockRadius)
-    val activeItem = items.getOrNull(selectedIndex) ?: items.first()
 
-    val animatedPillColor by animateColorAsState(
-        targetValue = activeItem.activeColor,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "dock_active_pill_color"
-    )
-    val animatedPillLip by animateColorAsState(
-        targetValue = activeItem.activeLipColor,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "dock_active_pill_lip"
-    )
-
-    val rowWidthDp = with(density) { rowWidthPx.toDp() }
-    val gapDp = 4.dp
-    val segmentWidthDp = if (items.isNotEmpty() && rowWidthDp > 0.dp) {
-        ((rowWidthDp - gapDp * (items.size - 1)) / items.size).coerceAtLeast(0.dp)
-    } else 0.dp
-    val targetIndicatorOffset = (segmentWidthDp + gapDp) * selectedIndex
-    val indicatorOffsetDp by animateDpAsState(
-        targetValue = targetIndicatorOffset,
+    val maxIndexFloat = items.lastIndex.coerceAtLeast(0).toFloat()
+    val animatedFallbackFraction by animateFloatAsState(
+        targetValue = selectedIndex.toFloat().coerceIn(0f, maxIndexFloat),
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
-        label = "dock_pill_slide"
+        label = "dock_pill_slide_fraction"
     )
+    val activeFraction = when {
+        isDragging -> dragFraction.coerceIn(0f, maxIndexFloat)
+        pagerProgress != null -> pagerProgress.coerceIn(0f, maxIndexFloat)
+        else -> animatedFallbackFraction.coerceIn(0f, maxIndexFloat)
+    }
+
+    val lowIdx = floor(activeFraction).toInt().coerceIn(0, items.lastIndex.coerceAtLeast(0))
+    val highIdx = ceil(activeFraction).toInt().coerceIn(0, items.lastIndex.coerceAtLeast(0))
+    val colorMix = (activeFraction - lowIdx).coerceIn(0f, 1f)
+    val interpolatedPillColor = if (items.isNotEmpty()) {
+        lerp(items[lowIdx].activeColor, items[highIdx].activeColor, colorMix)
+    } else {
+        ClayBlue
+    }
+    val interpolatedPillLip = if (items.isNotEmpty()) {
+        lerp(items[lowIdx].activeLipColor, items[highIdx].activeLipColor, colorMix)
+    } else {
+        ClayBlueLip
+    }
+    val highlightedIndex = activeFraction.roundToInt().coerceIn(0, items.lastIndex.coerceAtLeast(0))
+
+    val gapDp = 4.dp
+    val gapPxFloat = with(density) { gapDp.toPx() }
+    val segmentWidthPx = if (items.isNotEmpty() && rowWidthPx > 0) {
+        ((rowWidthPx.toFloat() - gapPxFloat * (items.size - 1)) / items.size).coerceAtLeast(0f)
+    } else 0f
+    val segmentWidthDp = with(density) { segmentWidthPx.toDp() }
+    val indicatorOffsetPx = ((segmentWidthPx + gapPxFloat) * activeFraction).roundToInt()
 
     Box(
         modifier = modifier
@@ -861,69 +885,92 @@ fun FloatingNewspaperDock(
                     .fillMaxWidth()
                     .onSizeChanged { rowWidthPx = it.width }
                     .pointerInput(items.size) {
-                        var totalDragX = 0f
-                        var initialIdx = 0
-                        var changedViaPosition = false
-                        detectHorizontalDragGestures(
-                            onDragStart = { startOffset ->
-                                totalDragX = 0f
-                                initialIdx = latestSelected
-                                changedViaPosition = false
-                                if (rowWidthPx > 0 && items.isNotEmpty()) {
-                                    val idx = ((startOffset.x / rowWidthPx) * items.size)
-                                        .toInt()
-                                        .coerceIn(0, items.lastIndex)
-                                    if (idx != latestSelected) {
-                                        changedViaPosition = true
-                                        latestOnSelect(idx)
-                                    }
+                        if (items.isEmpty()) return@pointerInput
+                        val dragSlopPx = 4.dp.toPx()
+                        val flickPx = 20.dp.toPx()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val startX = down.position.x
+                            val startY = down.position.y
+                            val widthPx = rowWidthPx.toFloat().coerceAtLeast(1f)
+                            val segW = ((widthPx - gapPxFloat * (items.size - 1)) / items.size).coerceAtLeast(1f)
+                            val step = (segW + gapPxFloat).coerceAtLeast(1f)
+                            val startSelected = latestSelected.coerceIn(0, items.lastIndex)
+                            val touchedIdx = ((startX / widthPx) * items.size)
+                                .toInt()
+                                .coerceIn(0, items.lastIndex)
+                            val anchorFraction = if (touchedIdx == startSelected) {
+                                startSelected.toFloat()
+                            } else {
+                                ((startX - segW / 2f) / step).coerceIn(0f, items.lastIndex.toFloat())
+                            }
+
+                            var hasDragged = false
+                            var lastX = startX
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
                                 }
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                totalDragX += dragAmount
-                                if (rowWidthPx > 0 && items.isNotEmpty()) {
-                                    val idx = ((change.position.x / rowWidthPx) * items.size)
-                                        .toInt()
-                                        .coerceIn(0, items.lastIndex)
-                                    if (idx != latestSelected) {
-                                        changedViaPosition = true
-                                        latestOnSelect(idx)
-                                    }
+                                lastX = change.position.x
+                                val dxTotal = lastX - startX
+                                val dyTotal = change.position.y - startY
+                                if (!hasDragged && abs(dxTotal) > dragSlopPx && abs(dxTotal) >= abs(dyTotal) * 0.7f) {
+                                    hasDragged = true
+                                    isDragging = true
                                 }
-                            },
-                            onDragEnd = {
-                                if (!changedViaPosition && items.isNotEmpty()) {
-                                    val minFlickPx = 22.dp.toPx()
-                                    if (totalDragX > minFlickPx && initialIdx < items.lastIndex) {
-                                        latestOnSelect(initialIdx + 1)
-                                    } else if (totalDragX < -minFlickPx && initialIdx > 0) {
-                                        latestOnSelect(initialIdx - 1)
-                                    }
+                                if (hasDragged) {
+                                    change.consume()
+                                    val nextFraction = (anchorFraction + dxTotal / step)
+                                        .coerceIn(0f, items.lastIndex.toFloat())
+                                    dragFraction = nextFraction
+                                    latestOnScrub?.invoke(nextFraction)
                                 }
                             }
-                        )
+
+                            if (hasDragged) {
+                                var targetIdx = dragFraction.roundToInt().coerceIn(0, items.lastIndex)
+                                val totalDx = lastX - startX
+                                if (targetIdx == startSelected && abs(totalDx) > flickPx) {
+                                    targetIdx = if (totalDx > 0f) {
+                                        (startSelected + 1).coerceAtMost(items.lastIndex)
+                                    } else {
+                                        (startSelected - 1).coerceAtLeast(0)
+                                    }
+                                }
+                                isDragging = false
+                                latestOnSelect(targetIdx)
+                            } else {
+                                isDragging = false
+                                latestOnSelect(touchedIdx)
+                            }
+                        }
                     }
             ) {
                 // Sliding puffy active clay pill behind the 3 items
                 if (segmentWidthDp > 0.dp) {
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(indicatorOffsetDp.roundToPx(), 0) }
+                            .offset { IntOffset(indicatorOffsetPx, 0) }
                             .width(segmentWidthDp)
                             .height(48.dp)
                             .puffyOuterShadow(
                                 cornerRadius = 40.dp,
-                                shadowColor = animatedPillLip,
+                                shadowColor = interpolatedPillLip,
                                 blurRadius = 8.dp,
                                 offsetY = 3.dp,
                                 alpha = 0.34f
                             )
                             .clip(CircleShape)
-                            .background(animatedPillColor)
+                            .background(interpolatedPillColor)
                             .puffyInnerClayShading(
                                 cornerRadius = 40.dp,
-                                bottomShadeColor = animatedPillLip,
+                                bottomShadeColor = interpolatedPillLip,
                                 bottomShadeAlpha = 0.62f,
                                 topHighlightAlpha = 0.45f
                             )
@@ -936,26 +983,30 @@ fun FloatingNewspaperDock(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     items.forEach { item ->
-                        val selected = item.index == selectedIndex
+                        val itemHighlighted = item.index == highlightedIndex
                         val iconScale by animateFloatAsState(
-                            targetValue = if (selected) 1.10f else 1f,
+                            targetValue = if (itemHighlighted) 1.10f else 1f,
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioMediumBouncy,
                                 stiffness = Spring.StiffnessMedium
                             ),
                             label = "dock_scale_${item.index}"
                         )
-                        val pillFg = if (selected) Color.White else ClayMutedInk
+                        val pillFg = if (itemHighlighted) Color.White else ClayMutedInk
 
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) { onSelect(item.index) }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Tab
+                                    selected = item.index == selectedIndex
+                                    onClick {
+                                        onSelect(item.index)
+                                        true
+                                    }
+                                }
                                 .padding(horizontal = 8.dp, vertical = 8.dp)
                                 .testTag(item.testTag),
                             contentAlignment = Alignment.Center

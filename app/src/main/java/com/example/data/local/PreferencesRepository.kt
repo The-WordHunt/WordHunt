@@ -39,6 +39,7 @@ class PreferencesRepository(private val context: Context) {
         val COMPLETED_CAMPAIGN_LEVELS = stringSetPreferencesKey("completed_campaign_levels")
         val CAMPAIGN_LEVEL_STARS = stringSetPreferencesKey("campaign_level_stars")
         val CAMPAIGN_LEVEL_ATTEMPTS = stringSetPreferencesKey("campaign_level_attempts")
+        val HUNT_ATTEMPT_COUNTS = stringSetPreferencesKey("hunt_attempt_counts")
         val UNLOCKED_CAMPAIGN_BATCHES = intPreferencesKey("unlocked_campaign_batches")
         val STREAK_DAYS = intPreferencesKey("streak_days")
         val LAST_PLAYED_DAY = longPreferencesKey("last_played_epoch_day")
@@ -182,6 +183,35 @@ class PreferencesRepository(private val context: Context) {
             currentAttempt = attempts[safeLevel] ?: 0
             attempts[safeLevel] = currentAttempt + 1
             prefs[Keys.CAMPAIGN_LEVEL_ATTEMPTS] = attempts.entries.map { "${it.key}:${it.value}" }.toSet()
+        }
+        return currentAttempt
+    }
+
+    suspend fun consumeHuntAttempt(attemptKey: String): Int {
+        val safeKey = attemptKey.trim().replace('=', '_').take(96).ifEmpty { "default" }
+        var currentAttempt = 0
+        context.readingPrefsDataStore.edit { prefs ->
+            val raw = prefs[Keys.HUNT_ATTEMPT_COUNTS].orEmpty()
+            val map = linkedMapOf<String, Int>()
+            raw.forEach { entry ->
+                val eq = entry.lastIndexOf('=')
+                if (eq > 0 && eq < entry.lastIndex) {
+                    val key = entry.substring(0, eq)
+                    val count = entry.substring(eq + 1).toIntOrNull()
+                    if (key.isNotEmpty() && count != null && count >= 0) {
+                        map[key] = count
+                    }
+                }
+            }
+            currentAttempt = map[safeKey] ?: 0
+            map.remove(safeKey)
+            map[safeKey] = currentAttempt + 1
+            // Keep stored map bounded to latest 250 keys
+            while (map.size > 250) {
+                val oldestKey = map.keys.firstOrNull() ?: break
+                map.remove(oldestKey)
+            }
+            prefs[Keys.HUNT_ATTEMPT_COUNTS] = map.entries.map { "${it.key}=${it.value}" }.toSet()
         }
         return currentAttempt
     }

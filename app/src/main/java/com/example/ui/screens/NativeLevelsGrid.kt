@@ -201,8 +201,8 @@ internal fun NativeLevelsGrid(
                 layoutManager = gridManager
                 addItemDecoration(controller.gridDecoration)
                 adapter = controller.adapter
-                addOnLayoutChangeListener { rv, left, _, right, _, _, _, _, _ ->
-                    controller.updateContainerPadding(rv as RecyclerView, right - left, bottomPadPx)
+                onPreMeasureWidth = { widthPx ->
+                    controller.updateContainerPadding(this, widthPx, bottomPadPx)
                 }
             }
         },
@@ -228,6 +228,15 @@ private class PagerFriendlyGridRecyclerView(context: Context) : RecyclerView(con
     private var downX = 0f
     private var downY = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    var onPreMeasureWidth: ((Int) -> Unit)? = null
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val widthPx = MeasureSpec.getSize(widthSpec)
+        if (widthPx > 0) {
+            onPreMeasureWidth?.invoke(widthPx)
+        }
+        super.onMeasure(widthSpec, heightSpec)
+    }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
@@ -259,7 +268,7 @@ private class NativeLevelsGridController(
 
     private val baseSidePadPx = dpToPx(16f)
     private val maxContentWidthPx = dpToPx(720f)
-    private val colGapPx = dpToPx(4f)
+    private val gapUnitPx = dpToPx(1f).coerceAtLeast(1)
     private val rowGapPx = dpToPx(2f)
 
     private var lastWidthPx: Int = -1
@@ -290,11 +299,13 @@ private class NativeLevelsGridController(
                 outRect.set(0, 0, 0, 0)
                 return
             }
-            val levelIndex = position - 1
-            val col = levelIndex % GRID_SPAN_COUNT
-            // Balanced grid offsets guarantee identical width across all 4 columns
-            outRect.left = col * colGapPx / GRID_SPAN_COUNT
-            outRect.right = colGapPx - (col + 1) * colGapPx / GRID_SPAN_COUNT
+            val spanIndex = (view.layoutParams as? GridLayoutManager.LayoutParams)
+                ?.spanIndex
+                ?.takeIf { it in 0 until GRID_SPAN_COUNT }
+                ?: ((position - 1).coerceAtLeast(0) % GRID_SPAN_COUNT)
+            // Exact constant (left + right = 3 * gapUnitPx) guarantees identical pixel width across all 4 columns
+            outRect.left = spanIndex * gapUnitPx
+            outRect.right = (GRID_SPAN_COUNT - 1 - spanIndex) * gapUnitPx
             outRect.top = 0
             outRect.bottom = rowGapPx
         }
@@ -302,14 +313,25 @@ private class NativeLevelsGridController(
 
     fun updateContainerPadding(recyclerView: RecyclerView, widthPx: Int, bottomPadPx: Int) {
         if (widthPx <= 0) return
-        if (widthPx == lastWidthPx && bottomPadPx == lastBottomPadPx) return
-        lastWidthPx = widthPx
-        lastBottomPadPx = bottomPadPx
-
         val cappedWidth = minOf(widthPx, maxContentWidthPx)
         val extraCenterPad = ((widthPx - cappedWidth) / 2).coerceAtLeast(0)
         val horizontalPad = baseSidePadPx + extraCenterPad
+        if (
+            widthPx == lastWidthPx &&
+            bottomPadPx == lastBottomPadPx &&
+            recyclerView.paddingLeft == horizontalPad &&
+            recyclerView.paddingRight == horizontalPad &&
+            recyclerView.paddingBottom == bottomPadPx
+        ) {
+            return
+        }
+        val widthChanged = lastWidthPx != widthPx
+        lastWidthPx = widthPx
+        lastBottomPadPx = bottomPadPx
         recyclerView.setPadding(horizontalPad, 0, horizontalPad, bottomPadPx)
+        if (widthChanged && !recyclerView.isInLayout) {
+            recyclerView.invalidateItemDecorations()
+        }
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -443,8 +465,8 @@ private class NativeLevelsGridController(
                 }
                 else -> {
                     val cellView = ClayLevelCellView(parent.context, styleCache).apply {
-                        layoutParams = RecyclerView.LayoutParams(
-                            RecyclerView.LayoutParams.MATCH_PARENT,
+                        layoutParams = GridLayoutManager.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
                             styleCache.cellTotalHeightPx
                         )
                     }
@@ -914,6 +936,11 @@ private class ClayLevelCellView(
         invalidate()
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val exactHeightSpec = MeasureSpec.makeMeasureSpec(styleCache.cellTotalHeightPx, MeasureSpec.EXACTLY)
+        super.onMeasure(widthMeasureSpec, exactHeightSpec)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0) {
@@ -952,7 +979,8 @@ private class ClayLevelCellView(
         val h = height
         if (w <= 0 || h <= 0) return
 
-        val bg = cachedBg ?: styleCache.getOrCreateBackground(visualState, w, h).also { cachedBg = it }
+        val bg = cachedBg?.takeIf { !it.isRecycled && it.width == w && it.height == h }
+            ?: styleCache.getOrCreateBackground(visualState, w, h).also { cachedBg = it }
         if (bg != null && !bg.isRecycled) {
             canvas.drawBitmap(bg, 0f, 0f, null)
         }

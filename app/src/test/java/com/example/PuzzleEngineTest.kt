@@ -11,8 +11,11 @@ import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.ShrinkLevel
 import com.example.domain.model.TargetDisplayMode
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -792,5 +795,219 @@ class PuzzleEngineTest {
         assertEquals(com.example.domain.engine.VocabRarity.RARE_LITERARY, lexicon.rarityOf("astrolabe"))
         assertEquals(com.example.domain.engine.VocabRarity.RARE_LITERARY, lexicon.rarityOf("chiaroscuro"))
         assertEquals(com.example.domain.engine.VocabRarity.RARE_LITERARY, lexicon.rarityOf("ephemeral"))
+    }
+
+    @Test
+    fun shortCustomParagraph_highDifficultyMaintainsClueHardnessAndRotatesPrey() {
+        // Short 52-word paragraph with mostly 4-6 letter everyday words (very few >=7 letter words)
+        val shortBody = """
+            Early morning mist drifted over quiet green hills while birds woke near a stone bridge.
+            Boats slid past wooden docks under pale clouds, and warm bread cooled inside a small shop.
+            Two boys ran down damp steps toward clear water, carrying bright lanterns before noon arrived.
+        """.trimIndent()
+        val doc = PassageDocument(
+            id = "custom_short_test",
+            title = "Short Custom",
+            subtitle = "Custom",
+            source = PassageSource.CUSTOM,
+            theme = PassageTheme.MIXED,
+            cleanedBody = shortBody,
+            wordCount = TextCleaner.countWords(shortBody)
+        )
+
+        val lv10Spec = LevelSpec.forCustomDifficulty(
+            customLevel = 10,
+            displayMode = TargetDisplayMode.MIXED,
+            theme = PassageTheme.MIXED,
+            isCustomParagraph = true
+        )
+        val attempt0 = PuzzleGenerator.buildSession(doc, lv10Spec, isJourneyMode = false, attemptIndex = 0)
+        val attempt1 = PuzzleGenerator.buildSession(doc, lv10Spec, isJourneyMode = false, attemptIndex = 1)
+
+        // Should fill target count via length fallback rather than starving at only the few 7+ letter words
+        assertEquals(lv10Spec.targetWordCount, attempt0.targetWords.size)
+        assertEquals(lv10Spec.targetWordCount, attempt1.targetWords.size)
+        // High difficulty on short paragraph must NEVER drop down to DIRECT clues
+        assertTrue(attempt0.targetWords.none { it.clueKind == com.example.domain.model.WordClueKind.DIRECT })
+        assertTrue(attempt1.targetWords.none { it.clueKind == com.example.domain.model.WordClueKind.DIRECT })
+        // Successive attempts on the same short paragraph should rotate prey words or clue types
+        val sig0 = attempt0.targetWords.map { "${it.normalizedWord}:${it.clueKind}" }.toSet()
+        val sig1 = attempt1.targetWords.map { "${it.normalizedWord}:${it.clueKind}" }.toSet()
+        assertFalse("Expected P&C attempt 1 to differ from attempt 0: $sig0", sig0 == sig1)
+    }
+
+    @Test
+    fun wordClueEnricher_observeWordMeaningEmitsStructuredOfflinePreview() = kotlinx.coroutines.test.runTest {
+        // Empty fake client forces immediate network failure so test stays deterministic & offline
+        val offlineClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                throw java.io.IOException("Simulated offline mode for ${chain.request().url}")
+            }
+            .build()
+        val enricher = com.example.data.remote.WordClueEnricher(client = offlineClient)
+        val emissions = mutableListOf<com.example.data.remote.WordMeaningState>()
+        enricher.observeWordMeaning("gravity").collect { emissions.add(it) }
+
+        assertTrue("Expected at least 2 emissions (refreshing preview + final), got ${emissions.size}", emissions.size >= 2)
+        val first = emissions.first() as com.example.data.remote.WordMeaningState.Ready
+        val finalState = emissions.last() as com.example.data.remote.WordMeaningState.Ready
+
+        assertTrue(first.isRefreshingDetails)
+        assertFalse(finalState.isRefreshingDetails)
+        assertEquals("OFFLINE", finalState.sourceLabel)
+        assertTrue(finalState.isOffline)
+        assertTrue(finalState.meanings.isNotEmpty())
+        assertTrue(finalState.meanings.first().senses.isNotEmpty())
+        assertTrue(finalState.definition.isNotBlank())
+    }
+
+    @Test
+    fun wordClueEnricher_parsesRichMultiSenseDictionaryEntry() {
+        val sampleJson = """
+            [
+              {
+                "word": "spring",
+                "phonetic": "/spɹɪŋ/",
+                "meanings": [
+                  {
+                    "partOfSpeech": "noun",
+                    "synonyms": ["coil", "fountainhead"],
+                    "antonyms": ["winter"],
+                    "definitions": [
+                      {
+                        "definition": "the season between winter and summer when plants begin to grow.",
+                        "example": "wildflowers bloom every spring across the valley.",
+                        "synonyms": ["springtime"],
+                        "antonyms": []
+                      },
+                      {
+                        "definition": "a resilient elastic device that stores mechanical energy.",
+                        "example": "the old mattress had a broken spring.",
+                        "synonyms": ["coil"],
+                        "antonyms": []
+                      }
+                    ]
+                  },
+                  {
+                    "partOfSpeech": "verb",
+                    "synonyms": ["leap", "bound"],
+                    "antonyms": [],
+                    "definitions": [
+                      {
+                        "definition": "move or jump suddenly or rapidly upward or forward.",
+                        "example": "she sprang out of her chair to greet them."
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val enricher = com.example.data.remote.WordClueEnricher()
+        val parsed = enricher.parseDictionaryApiJson(sampleJson, "Spring")
+        assertNotNull("Expected parsed Ready state", parsed)
+        val ready = parsed!!
+
+        assertEquals("Spring", ready.word)
+        assertEquals("/spɹɪŋ/", ready.phonetic)
+        assertEquals("DICTIONARY", ready.sourceLabel)
+        assertFalse(ready.isOffline)
+        assertEquals(2, ready.meanings.size)
+
+        val nounGroup = ready.meanings[0]
+        assertEquals("Noun", nounGroup.partOfSpeech)
+        assertEquals(2, nounGroup.senses.size)
+        assertTrue(nounGroup.senses[0].definition.startsWith("The season"))
+        assertEquals("Wildflowers bloom every spring across the valley.", nounGroup.senses[0].example)
+
+        val verbGroup = ready.meanings[1]
+        assertEquals("Verb", verbGroup.partOfSpeech)
+        assertEquals(1, verbGroup.senses.size)
+
+        assertTrue(ready.synonyms.containsAll(listOf("Coil", "Fountainhead", "Springtime", "Leap", "Bound")))
+        assertTrue(ready.antonyms.contains("Winter"))
+    }
+
+    @Test
+    fun wordClueEnricher_persistsRichEntryToLocalCacheAndServesOffline() = kotlinx.coroutines.runBlocking {
+        val sampleJson = """
+            [
+              {
+                "word": "aurora",
+                "phonetics": [{ "text": "/ɔːˈɹɔːɹə/" }],
+                "meanings": [
+                  {
+                    "partOfSpeech": "noun",
+                    "synonyms": ["polar lights"],
+                    "antonyms": ["darkness"],
+                    "definitions": [
+                      {
+                        "definition": "a natural electrical phenomenon creating streamers of reddish or greenish light in the sky.",
+                        "example": "the green aurora rippled above the snowfields."
+                      },
+                      {
+                        "definition": "the dawn or first light of morning.",
+                        "example": "travelers set out at aurora."
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val store = linkedMapOf<String, com.example.data.local.CachedWordMeaningEntity>()
+        val fakeDao = object : com.example.data.local.WordMeaningCacheDao {
+            override suspend fun getByWord(normalizedWord: String) = store[normalizedWord]
+            override suspend fun upsertMeaning(entity: com.example.data.local.CachedWordMeaningEntity) {
+                store[entity.normalizedWord] = entity
+            }
+            override suspend fun pruneOldEntries() = Unit
+        }
+
+        val onlineClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(sampleJson.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val firstEnricher = com.example.data.remote.WordClueEnricher(client = onlineClient, wordMeaningCacheDao = fakeDao)
+        val firstEmissions = mutableListOf<com.example.data.remote.WordMeaningState>()
+        firstEnricher.observeWordMeaning("aurora").collect { firstEmissions.add(it) }
+
+        val liveFinal = firstEmissions.last() as com.example.data.remote.WordMeaningState.Ready
+        assertEquals("DICTIONARY", liveFinal.sourceLabel)
+        assertEquals("/ɔːˈɹɔːɹə/", liveFinal.phonetic)
+        assertEquals(2, liveFinal.meanings.first().senses.size)
+        assertTrue(store.containsKey("aurora"))
+
+        val offlineClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                throw java.io.IOException("Offline mode for ${chain.request().url}")
+            }
+            .build()
+        val offlineEnricher = com.example.data.remote.WordClueEnricher(client = offlineClient, wordMeaningCacheDao = fakeDao)
+        val cachedEmissions = mutableListOf<com.example.data.remote.WordMeaningState>()
+        offlineEnricher.observeWordMeaning("aurora").collect { cachedEmissions.add(it) }
+
+        assertEquals(1, cachedEmissions.size)
+        val cachedState = cachedEmissions.single() as com.example.data.remote.WordMeaningState.Ready
+        assertEquals("CACHED", cachedState.sourceLabel)
+        assertFalse(cachedState.isRefreshingDetails)
+        assertEquals("/ɔːˈɹɔːɹə/", cachedState.phonetic)
+        assertEquals(2, cachedState.meanings.first().senses.size)
+        assertEquals(
+            "The green aurora rippled above the snowfields.",
+            cachedState.meanings.first().senses.first().example
+        )
+        assertTrue(cachedState.synonyms.contains("Polar lights"))
+        assertTrue(cachedState.antonyms.contains("Darkness"))
     }
 }

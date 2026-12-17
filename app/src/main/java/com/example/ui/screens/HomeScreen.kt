@@ -136,9 +136,22 @@ fun HomeScreen(
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
+    val dockScrubFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<Float?>(null) }
+    LaunchedEffect(pagerState) {
+        dockScrubFlow.collect { fraction ->
+            if (fraction != null) {
+                val targetPage = fraction.roundToInt().coerceIn(0, 2)
+                val offsetFraction = (fraction - targetPage).coerceIn(-0.5f, 0.5f)
+                pagerState.scrollToPage(targetPage, offsetFraction)
+            }
+        }
+    }
     val selectedTab = pagerState.targetPage
+    val pagerProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+        .coerceIn(0f, 2f)
 
     BackHandler(enabled = pagerState.currentPage != 0) {
+        dockScrubFlow.value = null
         coroutineScope.launch {
             pagerState.animateScrollToPage(0)
         }
@@ -190,11 +203,16 @@ fun HomeScreen(
             }
         }
 
-        // Floating 3-button Google-color puffy clay navigation dock (supports tap + horizontal swipe)
+        // Floating 3-button Google-color puffy clay navigation dock (supports tap + hold-and-drag + swipe)
         FloatingNewspaperDock(
             items = dockItems,
             selectedIndex = selectedTab,
+            pagerProgress = pagerProgress,
+            onScrub = { fraction ->
+                dockScrubFlow.value = fraction
+            },
             onSelect = { target ->
+                dockScrubFlow.value = null
                 coroutineScope.launch {
                     pagerState.animateScrollToPage(target)
                 }

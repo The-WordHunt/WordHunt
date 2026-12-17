@@ -70,7 +70,11 @@ data class LoadingUiState(
 class LexiHuntViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = LexiHuntDatabase.getInstance(application)
-    private val passageRepository = PassageRepository(application, database.passageCacheDao())
+    private val passageRepository = PassageRepository(
+        context = application,
+        cacheDao = database.passageCacheDao(),
+        wordMeaningCacheDao = database.wordMeaningCacheDao()
+    )
     private val prefsRepository = PreferencesRepository(application)
 
     val readingPreferences: StateFlow<ReadingPreferences> = prefsRepository.preferences
@@ -111,7 +115,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private var lastSelectedNewsTopic: HuntNewsTopic = HuntNewsCatalog.all.first()
     private var activeCampaignLevel: Int = 1
     private var wordSwarmAttemptCount: Int = 0
-    private val huntReplayAttempts = mutableMapOf<String, Int>()
+    private var activeHuntAttemptKey: String? = null
 
     init {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -201,10 +205,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         playHuntMode(readingPreferences.value.selectedTheme, onReady)
     }
 
-    private fun nextHuntAttempt(key: String): Int {
-        val next = huntReplayAttempts[key] ?: 0
-        huntReplayAttempts[key] = next + 1
-        return next
+    private fun huntAttemptKeyFor(document: PassageDocument, level: Int): String {
+        return "doc_${document.id}_lv_${level}"
     }
 
     fun playHuntMode(theme: PassageTheme, onReady: () -> Unit) {
@@ -227,10 +229,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Typesetting ${theme.label}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
+            val attemptKey = "mode_${theme.name}_lv_${prefs.customLevel}"
+            activeHuntAttemptKey = attemptKey
             val modeAttempt = if (theme == PassageTheme.WORD_SWARM) {
                 wordSwarmAttemptCount++
             } else {
-                nextHuntAttempt("mode_${theme.name}_lv_${prefs.customLevel}")
+                prefsRepository.consumeHuntAttempt(attemptKey)
             }
             val fetched = passageRepository.fetchForThemeAndLevel(
                 theme = theme,
@@ -267,7 +271,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Fetching ${topic.title}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
-            val topicAttempt = nextHuntAttempt("topic_${topic.id}_lv_${prefs.customLevel}")
+            val attemptKey = "topic_${topic.id}_lv_${prefs.customLevel}"
+            activeHuntAttemptKey = attemptKey
+            val topicAttempt = prefsRepository.consumeHuntAttempt(attemptKey)
             val fetched = passageRepository.fetchForHuntTopic(
                 topic = topic,
                 levelSpec = levelSpec,
@@ -303,7 +309,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Fetching ${newsTopic.title}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
-            val newsAttempt = nextHuntAttempt("news_${newsTopic.id}_lv_${prefs.customLevel}")
+            val attemptKey = "news_${newsTopic.id}_lv_${prefs.customLevel}"
+            activeHuntAttemptKey = attemptKey
+            val newsAttempt = prefsRepository.consumeHuntAttempt(attemptKey)
             val fetched = passageRepository.fetchForNewsTopic(
                 newsTopic = newsTopic,
                 levelSpec = levelSpec,
@@ -334,7 +342,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 isCustomParagraph = isCustom
             )
             lastPlayKind = PlayKind.HUNT
-            val docAttempt = nextHuntAttempt("doc_${document.id}_lv_${prefs.customLevel}")
+            val attemptKey = huntAttemptKeyFor(document, prefs.customLevel)
+            activeHuntAttemptKey = attemptKey
+            val docAttempt = prefsRepository.consumeHuntAttempt(attemptKey)
             _loadingState.value = LoadingUiState(isLoading = true, statusText = "Building clues...")
             val session = passageRepository.buildEnrichedSession(
                 document = document,
@@ -389,9 +399,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val attemptIndex = when (session.gameMode) {
                 GameMode.LEVELS -> prefsRepository.consumeCampaignLevelAttempt(session.levelSpec.levelNumber)
                 GameMode.HUNT -> {
-                    val next = (huntReplayAttempts[session.document.id] ?: 0) + 1
-                    huntReplayAttempts[session.document.id] = next
-                    next
+                    val key = activeHuntAttemptKey ?: huntAttemptKeyFor(session.document, session.levelSpec.levelNumber)
+                    prefsRepository.consumeHuntAttempt(key)
                 }
                 GameMode.DAILY -> 0
             }
@@ -431,8 +440,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         meaningLookupJob?.cancel()
         _wordMeaningState.value = WordMeaningState.Loading(displayWord)
         meaningLookupJob = viewModelScope.launch {
-            val result = passageRepository.lookupWordMeaning(token.text)
-            _wordMeaningState.value = result
+            passageRepository.observeWordMeaning(token.text).collect { nextState ->
+                _wordMeaningState.value = nextState
+            }
         }
     }
 

@@ -1,5 +1,7 @@
 package com.example.data.remote
 
+import com.example.data.local.CachedWordMeaningEntity
+import com.example.data.local.WordMeaningCacheDao
 import com.example.domain.engine.OfflineLexicon
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.model.TargetWord
@@ -8,14 +10,31 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+
+data class WordMeaningSense(
+    val definition: String,
+    val example: String? = null,
+    val synonyms: List<String> = emptyList(),
+    val antonyms: List<String> = emptyList()
+)
+
+data class WordMeaningGroup(
+    val partOfSpeech: String,
+    val senses: List<WordMeaningSense>,
+    val synonyms: List<String> = emptyList(),
+    val antonyms: List<String> = emptyList()
+)
 
 sealed interface WordMeaningState {
     val word: String
@@ -28,7 +47,13 @@ sealed interface WordMeaningState {
         val definition: String,
         val synonym: String? = null,
         val antonym: String? = null,
-        val isOffline: Boolean = false
+        val isOffline: Boolean = false,
+        val phonetic: String? = null,
+        val meanings: List<WordMeaningGroup> = emptyList(),
+        val synonyms: List<String> = listOfNotNull(synonym),
+        val antonyms: List<String> = listOfNotNull(antonym),
+        val sourceLabel: String = if (isOffline) "OFFLINE" else "DICTIONARY",
+        val isRefreshingDetails: Boolean = false
     ) : WordMeaningState
 
     data class NotFound(
@@ -38,9 +63,67 @@ sealed interface WordMeaningState {
 }
 
 class WordClueEnricher(
-    private val client: OkHttpClient = NetworkClient.okHttpClient
+    private val client: OkHttpClient = NetworkClient.okHttpClient,
+    private val wordMeaningCacheDao: WordMeaningCacheDao? = null
 ) {
     private val meaningCache = ConcurrentHashMap<String, WordMeaningState.Ready>()
+    private val moshi = Moshi.Builder().build()
+    private val jsonListAdapter = moshi.adapter<List<Any?>>(
+        Types.newParameterizedType(List::class.java, Any::class.java)
+    )
+
+    fun observeWordMeaning(rawWord: String): Flow<WordMeaningState> = flow {
+        val norm = PuzzleGenerator.normalizeWord(rawWord)
+        val displayWord = rawWord.trim().ifBlank { norm }
+            .replaceFirstChar { it.uppercaseChar() }
+        if (norm.isBlank()) {
+            emit(WordMeaningState.NotFound(displayWord))
+            return@flow
+        }
+
+        // 1. In-memory rich cache hit (already upgraded or cached)
+        meaningCache[norm]?.let { cached ->
+            if (!cached.isOffline || cached.meanings.size >= 2 || cached.sourceLabel == "CACHED") {
+                emit(cached.copy(word = displayWord, isRefreshingDetails = false))
+                return@flow
+            }
+        }
+
+        // 2. Persistent Room cache hit (detailed entry fetched earlier, works 100% offline)
+        val dbCached = readFromRoomCache(norm, displayWord)
+        if (dbCached != null) {
+            meaningCache[norm] = dbCached
+            emit(dbCached)
+            return@flow
+        }
+
+        // 3. Immediate offline WordNet preview while checking live dictionary
+        val offlinePreview = buildOfflinePreview(norm, displayWord)
+        if (offlinePreview != null) {
+            emit(offlinePreview.copy(isRefreshingDetails = true))
+        } else {
+            emit(WordMeaningState.Loading(displayWord))
+        }
+
+        // 4. Fetch full multi-sense dictionary entry online and persist locally
+        val remote = withTimeoutOrNull(3_800L) {
+            fetchRichMeaningOnline(norm, displayWord)
+        }
+
+        if (remote != null) {
+            val enriched = mergeWithOfflineEntry(remote, OfflineLexicon.entryFor(norm))
+            meaningCache[norm] = enriched
+            persistToRoomCache(norm, enriched)
+            emit(enriched.copy(isRefreshingDetails = false))
+            return@flow
+        }
+
+        if (offlinePreview != null) {
+            emit(offlinePreview.copy(isRefreshingDetails = false))
+        } else {
+            emit(buildOfflineRelationsFallback(norm, displayWord) ?: WordMeaningState.NotFound(displayWord, isOffline = true))
+        }
+    }
 
     suspend fun lookupWordMeaning(rawWord: String): WordMeaningState {
         val norm = PuzzleGenerator.normalizeWord(rawWord)
@@ -50,61 +133,121 @@ class WordClueEnricher(
             return WordMeaningState.NotFound(displayWord)
         }
 
-        meaningCache[norm]?.let { return it }
+        meaningCache[norm]?.let { return it.copy(word = displayWord, isRefreshingDetails = false) }
 
-        val offlineEntry = OfflineLexicon.entryFor(norm)
-        if (offlineEntry?.definition != null) {
-            val ready = WordMeaningState.Ready(
-                word = displayWord,
-                partOfSpeech = offlineEntry.partOfSpeech,
-                definition = offlineEntry.definition.replaceFirstChar { it.uppercaseChar() },
-                synonym = offlineEntry.synonym?.replaceFirstChar { it.uppercaseChar() },
-                antonym = offlineEntry.antonym?.replaceFirstChar { it.uppercaseChar() },
-                isOffline = true
-            )
-            meaningCache[norm] = ready
-            return ready
+        readFromRoomCache(norm, displayWord)?.let { dbCached ->
+            meaningCache[norm] = dbCached
+            return dbCached
+        }
+
+        buildOfflinePreview(norm, displayWord)?.let { offline ->
+            meaningCache[norm] = offline
+            return offline
         }
 
         val remote = withTimeoutOrNull(3_200L) {
-            fetchFullMeaningFromDictionaryApi(norm, displayWord)
-                ?: fetchFullMeaningFromDatamuse(norm, displayWord)
+            fetchRichMeaningOnline(norm, displayWord)
         }
 
         if (remote != null) {
-            val enriched = if (offlineEntry != null) {
-                remote.copy(
-                    synonym = remote.synonym ?: offlineEntry.synonym?.replaceFirstChar { it.uppercaseChar() },
-                    antonym = remote.antonym ?: offlineEntry.antonym?.replaceFirstChar { it.uppercaseChar() }
-                )
-            } else {
-                remote
-            }
+            val enriched = mergeWithOfflineEntry(remote, OfflineLexicon.entryFor(norm))
             meaningCache[norm] = enriched
+            persistToRoomCache(norm, enriched)
             return enriched
         }
 
-        if (offlineEntry != null && (offlineEntry.synonym != null || offlineEntry.antonym != null)) {
-            val fallbackDef = buildString {
-                offlineEntry.synonym?.let { append("Similar in meaning to \"$it\". ") }
-                offlineEntry.antonym?.let { append("Opposite of \"$it\".") }
-            }.trim()
-            val ready = WordMeaningState.Ready(
-                word = displayWord,
-                partOfSpeech = offlineEntry.partOfSpeech,
-                definition = fallbackDef,
-                synonym = offlineEntry.synonym?.replaceFirstChar { it.uppercaseChar() },
-                antonym = offlineEntry.antonym?.replaceFirstChar { it.uppercaseChar() },
-                isOffline = true
-            )
-            meaningCache[norm] = ready
-            return ready
-        }
+        return buildOfflineRelationsFallback(norm, displayWord)
+            ?: WordMeaningState.NotFound(word = displayWord, isOffline = true)
+    }
 
-        return WordMeaningState.NotFound(
-            word = displayWord,
-            isOffline = true
+    private fun buildOfflinePreview(norm: String, displayWord: String): WordMeaningState.Ready? {
+        val offlineEntry = OfflineLexicon.entryFor(norm) ?: return null
+        val def = offlineEntry.definition?.trim()?.takeIf { it.isNotBlank() }
+            ?.replaceFirstChar { it.uppercaseChar() }
+            ?: return null
+        val pos = offlineEntry.partOfSpeech?.replaceFirstChar { it.uppercaseChar() } ?: "Meaning"
+        val syns = listOfNotNull(offlineEntry.synonym?.replaceFirstChar { it.uppercaseChar() })
+        val ants = listOfNotNull(offlineEntry.antonym?.replaceFirstChar { it.uppercaseChar() })
+        val group = WordMeaningGroup(
+            partOfSpeech = pos,
+            senses = listOf(WordMeaningSense(definition = def, synonyms = syns, antonyms = ants)),
+            synonyms = syns,
+            antonyms = ants
         )
+        return WordMeaningState.Ready(
+            word = displayWord,
+            partOfSpeech = offlineEntry.partOfSpeech,
+            definition = def,
+            synonym = syns.firstOrNull(),
+            antonym = ants.firstOrNull(),
+            isOffline = true,
+            meanings = listOf(group),
+            synonyms = syns,
+            antonyms = ants,
+            sourceLabel = "OFFLINE",
+            isRefreshingDetails = false
+        )
+    }
+
+    private fun buildOfflineRelationsFallback(norm: String, displayWord: String): WordMeaningState.Ready? {
+        val offlineEntry = OfflineLexicon.entryFor(norm) ?: return null
+        if (offlineEntry.synonym == null && offlineEntry.antonym == null) return null
+        val fallbackDef = buildString {
+            offlineEntry.synonym?.let { append("Similar in meaning to \"$it\". ") }
+            offlineEntry.antonym?.let { append("Opposite of \"$it\".") }
+        }.trim()
+        val syns = listOfNotNull(offlineEntry.synonym?.replaceFirstChar { it.uppercaseChar() })
+        val ants = listOfNotNull(offlineEntry.antonym?.replaceFirstChar { it.uppercaseChar() })
+        return WordMeaningState.Ready(
+            word = displayWord,
+            partOfSpeech = offlineEntry.partOfSpeech,
+            definition = fallbackDef,
+            synonym = syns.firstOrNull(),
+            antonym = ants.firstOrNull(),
+            isOffline = true,
+            meanings = listOf(
+                WordMeaningGroup(
+                    partOfSpeech = offlineEntry.partOfSpeech ?: "Thesaurus",
+                    senses = listOf(WordMeaningSense(definition = fallbackDef)),
+                    synonyms = syns,
+                    antonyms = ants
+                )
+            ),
+            synonyms = syns,
+            antonyms = ants,
+            sourceLabel = "OFFLINE",
+            isRefreshingDetails = false
+        )
+    }
+
+    private fun mergeWithOfflineEntry(
+        remote: WordMeaningState.Ready,
+        offlineEntry: com.example.domain.engine.LexiconEntry?
+    ): WordMeaningState.Ready {
+        if (offlineEntry == null) return remote
+        val mergedSyns = (remote.synonyms + listOfNotNull(offlineEntry.synonym?.replaceFirstChar { it.uppercaseChar() }))
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .take(8)
+        val mergedAnts = (remote.antonyms + listOfNotNull(offlineEntry.antonym?.replaceFirstChar { it.uppercaseChar() }))
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .take(8)
+        return remote.copy(
+            synonym = remote.synonym ?: mergedSyns.firstOrNull(),
+            antonym = remote.antonym ?: mergedAnts.firstOrNull(),
+            synonyms = mergedSyns,
+            antonyms = mergedAnts
+        )
+    }
+
+    private suspend fun fetchRichMeaningOnline(
+        norm: String,
+        displayWord: String
+    ): WordMeaningState.Ready? {
+        fetchFullMeaningFromDictionaryApi(norm, displayWord)?.let { return it }
+        for (lemma in OfflineLexicon.candidateLemmas(norm).take(2)) {
+            fetchFullMeaningFromDictionaryApi(lemma, displayWord)?.let { return it }
+        }
+        return fetchFullMeaningFromDatamuse(norm, displayWord)
     }
 
     private suspend fun fetchFullMeaningFromDictionaryApi(
@@ -116,54 +259,135 @@ class WordClueEnricher(
             val req = Request.Builder().url(url).build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
-                val arr = JSONArray(resp.body?.string() ?: return@runCatching null)
-                val firstEntry = arr.optJSONObject(0) ?: return@runCatching null
-                val meanings = firstEntry.optJSONArray("meanings") ?: return@runCatching null
-                var foundPos: String? = null
-                var foundDef: String? = null
-                var foundSyn: String? = null
-                var foundAnt: String? = null
+                val rawJson = resp.body?.string() ?: return@runCatching null
+                parseDictionaryApiJson(rawJson, displayWord)
+            }
+        }.getOrNull()
+    }
 
-                for (m in 0 until meanings.length()) {
-                    val meaning = meanings.optJSONObject(m) ?: continue
-                    val pos = meaning.optString("partOfSpeech").takeIf { it.isNotBlank() }
-                    if (foundSyn == null) {
-                        val synArr = meaning.optJSONArray("synonyms")
-                        if (synArr != null && synArr.length() > 0) {
-                            foundSyn = synArr.optString(0).takeIf { it.isNotBlank() }
-                        }
-                    }
-                    if (foundAnt == null) {
-                        val antArr = meaning.optJSONArray("antonyms")
-                        if (antArr != null && antArr.length() > 0) {
-                            foundAnt = antArr.optString(0).takeIf { it.isNotBlank() }
-                        }
-                    }
-                    if (foundDef == null) {
-                        val defs = meaning.optJSONArray("definitions") ?: continue
-                        for (d in 0 until defs.length()) {
-                            val defObj = defs.optJSONObject(d) ?: continue
-                            val rawDef = defObj.optString("definition").trim()
-                            if (rawDef.length >= 6) {
-                                foundPos = pos
-                                foundDef = rawDef
+    fun parseDictionaryApiJson(
+        rawJson: String,
+        displayWord: String
+    ): WordMeaningState.Ready? {
+        return runCatching {
+            val arr = jsonListAdapter.fromJson(rawJson) ?: return null
+            if (arr.isEmpty()) return null
+
+            var resolvedPhonetic: String? = null
+            val sensesByPos = linkedMapOf<String, MutableList<WordMeaningSense>>()
+            val synsByPos = linkedMapOf<String, LinkedHashSet<String>>()
+            val antsByPos = linkedMapOf<String, LinkedHashSet<String>>()
+            val allSyns = LinkedHashSet<String>()
+            val allAnts = LinkedHashSet<String>()
+
+            for (rawEntry in arr) {
+                val entry = rawEntry as? Map<*, *> ?: continue
+                if (resolvedPhonetic == null) {
+                    resolvedPhonetic = (entry["phonetic"] as? String)?.trim()?.takeIf { it.isNotBlank() }
+                }
+                if (resolvedPhonetic == null) {
+                    val phonetics = entry["phonetics"] as? List<*>
+                    if (phonetics != null) {
+                        for (rawP in phonetics) {
+                            val text = ((rawP as? Map<*, *>)?.get("text") as? String)?.trim()
+                            if (!text.isNullOrBlank()) {
+                                resolvedPhonetic = text
                                 break
                             }
                         }
                     }
                 }
 
-                val finalDef = foundDef ?: return@runCatching null
-                WordMeaningState.Ready(
-                    word = displayWord,
-                    partOfSpeech = foundPos?.replaceFirstChar { it.uppercaseChar() },
-                    definition = finalDef,
-                    synonym = foundSyn?.replaceFirstChar { it.uppercaseChar() },
-                    antonym = foundAnt?.replaceFirstChar { it.uppercaseChar() },
-                    isOffline = false
-                )
+                val meanings = entry["meanings"] as? List<*> ?: continue
+                for (rawMeaning in meanings) {
+                    val meaning = rawMeaning as? Map<*, *> ?: continue
+                    val pos = (meaning["partOfSpeech"] as? String)
+                        .orEmpty()
+                        .trim()
+                        .replaceFirstChar { it.uppercaseChar() }
+                        .ifBlank { "Meaning" }
+
+                    val posSyns = synsByPos.getOrPut(pos) { LinkedHashSet() }
+                    val posAnts = antsByPos.getOrPut(pos) { LinkedHashSet() }
+                    collectWords(meaning["synonyms"] as? List<*>, posSyns, allSyns)
+                    collectWords(meaning["antonyms"] as? List<*>, posAnts, allAnts)
+
+                    val posSenses = sensesByPos.getOrPut(pos) { mutableListOf() }
+                    val defs = meaning["definitions"] as? List<*> ?: continue
+                    for (rawDefObj in defs) {
+                        if (posSenses.size >= 5) break
+                        val defObj = rawDefObj as? Map<*, *> ?: continue
+                        val rawDef = (defObj["definition"] as? String).orEmpty().trim()
+                        if (rawDef.length < 4) continue
+                        val cleanDef = rawDef.replaceFirstChar { it.uppercaseChar() }
+                        if (posSenses.any { it.definition.equals(cleanDef, ignoreCase = true) }) continue
+                        val example = (defObj["example"] as? String)?.trim()?.takeIf { it.isNotBlank() }
+                            ?.replaceFirstChar { it.uppercaseChar() }
+
+                        val senseSyns = LinkedHashSet<String>()
+                        val senseAnts = LinkedHashSet<String>()
+                        collectWords(defObj["synonyms"] as? List<*>, senseSyns, posSyns, allSyns)
+                        collectWords(defObj["antonyms"] as? List<*>, senseAnts, posAnts, allAnts)
+
+                        posSenses.add(
+                            WordMeaningSense(
+                                definition = cleanDef,
+                                example = example,
+                                synonyms = senseSyns.take(4),
+                                antonyms = senseAnts.take(4)
+                            )
+                        )
+                    }
+                }
             }
+
+            val groups = sensesByPos.entries
+                .filter { it.value.isNotEmpty() }
+                .map { (pos, senses) ->
+                    WordMeaningGroup(
+                        partOfSpeech = pos,
+                        senses = senses,
+                        synonyms = synsByPos[pos]?.take(6).orEmpty(),
+                        antonyms = antsByPos[pos]?.take(6).orEmpty()
+                    )
+                }
+            if (groups.isEmpty()) return null
+
+            val firstGroup = groups.first()
+            val firstSense = firstGroup.senses.first()
+            val mergedSyns = allSyns.take(8)
+            val mergedAnts = allAnts.take(8)
+
+            WordMeaningState.Ready(
+                word = displayWord,
+                partOfSpeech = firstGroup.partOfSpeech,
+                definition = firstSense.definition,
+                synonym = mergedSyns.firstOrNull(),
+                antonym = mergedAnts.firstOrNull(),
+                isOffline = false,
+                phonetic = resolvedPhonetic,
+                meanings = groups,
+                synonyms = mergedSyns,
+                antonyms = mergedAnts,
+                sourceLabel = "DICTIONARY",
+                isRefreshingDetails = false
+            )
         }.getOrNull()
+    }
+
+    private fun collectWords(
+        arr: List<*>?,
+        vararg targets: MutableSet<String>
+    ) {
+        if (arr == null) return
+        for (item in arr) {
+            val w = (item as? String)?.trim().orEmpty()
+            if (w.isBlank() || w.length > 32) continue
+            val formatted = w.replaceFirstChar { it.uppercaseChar() }
+            for (set in targets) {
+                set.add(formatted)
+            }
+        }
     }
 
     private suspend fun fetchFullMeaningFromDatamuse(
@@ -174,35 +398,198 @@ class WordClueEnricher(
             val url = "https://api.datamuse.com/words".toHttpUrl().newBuilder()
                 .addQueryParameter("sp", norm)
                 .addQueryParameter("md", "dp")
-                .addQueryParameter("max", "3")
+                .addQueryParameter("max", "5")
                 .build()
             val req = Request.Builder().url(url).build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
-                val arr = JSONArray(resp.body?.string() ?: return@runCatching null)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val word = obj.optString("word").lowercase(Locale.ROOT)
+                val raw = resp.body?.string() ?: return@runCatching null
+                val arr = jsonListAdapter.fromJson(raw) ?: return@runCatching null
+                val sensesByPos = linkedMapOf<String, MutableList<WordMeaningSense>>()
+                for (rawObj in arr) {
+                    val obj = rawObj as? Map<*, *> ?: continue
+                    val word = (obj["word"] as? String).orEmpty().lowercase(Locale.ROOT)
                     if (word != norm) continue
-                    val defs = obj.optJSONArray("defs") ?: continue
-                    if (defs.length() == 0) continue
-                    val raw = defs.optString(0).trim()
-                    val tabIdx = raw.indexOf('\t')
-                    val pos = if (tabIdx > 0) raw.substring(0, tabIdx).trim() else null
-                    val defText = (if (tabIdx >= 0) raw.substring(tabIdx + 1) else raw).trim()
-                    if (defText.isBlank()) continue
-                    val syn = fetchDatamuseWord(norm, "rel_syn")
-                    return@runCatching WordMeaningState.Ready(
-                        word = displayWord,
-                        partOfSpeech = expandPosTag(pos),
-                        definition = defText.replaceFirstChar { it.uppercaseChar() },
-                        synonym = syn?.replaceFirstChar { it.uppercaseChar() },
-                        isOffline = false
+                    val defs = obj["defs"] as? List<*> ?: continue
+                    for (rawDef in defs) {
+                        val rawItem = (rawDef as? String)?.trim().orEmpty()
+                        val tabIdx = rawItem.indexOf('\t')
+                        val posTag = if (tabIdx > 0) rawItem.substring(0, tabIdx).trim() else null
+                        val pos = expandPosTag(posTag) ?: "Meaning"
+                        val defText = (if (tabIdx >= 0) rawItem.substring(tabIdx + 1) else rawItem)
+                            .trim()
+                            .replaceFirstChar { it.uppercaseChar() }
+                        if (defText.isBlank()) continue
+                        val list = sensesByPos.getOrPut(pos) { mutableListOf() }
+                        if (list.size < 4 && list.none { it.definition.equals(defText, ignoreCase = true) }) {
+                            list.add(WordMeaningSense(definition = defText))
+                        }
+                    }
+                }
+                if (sensesByPos.isEmpty()) return@runCatching null
+
+                val synList = fetchDatamuseWordList(norm, "rel_syn", limit = 6)
+                val antList = fetchDatamuseWordList(norm, "rel_ant", limit = 6)
+                val groups = sensesByPos.map { (pos, senses) ->
+                    WordMeaningGroup(
+                        partOfSpeech = pos,
+                        senses = senses
                     )
                 }
-                null
+                val firstGroup = groups.first()
+                WordMeaningState.Ready(
+                    word = displayWord,
+                    partOfSpeech = firstGroup.partOfSpeech,
+                    definition = firstGroup.senses.first().definition,
+                    synonym = synList.firstOrNull(),
+                    antonym = antList.firstOrNull(),
+                    isOffline = false,
+                    meanings = groups,
+                    synonyms = synList,
+                    antonyms = antList,
+                    sourceLabel = "DICTIONARY",
+                    isRefreshingDetails = false
+                )
             }
         }.getOrNull()
+    }
+
+    private suspend fun fetchDatamuseWordList(
+        word: String,
+        relationParam: String,
+        limit: Int = 6
+    ): List<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://api.datamuse.com/words".toHttpUrl().newBuilder()
+                .addQueryParameter(relationParam, word)
+                .addQueryParameter("max", "10")
+                .build()
+            val req = Request.Builder().url(url).build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val raw = resp.body?.string() ?: return@runCatching emptyList()
+                val arr = jsonListAdapter.fromJson(raw) ?: return@runCatching emptyList()
+                val out = mutableListOf<String>()
+                for (rawObj in arr) {
+                    val obj = rawObj as? Map<*, *> ?: continue
+                    val cand = (obj["word"] as? String).orEmpty().trim()
+                    if (cand.isBlank() || cand.contains(' ')) continue
+                    if (cand.equals(word, ignoreCase = true)) continue
+                    out.add(cand.replaceFirstChar { it.uppercaseChar() })
+                    if (out.size >= limit) break
+                }
+                out
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun readFromRoomCache(norm: String, displayWord: String): WordMeaningState.Ready? {
+        val dao = wordMeaningCacheDao ?: return null
+        val candidates = listOf(norm) + OfflineLexicon.candidateLemmas(norm).take(2)
+        for (key in candidates) {
+            val entity = runCatching { dao.getByWord(key) }.getOrNull() ?: continue
+            val groups = deserializeMeaningGroups(entity.meaningsJson)
+            val syns = entity.synonymsCsv.split('|').filter { it.isNotBlank() }
+            val ants = entity.antonymsCsv.split('|').filter { it.isNotBlank() }
+            return WordMeaningState.Ready(
+                word = displayWord,
+                partOfSpeech = entity.primaryPartOfSpeech,
+                definition = entity.primaryDefinition,
+                synonym = syns.firstOrNull(),
+                antonym = ants.firstOrNull(),
+                isOffline = true,
+                phonetic = entity.phonetic,
+                meanings = groups,
+                synonyms = syns,
+                antonyms = ants,
+                sourceLabel = "CACHED",
+                isRefreshingDetails = false
+            )
+        }
+        return null
+    }
+
+    private suspend fun persistToRoomCache(norm: String, ready: WordMeaningState.Ready) {
+        val dao = wordMeaningCacheDao ?: return
+        runCatching {
+            val entity = CachedWordMeaningEntity(
+                normalizedWord = norm,
+                displayWord = ready.word,
+                phonetic = ready.phonetic,
+                primaryPartOfSpeech = ready.partOfSpeech,
+                primaryDefinition = ready.definition,
+                meaningsJson = serializeMeaningGroups(ready.meanings),
+                synonymsCsv = ready.synonyms.joinToString("|"),
+                antonymsCsv = ready.antonyms.joinToString("|"),
+                sourceLabel = ready.sourceLabel,
+                cachedAtMillis = System.currentTimeMillis()
+            )
+            dao.upsertMeaning(entity)
+            dao.pruneOldEntries()
+        }
+    }
+
+    private fun serializeMeaningGroups(groups: List<WordMeaningGroup>): String {
+        val rawGroups = groups.map { group ->
+            mapOf(
+                "pos" to group.partOfSpeech,
+                "syns" to group.synonyms,
+                "ants" to group.antonyms,
+                "senses" to group.senses.map { sense ->
+                    buildMap<String, Any> {
+                        put("def", sense.definition)
+                        if (!sense.example.isNullOrBlank()) put("ex", sense.example)
+                        if (sense.synonyms.isNotEmpty()) put("syns", sense.synonyms)
+                        if (sense.antonyms.isNotEmpty()) put("ants", sense.antonyms)
+                    }
+                }
+            )
+        }
+        return jsonListAdapter.toJson(rawGroups)
+    }
+
+    private fun deserializeMeaningGroups(json: String): List<WordMeaningGroup> {
+        return runCatching {
+            val arr = jsonListAdapter.fromJson(json) ?: return emptyList()
+            val groups = mutableListOf<WordMeaningGroup>()
+            for (rawObj in arr) {
+                val gObj = rawObj as? Map<*, *> ?: continue
+                val pos = (gObj["pos"] as? String).orEmpty().ifBlank { "Meaning" }
+                val gSyns = rawListToStrings(gObj["syns"] as? List<*>)
+                val gAnts = rawListToStrings(gObj["ants"] as? List<*>)
+                val sensesArr = gObj["senses"] as? List<*>
+                val senses = mutableListOf<WordMeaningSense>()
+                if (sensesArr != null) {
+                    for (rawSense in sensesArr) {
+                        val sObj = rawSense as? Map<*, *> ?: continue
+                        val def = (sObj["def"] as? String).orEmpty().trim()
+                        if (def.isBlank()) continue
+                        senses.add(
+                            WordMeaningSense(
+                                definition = def,
+                                example = (sObj["ex"] as? String)?.takeIf { it.isNotBlank() },
+                                synonyms = rawListToStrings(sObj["syns"] as? List<*>),
+                                antonyms = rawListToStrings(sObj["ants"] as? List<*>)
+                            )
+                        )
+                    }
+                }
+                if (senses.isNotEmpty()) {
+                    groups.add(WordMeaningGroup(pos, senses, gSyns, gAnts))
+                }
+            }
+            groups
+        }.getOrDefault(emptyList())
+    }
+
+    private fun rawListToStrings(arr: List<*>?): List<String> {
+        if (arr == null) return emptyList()
+        return buildList(arr.size) {
+            for (item in arr) {
+                val v = (item as? String)?.trim().orEmpty()
+                if (v.isNotBlank()) add(v)
+            }
+        }
     }
 
     private fun expandPosTag(tag: String?): String? = when (tag?.lowercase(Locale.ROOT)) {
@@ -297,9 +684,17 @@ class WordClueEnricher(
         } else if (handcrafted != null) {
             target.copy(clueKind = WordClueKind.DEFINITION, clueDisplay = handcrafted)
         } else {
-            // Deterministic fallback to Jumbled or Blanks when offline or API returns nothing
-            val fallbackKind = if (target.normalizedWord.length >= 6) WordClueKind.JUMBLED else WordClueKind.BLANKS
-            val fallbackText = if (fallbackKind == WordClueKind.JUMBLED) target.jumbledDisplay else target.blankedDisplay
+            // Deterministic hard fallback: Jumbled for longer words, Context for short words if available, else Blanks
+            val fallbackKind = when {
+                target.normalizedWord.length >= 6 -> WordClueKind.JUMBLED
+                target.contextClue.contains("____") -> WordClueKind.CONTEXT
+                else -> WordClueKind.BLANKS
+            }
+            val fallbackText = when (fallbackKind) {
+                WordClueKind.JUMBLED -> target.jumbledDisplay
+                WordClueKind.CONTEXT -> target.contextClue
+                else -> target.blankedDisplay
+            }
             target.copy(clueKind = fallbackKind, clueDisplay = fallbackText)
         }
     }
@@ -313,10 +708,12 @@ class WordClueEnricher(
             val req = Request.Builder().url(url).build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
-                val arr = JSONArray(resp.body?.string() ?: return@runCatching null)
+                val raw = resp.body?.string() ?: return@runCatching null
+                val arr = jsonListAdapter.fromJson(raw) ?: return@runCatching null
                 val targetRoot = PuzzleGenerator.canonicalRoot(word)
-                for (i in 0 until arr.length()) {
-                    val candidate = arr.optJSONObject(i)?.optString("word").orEmpty().trim()
+                for (rawObj in arr) {
+                    val obj = rawObj as? Map<*, *> ?: continue
+                    val candidate = (obj["word"] as? String).orEmpty().trim()
                     if (candidate.isBlank() || candidate.contains(" ")) continue
                     val normCand = candidate.lowercase(Locale.ROOT)
                     if (normCand == word) continue
@@ -335,16 +732,18 @@ class WordClueEnricher(
             val req = Request.Builder().url(url).build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
-                val arr = JSONArray(resp.body?.string() ?: return@runCatching null)
+                val raw = resp.body?.string() ?: return@runCatching null
+                val arr = jsonListAdapter.fromJson(raw) ?: return@runCatching null
                 val targetRoot = PuzzleGenerator.canonicalRoot(word)
-                val firstEntry = arr.optJSONObject(0) ?: return@runCatching null
-                val meanings = firstEntry.optJSONArray("meanings") ?: return@runCatching null
-                for (m in 0 until meanings.length()) {
-                    val meaning = meanings.optJSONObject(m) ?: continue
-                    val pos = meaning.optString("partOfSpeech")
-                    val defs = meaning.optJSONArray("definitions") ?: continue
-                    for (d in 0 until defs.length()) {
-                        val rawDef = defs.optJSONObject(d)?.optString("definition").orEmpty().trim()
+                val firstEntry = arr.firstOrNull() as? Map<*, *> ?: return@runCatching null
+                val meanings = firstEntry["meanings"] as? List<*> ?: return@runCatching null
+                for (rawMeaning in meanings) {
+                    val meaning = rawMeaning as? Map<*, *> ?: continue
+                    val pos = (meaning["partOfSpeech"] as? String).orEmpty()
+                    val defs = meaning["definitions"] as? List<*> ?: continue
+                    for (rawDefObj in defs) {
+                        val defObj = rawDefObj as? Map<*, *> ?: continue
+                        val rawDef = (defObj["definition"] as? String).orEmpty().trim()
                         if (rawDef.length !in 12..85) continue
                         val lowerDef = rawDef.lowercase(Locale.ROOT)
                         // Anti-spoiler check: reject definitions that contain the target word or root

@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.data.local.CachedPassageEntity
 import com.example.data.local.CuratedPassages
 import com.example.data.local.PassageCacheDao
+import com.example.data.local.WordMeaningCacheDao
 import com.example.data.remote.ArxivRemoteSource
 import com.example.data.remote.EuropePmcRemoteSource
 import com.example.data.remote.GutendexRemoteSource
@@ -31,8 +32,12 @@ import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.PuzzleSession
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.util.Locale
 import kotlin.math.abs
 
 data class FetchResult(
@@ -44,6 +49,7 @@ data class FetchResult(
 class PassageRepository(
     context: Context,
     private val cacheDao: PassageCacheDao,
+    wordMeaningCacheDao: WordMeaningCacheDao? = null,
     private val wikiSource: WikiRemoteSource = WikiRemoteSource(),
     private val gutendexSource: GutendexRemoteSource = GutendexRemoteSource(),
     private val openAlexSource: OpenAlexRemoteSource = OpenAlexRemoteSource(),
@@ -51,11 +57,16 @@ class PassageRepository(
     private val spaceflightSource: SpaceflightNewsSource = SpaceflightNewsSource(),
     private val europePmcSource: EuropePmcRemoteSource = EuropePmcRemoteSource(),
     private val arxivSource: ArxivRemoteSource = ArxivRemoteSource(),
-    private val clueEnricher: WordClueEnricher = WordClueEnricher()
+    private val clueEnricher: WordClueEnricher = WordClueEnricher(wordMeaningCacheDao = wordMeaningCacheDao)
 ) {
     private val appContext = context.applicationContext
     private val offlineLevelsSource = OfflineLevelsSource(appContext)
     private val wordSwarmGenerator = WordSwarmGenerator(appContext)
+
+    fun observeWordMeaning(word: String): Flow<WordMeaningState> = kotlinx.coroutines.flow.flow {
+        OfflineLexicon.ensureLoaded(appContext)
+        clueEnricher.observeWordMeaning(word).collect { emit(it) }
+    }
 
     suspend fun lookupWordMeaning(word: String): WordMeaningState {
         OfflineLexicon.ensureLoaded(appContext)
@@ -153,13 +164,20 @@ class PassageRepository(
         attemptIndex: Int = 0
     ): FetchResult {
         if (theme == PassageTheme.LOREM_IPSUM) {
-            return FetchResult(LoremScrambleGenerator.generateLoremDocument(levelSpec))
+            return withContext(Dispatchers.Default) {
+                FetchResult(LoremScrambleGenerator.generateLoremDocument(levelSpec))
+            }
         }
         if (theme == PassageTheme.GIBBERISH) {
-            return FetchResult(LoremScrambleGenerator.generateGibberishDocument(levelSpec))
+            return withContext(Dispatchers.Default) {
+                FetchResult(LoremScrambleGenerator.generateGibberishDocument(levelSpec))
+            }
         }
         if (theme == PassageTheme.WORD_SWARM) {
-            return FetchResult(wordSwarmGenerator.generateDocument(levelSpec, attemptIndex))
+            OfflineLexicon.ensureLoaded(appContext)
+            return withContext(Dispatchers.Default) {
+                FetchResult(wordSwarmGenerator.generateDocument(levelSpec, attemptIndex))
+            }
         }
 
         val effectiveTheme = if (theme == PassageTheme.MIXED) {
@@ -466,13 +484,15 @@ class PassageRepository(
         attemptIndex: Int = 0
     ): PuzzleSession {
         OfflineLexicon.ensureLoaded(appContext)
-        val baseSession = PuzzleGenerator.buildSession(
-            document = document,
-            levelSpec = levelSpec,
-            isJourneyMode = isJourneyMode,
-            gameMode = gameMode,
-            attemptIndex = attemptIndex
-        )
+        val baseSession = withContext(Dispatchers.Default) {
+            PuzzleGenerator.buildSession(
+                document = document,
+                levelSpec = levelSpec,
+                isJourneyMode = isJourneyMode,
+                gameMode = gameMode,
+                attemptIndex = attemptIndex
+            )
+        }
         val enrichedTargets = clueEnricher.enrichTargets(
             targets = baseSession.targetWords,
             handcraftedClues = document.handcraftedClues,
@@ -488,8 +508,11 @@ class PassageRepository(
         )
         val count = TextCleaner.countWords(cleaned)
         val cleanTitle = titleInput.trim().ifBlank { "Reader Submission" }
+        val canonicalForHash = cleaned.lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ").trim()
+        val digestBytes = MessageDigest.getInstance("SHA-256").digest(canonicalForHash.toByteArray(Charsets.UTF_8))
+        val contentHash = digestBytes.take(8).joinToString("") { "%02x".format(it) }
         return PassageDocument(
-            id = "custom_${System.currentTimeMillis()}",
+            id = "custom_$contentHash",
             title = cleanTitle,
             subtitle = "Custom Dispatch • $count words",
             source = PassageSource.CUSTOM,

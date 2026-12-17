@@ -21,15 +21,20 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -79,6 +84,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -1108,6 +1114,7 @@ private fun formatElapsed(seconds: Int): String {
     return "%02d:%02d".format(mins, secs)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WordMeaningDialog(
     state: WordMeaningState,
@@ -1122,8 +1129,8 @@ private fun WordMeaningDialog(
             lipHeight = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 460.dp)
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 480.dp)
                 .testTag("word_meaning_dialog")
         ) {
             Column(
@@ -1145,48 +1152,87 @@ private fun WordMeaningDialog(
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = ClayBlueContainer,
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                                     contentDescription = "Word Dictionary",
                                     tint = ClayBlue,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
                                 text = state.word,
                                 fontFamily = FredokaFontFamily,
                                 fontSize = 23.sp,
-                                color = ClayInk
+                                color = ClayInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            if (state is WordMeaningState.Ready && state.partOfSpeech != null) {
-                                Text(
-                                    text = state.partOfSpeech,
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 12.5.sp,
-                                    color = ClayBlue
-                                )
+                            if (state is WordMeaningState.Ready) {
+                                val subtitle = when {
+                                    !state.phonetic.isNullOrBlank() -> state.phonetic
+                                    state.meanings.size <= 1 && !state.partOfSpeech.isNullOrBlank() -> state.partOfSpeech
+                                    else -> null
+                                }
+                                if (subtitle != null) {
+                                    Text(
+                                        text = subtitle,
+                                        fontFamily = NunitoFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = ClayBlue
+                                    )
+                                }
                             }
                         }
                     }
 
                     if (state is WordMeaningState.Ready) {
+                        val badgeContainer = when (state.sourceLabel) {
+                            "OFFLINE" -> ClayGreenContainer
+                            "CACHED" -> ClayYellowContainer
+                            else -> ClayBlueContainer
+                        }
+                        val badgeContent = when (state.sourceLabel) {
+                            "OFFLINE" -> OnClayGreenContainer
+                            "CACHED" -> OnClayYellowContainer
+                            else -> OnClayBlueContainer
+                        }
                         Surface(
                             shape = CircleShape,
-                            color = if (state.isOffline) ClayGreenContainer else ClayBlueContainer
+                            color = badgeContainer
                         ) {
                             Text(
-                                text = if (state.isOffline) "OFFLINE" else "DICTIONARY",
+                                text = state.sourceLabel,
                                 fontFamily = FredokaFontFamily,
                                 fontSize = 11.sp,
-                                color = if (state.isOffline) OnClayGreenContainer else OnClayBlueContainer,
+                                color = badgeContent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
+                    }
+                }
+
+                if (state is WordMeaningState.Ready && state.isRefreshingDetails) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = ClayBlue,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Fetching full multi-sense dictionary entry...",
+                            fontFamily = NunitoFontFamily,
+                            fontSize = 12.sp,
+                            color = ClayMutedInk
+                        )
                     }
                 }
 
@@ -1197,7 +1243,7 @@ private fun WordMeaningDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 10.dp),
+                                .padding(vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -1215,50 +1261,141 @@ private fun WordMeaningDialog(
                         }
                     }
                     is WordMeaningState.Ready -> {
-                        Text(
-                            text = state.definition,
-                            fontFamily = NunitoFontFamily,
-                            fontSize = 16.sp,
-                            lineHeight = 23.sp,
-                            color = ClayInk
-                        )
-                        if (state.synonym != null || state.antonym != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                state.synonym?.let { syn ->
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = ClayGreenContainer,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    ) {
-                                        Text(
-                                            text = "Similar: $syn",
-                                            fontFamily = FredokaFontFamily,
-                                            fontSize = 12.5.sp,
-                                            color = OnClayGreenContainer,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 420.dp)
+                                .verticalScroll(rememberScrollState())
+                                .testTag("word_meaning_scroll_body"),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (state.meanings.isNotEmpty()) {
+                                state.meanings.forEachIndexed { groupIdx, group ->
+                                    if (groupIdx > 0) {
+                                        HorizontalDivider(
+                                            thickness = 1.dp,
+                                            color = ClayBorder.copy(alpha = 0.35f)
                                         )
                                     }
-                                }
-                                state.antonym?.let { ant ->
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = ClayRedContainer,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(
-                                            text = "Opposite: $ant",
-                                            fontFamily = FredokaFontFamily,
-                                            fontSize = 12.5.sp,
-                                            color = OnClayRedContainer,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = ClayBlueContainer.copy(alpha = 0.72f)
+                                        ) {
+                                            Text(
+                                                text = group.partOfSpeech,
+                                                fontFamily = FredokaFontFamily,
+                                                fontSize = 12.sp,
+                                                color = OnClayBlueContainer,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                            )
+                                        }
+
+                                        group.senses.forEachIndexed { senseIdx, sense ->
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                val prefix = if (group.senses.size > 1) "${senseIdx + 1}. " else ""
+                                                Text(
+                                                    text = "$prefix${sense.definition}",
+                                                    fontFamily = NunitoFontFamily,
+                                                    fontSize = 15.sp,
+                                                    lineHeight = 22.sp,
+                                                    color = ClayInk
+                                                )
+                                                if (!sense.example.isNullOrBlank()) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = ClaySoftTray.copy(alpha = 0.75f),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(start = 6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "“${sense.example}”",
+                                                            fontFamily = NunitoFontFamily,
+                                                            fontStyle = FontStyle.Italic,
+                                                            fontSize = 13.5.sp,
+                                                            lineHeight = 19.sp,
+                                                            color = ClayMutedInk,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = state.definition,
+                                    fontFamily = NunitoFontFamily,
+                                    fontSize = 15.5.sp,
+                                    lineHeight = 22.sp,
+                                    color = ClayInk
+                                )
+                            }
+
+                            if (state.synonyms.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Similar Words",
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 12.sp,
+                                        color = OnClayGreenContainer
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        state.synonyms.take(6).forEach { syn ->
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = ClayGreenContainer
+                                            ) {
+                                                Text(
+                                                    text = syn,
+                                                    fontFamily = FredokaFontFamily,
+                                                    fontSize = 12.sp,
+                                                    color = OnClayGreenContainer,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (state.antonyms.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Opposite Words",
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 12.sp,
+                                        color = OnClayRedContainer
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        state.antonyms.take(6).forEach { ant ->
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = ClayRedContainer
+                                            ) {
+                                                Text(
+                                                    text = ant,
+                                                    fontFamily = FredokaFontFamily,
+                                                    fontSize = 12.sp,
+                                                    color = OnClayRedContainer,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

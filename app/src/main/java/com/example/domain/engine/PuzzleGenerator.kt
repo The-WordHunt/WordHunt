@@ -237,6 +237,22 @@ object PuzzleGenerator {
         val isWordSwarmMode = theme == PassageTheme.WORD_SWARM
         val effectiveMinLength = if (isWordSwarmMode && levelSpec.levelNumber <= 4) 3 else levelSpec.minWordLength
 
+        val fallbackRelaxedNorms = mutableSetOf<String>()
+
+        fun registerToken(wordPos: Int, token: PassageToken) {
+            val norm = token.normalizedWord
+            positionsByNorm.getOrPut(norm) { mutableListOf() }.add(wordPos)
+            firstDisplayByNorm.putIfAbsent(norm, token.text.lowercase(Locale.ROOT))
+            sentenceIndicesByNorm.getOrPut(norm) { mutableSetOf() }.add(token.sentenceIndex)
+            totalCountByNorm[norm] = (totalCountByNorm[norm] ?: 0) + 1
+            if (token.text.firstOrNull()?.isUpperCase() == true) {
+                capitalizedCountByNorm[norm] = (capitalizedCountByNorm[norm] ?: 0) + 1
+                if (!isSentenceStartByPos[wordPos]) {
+                    midSentenceCapCountByNorm[norm] = (midSentenceCapCountByNorm[norm] ?: 0) + 1
+                }
+            }
+        }
+
         wordTokens.forEachIndexed { wordPos, token ->
             val norm = token.normalizedWord
             if (isLoremMode) {
@@ -248,15 +264,48 @@ object PuzzleGenerator {
                 if (isWordSwarmMode && norm in WordSwarmGenerator.swarmStopWords) return@forEachIndexed
                 if (token.text.contains('\'') || token.text.contains('’')) return@forEachIndexed
             }
+            registerToken(wordPos, token)
+        }
 
-            positionsByNorm.getOrPut(norm) { mutableListOf() }.add(wordPos)
-            firstDisplayByNorm.putIfAbsent(norm, token.text.lowercase(Locale.ROOT))
-            sentenceIndicesByNorm.getOrPut(norm) { mutableSetOf() }.add(token.sentenceIndex)
-            totalCountByNorm[norm] = (totalCountByNorm[norm] ?: 0) + 1
-            if (token.text.firstOrNull()?.isUpperCase() == true) {
-                capitalizedCountByNorm[norm] = (capitalizedCountByNorm[norm] ?: 0) + 1
-                if (!isSentenceStartByPos[wordPos]) {
-                    midSentenceCapCountByNorm[norm] = (midSentenceCapCountByNorm[norm] ?: 0) + 1
+        // On short user paragraphs or tight passages at high difficulty, strict length (>=6..7) can starve
+        // candidates. Progressively admit shorter non-stopwords (and if needed 4+ char words) while
+        // escalating their clue types below so difficulty stays high.
+        val targetCount = levelSpec.targetWordCount
+        val desiredPoolFloor = (targetCount * 2).coerceAtLeast(targetCount)
+        if (!isLoremMode) {
+            val currentRoots = positionsByNorm.keys.map { canonicalRoot(it) }.toSet().size
+            if (currentRoots < desiredPoolFloor && effectiveMinLength > 4) {
+                wordTokens.forEachIndexed { wordPos, token ->
+                    val norm = token.normalizedWord
+                    if (norm in positionsByNorm) return@forEachIndexed
+                    if (norm.length < 4 || norm.length >= effectiveMinLength) return@forEachIndexed
+                    if (norm in stopWords) return@forEachIndexed
+                    if (isWordSwarmMode && norm in WordSwarmGenerator.swarmStopWords) return@forEachIndexed
+                    if (token.text.contains('\'') || token.text.contains('’')) return@forEachIndexed
+                    fallbackRelaxedNorms.add(norm)
+                    registerToken(wordPos, token)
+                }
+            }
+            if (positionsByNorm.keys.map { canonicalRoot(it) }.toSet().size < targetCount) {
+                wordTokens.forEachIndexed { wordPos, token ->
+                    val norm = token.normalizedWord
+                    if (norm in positionsByNorm) return@forEachIndexed
+                    if (norm.length < 3) return@forEachIndexed
+                    if (norm in stopWords) return@forEachIndexed
+                    if (isWordSwarmMode && norm in WordSwarmGenerator.swarmStopWords) return@forEachIndexed
+                    if (token.text.contains('\'') || token.text.contains('’')) return@forEachIndexed
+                    fallbackRelaxedNorms.add(norm)
+                    registerToken(wordPos, token)
+                }
+            }
+            if (positionsByNorm.keys.map { canonicalRoot(it) }.toSet().size < targetCount) {
+                wordTokens.forEachIndexed { wordPos, token ->
+                    val norm = token.normalizedWord
+                    if (norm in positionsByNorm) return@forEachIndexed
+                    if (norm.length < 4) return@forEachIndexed
+                    if (token.text.contains('\'') || token.text.contains('’')) return@forEachIndexed
+                    fallbackRelaxedNorms.add(norm)
+                    registerToken(wordPos, token)
                 }
             }
         }
@@ -445,12 +494,15 @@ object PuzzleGenerator {
             val needsLexiconClue = levelSpec.allowedClueKinds.any {
                 it in setOf(WordClueKind.SYNONYM, WordClueKind.ANTONYM, WordClueKind.DEFINITION, WordClueKind.RHYME)
             }
-            val lexiconBonus = if (needsLexiconClue && !isProperNoun && OfflineLexicon.entryFor(norm) != null) 14 else 0
+            val hasOfflineClue = OfflineLexicon.entryFor(norm) != null ||
+                (WordClueKind.RHYME in levelSpec.allowedClueKinds && OfflineLexicon.findOfflineRhyme(norm) != null)
+            val lexiconBonus = if (needsLexiconClue && !isProperNoun && hasOfflineClue) 14 else 0
 
             val handcraftedBonus = if (isHandcrafted) 40 else 0
+            val strictLengthPriority = if (norm in fallbackRelaxedNorms) -8 else 8
 
             val totalScore = lengthScore + frequencyScore + rarityScore + decoyScore +
-                properNounScore + lexiconBonus + handcraftedBonus
+                properNounScore + lexiconBonus + handcraftedBonus + strictLengthPriority
             val root = canonicalRoot(norm)
             val candidate = CandidateInfo(
                 normalized = norm,
@@ -473,7 +525,6 @@ object PuzzleGenerator {
             compareByDescending<CandidateInfo> { it.score }
                 .thenBy { nonAlphabeticalTieKey(it.normalized, tieSalt) }
         )
-        val targetCount = levelSpec.targetWordCount
         val totalWordPositions = wordTokens.size.coerceAtLeast(1)
         val safeAttempt = attemptIndex.coerceAtLeast(0)
 
@@ -503,13 +554,40 @@ object PuzzleGenerator {
             else -> levelSpec.allowedClueKinds.ifEmpty { listOf(WordClueKind.DIRECT) }
         }
 
+        val allSemanticHardKinds = listOf(
+            WordClueKind.SYNONYM,
+            WordClueKind.ANTONYM,
+            WordClueKind.DEFINITION,
+            WordClueKind.RHYME
+        )
+        val isHighDifficulty = !isLoremMode && profile.difficultyScore >= 50
+        val isShortOrTightPool = !isLoremMode && (
+            candidates.size < targetCount * 2 || bestPerRoot.size <= targetCount + 2
+        )
+        val allowClueEscalation = isHighDifficulty && allowedKinds != listOf(WordClueKind.DIRECT)
+
         return displayOrdered.mapIndexed { idx, cand ->
-            val rawKind = allowedKinds[(idx + safeAttempt) % allowedKinds.size]
+            val needsClueEscalation = allowClueEscalation &&
+                (cand.normalized in fallbackRelaxedNorms || isShortOrTightPool)
+
+            val candidateAllowedKinds = if (needsClueEscalation) {
+                val hardPool = (allowedKinds.filter { it != WordClueKind.DIRECT } +
+                    allSemanticHardKinds.filter {
+                        OfflineLexicon.supportsClueKindOffline(cand.normalized, it)
+                    } +
+                    listOf(WordClueKind.CONTEXT, WordClueKind.JUMBLED, WordClueKind.BLANKS))
+                    .distinct()
+                hardPool.ifEmpty { allowedKinds }
+            } else {
+                allowedKinds
+            }
+
+            val rawKind = candidateAllowedKinds[(idx + safeAttempt) % candidateAllowedKinds.size]
             // Smart Proper Noun clue routing: never assign SYNONYM/ANTONYM/RHYME to Proper Nouns
             val assignedKind = if (isLoremMode) {
                 rawKind
             } else if (cand.isProperNoun) {
-                val safeForProper = allowedKinds.filter { kind ->
+                val safeForProper = candidateAllowedKinds.filter { kind ->
                     kind in setOf(WordClueKind.DIRECT, WordClueKind.BLANKS, WordClueKind.JUMBLED, WordClueKind.CONTEXT) ||
                         (kind == WordClueKind.DEFINITION && handcraftedClues.containsKey(cand.normalized))
                 }
@@ -519,26 +597,42 @@ object PuzzleGenerator {
                     else -> if ((idx + safeAttempt) % 2 == 0) WordClueKind.BLANKS else WordClueKind.JUMBLED
                 }
             } else if (
-                rawKind in setOf(WordClueKind.SYNONYM, WordClueKind.ANTONYM, WordClueKind.DEFINITION, WordClueKind.RHYME) &&
+                rawKind in allSemanticHardKinds &&
                 !handcraftedClues.containsKey(cand.normalized) &&
                 !OfflineLexicon.supportsClueKindOffline(cand.normalized, rawKind)
             ) {
                 // If an offline lexicon match exists for another semantic clue on this word, prefer that over falling back immediately
-                val altSemantic = listOf(WordClueKind.SYNONYM, WordClueKind.DEFINITION, WordClueKind.ANTONYM, WordClueKind.RHYME)
-                    .firstOrNull { it in allowedKinds && OfflineLexicon.supportsClueKindOffline(cand.normalized, it) }
-                altSemantic ?: rawKind
+                val semanticSearchOrder = if (needsClueEscalation) allSemanticHardKinds else allowedKinds.filter { it in allSemanticHardKinds }
+                val altSemantic = semanticSearchOrder
+                    .filter { OfflineLexicon.supportsClueKindOffline(cand.normalized, it) }
+                    .let { matches ->
+                        if (matches.isEmpty()) null else matches[(idx + safeAttempt) % matches.size]
+                    }
+                altSemantic ?: if (needsClueEscalation) {
+                    if ((idx + safeAttempt) % 2 == 0) WordClueKind.CONTEXT else WordClueKind.JUMBLED
+                } else {
+                    rawKind
+                }
             } else {
                 rawKind
             }
 
+            val effectiveRevealRatio = if (needsClueEscalation) {
+                minOf(profile.blankRevealRatio, 0.15f)
+            } else {
+                profile.blankRevealRatio
+            }
+            val effectiveContextRadius = if (needsClueEscalation) 1 else profile.contextWindowRadius
+            val effectiveShowLength = if (needsClueEscalation) false else profile.showContextLength
+
             val blanked = if (isLoremMode) {
                 buildUniqueBlankedWord(
                     word = cand.displayWord,
-                    revealRatio = profile.blankRevealRatio,
+                    revealRatio = effectiveRevealRatio,
                     sameLengthNorms = allWordsByLength[cand.normalized.length].orEmpty()
                 )
             } else {
-                buildBlankedWord(cand.displayWord, profile.blankRevealRatio)
+                buildBlankedWord(cand.displayWord, effectiveRevealRatio)
             }
             val jumbled = scrambleWord(cand.displayWord)
             val fallbackClue = handcraftedClues[cand.normalized]
@@ -546,8 +640,8 @@ object PuzzleGenerator {
                     sentences = sentences,
                     normalizedTarget = cand.normalized,
                     displayWord = cand.displayWord,
-                    windowRadius = profile.contextWindowRadius,
-                    showLength = profile.showContextLength
+                    windowRadius = effectiveContextRadius,
+                    showLength = effectiveShowLength
                 )
 
             val offlineResolved = OfflineLexicon.resolveOfflineClue(cand.normalized, assignedKind)

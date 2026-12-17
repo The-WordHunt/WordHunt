@@ -277,7 +277,7 @@ object OfflineLexicon {
         }
     }
 
-    private fun candidateLemmas(norm: String): List<String> {
+    fun candidateLemmas(norm: String): List<String> {
         if (norm.length < 4) return emptyList()
         val out = LinkedHashSet<String>(8)
         if (norm.endsWith("ies") && norm.length >= 5) {
