@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -20,6 +21,21 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val dotEnvProps = Properties().apply {
+      val envFile = rootProject.file(".env")
+      if (envFile.isFile) {
+        envFile.inputStream().use { load(it) }
+      }
+    }
+    val rawCdnBaseUrl = (
+      dotEnvProps.getProperty("CDN_BASE_URL")
+        ?: project.findProperty("CDN_BASE_URL")?.toString()
+        ?: System.getenv("CDN_BASE_URL")
+        ?: ""
+      ).trim().trim('"')
+    val escapedCdnBaseUrl = rawCdnBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "CDN_BASE_URL", "\"$escapedCdnBaseUrl\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -76,6 +92,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("CDN_BASE_URL")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

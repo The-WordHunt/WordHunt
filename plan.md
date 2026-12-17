@@ -139,7 +139,7 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ## 3. Stepwise Execution Checklist
 
-### [ ] Step 1 — CDN Config, Data Contracts, and Sync State Store
+### [x] Step 1 — CDN Config, Data Contracts, and Sync State Store
 **Goal:** Establish the Kotlin data models, DataStore sync metadata, and configurable `BuildConfig.CDN_BASE_URL` without changing runtime behavior yet.
 - **Files to edit/create:**
   - `/.env.example`: Add uncommented empty/placeholder `CDN_BASE_URL=` so Secrets/env injection works without hardcoding URLs in source.
@@ -152,7 +152,7 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 2 — Python CDN Data-Pack Builder & Validator Script (`tools/cdn_builder/`)
+### [x] Step 2 — Python CDN Data-Pack Builder & Validator Script (`tools/cdn_builder/`)
 **Goal:** Provide a reproducible, documented CLI script the developer can run locally or in Google Colab to stream public-domain dictionary dumps + level text files into GitHub/jsDelivr-ready `manifest.json` + `.json.gz` packs (strictly keeping every individual `.json.gz` < 25 MB, well under jsDelivr's 50 MB limit).
 > **User Agreement Note:** Build the builder script + `--sample` test packs first. Before actually downloading/generating the **full 10,000 production level paragraphs**, discuss the source mix (Project Gutenberg books vs Wikipedia topics, reading tone, and word-count curve) with the user first!
 - **Files to create:**
@@ -239,3 +239,15 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
   - Fixed root `/.gitignore` to ignore `**/build/`, `.build-outputs/`, `*.apk`, `*.aab`, and `*.ap_`.
   - Verified `compile_applet` succeeded and `PuzzleEngineTest` passed **33/33** tests.
   - Updated `/plan.md` to use **GitHub public data repo + jsDelivr CDN / GitHub Pages** (zero card required); ready for **Step 1**.
+- **2026-12-17 (Step 1 Complete):**
+  - Added `CDN_BASE_URL=` to `/.env.example` and configured `/app/build.gradle.kts` (`defaultConfig` + `secrets.ignoreList`) so `BuildConfig.CDN_BASE_URL` reads `.env` / Gradle property / env var and safely defaults to `""` without altering `signingConfigs`, `namespace`, `applicationId`, or SDK versions.
+  - Created `/app/src/main/java/com/example/data/remote/cdn/CdnModels.kt` with `@Immutable` `@JsonClass(generateAdapter = true)` models (`CdnManifest`, `DictPackDescriptor`, `LevelBatchDescriptor`, `CdnDictionaryEntry`, `CdnMeaningGroup`, `CdnMeaningSense`, `CdnLevelBatchPayload`, `CdnLevelEntry`) and pure Moshi adapters (`parseManifestJson`, `serializeManifestJson`, `parseDictPackJson`, `parseLevelBatchJson`).
+  - Created `/app/src/main/java/com/example/data/local/CdnStateStore.kt` backed by DataStore (`wordhunt_cdn_prefs`) for `manifest_json_cached`, `manifest_etag`, `manifest_last_checked_ms`, `pack_sha_<packId>`, and optional `override_base_url`.
+  - Added pure JVM unit tests (`cdnModels_parsesManifestDictPackAndLevelBatchWithMoshi` and `cdnStateStore_persistsManifestEtagChecksumsAndOverrideUrl`) in `/app/src/test/java/com/example/PuzzleEngineTest.kt`.
+  - Verified `compile_applet` succeeded and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest"` passed **35/35** tests; ready for **Step 2**.
+- **2026-12-17 (Step 2 Complete):**
+  - Created `/tools/cdn_builder/build_cdn_packs.py` (Python 3 stdlib-only streaming builder & validator) supporting `--sample`, `--dict-input` (Kaikki English `.jsonl`/`.jsonl.gz` + FreeDictionary/custom JSON), `--wordnet-bin` (`app/src/main/assets/wordnet_lexicon.bin` baseline merge), `--levels-input` (`level_0001.txt`..`level_10000.txt(.gz)` with `LevelSpec.offlineCampaignWordCount` validation & 100-level batching), deterministic gzip (`mtime=0`), SHA-256 checksum generation, `<= 45 MiB` pack-size guard, and post-build output validation.
+  - Created `/tools/cdn_builder/README.md` with `--sample` smoke test commands, single combined Kaikki English URL instructions, Colab/local usage, `wordhunt-cdn-data` GitHub push commands, and jsDelivr/GitHub Pages + cache-purge instructions.
+  - Verified `python3 tools/cdn_builder/build_cdn_packs.py --sample --out /tmp/cdn_test` exited `0` (26 dict packs `a`..`z` + `levels_0001_0100.json.gz` + `manifest.json` with matching SHA-256 checksums) and verified Kaikki JSONL + 68,809-entry WordNet merge + level ingestion; ready for **Step 3**.
+
+

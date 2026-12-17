@@ -1,0 +1,137 @@
+package com.example.data.remote.cdn
+
+import androidx.compose.runtime.Immutable
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import java.util.Locale
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class CdnManifest(
+    val schemaVersion: Int = 1,
+    val contentVersion: String = "",
+    val generatedAtUtc: String = "",
+    val dictionaryPacks: List<DictPackDescriptor> = emptyList(),
+    val levelBatches: List<LevelBatchDescriptor> = emptyList()
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class DictPackDescriptor(
+    val id: String,
+    val bucket: String,
+    val path: String,
+    val sha256: String,
+    val compressedBytes: Long = 0L,
+    val entryCount: Int = 0
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class LevelBatchDescriptor(
+    val id: String,
+    val batchIndex: Int,
+    val startLevel: Int,
+    val endLevel: Int,
+    val path: String,
+    val sha256: String,
+    val compressedBytes: Long = 0L,
+    val levelCount: Int = 0
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class CdnDictionaryEntry(
+    val word: String = "",
+    val phonetic: String? = null,
+    val meanings: List<CdnMeaningGroup> = emptyList(),
+    val synonyms: List<String> = emptyList(),
+    val antonyms: List<String> = emptyList()
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class CdnMeaningGroup(
+    val partOfSpeech: String = "Meaning",
+    val synonyms: List<String> = emptyList(),
+    val antonyms: List<String> = emptyList(),
+    val senses: List<CdnMeaningSense> = emptyList()
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class CdnMeaningSense(
+    val definition: String,
+    val example: String? = null,
+    val synonyms: List<String> = emptyList(),
+    val antonyms: List<String> = emptyList()
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class CdnLevelBatchPayload(
+    val batchIndex: Int = 0,
+    val startLevel: Int = 1,
+    val endLevel: Int = 100,
+    val levels: List<CdnLevelEntry> = emptyList()
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class CdnLevelEntry(
+    val level: Int,
+    val title: String,
+    val theme: String = "MIXED",
+    val wordCount: Int = 0,
+    val body: String,
+    val handcraftedClues: Map<String, String> = emptyMap()
+)
+
+private object CdnMoshi {
+    val instance: Moshi = Moshi.Builder().build()
+
+    val manifestAdapter = instance.adapter(CdnManifest::class.java)
+
+    private val dictPackType = Types.newParameterizedType(
+        Map::class.java,
+        String::class.java,
+        CdnDictionaryEntry::class.java
+    )
+    val dictPackAdapter = instance.adapter<Map<String, CdnDictionaryEntry>>(dictPackType)
+
+    val levelBatchAdapter = instance.adapter(CdnLevelBatchPayload::class.java)
+}
+
+fun parseManifestJson(rawJson: String): CdnManifest? {
+    if (rawJson.isBlank()) return null
+    return runCatching {
+        CdnMoshi.manifestAdapter.fromJson(rawJson)
+    }.getOrNull()
+}
+
+fun serializeManifestJson(manifest: CdnManifest): String {
+    return CdnMoshi.manifestAdapter.toJson(manifest)
+}
+
+fun parseDictPackJson(rawJson: String): Map<String, CdnDictionaryEntry>? {
+    if (rawJson.isBlank()) return null
+    return runCatching {
+        val parsed = CdnMoshi.dictPackAdapter.fromJson(rawJson) ?: return null
+        buildMap(parsed.size) {
+            for ((key, entry) in parsed) {
+                val normalizedKey = key.trim().lowercase(Locale.ROOT)
+                if (normalizedKey.isNotEmpty()) {
+                    put(normalizedKey, entry)
+                }
+            }
+        }
+    }.getOrNull()
+}
+
+fun parseLevelBatchJson(rawJson: String): CdnLevelBatchPayload? {
+    if (rawJson.isBlank()) return null
+    return runCatching {
+        CdnMoshi.levelBatchAdapter.fromJson(rawJson)
+    }.getOrNull()
+}

@@ -1010,4 +1010,166 @@ class PuzzleEngineTest {
         assertTrue(cachedState.synonyms.contains("Polar lights"))
         assertTrue(cachedState.antonyms.contains("Darkness"))
     }
+
+    @Test
+    fun cdnModels_parsesManifestDictPackAndLevelBatchWithMoshi() {
+        val manifestJson = """
+            {
+              "schemaVersion": 1,
+              "contentVersion": "2026.12.17.1",
+              "generatedAtUtc": "2026-12-17T08:00:00Z",
+              "dictionaryPacks": [
+                {
+                  "id": "dict_a",
+                  "bucket": "a",
+                  "path": "dict/dict_a.json.gz",
+                  "sha256": "abc123",
+                  "compressedBytes": 184320,
+                  "entryCount": 5240
+                }
+              ],
+              "levelBatches": [
+                {
+                  "id": "levels_0001_0100",
+                  "batchIndex": 0,
+                  "startLevel": 1,
+                  "endLevel": 100,
+                  "path": "levels/levels_0001_0100.json.gz",
+                  "sha256": "def456",
+                  "compressedBytes": 312450,
+                  "levelCount": 100
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val manifest = com.example.data.remote.cdn.parseManifestJson(manifestJson)
+        assertNotNull("Expected manifest to parse", manifest)
+        assertEquals(1, manifest!!.schemaVersion)
+        assertEquals("2026.12.17.1", manifest.contentVersion)
+        assertEquals(1, manifest.dictionaryPacks.size)
+        assertEquals("dict_a", manifest.dictionaryPacks.first().id)
+        assertEquals("abc123", manifest.dictionaryPacks.first().sha256)
+        assertEquals(1, manifest.levelBatches.size)
+        assertEquals(1, manifest.levelBatches.first().startLevel)
+        assertEquals(100, manifest.levelBatches.first().endLevel)
+
+        val roundTripped = com.example.data.remote.cdn.parseManifestJson(
+            com.example.data.remote.cdn.serializeManifestJson(manifest)
+        )
+        assertEquals(manifest, roundTripped)
+
+        val dictPackJson = """
+            {
+              "Aurora": {
+                "word": "Aurora",
+                "phonetic": "/ɔːˈɹɔːɹə/",
+                "meanings": [
+                  {
+                    "partOfSpeech": "Noun",
+                    "synonyms": ["Polar lights", "Dawn"],
+                    "antonyms": ["Darkness"],
+                    "senses": [
+                      {
+                        "definition": "A natural electrical phenomenon creating streamers of reddish or greenish light in the sky.",
+                        "example": "The green aurora rippled above the snowfields.",
+                        "synonyms": ["Northern lights"],
+                        "antonyms": []
+                      }
+                    ]
+                  }
+                ],
+                "synonyms": ["Polar lights", "Dawn", "Northern lights"],
+                "antonyms": ["Darkness"]
+              }
+            }
+        """.trimIndent()
+
+        val dictPack = com.example.data.remote.cdn.parseDictPackJson(dictPackJson)
+        assertNotNull("Expected dict pack to parse", dictPack)
+        val aurora = dictPack!!["aurora"]
+        assertNotNull("Expected normalized lowercase lookup key 'aurora'", aurora)
+        assertEquals("Aurora", aurora!!.word)
+        assertEquals("/ɔːˈɹɔːɹə/", aurora.phonetic)
+        assertEquals(1, aurora.meanings.size)
+        assertEquals("Noun", aurora.meanings.first().partOfSpeech)
+        assertEquals(1, aurora.meanings.first().senses.size)
+        assertTrue(aurora.synonyms.contains("Northern lights"))
+        assertEquals(listOf("Darkness"), aurora.antonyms)
+
+        val levelBatchJson = """
+            {
+              "batchIndex": 0,
+              "startLevel": 1,
+              "endLevel": 100,
+              "levels": [
+                {
+                  "level": 1,
+                  "title": "The Observatory on the Ridge",
+                  "theme": "SCIENCE",
+                  "wordCount": 1012,
+                  "body": "Paragraph one.\n\nParagraph two.",
+                  "handcraftedClues": {
+                    "nebula": "Glowing cosmic cloud of dust and gas (6)"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val levelBatch = com.example.data.remote.cdn.parseLevelBatchJson(levelBatchJson)
+        assertNotNull("Expected level batch to parse", levelBatch)
+        assertEquals(0, levelBatch!!.batchIndex)
+        assertEquals(1, levelBatch.levels.size)
+        val lv1 = levelBatch.levels.first()
+        assertEquals(1, lv1.level)
+        assertEquals("The Observatory on the Ridge", lv1.title)
+        assertEquals("SCIENCE", lv1.theme)
+        assertEquals(1012, lv1.wordCount)
+        assertEquals("Glowing cosmic cloud of dust and gas (6)", lv1.handcraftedClues["nebula"])
+
+        // Invalid or blank JSON should safely return null
+        assertEquals(null, com.example.data.remote.cdn.parseManifestJson(""))
+        assertEquals(null, com.example.data.remote.cdn.parseDictPackJson("{not_valid"))
+        assertEquals(null, com.example.data.remote.cdn.parseLevelBatchJson("{not_valid"))
+
+        // Verify BuildConfig.CDN_BASE_URL is exposed and safe when unset
+        assertNotNull(BuildConfig.CDN_BASE_URL)
+    }
+
+    @Test
+    fun cdnStateStore_persistsManifestEtagChecksumsAndOverrideUrl() = kotlinx.coroutines.runBlocking {
+        val tempDir = java.nio.file.Files.createTempDirectory("cdn_state_store_test").toFile()
+        try {
+            val dataStore = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                produceFile = { java.io.File(tempDir, "wordhunt_cdn_prefs.preferences_pb") }
+            )
+            val store = com.example.data.local.CdnStateStore(dataStore)
+
+            assertEquals(null, store.getCachedManifestJson())
+            assertEquals(0L, store.getManifestLastCheckedMs())
+
+            store.saveManifest(
+                manifestJson = "{\"schemaVersion\":1}",
+                etag = "\"etag-v1\"",
+                checkedAtMs = 1_700_000_000_000L
+            )
+            assertEquals("{\"schemaVersion\":1}", store.getCachedManifestJson())
+            assertEquals("\"etag-v1\"", store.getManifestEtag())
+            assertEquals(1_700_000_000_000L, store.getManifestLastCheckedMs())
+
+            store.updateManifestLastChecked(1_700_000_050_000L)
+            assertEquals(1_700_000_050_000L, store.getManifestLastCheckedMs())
+
+            store.setInstalledPackSha("dict_a", "sha256_aaa")
+            assertEquals("sha256_aaa", store.getInstalledPackSha("dict_a"))
+            store.clearInstalledPackSha("dict_a")
+            assertEquals(null, store.getInstalledPackSha("dict_a"))
+
+            store.setOverrideBaseUrl("https://cdn.jsdelivr.net/gh/user/wordhunt-cdn-data@main/")
+            assertEquals("https://cdn.jsdelivr.net/gh/user/wordhunt-cdn-data@main", store.getOverrideBaseUrl())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }
