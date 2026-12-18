@@ -2023,4 +2023,109 @@ class PuzzleEngineTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun bundledBatch1Assets_all100LevelsExistWithValidHeadlinesAndWordCounts() {
+        val levelsDir = listOf(
+            java.io.File("app/src/main/assets/levels"),
+            java.io.File("src/main/assets/levels"),
+            java.io.File("../app/src/main/assets/levels")
+        ).firstOrNull { it.isDirectory }
+        assertNotNull("Expected app/src/main/assets/levels directory to exist", levelsDir)
+
+        val lv1 = java.io.File(levelsDir, "level_0001.txt")
+        assertTrue("Expected bundled level_0001.txt", lv1.isFile)
+        assertTrue(TextCleaner.countWords(lv1.readText(Charsets.UTF_8)) >= 900)
+
+        for (lvl in 2..100) {
+            val padded = String.format(java.util.Locale.US, "%04d", lvl)
+            val gzFile = java.io.File(levelsDir, "level_$padded.txt.gz")
+            assertTrue("Expected bundled level_$padded.txt.gz", gzFile.isFile)
+            val text = java.util.zip.GZIPInputStream(gzFile.inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val lines = text.replace("\r\n", "\n").lines().filter { it.isNotBlank() }
+            assertTrue("Expected headline + body in level_$padded.txt.gz", lines.size >= 2)
+            val headline = lines.first().trim()
+            assertTrue("Headline too long in level $lvl", headline.split(Regex("\\s+")).size <= 14)
+            val bodyWords = TextCleaner.countWords(lines.drop(1).joinToString("\n"))
+            assertTrue("Expected >= 1000 words in bundled level $lvl, got $bodyWords", bodyWords >= 1000)
+        }
+    }
+
+    @Test
+    fun endToEnd_fetchLevelsCorpusSample_servedOverRealHttp_verify2dMaturityAndCdnLoad() = kotlinx.coroutines.runBlocking {
+        val levelsScript = listOf(
+            java.io.File("tools/cdn_builder/fetch_levels_corpus.py"),
+            java.io.File("../tools/cdn_builder/fetch_levels_corpus.py")
+        ).firstOrNull { it.isFile }
+        assertNotNull("Expected tools/cdn_builder/fetch_levels_corpus.py to exist", levelsScript)
+
+        val tempRoot = java.nio.file.Files.createTempDirectory("levels_corpus_e2e_test").toFile()
+        val cdnDistDir = java.io.File(tempRoot, "dist_levels")
+        val appCacheDir = java.io.File(tempRoot, "app_cdn_cache")
+        val dsDir = java.io.File(tempRoot, "datastore")
+        dsDir.mkdirs()
+
+        var server: com.sun.net.httpserver.HttpServer? = null
+        try {
+            val proc = ProcessBuilder(
+                "python3",
+                levelsScript!!.absolutePath,
+                "--batch-start",
+                "1",
+                "--batch-end",
+                "2",
+                "--sample",
+                "--out-cdn",
+                cdnDistDir.absolutePath
+            )
+                .redirectErrorStream(true)
+                .start()
+            val cliOutput = proc.inputStream.bufferedReader().readText()
+            val exitCode = proc.waitFor()
+            assertEquals("Python fetch_levels_corpus --sample failed: $cliOutput", 0, exitCode)
+
+            server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+            server.createContext("/") { exchange ->
+                val relPath = exchange.requestURI.path.trimStart('/')
+                val target = java.io.File(cdnDistDir, relPath).canonicalFile
+                if (!target.path.startsWith(cdnDistDir.canonicalPath) || !target.isFile) {
+                    exchange.sendResponseHeaders(404, -1)
+                    exchange.close()
+                    return@createContext
+                }
+                val bytes = target.readBytes()
+                val contentType = if (relPath.endsWith(".gz")) "application/gzip" else "application/json; charset=utf-8"
+                exchange.responseHeaders.set("Content-Type", contentType)
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            server.start()
+
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                produceFile = { java.io.File(dsDir, "wordhunt_cdn_prefs.preferences_pb") }
+            )
+            val cdnStore = com.example.data.local.CdnStateStore(ds)
+            val realClient = okhttp3.OkHttpClient.Builder().build()
+            val cdnManager = com.example.data.remote.cdn.CdnPackManager(
+                context = null,
+                client = realClient,
+                cdnStateStore = cdnStore,
+                baseUrlProvider = { baseUrl },
+                cacheRootDir = appCacheDir
+            )
+            val levelsSource = com.example.domain.engine.OfflineLevelsSource(context = null, cdnPackManager = cdnManager)
+
+            assertTrue(cdnManager.prewarmCampaignBatchFileOnly(101))
+            val doc101 = levelsSource.loadLevelPassage(101)
+            val doc200 = levelsSource.loadLevelPassage(200)
+            assertEquals("cdn_lv_101", doc101.id)
+            assertEquals("cdn_lv_200", doc200.id)
+            assertTrue(doc101.wordCount >= LevelSpec.offlineCampaignWordCount(101))
+            assertTrue(doc200.wordCount >= LevelSpec.offlineCampaignWordCount(200))
+        } finally {
+            server?.stop(0)
+            tempRoot.deleteRecursively()
+        }
+    }
 }

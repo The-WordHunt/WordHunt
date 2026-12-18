@@ -140,7 +140,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             delay(450L)
             com.example.domain.engine.OfflineLexicon.ensureRhymeLoaded(application)
 
-            // 3. Lastly check manifest and cache active batch .json.gz to disk without RAM parsing
+            // 3. Lastly check manifest and cache active/upcoming batch .json.gz to disk without RAM parsing
             delay(500L)
             runCatching {
                 val manifest = cdnPackManager.refreshManifest(force = false)
@@ -148,7 +148,16 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     val currentLevel = runCatching {
                         prefsRepository.preferences.first().nextRecommendedCampaignLevel
                     }.getOrDefault(1)
-                    cdnPackManager.prewarmCampaignBatchFileOnly(currentLevel)
+                    if (currentLevel > LevelSpec.BATCH_SIZE) {
+                        cdnPackManager.prewarmCampaignBatchFileOnly(currentLevel)
+                    }
+                    val posInBatch = (currentLevel - 1) % LevelSpec.BATCH_SIZE
+                    val nextBatchStart = (((currentLevel - 1) / LevelSpec.BATCH_SIZE) + 1) * LevelSpec.BATCH_SIZE + 1
+                    if (nextBatchStart <= LevelSpec.MAX_CAMPAIGN_LEVEL &&
+                        (currentLevel <= LevelSpec.BATCH_SIZE || posInBatch >= 70)
+                    ) {
+                        cdnPackManager.prewarmCampaignBatchFileOnly(nextBatchStart)
+                    }
                 }
             }
         }
@@ -539,12 +548,22 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 viewModelScope.launch {
                     when (session.gameMode) {
                         GameMode.LEVELS -> {
+                            val playedLevel = session.levelSpec.levelNumber
                             val outcome = prefsRepository.recordCampaignSolved(
-                                playedLevel = session.levelSpec.levelNumber,
+                                playedLevel = playedLevel,
                                 earnedStars = stars
                             )
                             if (outcome.unlockedNewBatch) {
                                 _gameState.update { it.copy(unlockedNewBatch = true) }
+                            }
+                            val posInBatch = (playedLevel - 1) % LevelSpec.BATCH_SIZE
+                            val nextBatchStart = (((playedLevel - 1) / LevelSpec.BATCH_SIZE) + 1) * LevelSpec.BATCH_SIZE + 1
+                            if (nextBatchStart <= LevelSpec.MAX_CAMPAIGN_LEVEL &&
+                                (outcome.unlockedNewBatch || posInBatch >= 70)
+                            ) {
+                                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    runCatching { cdnPackManager.prewarmCampaignBatchFileOnly(nextBatchStart) }
+                                }
                             }
                         }
                         GameMode.DAILY -> {

@@ -414,16 +414,18 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ## 3D. Phase 2C — 10,000-Level Production Corpus & Finalization (Steps 12–13)
 
-### [ ] Step 12 — Discuss & Build 10,000-Level Production Corpus Generator (`tools/cdn_builder/fetch_levels_corpus.py`)
+### [x] Step 12 — Discuss & Build 10,000-Level Production Corpus Generator (`tools/cdn_builder/fetch_levels_corpus.py`)
 **Goal:** After dictionary, topics, and 15-day daily news CDN rollout are verified, discuss the 10,000-level reading corpus with the user, then build the Colab-ready fetcher/packer for `levels_0001_0100.json.gz` … `levels_9901_10000.json.gz`.
-> **MANDATORY USER GATE:** Do **NOT** auto-select/download the 10,000 levels without first confirming with the user: (a) Gutenberg vs Wikipedia vs mixed ratio, (b) topic categories, and (c) whether Batch 1 (`levels_0001_0100`) or top starter levels should stay CDN-only or also be bundled in APK assets.
+> **MANDATORY USER GATE:** Confirmed with user:
+> - **Per-batch + inside-batch 2D Reading Maturity Progression** across 100 batches (cycling 20 domains so players never wait 1,000 levels for a new mood, while scoring & sorting Slots `1..100` inside *every* batch from simplest → richest via `word_freq.bin` + sentence/word complexity).
+> - **Full Batch 1 (`1..100`) bundled in APK (`app/src/main/assets/levels/`)** using gzipped `.txt.gz` (~326 KB total) for instant zero-network first launch, plus background next-batch pre-warming in `LexiHuntViewModel` so Batches 2..100 cache locally for offline play.
 - **Tasks:**
   1. Discuss & lock corpus preferences with the user.
-  2. Build `tools/cdn_builder/fetch_levels_corpus.py` (supports resumable checkpoints so Colab timeouts never lose progress, cleans boilerplate/HTML/citations matching Android `TextCleaner` rules, slices/assembles exact word counts matching `LevelSpec.offlineCampaignWordCount(1..10000)` from `1,000` words at Level 1 to `20,000` words at Level 10,000, deduplicates passages, and enforces `<= 45 MiB` per `.json.gz` batch pack).
-  3. Integrate with `build_cdn_packs.py --levels-input ... --preserve-manifest ...` so existing `dictionaryPacks`, `newsPacks`, and `topicPacks` stay intact in `manifest.json`.
-  4. Provide zero-indentation Colab runner for the user to generate & push the 100 level batch packs (`levels_0001_0100.json.gz` … `levels_9901_10000.json.gz`) to `wordhunt-cdn-data`.
+  2. Build `tools/cdn_builder/fetch_levels_corpus.py` (supports resumable checkpoints so Colab timeouts never lose progress, cleans boilerplate/HTML/citations matching Android `TextCleaner` rules, slices/assembles exact word counts matching `LevelSpec.offlineCampaignWordCount(1..10000)` from `1,000` words at Level 1 to `20,000` words at Level 10,000, deduplicates passages, stitches thematic anthology chapters for high-word-count batches, and enforces `<= 45 MiB` per `.json.gz` batch pack).
+  3. Integrate with `build_cdn_packs.py --preserve-manifest ...` so existing `dictionaryPacks`, `newsPacks`, and `topicPacks` stay intact in `manifest.json`.
+  4. Provide zero-indentation Colab runner (`tools/cdn_builder/colab_publish_levels.py`) for the user to generate & push the 100 level batch packs (`levels_0001_0100.json.gz` … `levels_9901_10000.json.gz`) in chunked Colab runs to `wordhunt-cdn-data`.
 - **Acceptance Criteria:**
-  - Resumable smoke test builds clean batches respecting exact `LevelSpec.offlineCampaignWordCount`, `build_cdn_packs.py` validator passes, and `compile_applet` + unit tests stay green.
+  - Resumable smoke test builds clean batches respecting exact `LevelSpec.offlineCampaignWordCount`, `build_cdn_packs.py` validator passes, Batch 1 APK assets validate cleanly, and `compile_applet` + unit tests stay green.
 
 ---
 
@@ -542,5 +544,11 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 - **2026-12-18 (Topics & 15-Day Rolling News Live on CDN):**
   - User added `sync-daily-news.yml` and `compact-git-history.yml` to `abracadabluu/wordhunt-cdn-data`, enabled Actions Read & Write permissions, and completed the Colab `colab_publish_topics.py` upload (receiving live jsDelivr & purge URLs).
   - Ready for **`[ ] Step 12`** (mandatory discussion with user on 10,000-level paragraph corpus mix: Gutenberg vs Wikipedia ratio, topic balance, and Batch 1 APK bundling).
-
+- **2026-12-18 (Step 12 Complete):**
+  - Locked corpus architecture with user: **2D Reading Maturity Progression** (20 cycling reading domains across Batches `01..100` + `word_freq.bin`/syntax maturity sorting Slots `1..100` inside every batch) and **full Batch 1 (`1..100`) bundled in APK**.
+  - Hardened `/tools/cdn_builder/fetch_levels_corpus.py` (47-book curated Gutenberg catalog + paginated Gutendex fallback with unseen-chapter filtering, `stitch_candidates_for_batch` verifying all 100 slot lengths up to `20,000` words, and `--preserve-level1` flag) alongside zero-indentation `/tools/cdn_builder/colab_publish_levels.py`.
+  - Bundled curated 2D-maturity Batch 1 into `/app/src/main/assets/levels/` (`level_0001.txt` preserved + `level_0002.txt.gz`..`level_0100.txt.gz`, 326 KB total).
+  - Updated `/app/src/main/java/com/example/ui/LexiHuntViewModel.kt` to pre-warm the upcoming batch (`nextBatchStart`) in background on `Dispatchers.IO` whenever the player is in Batch 1, reaches 70%+ of a batch, or unlocks a new batch.
+  - Updated `/tools/cdn_builder/README.md`, `/tools/cdn_builder/test_build_cdn_packs.py` (high-batch 20k anthology stitching + bundled APK Batch 1 check), and `/app/src/test/java/com/example/PuzzleEngineTest.kt` (`bundledBatch1Assets_all100LevelsExistWithValidHeadlinesAndWordCounts` + `endToEnd_fetchLevelsCorpusSample_servedOverRealHttp_verify2dMaturityAndCdnLoad`).
+  - Next pending step in `/plan.md` is **`[ ] Step 13`** (Offline/CDN Finalization Check before Phase 3 Multiplayer), while user runs chunked `colab_publish_levels.py` in Google Colab to populate Batches `1..100` on `wordhunt-cdn-data`.
 

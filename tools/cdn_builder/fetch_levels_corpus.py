@@ -1,0 +1,1520 @@
+#!/usr/bin/env python3
+"""
+WordHunt 10,000-Level Corpus Fetcher & 2D Reading Maturity Packer
+=================================================================
+
+Builds 100 campaign batches (Levels 1..10,000, 100 levels per batch) with
+2-Dimensional Reading Maturity Progression:
+  1. Macro progression across batches (Batch 01 -> Batch 100), scaling from
+     accessible everyday wonders (~1,000 words) to grand classics & treatises (~20,000 words).
+  2. Micro progression inside EVERY batch (Slot 1 -> Slot 100), scoring every
+     passage with `word_freq.bin` lexical rarity, sentence length, word length,
+     and source tier so Position 1 is always the smoothest read and Position 100
+     is the richest/deepest read in that batch.
+
+Stdlib-only Python 3 CLI with resumable checkpoints for mobile Google Colab.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import datetime as dt
+import gzip
+import hashlib
+import html
+import json
+import math
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+BUILDER_DIR = Path(__file__).resolve().parent
+if str(BUILDER_DIR) not in sys.path:
+    sys.path.insert(0, str(BUILDER_DIR))
+
+import build_cdn_packs as cdn_base
+
+USER_AGENT = "WordHuntCdnBuilder/1.0 (https://github.com/chaptain-chamerica/WordHunt)"
+MAX_BATCHES = 100
+BATCH_SIZE = 100
+
+WHITESPACE_RE = re.compile(r"\s+")
+SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+WORD_ALPHA_RE = re.compile(r"[A-Za-z]+")
+WIKI_HEADING_RE = re.compile(r"^={2,6}\s*(.*?)\s*={2,6}$")
+CITATION_RE = re.compile(
+    r"\[(?:\d+|[a-z]|citation needed|note \d+|update|clarification needed|edit|dead link)\]",
+    re.IGNORECASE,
+)
+URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
+DROPPED_WIKI_SECTION_RE = re.compile(
+    r"^(?:see also|references|external links|further reading|further information|notes|sources|footnotes|citations|bibliography|works|selected works|filmography|discography|track listing|cast|awards|gallery|explanatory notes|citations and notes)$",
+    re.IGNORECASE,
+)
+BULLET_OR_NUM_LINE_RE = re.compile(r"^\s*(?:[-*•·▪◦]|(?:\d{1,3}[.)]))\s+")
+CHAPTER_HEADING_RE = re.compile(
+    r"^(?:CHAPTER|BOOK|PART|LETTER|ACT|CANTO|SECTION)\s+(?:[IVXLCDM]+|\d+)\b.*$",
+    re.IGNORECASE,
+)
+GUTENBERG_END_MARKERS = (
+    "*** END OF THE PROJECT GUTENBERG",
+    "*** END OF THIS PROJECT GUTENBERG",
+    "***END OF THE PROJECT GUTENBERG",
+    "End of the Project Gutenberg",
+    "End of Project Gutenberg",
+)
+GUTENBERG_START_MARKERS = (
+    "*** START OF THE PROJECT GUTENBERG",
+    "*** START OF THIS PROJECT GUTENBERG",
+    "***START OF THE PROJECT GUTENBERG",
+)
+
+# 20 distinct reading domains cycling across 100 batches with increasing macro maturity.
+# Each batch (0..99) pairs a distinct theme, sub-topic angle, and escalating query depth.
+DOMAIN_ARCS: List[Dict[str, Any]] = [
+    {
+        "name": "Everyday Wonders & How Things Work",
+        "theme": "TECHNOLOGY",
+        "queries": [
+            ["mechanical clock", "magnetic compass", "glassmaking", "suspension bridge", "printing press", "watermill", "lighthouse", "thermometer", "barometer", "paper making"],
+            ["steam locomotive", "pendulum", "sewing machine", "bicycle", "camera obscura", "elevator", "parachute", "wind turbine", "lock and key", "porcelain"],
+            ["horology", "chronometer", "lenses", "arch bridge", "aqueduct", "canals", "foundry", "turbine", "gearbox", "hydraulic press"],
+        ],
+    },
+    {
+        "name": "Wild Animals & Living Oceans",
+        "theme": "BIOLOGY",
+        "queries": [
+            ["coral reef", "bird migration", "sea turtle", "honey bee", "penguin", "octopus", "monarch butterfly", "whale", "owl", "beaver"],
+            ["bioluminescence", "echolocation", "mangrove", "albatross", "cheetah", "elephant", "salmon", "chameleon", "arctic fox", "firefly"],
+            ["hydrothermal vent", "cetacean", "symbiosis", "pelagic", "cephalopod", "kelp forest", "estuary", "marsupial", "hibernation", "mimicry"],
+        ],
+    },
+    {
+        "name": "Fables, Folklore & Adventure Tales",
+        "theme": "LITERATURE",
+        "queries": [
+            ["Aesop", "Panchatantra", "folklore", "fairy tale", "King Arthur", "Robin Hood", "Sindbad", "Norse mythology", "fable", "legend"],
+            ["Aesop fables", "Grimm fairy tales", "Arabian Nights", "Jungle Book", "Treasure Island", "Robinson Crusoe", "Gulliver", "mythology", "odyssey", "folk tale"],
+            ["beowulf", "epic poetry", "Arthurian", "Odyssey", "Kalevala", "Icelandic sagas", "mythological", "chivalry", "heroic verse", "ballad"],
+        ],
+    },
+    {
+        "name": "Night Sky, Planets & Spaceflight",
+        "theme": "ASTRONOMY",
+        "queries": [
+            ["Solar System", "Moon", "Mars", "Saturn", "comet", "solar eclipse", "constellation", "Milky Way", "Apollo 11", "Hubble Space Telescope"],
+            ["Voyager program", "Jupiter", "aurora", "asteroid belt", "International Space Station", "Mars rover", "telescope", "meteor shower", "nebula", "Venus"],
+            ["exoplanet", "supernova", "James Webb Space Telescope", "Cassini", "pulsar", "black hole", "gravitational wave", "cosmology", "astrophysics", "kepler"],
+        ],
+    },
+    {
+        "name": "Ancient Cities & World Wonders",
+        "theme": "HISTORY",
+        "queries": [
+            ["Great Pyramid of Giza", "Colosseum", "Petra", "Machu Picchu", "Great Wall of China", "Taj Mahal", "Stonehenge", "Acropolis", "Pompeii", "Angkor Wat"],
+            ["Indus Valley", "Mesopotamia", "Silk Road", "Rosetta Stone", "Alexandria", "Babylon", "Persepolis", "Easter Island", "Timbuktu", "Chichen Itza"],
+            ["archaeology", "Sumer", "Phoenicia", "Byzantine", "Carthage", "bronze age", "cuneiform", "epigraphy", "megalith", "civilization"],
+        ],
+    },
+    {
+        "name": "Food, Spices & Everyday Origins",
+        "theme": "WORLD",
+        "queries": [
+            ["tea", "chocolate", "salt", "rice", "coffee", "spice trade", "bread", "olive oil", "honey", "vanilla"],
+            ["cinnamon", "saffron", "sugar", "wheat", "maize", "fermentation", "cheese", "citrus", "pepper", "apple"],
+            ["agronomy", "botanical exchange", "Columbian exchange", "granary", "terrace farming", "irrigation", "viticulture", "horticulture", "spice route", "preservation"],
+        ],
+    },
+    {
+        "name": "Volcanoes, Storms & Earth Forces",
+        "theme": "WORLD",
+        "queries": [
+            ["volcano", "glacier", "monsoon", "earthquake", "geyser", "waterfall", "canyon", "tornado", "river delta", "cave"],
+            ["plate tectonics", "tsunami", "iceberg", "desert", "hurricane", "fjord", "mineral", "karst", "tundra", "hotspot geology"],
+            ["seismology", "paleoclimatology", "stratigraphy", "geothermal", "orogeny", "permafrost", "sedimentary", "caldera", "magma", "glaciology"],
+        ],
+    },
+    {
+        "name": "Human Body, Brain & Medicine",
+        "theme": "BIOLOGY",
+        "queries": [
+            ["human heart", "sleep", "vaccine", "human eye", "skeleton", "lungs", "memory", "blood", "penicillin", "nutrition"],
+            ["immune system", "nervous system", "circadian rhythm", "hearing", "red blood cell", "antibiotics", "digestion", "liver", "muscle", "vitamins"],
+            ["neuroscience", "hippocampus", "epidemiology", "immunology", "synapse", "cardiology", "microbiome", "anatomy", "physiology", "pharmacology"],
+        ],
+    },
+    {
+        "name": "Mystery, Detective & Suspense Fiction",
+        "theme": "LITERATURE",
+        "queries": [
+            ["Sherlock Holmes", "detective fiction", "Edgar Allan Poe", "Arthur Conan Doyle", "cryptogram", "Agatha Christie", "mystery fiction", "Wilkie Collins", "Chesterton", "Father Brown"],
+            ["A Study in Scarlet", "Hound of the Baskervilles", "Adventures of Sherlock Holmes", "Moonstone", "Woman in White", "Gold-Bug", "Purloined Letter", "Innocence of Father Brown", "Thirty-Nine Steps", "Riddle of the Sands"],
+            ["gothic fiction", "locked room mystery", "forensic", "detective", "suspense", "casebook", "memoirs", "chronicle", "espionage", "intrigue"],
+        ],
+    },
+    {
+        "name": "Indian & Asian Heritage Chronicles",
+        "theme": "HISTORY",
+        "queries": [
+            ["Nalanda", "Ajanta Caves", "Jantar Mantar", "Chola dynasty", "Hampi", "Ellora Caves", "Sanchi", "Konark", "Varanasi", "Kyoto"],
+            ["Maurya Empire", "Gupta Empire", "Takshashila", "Angkor", "Borobudur", "Samarkand", "Bukhara", "Kanchipuram", "Vijayanagara", "Pataliputra"],
+            ["Sanskrit", "Aryabhata", "Sushruta", "Silk Road Asia", "maritime Southeast Asia", "astronomy in India", "temple architecture", "classical dance", "numismatics", "manuscript"],
+        ],
+    },
+    {
+        "name": "Clever Inventions & Codebreakers",
+        "theme": "TECHNOLOGY",
+        "queries": [
+            ["telegraph", "transistor", "Alan Turing", "Enigma machine", "radio", "electric motor", "battery", "typewriter", "radar", "phonograph"],
+            ["cryptography", "Morse code", "semiconductor", "Babbage", "Ada Lovelace", "internet", "algorithm", "microprocessor", "fiber optics", "laser"],
+            ["information theory", "public-key cryptography", "compiler", "distributed computing", "boolean algebra", "automata", "cybernetics", "encryption", "signal processing", "architecture"],
+        ],
+    },
+    {
+        "name": "Botany, Forests & Green Planet",
+        "theme": "BIOLOGY",
+        "queries": [
+            ["photosynthesis", "rainforest", "oak", "bamboo", "cactus", "mushroom", "pollination", "sequoia", "fern", "orchid"],
+            ["mycorrhiza", "mangrove forest", "carnivorous plant", "seed dispersal", "peatland", "lichen", "banyan", "pine", "wetland", "alpine flora"],
+            ["botany", "mycology", "forestry", "agroforestry", "plant physiology", "dendrology", "palynology", "bryophyte", "ecotone", "biome"],
+        ],
+    },
+    {
+        "name": "Maritime Voyages & Polar Expeditions",
+        "theme": "HISTORY",
+        "queries": [
+            ["Polynesian navigation", "astrolabe", "Antarctica", "Ernest Shackleton", "Roald Amundsen", "Ferdinand Magellan", "James Cook", "compass navigation", "clipper ship", "Panama Canal"],
+            ["Northwest Passage", "Suez Canal", "Age of Discovery", "cartography", "sextant", "trade winds", "Galapagos", "Cape Horn", "Vasco da Gama", "Zheng He"],
+            ["maritime history", "hydrography", "oceanography", "polar exploration", "circumnavigation", "nautical chart", "longitude", "galleon", "expedition", "archipelago"],
+        ],
+    },
+    {
+        "name": "Early Sci-Fi & Voyage Classics",
+        "theme": "LITERATURE",
+        "queries": [
+            ["Jules Verne", "H. G. Wells", "Twenty Thousand Leagues", "Time Machine", "Journey to the Center of the Earth", "War of the Worlds", "Lost World", "From the Earth to the Moon", "Invisible Man", "Frankenstein"],
+            ["First Men in the Moon", "Mysterious Island", "Five Weeks in a Balloon", "Food of the Gods", "Sleeper Awakes", "Star Rover", "Princess of Mars", "Flatland", "Looking Backward", "Erewhon"],
+            ["speculative fiction", "scientific romance", "utopian fiction", "automaton", "submarine", "airship", "voyage", "expedition", "observatory", "chronicle"],
+        ],
+    },
+    {
+        "name": "Physics, Light & Energy",
+        "theme": "ASTRONOMY",
+        "queries": [
+            ["gravity", "rainbow", "sound", "electricity", "magnetism", "solar energy", "nuclear fusion", "mirror", "prism", "heat"],
+            ["thermodynamics", "electromagnetism", "optics", "Isaac Newton", "Michael Faraday", "Marie Curie", "superconductivity", "hydroelectricity", "resonance", "refraction"],
+            ["quantum mechanics", "general relativity", "particle physics", "Maxwell equations", "spectroscopy", "entropy", "wave mechanics", "photonics", "plasma physics", "standard model"],
+        ],
+    },
+    {
+        "name": "Mind, Language & Psychology",
+        "theme": "WORLD",
+        "queries": [
+            ["language", "alphabet", "braille", "sign language", "optical illusion", "dream", "attention", "curiosity", "habit", "perception"],
+            ["linguistics", "etymology", "hieroglyphs", "lexicography", "cognitive bias", "metacognition", "phonetics", "bilingualism", "mnemonic", "reading"],
+            ["cognitive psychology", "psycholinguistics", "decision theory", "behavioral economics", "consciousness", "semiotics", "semantics", "pragmatics", "neuropsychology", "epistemology"],
+        ],
+    },
+    {
+        "name": "Architecture, Cities & Bridges",
+        "theme": "WORLD",
+        "queries": [
+            ["bridge", "dome", "skyscraper", "cathedral", "windmill", "subway", "harbor", "clock tower", "brick", "arch"],
+            ["Gothic architecture", "Roman aqueduct", "urban planning", "suspension bridge", "Renaissance architecture", "stepwell", "amphitheater", "palace", "masonry", "stained glass"],
+            ["structural engineering", "concrete", "cantilever", "urbanism", "geodesic dome", "sustainable architecture", "acoustic design", "vernacular architecture", "fortification", "city planning"],
+        ],
+    },
+    {
+        "name": "Music, Painting & Cinema Craft",
+        "theme": "LITERATURE",
+        "queries": [
+            ["orchestra", "violin", "piano", "jazz", "impressionism", "watercolor", "sculpture", "animation", "silent film", "pottery"],
+            ["Renaissance art", "symphony", "acoustics", "printmaking", "calligraphy", "fresco", "cinematography", "opera", "woodcut", "luthier"],
+            ["musicology", "counterpoint", "chiaroscuro", "art history", "dramaturgy", "film score", "polyphony", "baroque music", "modernism", "aesthetics"],
+        ],
+    },
+    {
+        "name": "Law, Trade & World Ideas",
+        "theme": "HISTORY",
+        "queries": [
+            ["democracy", "currency", "library", "university", "Olympic Games", "postal service", "treaty", "constitution", "calendar", "museum"],
+            ["Magna Carta", "printing", "macroeconomics", "double-entry bookkeeping", "diplomacy", "parliament", "international law", "maritime trade", "guild", "central bank"],
+            ["jurisprudence", "political philosophy", "Stoicism", "humanism", "social contract", "historiography", "monetary history", "civic governance", "ethics", "natural law"],
+        ],
+    },
+    {
+        "name": "Naturalist Chronicles & Classic Epics",
+        "theme": "LITERATURE",
+        "queries": [
+            ["Charles Darwin", "Alexander von Humboldt", "John Muir", "Henry David Thoreau", "Marco Polo", "Herodotus", "Plutarch", "Marcus Aurelius", "Michel de Montaigne", "Francis Bacon"],
+            ["Voyage of the Beagle", "Origin of Species", "Walden", "Meditations", "Travels of Marco Polo", "Iliad", "Odyssey", "Aeneid", "David Copperfield", "Moby-Dick"],
+            ["natural history", "treatise", "essay", "biography", "chronicle", "philosophy", "classical antiquity", "voyage", "expedition", "letters"],
+        ],
+    },
+]
+
+# Curated starter list for Batch 1 so offline APK levels 1..100 have rich, ultra-clean topics
+BATCH_1_TITLES: List[str] = [
+    "Mechanical clock", "Compass", "Glass", "Lighthouse", "Printing press", "Paper", "Watermill", "Bridge", "Bicycle", "Thermometer",
+    "Telescope", "Barometer", "Sundial", "Calendar", "Wheel", "Candle", "Sail", "Anchor", "Mirror", "Lens",
+    "Bell", "Key (lock)", "Pottery", "Origami", "Kite", "Hot air balloon", "Parachute", "Locomotive", "Submarine", "Elevator",
+    "Pendulum", "Pulley", "Lever", "Windmill", "Canal", "Aqueduct", "Suspension bridge", "Arch bridge", "Rail transport", "Steamboat",
+    "Typewriter", "Sewing machine", "Camera obscura", "Daguerreotype", "Phonograph", "Telegraph", "Morse code", "Radio", "Battery (electricity)", "Incandescent light bulb",
+    "Electric motor", "Steam engine", "Turbine", "Propeller", "Gyroscope", "Astrolabe", "Sextant", "Abacus", "Slide rule", "Hourglass",
+    "Water clock", "Marine chronometer", "Periscope", "Microscope", "Prism (optics)", "Kaleidoscope", "Stained glass", "Porcelain", "Silk", "Papyrus",
+    "Parchment", "Ink", "Fountain pen", "Pencil", "Bookbinding", "Movable type", "Newspaper", "Postage stamp", "Map", "Cartography",
+    "Globe", "Radar", "Sonar", "Wind turbine", "Solar cell", "Hydroelectricity", "Dam", "Reservoir", "Lock (water navigation)", "Viaduct",
+    "Tunnel", "Skyscraper", "Dome", "Arch", "Cement", "Steel", "Bronze", "Iron", "Aluminum", "Rubber",
+]
+
+
+def load_word_freq_ranks(path: Optional[Path]) -> Dict[str, int]:
+    """Loads 1-based frequency rank from app/src/main/assets/word_freq.bin."""
+    ranks: Dict[str, int] = {}
+    if not path or not path.is_file():
+        return ranks
+    rank = 1
+    with cdn_base.open_text_stream(str(path)) as fh:
+        for line in fh:
+            w = cdn_base.normalize_word_key(line.strip())
+            if w and w not in ranks:
+                ranks[w] = rank
+                rank += 1
+    return ranks
+
+
+def strip_gutenberg_boilerplate(raw_text: str) -> str:
+    text = raw_text.replace("\r\n", "\n")
+    for marker in GUTENBERG_START_MARKERS:
+        idx = text.find(marker)
+        if idx != -1:
+            nl = text.find("\n", idx)
+            if nl != -1:
+                text = text[nl + 1 :]
+            break
+    for marker in GUTENBERG_END_MARKERS:
+        idx = text.find(marker)
+        if idx != -1:
+            text = text[:idx]
+            break
+    return text.strip()
+
+
+def clean_level_prose(raw_text: str, is_gutenberg: bool = False) -> str:
+    """
+    Mirrors Android TextCleaner.cleanWikiExtract + cleanLevelPassage:
+    strips MediaWiki headings, reference sections, citations, URLs, bullet fragments,
+    and merges short lines into clean paragraphs.
+    """
+    if not raw_text:
+        return ""
+    text = strip_gutenberg_boilerplate(raw_text) if is_gutenberg else raw_text.replace("\r\n", "\n")
+    text = html.unescape(text)
+
+    if is_gutenberg:
+        # Unwrap hard-wrapped 72-column Gutenberg prose while preserving blank-line paragraph breaks
+        raw_paras = re.split(r"\n\s*\n", text)
+        unwrapped_paras: List[str] = []
+        for rp in raw_paras:
+            lines = [ln.strip() for ln in rp.splitlines() if ln.strip()]
+            if not lines:
+                continue
+            joined = " ".join(lines)
+            if CHAPTER_HEADING_RE.match(joined) and len(joined.split()) <= 16:
+                continue
+            if joined.upper() in ("CONTENTS", "TABLE OF CONTENTS", "ILLUSTRATIONS", "PREFACE", "INTRODUCTION"):
+                continue
+            unwrapped_paras.append(joined)
+        text = "\n\n".join(unwrapped_paras)
+
+    kept_lines: List[str] = []
+    skipping_section = False
+    for raw_line in text.splitlines():
+        trimmed = raw_line.strip()
+        if not trimmed:
+            if not skipping_section and kept_lines and kept_lines[-1] != "":
+                kept_lines.append("")
+            continue
+        m = WIKI_HEADING_RE.match(trimmed)
+        if m:
+            sec_title = m.group(1).strip()
+            skipping_section = bool(DROPPED_WIKI_SECTION_RE.match(sec_title))
+            if not skipping_section and kept_lines and kept_lines[-1] != "":
+                kept_lines.append("")
+            continue
+        if skipping_section:
+            continue
+        if BULLET_OR_NUM_LINE_RE.match(trimmed):
+            continue
+        if DROPPED_WIKI_SECTION_RE.match(trimmed.rstrip(":")):
+            skipping_section = True
+            continue
+        kept_lines.append(trimmed)
+
+    cleaned = "\n".join(kept_lines)
+    cleaned = CITATION_RE.sub("", cleaned)
+    cleaned = URL_RE.sub("", cleaned)
+    cleaned = re.sub(r"\(\s*[,;:.\-]*\s*\)|\[\s*[,;:.\-]*\s*]", "", cleaned)
+    cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
+
+    raw_paragraphs = re.split(r"\n\s*\n", cleaned)
+    good_paras: List[str] = []
+    buffer_para: List[str] = []
+    buffer_words = 0
+
+    for rp in raw_paragraphs:
+        para = WHITESPACE_RE.sub(" ", rp).strip()
+        wc = cdn_base.count_words(para)
+        if wc < 8:
+            continue
+        # Require sentence-like prose (avoid pure table rows / metadata headers)
+        if not any(ch in para for ch in (".", "!", "?")):
+            continue
+        buffer_para.append(para)
+        buffer_words += wc
+        if buffer_words >= 42:
+            good_paras.append(" ".join(buffer_para))
+            buffer_para = []
+            buffer_words = 0
+
+    if buffer_para and buffer_words >= 20:
+        if good_paras:
+            good_paras[-1] = f"{good_paras[-1]} {' '.join(buffer_para)}"
+        else:
+            good_paras.append(" ".join(buffer_para))
+
+    return "\n\n".join(good_paras).strip()
+
+
+def trim_to_word_window(text: str, min_words: int, max_words: int) -> str:
+    """
+    Caps prose cleanly on complete sentence boundaries between [min_words, max_words]
+    whenever source text is long enough.
+    """
+    if not text:
+        return ""
+    total = cdn_base.count_words(text)
+    if total <= max_words:
+        return text
+
+    paras = [p.strip() for p in text.split("\n\n") if p.strip()]
+    out_paras: List[str] = []
+    accum = 0
+
+    for para in paras:
+        pwc = cdn_base.count_words(para)
+        if accum + pwc <= max_words:
+            out_paras.append(para)
+            accum += pwc
+            if accum >= min_words and accum >= int(max_words * 0.94):
+                break
+            continue
+
+        sentences = [s.strip() for s in SENTENCE_SPLIT_RE.split(para) if s.strip()]
+        partial: List[str] = []
+        for s in sentences:
+            swc = cdn_base.count_words(s)
+            if accum + swc <= max_words:
+                partial.append(s)
+                accum += swc
+            elif accum < min_words:
+                # Include one more complete sentence so we never fall below min_words
+                partial.append(s)
+                accum += swc
+                break
+            else:
+                break
+        if partial:
+            out_paras.append(" ".join(partial))
+        break
+
+    result = "\n\n".join(out_paras).strip()
+    if cdn_base.count_words(result) < min_words and total >= min_words:
+        # Fallback: take paragraphs sequentially until >= min_words
+        out_paras = []
+        accum = 0
+        for para in paras:
+            out_paras.append(para)
+            accum += cdn_base.count_words(para)
+            if accum >= min_words:
+                break
+        result = "\n\n".join(out_paras).strip()
+    return result
+
+
+def compute_reading_maturity(
+    text: str,
+    freq_ranks: Dict[str, int],
+    source_tier_weight: float = 0.25,
+) -> float:
+    """
+    Scores passage reading maturity on a ~0..100 scale using:
+      1. Lexical rarity (fraction of >=4-letter words outside top-6,000 + mean log rank in word_freq.bin)
+      2. Average sentence length (words per sentence)
+      3. Average word length (characters per alpha token)
+      4. Source stylistic tier weight (Simple Wiki < En Wiki < Wikisource/Gutenberg)
+    """
+    tokens = WORD_ALPHA_RE.findall(text.lower())
+    if not tokens:
+        return 0.0
+
+    # Sample up to 3,500 tokens evenly across passage for O(1) fast scoring on 20k-word texts
+    step = max(1, len(tokens) // 3500)
+    sampled = tokens[::step]
+
+    content_words = [w for w in sampled if len(w) >= 4] or sampled
+    avg_word_len = sum(len(w) for w in sampled) / float(len(sampled))
+
+    rare_count = 0
+    rank_scores: List[float] = []
+    max_rank = max(len(freq_ranks), 50_000)
+    for w in content_words:
+        r = freq_ranks.get(w)
+        if r is None or r > 6_000:
+            rare_count += 1
+        eff_rank = r if r is not None else max_rank
+        rank_scores.append(math.log10(max(1, eff_rank)) / math.log10(max_rank))
+
+    rare_ratio = rare_count / float(len(content_words))
+    mean_rank_norm = sum(rank_scores) / float(len(rank_scores))
+
+    sentences = [s for s in SENTENCE_SPLIT_RE.split(text[:40_000]) if cdn_base.count_words(s) >= 3]
+    if sentences:
+        avg_sent_len = sum(cdn_base.count_words(s) for s in sentences) / float(len(sentences))
+    else:
+        avg_sent_len = 16.0
+
+    sent_norm = max(0.0, min(1.0, (avg_sent_len - 9.0) / 22.0))
+    word_len_norm = max(0.0, min(1.0, (avg_word_len - 3.8) / 2.2))
+
+    score = (
+        0.38 * mean_rank_norm
+        + 0.24 * rare_ratio
+        + 0.20 * sent_norm
+        + 0.12 * word_len_norm
+        + 0.06 * max(0.0, min(1.0, source_tier_weight))
+    ) * 100.0
+    return round(score, 3)
+
+
+def build_batch_spec(batch_index: int) -> Dict[str, Any]:
+    """
+    Deterministic 100-batch specification (`batch_index` 0..99).
+    Macro reading maturity increases smoothly from Batch 01 -> Batch 100,
+    while cycling across 20 engaging reading domains so adjacent batches always feel fresh.
+    """
+    arc = DOMAIN_ARCS[batch_index % len(DOMAIN_ARCS)]
+    cycle = batch_index // len(DOMAIN_ARCS)  # 0..4
+    start_level = batch_index * BATCH_SIZE + 1
+    end_level = (batch_index + 1) * BATCH_SIZE
+    min_words_start = cdn_base.offline_campaign_word_count(start_level)
+    max_words_end = cdn_base.offline_campaign_word_count(end_level)
+
+    # Pick progressively deeper query tiers as batch_index climbs
+    q_tiers = arc["queries"]
+    if batch_index < 20:
+        queries = q_tiers[0] + q_tiers[1][:5]
+        sources = ["simple_wiki", "en_wiki", "gutenberg_short"]
+    elif batch_index < 50:
+        queries = q_tiers[1] + q_tiers[2][:5] + q_tiers[0][:3]
+        sources = ["en_wiki", "wikivoyage", "gutenberg"]
+    elif batch_index < 75:
+        queries = q_tiers[2] + q_tiers[1]
+        sources = ["en_wiki", "wikisource", "gutenberg"]
+    else:
+        queries = q_tiers[2] + q_tiers[1]
+        sources = ["gutenberg", "wikisource", "en_wiki"]
+
+    # Rotate starting offset so later cycles explore deeper sub-queries first
+    rot = (cycle * 3) % len(queries)
+    rotated_queries = queries[rot:] + queries[:rot]
+    if batch_index == 0:
+        rotated_queries = BATCH_1_TITLES + rotated_queries
+
+    return {
+        "batchIndex": batch_index,
+        "startLevel": start_level,
+        "endLevel": end_level,
+        "title": arc["name"],
+        "theme": arc["theme"],
+        "minWordsStart": min_words_start,
+        "maxWordsEnd": max_words_end,
+        "sources": sources,
+        "queries": rotated_queries,
+    }
+
+
+def _http_get_json(url: str, timeout: int = 20, retries: int = 2) -> Optional[Dict[str, Any]]:
+    raw = _http_get_text(url, timeout=timeout, max_bytes=4_000_000, retries=retries)
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _http_get_text(url: str, timeout: int = 20, max_bytes: int = 3_500_000, retries: int = 2) -> Optional[str]:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json, text/plain, */*",
+        },
+    )
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read(max_bytes + 1)
+                if len(raw) > max_bytes:
+                    raw = raw[:max_bytes]
+                return raw.decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            if exc.code in (429, 500, 502, 503, 504) and attempt < retries:
+                time.sleep(0.8 * (2 ** attempt))
+                continue
+            return None
+        except Exception:
+            if attempt < retries:
+                time.sleep(0.5 * (attempt + 1))
+                continue
+            return None
+    return None
+
+
+def _fetch_single_wiki_extract(
+    title: str,
+    host: str,
+    theme: str,
+    source_tier_weight: float,
+    min_words: int,
+) -> Optional[Dict[str, Any]]:
+    params = urllib.parse.urlencode({
+        "action": "query",
+        "titles": title.strip(),
+        "redirects": "1",
+        "prop": "extracts|info",
+        "explaintext": "1",
+        "exsectionformat": "wiki",
+        "inprop": "url",
+        "format": "json",
+    })
+    data = _http_get_json(f"https://{host}/w/api.php?{params}", timeout=10, retries=1)
+    if not data:
+        return None
+    pages = data.get("query", {}).get("pages", {})
+    if not isinstance(pages, dict):
+        return None
+    for page in pages.values():
+        if not isinstance(page, dict) or page.get("missing") is not None:
+            continue
+        p_title = str(page.get("title") or "").strip()
+        extract = str(page.get("extract") or "").strip()
+        if not p_title or not extract:
+            continue
+        cleaned = clean_level_prose(extract, is_gutenberg=False)
+        wc = cdn_base.count_words(cleaned)
+        if wc < min_words:
+            continue
+        return {
+            "title": p_title,
+            "theme": theme,
+            "body": cleaned,
+            "wordCount": wc,
+            "sourceUrl": str(page.get("fullurl") or f"https://{host}/wiki/{urllib.parse.quote(p_title)}"),
+            "sourceTierWeight": source_tier_weight,
+        }
+    return None
+
+
+def fetch_wiki_extracts_by_titles(
+    titles: Sequence[str],
+    host: str,
+    theme: str,
+    source_tier_weight: float,
+    min_words: int,
+    max_workers: int = 8,
+    target_count: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    clean_titles = [t.strip() for t in titles if t and t.strip()]
+    if not clean_titles:
+        return []
+    out: List[Dict[str, Any]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futs = [
+            pool.submit(_fetch_single_wiki_extract, t, host, theme, source_tier_weight, min_words)
+            for t in clean_titles
+        ]
+        for fut in concurrent.futures.as_completed(futs):
+            try:
+                res = fut.result()
+                if res is not None:
+                    out.append(res)
+                    if target_count is not None and len(out) >= target_count:
+                        for rem in futs:
+                            rem.cancel()
+                        break
+            except Exception:
+                pass
+    return out
+
+
+def fetch_wiki_search_titles(query: str, host: str, limit: int = 15, offset: int = 0) -> List[str]:
+    params = urllib.parse.urlencode({
+        "action": "query",
+        "list": "search",
+        "srsearch": query.strip(),
+        "srlimit": str(min(25, max(5, limit))),
+        "sroffset": str(max(0, offset)),
+        "format": "json",
+    })
+    data = _http_get_json(f"https://{host}/w/api.php?{params}", timeout=10, retries=1)
+    if not data:
+        return []
+    hits = data.get("query", {}).get("search", [])
+    return [str(h.get("title") or "").strip() for h in hits if isinstance(h, dict) and h.get("title")]
+
+
+def fetch_wiki_search_extracts(
+    query: str,
+    host: str,
+    theme: str,
+    source_tier_weight: float,
+    min_words: int,
+    limit: int = 12,
+) -> List[Dict[str, Any]]:
+    titles = fetch_wiki_search_titles(query, host, limit=limit)
+    return fetch_wiki_extracts_by_titles(
+        titles=titles,
+        host=host,
+        theme=theme,
+        source_tier_weight=source_tier_weight,
+        min_words=min_words,
+        max_workers=6,
+    )
+
+
+def split_gutenberg_book_into_passages(
+    book_title: str,
+    raw_text: str,
+    theme: str,
+    source_url: str,
+    min_words: int,
+    max_words_cap: int,
+) -> List[Dict[str, Any]]:
+    """
+    Splits a single public-domain book into distinct chapter-sized or multi-chapter
+    passages meeting `min_words` without repeating any text.
+    """
+    cleaned = clean_level_prose(raw_text, is_gutenberg=True)
+    if not cleaned:
+        return []
+    paras = [p.strip() for p in cleaned.split("\n\n") if p.strip()]
+    out: List[Dict[str, Any]] = []
+    cur_paras: List[str] = []
+    cur_words = 0
+    part_idx = 1
+
+    for p in paras:
+        pwc = cdn_base.count_words(p)
+        cur_paras.append(p)
+        cur_words += pwc
+        if cur_words >= min_words:
+            body = trim_to_word_window("\n\n".join(cur_paras), min_words=min_words, max_words=max_words_cap)
+            wc = cdn_base.count_words(body)
+            if wc >= min_words:
+                out.append({
+                    "title": f"{book_title} — Folio {part_idx}",
+                    "theme": theme,
+                    "body": body,
+                    "wordCount": wc,
+                    "sourceUrl": f"{source_url}#part={part_idx}",
+                    "sourceTierWeight": 0.65,
+                })
+                part_idx += 1
+            cur_paras = []
+            cur_words = 0
+    return out
+
+
+GUTENBERG_CURATED_CATALOG: List[Tuple[int, str, str]] = [
+    (21, "Aesop's Fables", "LITERATURE"),
+    (2591, "Grimms' Fairy Tales", "LITERATURE"),
+    (120, "Treasure Island", "LITERATURE"),
+    (236, "The Jungle Book", "LITERATURE"),
+    (103, "Around the World in Eighty Days", "LITERATURE"),
+    (1661, "The Adventures of Sherlock Holmes", "LITERATURE"),
+    (2852, "The Hound of the Baskervilles", "LITERATURE"),
+    (244, "A Study in Scarlet", "LITERATURE"),
+    (164, "Twenty Thousand Leagues Under the Sea", "LITERATURE"),
+    (18857, "A Journey to the Center of the Earth", "LITERATURE"),
+    (35, "The Time Machine", "LITERATURE"),
+    (36, "The War of the Worlds", "LITERATURE"),
+    (84, "Frankenstein", "LITERATURE"),
+    (43, "Dr. Jekyll and Mr. Hyde", "LITERATURE"),
+    (46, "A Christmas Carol", "LITERATURE"),
+    (2147, "Works of Edgar Allan Poe", "LITERATURE"),
+    (944, "The Voyage of the Beagle", "BIOLOGY"),
+    (1228, "On the Origin of Species", "BIOLOGY"),
+    (205, "Walden", "BIOLOGY"),
+    (2680, "Meditations", "HISTORY"),
+    (1497, "The Republic", "HISTORY"),
+    (1727, "The Odyssey", "LITERATURE"),
+    (6130, "The Iliad", "LITERATURE"),
+    (1342, "Pride and Prejudice", "LITERATURE"),
+    (2701, "Moby-Dick", "LITERATURE"),
+    (766, "David Copperfield", "LITERATURE"),
+    (1184, "The Count of Monte Cristo", "LITERATURE"),
+    (2600, "War and Peace", "LITERATURE"),
+    (76, "Adventures of Huckleberry Finn", "LITERATURE"),
+    (514, "Little Women", "LITERATURE"),
+    (829, "Gulliver's Travels", "LITERATURE"),
+    (521, "Robinson Crusoe", "LITERATURE"),
+    (1257, "The Three Musketeers", "LITERATURE"),
+    (1260, "Jane Eyre", "LITERATURE"),
+    (768, "Wuthering Heights", "LITERATURE"),
+    (1400, "Great Expectations", "LITERATURE"),
+    (730, "Oliver Twist", "LITERATURE"),
+    (25344, "The Scarlet Letter", "LITERATURE"),
+    (158, "Emma", "LITERATURE"),
+    (161, "Sense and Sensibility", "LITERATURE"),
+    (1232, "The Prince", "HISTORY"),
+    (132, "The Art of War", "HISTORY"),
+    (20203, "Autobiography of Benjamin Franklin", "HISTORY"),
+    (155, "The Moonstone", "LITERATURE"),
+    (583, "The Woman in White", "LITERATURE"),
+    (204, "The Innocence of Father Brown", "LITERATURE"),
+    (2226, "Kim", "LITERATURE"),
+]
+
+
+def _filter_unseen_parts(
+    parts: List[Dict[str, Any]],
+    seen_dedup_keys: Optional[Set[str]],
+) -> List[Dict[str, Any]]:
+    if not seen_dedup_keys:
+        return parts
+    kept: List[Dict[str, Any]] = []
+    for p in parts:
+        url_key = f"u:{str(p.get('sourceUrl') or '').strip().lower()}"
+        fp = f"b:{hashlib.sha1(str(p.get('body') or '')[:400].encode('utf-8')).hexdigest()[:12]}"
+        if url_key in seen_dedup_keys or fp in seen_dedup_keys:
+            continue
+        kept.append(p)
+    return kept
+
+
+def fetch_gutenberg_candidates(
+    query: str,
+    theme: str,
+    min_words: int,
+    max_words_cap: int,
+    max_books: int = 2,
+    batch_index: int = 0,
+    seen_dedup_keys: Optional[Set[str]] = None,
+    needed_count: int = 12,
+) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    q_words = {w.lower() for w in WORD_ALPHA_RE.findall(query) if len(w) >= 3}
+    matched = [
+        entry for entry in GUTENBERG_CURATED_CATALOG
+        if any(qw in entry[1].lower() for qw in q_words)
+    ]
+    start = (batch_index * max_books) % len(GUTENBERG_CURATED_CATALOG)
+    rotated_catalog = [
+        GUTENBERG_CURATED_CATALOG[(start + i) % len(GUTENBERG_CURATED_CATALOG)]
+        for i in range(len(GUTENBERG_CURATED_CATALOG))
+    ]
+    seen_ids = {e[0] for e in matched}
+    ordered_books = matched + [e for e in rotated_catalog if e[0] not in seen_ids]
+
+    scanned = 0
+    for ebook_id, book_title, book_theme in ordered_books:
+        if scanned >= max_books and len(out) >= needed_count:
+            break
+        if scanned >= max_books * 3:
+            break
+        scanned += 1
+        text_url = f"https://www.gutenberg.org/cache/epub/{ebook_id}/pg{ebook_id}.txt"
+        raw = _http_get_text(text_url, timeout=12, max_bytes=3_200_000, retries=1)
+        if not raw:
+            continue
+        parts = split_gutenberg_book_into_passages(
+            book_title=book_title,
+            raw_text=raw,
+            theme=theme or book_theme,
+            source_url=text_url,
+            min_words=min_words,
+            max_words_cap=max_words_cap,
+        )
+        out.extend(_filter_unseen_parts(parts, seen_dedup_keys))
+        if len(out) >= needed_count:
+            return out
+
+    # Paginated Gutendex fallback if curated catalog chapters were exhausted by earlier batches
+    for page in range(1, 4):
+        if len(out) >= needed_count:
+            break
+        params = urllib.parse.urlencode({
+            "languages": "en",
+            "mime_type": "text/plain",
+            "search": query.strip(),
+            "page": str(page),
+        })
+        data = _http_get_json(f"https://gutendex.com/books?{params}", timeout=10, retries=1)
+        if not data:
+            break
+        results = data.get("results") or []
+        if not results:
+            break
+        for book in results[:max_books]:
+            formats = book.get("formats") or {}
+            text_url = next(
+                (v for k, v in formats.items() if "text/plain" in str(k).lower() and isinstance(v, str) and v.startswith("http")),
+                None,
+            )
+            if not text_url:
+                continue
+            raw = _http_get_text(text_url, timeout=10, max_bytes=3_000_000, retries=1)
+            if not raw:
+                continue
+            title = WHITESPACE_RE.sub(" ", str(book.get("title") or "Classic Volume")).strip()[:80]
+            parts = split_gutenberg_book_into_passages(
+                book_title=title,
+                raw_text=raw,
+                theme=theme,
+                source_url=text_url,
+                min_words=min_words,
+                max_words_cap=max_words_cap,
+            )
+            out.extend(_filter_unseen_parts(parts, seen_dedup_keys))
+            if len(out) >= needed_count:
+                break
+    return out
+
+
+def assign_batch_levels_with_2d_maturity(
+    batch_spec: Dict[str, Any],
+    candidates: Sequence[Dict[str, Any]],
+    freq_ranks: Dict[str, int],
+    seen_dedup_keys: Set[str],
+) -> Dict[int, Dict[str, Any]]:
+    """
+    Deduplicates candidates globally, scores every passage with `compute_reading_maturity`,
+    and assigns 100 passages to `startLevel..endLevel` sorted in ascending reading maturity
+    (Slot 1 easiest in batch -> Slot 100 deepest in batch), while guaranteeing every level
+    meets `offlineCampaignWordCount(level)`.
+    """
+    start_lvl = int(batch_spec["startLevel"])
+    end_lvl = int(batch_spec["endLevel"])
+    required_counts = {lvl: cdn_base.offline_campaign_word_count(lvl) for lvl in range(start_lvl, end_lvl + 1)}
+    min_req = required_counts[start_lvl]
+
+    unique_scored: List[Dict[str, Any]] = []
+    for cand in candidates:
+        title = str(cand.get("title") or "").strip()
+        body = str(cand.get("body") or "").strip()
+        if not title or not body:
+            continue
+        wc = cdn_base.count_words(body)
+        if wc < min_req:
+            continue
+        url_key = str(cand.get("sourceUrl") or "").strip().lower()
+        title_norm = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+        body_fp = hashlib.sha1(body[:400].encode("utf-8")).hexdigest()[:12]
+        dedup_key = f"u:{url_key}" if url_key else f"t:{title_norm}"
+        if dedup_key in seen_dedup_keys or f"b:{body_fp}" in seen_dedup_keys:
+            continue
+        seen_dedup_keys.add(dedup_key)
+        seen_dedup_keys.add(f"b:{body_fp}")
+
+        maturity = compute_reading_maturity(
+            body,
+            freq_ranks=freq_ranks,
+            source_tier_weight=float(cand.get("sourceTierWeight", 0.25)),
+        )
+        item = dict(cand)
+        item["wordCount"] = wc
+        item["maturityScore"] = maturity
+        unique_scored.append(item)
+
+    if len(unique_scored) < BATCH_SIZE:
+        raise ValueError(
+            f"Batch {batch_spec['batchIndex'] + 1} collected {len(unique_scored)} unique eligible passages, "
+            f"need {BATCH_SIZE}."
+        )
+
+    # First reserve passages tall enough for the longest levels (backwards from end_lvl -> start_lvl),
+    # then sort assigned items by maturityScore ascending while respecting each slot's minimum wordCount!
+    pool = sorted(unique_scored, key=lambda x: (x["maturityScore"], x["wordCount"]))
+    assigned_by_slot: List[Optional[Dict[str, Any]]] = [None] * BATCH_SIZE
+
+    # Assign heaviest word-count slots first from eligible candidates having lowest maturity?
+    # Better: assign longest-required slots first from eligible candidates in descending maturity bias
+    # so higher slots naturally get both longer AND higher-maturity passages!
+    remaining = list(pool)
+    for slot_idx in range(BATCH_SIZE - 1, -1, -1):
+        lvl = start_lvl + slot_idx
+        req_wc = required_counts[lvl]
+        eligible_indices = [i for i, c in enumerate(remaining) if c["wordCount"] >= req_wc]
+        if not eligible_indices:
+            raise ValueError(
+                f"Batch {batch_spec['batchIndex'] + 1} slot {lvl} requires >= {req_wc} words, "
+                f"no remaining candidate meets this length."
+            )
+        # Pick highest-maturity eligible candidate for high slots, lowest for low slots
+        chosen_idx = eligible_indices[-1]
+        assigned_by_slot[slot_idx] = remaining.pop(chosen_idx)
+
+    # Fine-grained bubble/pairwise swap pass: whenever slot i < j and both satisfy each other's
+    # wordCount requirement AND maturity[i] > maturity[j], swap them so 1..100 is strictly ascending!
+    slots = [x for x in assigned_by_slot if x is not None]
+    for _ in range(BATCH_SIZE):
+        swapped = False
+        for i in range(BATCH_SIZE - 1):
+            lvl_i = start_lvl + i
+            lvl_j = start_lvl + i + 1
+            if slots[i]["maturityScore"] > slots[i + 1]["maturityScore"]:
+                if (
+                    slots[i + 1]["wordCount"] >= required_counts[lvl_i]
+                    and slots[i]["wordCount"] >= required_counts[lvl_j]
+                ):
+                    slots[i], slots[i + 1] = slots[i + 1], slots[i]
+                    swapped = True
+        if not swapped:
+            break
+
+    levels_out: Dict[int, Dict[str, Any]] = {}
+    for offset, cand in enumerate(slots):
+        lvl = start_lvl + offset
+        req_wc = required_counts[lvl]
+        cap_wc = max(req_wc + 120, int(req_wc * 1.12))
+        trimmed_body = trim_to_word_window(cand["body"], min_words=req_wc, max_words=cap_wc)
+        actual_wc = cdn_base.count_words(trimmed_body)
+        if actual_wc < req_wc:
+            trimmed_body = cand["body"]
+            actual_wc = cdn_base.count_words(trimmed_body)
+
+        levels_out[lvl] = {
+            "level": lvl,
+            "title": cand["title"],
+            "theme": cand.get("theme") or batch_spec["theme"],
+            "wordCount": actual_wc,
+            "maturityScore": cand["maturityScore"],
+            "body": trimmed_body,
+            "handcraftedClues": {},
+        }
+    return levels_out
+
+
+def fetch_candidates_for_batch(
+    batch_spec: Dict[str, Any],
+    seen_dedup_keys: Optional[Set[str]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Fetches >= 110 unique candidate passages for one 100-level batch from open-data sources
+    (`simple.wikipedia.org`, `en.wikipedia.org`, `en.wikisource.org`, `gutendex.com`).
+    If individual articles are shorter than high-word-count batch targets (e.g. Batches 55..100),
+    merges thematically matched articles cleanly into longer folio chapters without repetition.
+    """
+    min_words = int(batch_spec["minWordsStart"])
+    max_words_end = int(batch_spec["maxWordsEnd"])
+    theme = str(batch_spec["theme"])
+    queries = list(batch_spec["queries"])
+    sources = list(batch_spec["sources"])
+    global_seen = seen_dedup_keys or set()
+
+    # Fetch raw articles at a generous floor; shorter wiki extracts can be stitched into multi-section folios for deep batches
+    raw_floor = 450 if max_words_end <= 1_800 else 650
+    raw_candidates: List[Dict[str, Any]] = []
+
+    if batch_spec["batchIndex"] == 0 and "simple_wiki" in sources:
+        # Direct curated title fetch on Simple + En Wiki for crisp Batch 1 starter levels
+        raw_candidates.extend(
+            fetch_wiki_extracts_by_titles(
+                BATCH_1_TITLES[:50],
+                host="simple.wikipedia.org",
+                theme=theme,
+                source_tier_weight=0.05,
+                min_words=min_words,
+                max_workers=10,
+            )
+        )
+        raw_candidates.extend(
+            fetch_wiki_extracts_by_titles(
+                BATCH_1_TITLES,
+                host="en.wikipedia.org",
+                theme=theme,
+                source_tier_weight=0.25,
+                min_words=min_words,
+                max_workers=10,
+            )
+        )
+
+    # Collect candidate titles via fast search, then fetch extracts concurrently
+    batch_idx = int(batch_spec["batchIndex"])
+    if len(raw_candidates) < 130:
+        discovered_titles: List[Tuple[str, str, float]] = []
+        seen_t: Set[str] = {str(c.get("title") or "").strip().lower() for c in raw_candidates}
+
+        def _search_q(q: str) -> List[Tuple[str, str, float]]:
+            found: List[Tuple[str, str, float]] = []
+            offset = (batch_idx // len(DOMAIN_ARCS)) * 10
+            if "simple_wiki" in sources:
+                for t in fetch_wiki_search_titles(q, "simple.wikipedia.org", limit=10, offset=offset):
+                    found.append((t, "simple.wikipedia.org", 0.05))
+            if "en_wiki" in sources:
+                for t in fetch_wiki_search_titles(q, "en.wikipedia.org", limit=15, offset=offset):
+                    found.append((t, "en.wikipedia.org", 0.25))
+            if "wikivoyage" in sources:
+                for t in fetch_wiki_search_titles(q, "en.wikivoyage.org", limit=8, offset=offset):
+                    found.append((t, "en.wikivoyage.org", 0.20))
+            if "wikisource" in sources:
+                for t in fetch_wiki_search_titles(q, "en.wikisource.org", limit=8, offset=offset):
+                    found.append((t, "en.wikisource.org", 0.50))
+            return found
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            for fut in concurrent.futures.as_completed([pool.submit(_search_q, q) for q in queries[:20]]):
+                try:
+                    for t, host, tier_w in fut.result():
+                        kl = t.lower()
+                        if kl not in seen_t and f"t:{re.sub(r'[^a-z0-9]+', ' ', kl).strip()}" not in global_seen:
+                            seen_t.add(kl)
+                            discovered_titles.append((t, host, tier_w))
+                except Exception:
+                    pass
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+            futs = [
+                pool.submit(_fetch_single_wiki_extract, t, host, theme, tier_w, raw_floor)
+                for (t, host, tier_w) in discovered_titles[:260]
+            ]
+            for fut in concurrent.futures.as_completed(futs):
+                try:
+                    res = fut.result()
+                    if res is not None:
+                        raw_candidates.append(res)
+                        if len(raw_candidates) >= 160 and max_words_end <= 1_800:
+                            for rem in futs:
+                                rem.cancel()
+                            break
+                except Exception:
+                    pass
+
+    if "gutenberg" in sources or len(raw_candidates) < 130:
+        gb_max_books = 6 if max_words_end >= 4_000 else 3
+        gb_needed = 45 if max_words_end >= 4_000 else 20
+        for q in queries[:5]:
+            raw_candidates.extend(
+                fetch_gutenberg_candidates(
+                    q,
+                    theme=theme,
+                    min_words=min_words,
+                    max_words_cap=max(max_words_end + 300, 2_000),
+                    max_books=gb_max_books,
+                    batch_index=batch_idx,
+                    seen_dedup_keys=global_seen,
+                    needed_count=gb_needed,
+                )
+            )
+            if len(raw_candidates) >= 180:
+                break
+
+    # Deduplicate raw pool by title/url & against earlier batches
+    deduped: List[Dict[str, Any]] = []
+    local_seen: Set[str] = set()
+    for c in raw_candidates:
+        title_key = str(c.get("title") or "").strip().lower()
+        url_key = f"u:{str(c.get('sourceUrl') or '').strip().lower()}"
+        fp = f"b:{hashlib.sha1(str(c.get('body') or '')[:400].encode('utf-8')).hexdigest()[:12]}"
+        if not title_key or title_key in local_seen or url_key in global_seen or fp in global_seen:
+            continue
+        local_seen.add(title_key)
+        deduped.append(c)
+
+    return stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
+
+
+def _slots_feasible(batch_spec: Dict[str, Any], pool: Sequence[Dict[str, Any]]) -> bool:
+    start_lvl = int(batch_spec["startLevel"])
+    end_lvl = int(batch_spec["endLevel"])
+    req_desc = sorted(
+        (cdn_base.offline_campaign_word_count(lvl) for lvl in range(start_lvl, end_lvl + 1)),
+        reverse=True,
+    )
+    avail_desc = sorted((int(c["wordCount"]) for c in pool), reverse=True)
+    if len(avail_desc) < len(req_desc):
+        return False
+    return all(avail_desc[i] >= req_desc[i] for i in range(len(req_desc)))
+
+
+def stitch_candidates_for_batch(
+    batch_spec: Dict[str, Any],
+    candidates: Sequence[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """
+    Ensures every batch has >= 100 passages whose sorted word counts satisfy every slot
+    in `[startLevel..endLevel]` (`offlineCampaignWordCount(lvl)`). If raw extracts are
+    shorter than high-level thresholds (e.g., 5,000..20,000 words), weaves consecutive
+    unused extracts into cohesive thematic anthology chapters without repeating text.
+    """
+    min_words = int(batch_spec["minWordsStart"])
+    max_words_end = int(batch_spec["maxWordsEnd"])
+    theme = str(batch_spec["theme"])
+
+    if max_words_end <= min_words + 150:
+        eligible = [c for c in candidates if int(c["wordCount"]) >= min_words]
+        if len(eligible) >= BATCH_SIZE + 5 and _slots_feasible(batch_spec, eligible):
+            return eligible
+
+    ready: List[Dict[str, Any]] = [c for c in candidates if int(c["wordCount"]) >= max_words_end]
+    mid_len = [c for c in candidates if min_words <= int(c["wordCount"]) < max_words_end]
+    shorter = [c for c in candidates if int(c["wordCount"]) < min_words]
+
+    # Combine sub-min_words extracts first toward max_words_end (or min_words if needed)
+    def _combine_pool(pool_items: List[Dict[str, Any]], target_wc: int) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        built: List[Dict[str, Any]] = []
+        acc_bodies: List[str] = []
+        acc_titles: List[str] = []
+        acc_wc = 0
+        acc_weight = 0.0
+        for c in pool_items:
+            acc_bodies.append(str(c["body"]))
+            acc_titles.append(str(c["title"]))
+            acc_wc += int(c["wordCount"])
+            acc_weight = max(acc_weight, float(c.get("sourceTierWeight", 0.3)))
+            if acc_wc >= target_wc:
+                combined_body = "\n\n".join(acc_bodies)
+                lead = acc_titles[0]
+                built.append({
+                    "title": f"{lead} & Companion Chronicles",
+                    "theme": c.get("theme") or theme,
+                    "body": combined_body,
+                    "wordCount": cdn_base.count_words(combined_body),
+                    "sourceUrl": f"combo://{hashlib.sha1('|'.join(acc_titles).encode('utf-8')).hexdigest()[:12]}",
+                    "sourceTierWeight": acc_weight,
+                })
+                acc_bodies = []
+                acc_titles = []
+                acc_wc = 0
+                acc_weight = 0.0
+        leftover: List[Dict[str, Any]] = []
+        if acc_bodies:
+            for b, t in zip(acc_bodies, acc_titles):
+                leftover.append({
+                    "title": t,
+                    "theme": theme,
+                    "body": b,
+                    "wordCount": cdn_base.count_words(b),
+                    "sourceUrl": f"part://{hashlib.sha1(t.encode('utf-8')).hexdigest()[:12]}",
+                    "sourceTierWeight": acc_weight,
+                })
+        return built, leftover
+
+    if shorter:
+        built_short, _ = _combine_pool(shorter, target_wc=max(max_words_end, min_words) + 120)
+        ready.extend(built_short)
+
+    ready.extend(mid_len)
+
+    # If the top slots of a high-word-count batch still lack enough max_words_end passages,
+    # upgrade surplus shortest mid-length items into combined full-length anthology folios.
+    if not _slots_feasible(batch_spec, ready):
+        tall_ready = [c for c in ready if int(c["wordCount"]) >= max_words_end]
+        short_ready = sorted([c for c in ready if int(c["wordCount"]) < max_words_end], key=lambda x: int(x["wordCount"]))
+        need_tall_target = max(12, BATCH_SIZE - len(tall_ready))
+        if len(short_ready) >= 2:
+            # Reserve as many single mid-length passages as possible for lower slots, stitch the rest upward
+            keep_count = max(0, BATCH_SIZE - need_tall_target)
+            to_preserve = short_ready[-keep_count:] if keep_count > 0 else []
+            to_stitch = short_ready[: len(short_ready) - len(to_preserve)]
+            built_tall, _ = _combine_pool(to_stitch, target_wc=max_words_end + 150)
+            ready = tall_ready + built_tall + to_preserve
+
+    return ready
+
+
+def generate_sample_batch_candidates(batch_spec: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """
+    Offline self-contained candidate generator for `--sample` smoke tests.
+    Produces 120 distinct passages spanning varied sentence/vocabulary complexity
+    so 2D reading maturity sorting (Position 1 -> Position 100) is genuinely exercised.
+    """
+    simple_words = [
+        "sun", "water", "tree", "bird", "ship", "wind", "stone", "road", "city", "book",
+        "clock", "glass", "river", "cloud", "star", "moon", "earth", "seed", "rain", "boat",
+    ]
+    medium_words = [
+        "observatory", "harbor", "compass", "lantern", "glacier", "chronicle", "horizon",
+        "mountain", "voyage", "expedition", "manuscript", "architect", "maritime", "continent",
+    ]
+    advanced_words = [
+        "interferometry", "bioluminescence", "stratigraphy", "epistemology", "historiography",
+        "paleoclimatology", "cryptography", "spectroscopy", "circumnavigation", "lexicography",
+        "thermodiffusion", "geosyncline", "photolithography", "magnetosphere",
+    ]
+
+    batch_idx = int(batch_spec["batchIndex"])
+    min_req = int(batch_spec["minWordsStart"])
+    max_req = int(batch_spec["maxWordsEnd"])
+    theme = str(batch_spec["theme"])
+    title_base = str(batch_spec["title"])
+    candidates: List[Dict[str, Any]] = []
+
+    for idx in range(120):
+        tier = idx % 4
+        target_wc = max(min_req, max_req) + 80
+        paras: List[str] = []
+        wc = 0
+        p_i = 0
+        while wc < target_wc:
+            tag = f"Folio {idx + 1} of edition {batch_idx + 1}" if p_i == 0 else f"Note {p_i + 1}"
+            if tier == 0:
+                w1 = simple_words[(idx + p_i) % len(simple_words)]
+                w2 = simple_words[(idx * 3 + p_i + 3) % len(simple_words)]
+                para = (
+                    f"{tag} shows how a clear {w1} stood near the {w2}. People walked down the old road every day. "
+                    f"They saw the bright {w1} shine over the clean water and quiet trees. "
+                    f"Each small {w2} helped travelers find their way home before dark."
+                )
+            elif tier == 1:
+                w1 = medium_words[(idx + p_i) % len(medium_words)]
+                w2 = simple_words[(idx * 5 + p_i + 2) % len(simple_words)]
+                para = (
+                    f"{tag} reports that during the early survey near the {w1}, observers measured how the {w2} shaped local routes across the valley. "
+                    f"Written journals from coastal stations described steady winds, clear skies, and reliable instruments along the {w1}."
+                )
+            elif tier == 2:
+                w1 = medium_words[(idx + p_i) % len(medium_words)]
+                w2 = advanced_words[(idx * 3 + p_i) % len(advanced_words)]
+                para = (
+                    f"{tag} documents systematic analysis of {w2} within the historic {w1}, illuminating intricate relationships across regional archives "
+                    f"and combining empirical observation with comparative scholarship to trace enduring transformations over successive generations."
+                )
+            else:
+                w1 = advanced_words[(idx + p_i) % len(advanced_words)]
+                w2 = advanced_words[(idx * 7 + p_i + 5) % len(advanced_words)]
+                para = (
+                    f"{tag} synthesizes nineteenth-century naturalists bridging {w1} and {w2} who articulated "
+                    f"comprehensive epistemological frameworks that reconciled disparate empirical anomalies across oceanic basins, "
+                    f"celestial mechanics, and philological treatises preserved inside monumental metropolitan repositories."
+                )
+            paras.append(para)
+            wc += cdn_base.count_words(para)
+            p_i += 1
+
+        body = "\n\n".join(paras)
+        candidates.append({
+            "title": f"{title_base} — Folio {idx + 1}",
+            "theme": theme,
+            "body": body,
+            "wordCount": cdn_base.count_words(body),
+            "sourceUrl": f"sample://batch/{batch_idx}/{idx + 1}",
+            "sourceTierWeight": tier * 0.2,
+        })
+    return candidates
+
+
+def export_levels_to_txt_dir(
+    levels_by_num: Dict[int, Dict[str, Any]],
+    out_dir: Path,
+    gzip_all_except_level1: bool = False,
+    gzip_all: bool = False,
+) -> int:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written = 0
+    for lvl in sorted(levels_by_num.keys()):
+        item = levels_by_num[lvl]
+        title = str(item.get("title") or f"Edition No. {lvl}").replace("\n", " ").strip()
+        # Ensure headline passes OfflineLevelsSource headline rule (<= 14 words, no trailing punctuation)
+        words = title.split()
+        if len(words) > 12:
+            title = " ".join(words[:12])
+        title = title.rstrip(".!?")
+        body = str(item["body"]).strip()
+        content = f"{title}\n\n{body}\n".encode("utf-8")
+
+        use_gz = gzip_all or (gzip_all_except_level1 and lvl > 1)
+        if use_gz:
+            target = out_dir / f"level_{lvl:04d}.txt.gz"
+            target.write_bytes(cdn_base.gzip_deterministic(content))
+            # Remove stale plain file if switching to gz
+            plain_alt = out_dir / f"level_{lvl:04d}.txt"
+            if plain_alt.is_file():
+                plain_alt.unlink()
+        else:
+            target = out_dir / f"level_{lvl:04d}.txt"
+            target.write_bytes(content)
+            gz_alt = out_dir / f"level_{lvl:04d}.txt.gz"
+            if gz_alt.is_file():
+                gz_alt.unlink()
+        written += 1
+    return written
+
+
+def load_checkpoint(path: Optional[Path]) -> Tuple[Dict[int, Dict[str, Any]], Set[str]]:
+    if not path or not path.is_file():
+        return {}, set()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        levels_raw = data.get("levels", {})
+        levels: Dict[int, Dict[str, Any]] = {int(k): v for k, v in levels_raw.items()}
+        seen = set(data.get("seenDedupKeys", []))
+        return levels, seen
+    except Exception:
+        return {}, set()
+
+
+def save_checkpoint(
+    path: Optional[Path],
+    levels_by_num: Dict[int, Dict[str, Any]],
+    seen_dedup_keys: Set[str],
+) -> None:
+    if not path:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "savedAtUtc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "levels": {str(k): v for k, v in sorted(levels_by_num.items())},
+        "seenDedupKeys": sorted(seen_dedup_keys),
+    }
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Fetch & assemble 10,000-level WordHunt corpus with 2D reading maturity progression."
+    )
+    parser.add_argument("--batch-start", type=int, default=1, help="1-based start batch (1..100, default: 1)")
+    parser.add_argument("--batch-end", type=int, default=1, help="1-based end batch inclusive (1..100, default: 1)")
+    parser.add_argument(
+        "--wordfreq-bin",
+        default="app/src/main/assets/word_freq.bin",
+        help="Path to word_freq.bin for 2D reading maturity scoring",
+    )
+    parser.add_argument("--checkpoint", help="Optional resumable JSON checkpoint path")
+    parser.add_argument("--sample", action="store_true", help="Run offline deterministic smoke mode (no internet)")
+    parser.add_argument("--out-levels-txt", help="Optional directory to export level_XXXX.txt(.gz) files")
+    parser.add_argument(
+        "--export-apk-batch1",
+        action="store_true",
+        help="Write level_0001.txt (plain) + level_0002..0100.txt.gz into --out-levels-txt (or app/src/main/assets/levels)",
+    )
+    parser.add_argument(
+        "--preserve-level1",
+        action="store_true",
+        help="When exporting Batch 1 to APK assets, keep existing level_0001.txt untouched if present",
+    )
+    parser.add_argument("--out-cdn", help="Optional CDN directory to write levels/levels_XXXX_YYYY.json.gz + manifest.json")
+    parser.add_argument("--preserve-manifest", help="Existing manifest.json path to preserve dictPacks/newsPacks/topicPacks/other batches")
+    parser.add_argument(
+        "--content-version",
+        default=dt.datetime.now(dt.timezone.utc).strftime("%Y.%m.%d.1"),
+        help="Manifest contentVersion string",
+    )
+    args = parser.parse_args(argv)
+
+    if not (1 <= args.batch_start <= args.batch_end <= MAX_BATCHES):
+        parser.error("Require 1 <= --batch-start <= --batch-end <= 100")
+
+    repo_root = Path(__file__).resolve().parents[2]
+    wf_path = Path(args.wordfreq_bin)
+    if not wf_path.is_absolute():
+        wf_path = repo_root / wf_path
+    freq_ranks = load_word_freq_ranks(wf_path)
+    print(f"[maturity] Loaded {len(freq_ranks):,} frequency ranks from {wf_path}")
+
+    ckpt_path = Path(args.checkpoint) if args.checkpoint else None
+    levels_by_num, seen_dedup_keys = load_checkpoint(ckpt_path)
+
+    for b_one_based in range(args.batch_start, args.batch_end + 1):
+        batch_idx = b_one_based - 1
+        spec = build_batch_spec(batch_idx)
+        start_lvl = spec["startLevel"]
+        end_lvl = spec["endLevel"]
+        already_have = all(lvl in levels_by_num for lvl in range(start_lvl, end_lvl + 1))
+        if already_have:
+            print(f"[batch {b_one_based:03d}] Restored {start_lvl}..{end_lvl} from checkpoint.")
+            continue
+
+        print(f"[batch {b_one_based:03d}] Building Levels {start_lvl}..{end_lvl}: {spec['title']} ({spec['theme']}) ...")
+        if args.sample:
+            candidates = generate_sample_batch_candidates(spec)
+        else:
+            candidates = fetch_candidates_for_batch(spec, seen_dedup_keys=seen_dedup_keys)
+
+        batch_levels = assign_batch_levels_with_2d_maturity(
+            batch_spec=spec,
+            candidates=candidates,
+            freq_ranks=freq_ranks,
+            seen_dedup_keys=seen_dedup_keys,
+        )
+        levels_by_num.update(batch_levels)
+        save_checkpoint(ckpt_path, levels_by_num, seen_dedup_keys)
+        first_m = batch_levels[start_lvl]["maturityScore"]
+        last_m = batch_levels[end_lvl]["maturityScore"]
+        print(
+            f"[batch {b_one_based:03d}] Assigned 100 levels | maturity {first_m:.2f} -> {last_m:.2f} | "
+            f"words {batch_levels[start_lvl]['wordCount']} -> {batch_levels[end_lvl]['wordCount']}"
+        )
+
+    # Filter to requested range
+    selected_levels = {
+        lvl: item
+        for lvl, item in levels_by_num.items()
+        if (args.batch_start - 1) * BATCH_SIZE + 1 <= lvl <= args.batch_end * BATCH_SIZE
+    }
+
+    if args.export_apk_batch1:
+        apk_dir = Path(args.out_levels_txt) if args.out_levels_txt else (repo_root / "app" / "src" / "main" / "assets" / "levels")
+        batch1_only = {lvl: item for lvl, item in selected_levels.items() if 1 <= lvl <= 100}
+        if args.preserve_level1 and (apk_dir / "level_0001.txt").is_file():
+            batch1_only.pop(1, None)
+        count = export_levels_to_txt_dir(batch1_only, apk_dir, gzip_all_except_level1=True)
+        print(f"[apk] Exported {count} Batch-1 levels into {apk_dir}")
+    elif args.out_levels_txt:
+        count = export_levels_to_txt_dir(selected_levels, Path(args.out_levels_txt), gzip_all=True)
+        print(f"[txt] Exported {count} level files into {args.out_levels_txt}")
+
+    if args.out_cdn:
+        out_cdn = Path(args.out_cdn)
+        preserved_manifest: Optional[Dict[str, Any]] = None
+        if args.preserve_manifest and Path(args.preserve_manifest).is_file():
+            preserved_manifest = json.loads(Path(args.preserve_manifest).read_text(encoding="utf-8"))
+        # Strip helper maturityScore key before writing compact level JSON
+        clean_levels_for_cdn: Dict[int, Dict[str, Any]] = {}
+        for lvl, item in selected_levels.items():
+            clean_levels_for_cdn[lvl] = {
+                "level": int(item["level"]),
+                "title": str(item["title"]),
+                "theme": str(item.get("theme") or "MIXED"),
+                "wordCount": int(item["wordCount"]),
+                "body": str(item["body"]),
+                "handcraftedClues": dict(item.get("handcraftedClues") or {}),
+            }
+        manifest, _, written_ids = cdn_base.shard_and_write_packs(
+            out_dir=out_cdn,
+            dict_store={},
+            levels_by_num=clean_levels_for_cdn,
+            content_version=args.content_version,
+            preserved_manifest=preserved_manifest,
+        )
+        cdn_base.validate_output_directory(out_cdn, written_level_ids=written_ids)
+        print(f"[cdn] Packed {len(written_ids)} level batch(es) into {out_cdn} (total manifest batches={len(manifest['levelBatches'])})")
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

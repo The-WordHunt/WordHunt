@@ -66,6 +66,25 @@ Keep `wordhunt-cdn-data` updated every day automatically (with **15-day rolling 
 
 ---
 
+## 2D. Mobile Colab: Publish 10,000 Campaign Levels (`colab_publish_levels.py`)
+
+Builds and pushes **2D Reading-Maturity** campaign batches (`levels/levels_0001_0100.json.gz` … `levels/levels_9901_10000.json.gz`, cycling across 20 reading domains and sorted from simplest → richest inside *every* batch) while preserving existing `dict/`, `news/`, and `topics/` via `--preserve-manifest`:
+
+```bash
+!git clone --depth 1 https://github.com/chaptain-chamerica/WordHunt.git /content/WordHunt
+!python3 /content/WordHunt/tools/cdn_builder/colab_publish_levels.py --github-user <YOUR_GITHUB_USER> --batch-start 1 --batch-end 25
+```
+
+Because 100 batches (10,000 full passages scaling up to 20,000 words each) take time to fetch cleanly, run them in safe Colab chunks (`levels_corpus_checkpoint.json` resumes automatically if interrupted):
+- Chunk 1: `--batch-start 1 --batch-end 25`
+- Chunk 2: `--batch-start 26 --batch-end 50`
+- Chunk 3: `--batch-start 51 --batch-end 75`
+- Chunk 4: `--batch-start 76 --batch-end 100`
+
+*(Note: Batch 1 `level_0001.txt` + `level_0002..0100.txt.gz` is already bundled inside the Android APK in `app/src/main/assets/levels/` for instant 100% offline launch; running `--batch-start 1 --batch-end 25` also publishes `levels_0001_0100.json.gz` on CDN cleanly alongside `levels_0101_0200.json.gz`+.)*
+
+---
+
 ## 3. Manual CLI Usage (Kaikki + Topics/News + `--preserve-manifest` + Levels)
 
 ### Dictionary-Only Incremental Build (Preserving Existing `levels/`, `topics/`, `news/`)

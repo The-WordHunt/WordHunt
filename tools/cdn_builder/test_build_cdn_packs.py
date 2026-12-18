@@ -355,6 +355,159 @@ class BuildCdnPacksTests(unittest.TestCase):
             self.assertEqual(len(updated["newsPacks"]), 28)
             self.assertEqual(updated["newsRetentionDays"], 15)
 
+    def test_fetch_levels_corpus_2d_maturity_and_manifest_preservation(self) -> None:
+        import fetch_levels_corpus as levels_fetcher
+        import colab_publish_levels as colab_levels
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work_dir = root / "work"
+            repo_dir = work_dir / "wordhunt-cdn-data"
+            apk_dir = root / "apk_levels"
+            ckpt = work_dir / "levels_ckpt.json"
+
+            # 1. Seed existing dict/ + news/ + topics/ manifest first
+            self.assertEqual(builder.main(["--sample", "--out", str(repo_dir)]), 0)
+            self.assertEqual(
+                feed_sync.main([
+                    "--sample",
+                    "--preserve-manifest",
+                    str(repo_dir / "manifest.json"),
+                    "--out",
+                    str(repo_dir),
+                ]),
+                0,
+            )
+            seeded = json.loads((repo_dir / "manifest.json").read_text(encoding="utf-8"))
+            orig_dict = seeded["dictionaryPacks"]
+            orig_news = seeded["newsPacks"]
+            orig_topics = seeded["topicPacks"]
+
+            # 2. Build sample Batches 1..2 with 2D maturity sorting + APK Batch 1 export + checkpoint
+            rc = levels_fetcher.main([
+                "--batch-start",
+                "1",
+                "--batch-end",
+                "2",
+                "--sample",
+                "--checkpoint",
+                str(ckpt),
+                "--out-levels-txt",
+                str(apk_dir),
+                "--export-apk-batch1",
+                "--out-cdn",
+                str(repo_dir),
+                "--preserve-manifest",
+                str(repo_dir / "manifest.json"),
+                "--content-version",
+                "2026.12.18.lv1",
+            ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(ckpt.is_file())
+
+            # Verify APK Batch 1 files: level_0001.txt (plain) + level_0002..0100.txt.gz
+            self.assertTrue((apk_dir / "level_0001.txt").is_file())
+            self.assertFalse((apk_dir / "level_0001.txt.gz").is_file())
+            self.assertTrue((apk_dir / "level_0002.txt.gz").is_file())
+            self.assertTrue((apk_dir / "level_0100.txt.gz").is_file())
+
+            # Verify 2D reading maturity ascending inside Batch 1 & Batch 2 + exact word count floor
+            for batch_file, start_lv in (("levels_0001_0100.json.gz", 1), ("levels_0101_0200.json.gz", 101)):
+                payload = json.loads(gzip.decompress((repo_dir / "levels" / batch_file).read_bytes()).decode("utf-8"))
+                self.assertEqual(len(payload["levels"]), 100)
+                for idx, lv_obj in enumerate(payload["levels"]):
+                    lvl_num = start_lv + idx
+                    self.assertEqual(lv_obj["level"], lvl_num)
+                    self.assertGreaterEqual(lv_obj["wordCount"], builder.offline_campaign_word_count(lvl_num))
+
+            ckpt_data = json.loads(ckpt.read_text(encoding="utf-8"))
+            b1_scores = [ckpt_data["levels"][str(lv)]["maturityScore"] for lv in range(1, 101)]
+            b2_scores = [ckpt_data["levels"][str(lv)]["maturityScore"] for lv in range(101, 201)]
+            self.assertLess(b1_scores[0], b1_scores[-1])
+            self.assertLess(b2_scores[0], b2_scores[-1])
+            self.assertEqual(b1_scores, sorted(b1_scores))
+            self.assertEqual(b2_scores, sorted(b2_scores))
+
+            # Verify manifest preserved dict/news/topics & updated levelBatches to 2
+            merged = json.loads((repo_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(merged["dictionaryPacks"], orig_dict)
+            self.assertEqual(merged["newsPacks"], orig_news)
+            self.assertEqual(merged["topicPacks"], orig_topics)
+            self.assertEqual(len(merged["levelBatches"]), 2)
+
+            # 3. Verify colab_publish_levels.py --dry-run chunk 3..3 merges incrementally without erasing batches 1..2
+            rc_colab = colab_levels.main([
+                "--github-user",
+                "sample-user",
+                "--work-dir",
+                str(work_dir),
+                "--batch-start",
+                "3",
+                "--batch-end",
+                "3",
+                "--sample",
+                "--dry-run",
+                "--content-version",
+                "2026.12.18.lv2",
+            ])
+            self.assertEqual(rc_colab, 0)
+            merged_3 = json.loads((repo_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(merged_3["levelBatches"]), 3)
+            self.assertEqual(merged_3["dictionaryPacks"], orig_dict)
+
+    def test_high_batch_anthology_stitching_and_bundled_apk_batch1(self) -> None:
+        import fetch_levels_corpus as levels_fetcher
+
+        # 1. Verify Batch 100 (Levels 9901..10000, ~19,409..20,000 words) succeeds when fed shorter 2.8k-word articles
+        spec_100 = levels_fetcher.build_batch_spec(99)
+        self.assertEqual(spec_100["startLevel"], 9901)
+        self.assertEqual(spec_100["endLevel"], 10000)
+        freq_ranks = levels_fetcher.load_word_freq_ranks(
+            Path(__file__).resolve().parents[2] / "app" / "src" / "main" / "assets" / "word_freq.bin"
+        )
+        base_para = (
+            "Observers recorded tidal shifts across coastal stations while compiling astronomical ephemerides "
+            "and historical navigation ledgers from maritime archives across northern harbors."
+        )
+        # 800 distinct ~2,900-word articles -> stitched smoothly into >=100 distinct ~20k-word folios
+        short_pool = []
+        for idx in range(800):
+            body = "\n\n".join(
+                f"Section {idx + 1}.{p}: {base_para} Chronicle entry {idx * 100 + p} explores natural history."
+                for p in range(110)
+            )
+            short_pool.append({
+                "title": f"Maritime Monograph {idx + 1}",
+                "theme": spec_100["theme"],
+                "body": body,
+                "wordCount": builder.count_words(body),
+                "sourceUrl": f"https://example.org/monograph/{idx + 1}",
+                "sourceTierWeight": (idx % 4) * 0.2,
+            })
+
+        stitched = levels_fetcher.stitch_candidates_for_batch(spec_100, short_pool)
+        assigned = levels_fetcher.assign_batch_levels_with_2d_maturity(
+            batch_spec=spec_100,
+            candidates=stitched,
+            freq_ranks=freq_ranks,
+            seen_dedup_keys=set(),
+        )
+        self.assertEqual(len(assigned), 100)
+        for lvl in range(9901, 10001):
+            self.assertGreaterEqual(assigned[lvl]["wordCount"], builder.offline_campaign_word_count(lvl))
+
+        # 2. Verify all 100 bundled APK Batch 1 levels exist and meet >= 1,000 word floor
+        assets_levels = Path(__file__).resolve().parents[2] / "app" / "src" / "main" / "assets" / "levels"
+        self.assertTrue((assets_levels / "level_0001.txt").is_file())
+        for lvl in range(2, 101):
+            gz_path = assets_levels / f"level_{lvl:04d}.txt.gz"
+            self.assertTrue(gz_path.is_file(), f"Missing bundled APK asset {gz_path}")
+            raw_txt = gzip.decompress(gz_path.read_bytes()).decode("utf-8")
+            lines = [ln for ln in raw_txt.splitlines() if ln.strip()]
+            self.assertGreaterEqual(len(lines), 2)
+            body_wc = builder.count_words("\n".join(lines[1:]))
+            self.assertGreaterEqual(body_wc, 1000, f"Bundled level {lvl} under 1000 words: {body_wc}")
+
 
 if __name__ == "__main__":
     unittest.main()
