@@ -1881,4 +1881,146 @@ class PuzzleEngineTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun endToEnd_pythonNewsTopicsSamplePacks_servedOverRealHttp_verifyCdnFirstAndOfflineCache() = kotlinx.coroutines.runBlocking {
+        val syncScript = listOf(
+            java.io.File("tools/cdn_builder/sync_news_topics.py"),
+            java.io.File("../tools/cdn_builder/sync_news_topics.py")
+        ).firstOrNull { it.isFile }
+        assertNotNull("Expected tools/cdn_builder/sync_news_topics.py to exist", syncScript)
+
+        val tempRoot = java.nio.file.Files.createTempDirectory("cdn_feeds_e2e_test").toFile()
+        val cdnDistDir = java.io.File(tempRoot, "dist_feeds")
+        val appCacheDir = java.io.File(tempRoot, "app_cdn_cache")
+        val dsDir = java.io.File(tempRoot, "datastore")
+        dsDir.mkdirs()
+
+        var server: com.sun.net.httpserver.HttpServer? = null
+        try {
+            val proc = ProcessBuilder(
+                "python3",
+                syncScript!!.absolutePath,
+                "--sample",
+                "--out",
+                cdnDistDir.absolutePath
+            )
+                .redirectErrorStream(true)
+                .start()
+            val cliOutput = proc.inputStream.bufferedReader().readText()
+            val exitCode = proc.waitFor()
+            assertEquals("Python sync_news_topics --sample failed: $cliOutput", 0, exitCode)
+
+            val recordedAcceptEncoding = java.util.Collections.synchronizedList(mutableListOf<Pair<String, String?>>())
+            server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+            server.createContext("/") { exchange ->
+                val relPath = exchange.requestURI.path.trimStart('/')
+                recordedAcceptEncoding.add(relPath to exchange.requestHeaders.getFirst("Accept-Encoding"))
+                val target = java.io.File(cdnDistDir, relPath).canonicalFile
+                if (!target.path.startsWith(cdnDistDir.canonicalPath) || !target.isFile) {
+                    exchange.sendResponseHeaders(404, -1)
+                    exchange.close()
+                    return@createContext
+                }
+                val bytes = target.readBytes()
+                val contentType = if (relPath.endsWith(".gz")) "application/gzip" else "application/json; charset=utf-8"
+                exchange.responseHeaders.set("Content-Type", contentType)
+                exchange.responseHeaders.set("ETag", "\"feeds-smoke-v1\"")
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            server.start()
+
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                produceFile = { java.io.File(dsDir, "wordhunt_cdn_prefs.preferences_pb") }
+            )
+            val cdnStore = com.example.data.local.CdnStateStore(ds)
+            val realClient = okhttp3.OkHttpClient.Builder().build()
+
+            val layer3Calls = java.util.concurrent.atomic.AtomicInteger(0)
+            val failingLayer3Client = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    layer3Calls.incrementAndGet()
+                    throw java.io.IOException("Layer 3 should not be invoked when CDN serves ${chain.request().url}")
+                }
+                .build()
+
+            val cdnManager = com.example.data.remote.cdn.CdnPackManager(
+                context = null,
+                client = realClient,
+                cdnStateStore = cdnStore,
+                baseUrlProvider = { baseUrl },
+                cacheRootDir = appCacheDir
+            )
+            val repo = com.example.data.repository.PassageRepository(
+                context = null,
+                cdnPackManager = cdnManager,
+                wikiSource = com.example.data.remote.WikiRemoteSource(failingLayer3Client),
+                gutendexSource = com.example.data.remote.GutendexRemoteSource(failingLayer3Client),
+                openAlexSource = com.example.data.remote.OpenAlexRemoteSource(failingLayer3Client),
+                rssNewsSource = com.example.data.remote.RssNewsRemoteSource(failingLayer3Client),
+                spaceflightSource = com.example.data.remote.SpaceflightNewsSource(failingLayer3Client),
+                europePmcSource = com.example.data.remote.EuropePmcRemoteSource(failingLayer3Client),
+                arxivSource = com.example.data.remote.ArxivRemoteSource(failingLayer3Client)
+            )
+
+            val manifest = cdnManager.refreshManifest(force = true)
+            assertNotNull("Expected feed manifest over real HTTP", manifest)
+            assertEquals(50, manifest!!.topicPacks.size)
+            assertEquals(28, manifest.newsPacks.size)
+            assertEquals(15, manifest.newsRetentionDays)
+
+            val spec = LevelSpec.forCustomDifficulty(5, TargetDisplayMode.MIXED)
+
+            val topicResult = repo.fetchForHuntTopic(
+                topic = com.example.domain.engine.HuntTopicsCatalog.byId("astronomy_cosmos"),
+                levelSpec = spec
+            )
+            assertFalse(topicResult.usedFallback)
+            assertTrue(topicResult.document.id.startsWith("cdn_topic_astronomy_cosmos_"))
+            assertTrue("Expected >= 110 words for topic passage", topicResult.document.wordCount >= 110)
+
+            val newsResult = repo.fetchForNewsTopic(
+                newsTopic = com.example.domain.engine.HuntNewsCatalog.byId("news_india_dispatches"),
+                levelSpec = spec
+            )
+            assertFalse(newsResult.usedFallback)
+            assertTrue(newsResult.document.id.startsWith("cdn_news_news_india_dispatches_"))
+            assertTrue("Expected >= 110 words for news passage", newsResult.document.wordCount >= 110)
+
+            val dailyResult = repo.fetchDailyChallenge("2026-12-17", spec)
+            assertFalse(dailyResult.usedFallback)
+            assertTrue(dailyResult.document.id.startsWith("daily_2026-12-17_"))
+            assertTrue("Expected >= 110 words for daily challenge", dailyResult.document.wordCount >= 110)
+
+            assertEquals("Expected zero Layer 3 HTTP calls when CDN packs are present", 0, layer3Calls.get())
+
+            // Every .json.gz request must explicitly use Accept-Encoding: identity
+            val gzRequests = recordedAcceptEncoding.filter { it.first.endsWith(".json.gz") }
+            assertEquals(3, gzRequests.size)
+            assertTrue(gzRequests.all { it.second == "identity" })
+
+            // Shut down HTTP server and verify fresh CdnPackManager reads downloaded news & topic packs offline
+            server.stop(0)
+            server = null
+
+            val offlineCdnManager = com.example.data.remote.cdn.CdnPackManager(
+                context = null,
+                client = failingLayer3Client,
+                cdnStateStore = cdnStore,
+                baseUrlProvider = { baseUrl },
+                cacheRootDir = appCacheDir
+            )
+            val cachedTopic = offlineCdnManager.getOrFetchTopicPassage("astronomy_cosmos", attemptIndex = 0, maxWords = spec.maxPassageWords)
+            val cachedNews = offlineCdnManager.getOrFetchNewsPassage("news_india_dispatches", attemptIndex = 0, maxWords = spec.maxPassageWords)
+            val cachedDaily = offlineCdnManager.getOrFetchDailyEdition("2026-12-17", maxWords = spec.maxPassageWords)
+            assertNotNull(cachedTopic)
+            assertNotNull(cachedNews)
+            assertNotNull(cachedDaily)
+        } finally {
+            server?.stop(0)
+            tempRoot.deleteRecursively()
+        }
+    }
 }

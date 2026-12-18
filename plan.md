@@ -392,7 +392,7 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 11 — GitHub Actions Daily Cron Workflow, Mobile Colab Topics Runner, & End-to-End Verification
+### [x] Step 11 — GitHub Actions Daily Cron Workflow, Mobile Colab Topics Runner, & End-to-End Verification
 **Goal:** Automate daily 15-day rolling news updates inside the user's `wordhunt-cdn-data` GitHub repo (free GitHub Actions), provide zero-indentation Colab upload for initial `topics/` packs, and verify end-to-end in tests.
 - **Files to create/edit:**
   - `/tools/cdn_builder/cdn_repo_workflows/sync-daily-news.yml`:
@@ -533,3 +533,10 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
   - Created stdlib-only `/tools/cdn_builder/sync_news_topics.py` covering all **19** `RssTopicCategory` feed lists, **27** `HuntNewsCatalog` beats (+ `daily_edition.json.gz`), and **50** `HuntTopicsCatalog` topics, implementing HTML/boilerplate stripping, multi-snippet dispatch weaving, `--build-news --days 15` rolling prune (`> 15` days dropped automatically), `--build-topics --per-topic 25` with resumable `--checkpoint`, `<= 5 MiB` compressed cap enforcement, `--sample` offline generation, and `--preserve-manifest`.
   - Updated `/tools/cdn_builder/test_build_cdn_packs.py` with `test_15_day_rolling_purge_drops_older_than_15_days_and_retains_window` and `test_sync_news_topics_sample_and_bidirectional_preserve_manifest`.
   - Verified `python3 -m unittest discover -s tools/cdn_builder -v` passed (**4/4** tests, 0 failures), `compile_applet` succeeded, and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**40/40** + **7/7** = **47/47** tests); ready for **Step 11**.
+- **2026-12-17 (Step 11 Complete):**
+  - Created copy-ready GitHub Actions workflows `/tools/cdn_builder/cdn_repo_workflows/sync-daily-news.yml` (daily `01:30 UTC` + manual `workflow_dispatch`, checks out `tools/cdn_builder` outside repo tree, runs `sync_news_topics.py --build-news --days 15 --preserve-manifest`, commits/pushes only changed `news/` + `manifest.json`, and purges jsDelivr cache) and `/tools/cdn_builder/cdn_repo_workflows/compact-git-history.yml` (explicit `COMPACT` confirmation-gated manual history squash).
+  - Created zero-indentation mobile Google Colab publisher `/tools/cdn_builder/colab_publish_topics.py` (with checkpoint resume, `--preserve-manifest`, and jsDelivr CDN/purge link output) and updated `/tools/cdn_builder/README.md` with Colab + GitHub Actions setup steps.
+  - Added `test_colab_publish_topics_dry_run_preserves_existing_manifest` to `/tools/cdn_builder/test_build_cdn_packs.py` and `endToEnd_pythonNewsTopicsSamplePacks_servedOverRealHttp_verifyCdnFirstAndOfflineCache` to `/app/src/test/java/com/example/PuzzleEngineTest.kt`.
+  - Verified `python3 -m unittest discover -s tools/cdn_builder -v` passed (**5/5** tests), `compile_applet` succeeded, and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**41/41** + **7/7** = **48/48** tests, 0 failures, 0 skipped).
+  - Next pending step in `/plan.md` is **`[ ] Step 12`** (Discuss 10,000-level reading corpus mix with user FIRST before building `fetch_levels_corpus.py`), after user runs `colab_publish_topics.py` and copies `sync-daily-news.yml` to `wordhunt-cdn-data`.
+

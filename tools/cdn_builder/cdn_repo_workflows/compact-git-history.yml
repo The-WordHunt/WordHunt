@@ -1,0 +1,38 @@
+name: Compact WordHunt CDN Git History (Manual Maintenance)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type COMPACT to squash git commit history into a single clean snapshot commit'
+        required: true
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  compact-history:
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.confirm == 'COMPACT' }}
+
+    steps:
+      - name: Checkout full CDN data repository tip
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Squash working tree into a single clean orphan commit
+        shell: bash
+        run: |
+          TARGET_BRANCH="${{ github.ref_name }}"
+          git config user.name "wordhunt-maintenance-bot"
+          git config user.email "wordhunt-maintenance-bot@users.noreply.github.com"
+          git checkout --orphan _compact_snapshot
+          git add -A
+          TODAY_UTC=$(date -u +%Y-%m-%d)
+          git commit -m "chore(maintenance): compact CDN snapshot (${TODAY_UTC})"
+          git branch -D "${TARGET_BRANCH}" || true
+          git branch -m "${TARGET_BRANCH}"
+          git push --force origin "${TARGET_BRANCH}"

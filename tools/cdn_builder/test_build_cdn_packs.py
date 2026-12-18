@@ -321,6 +321,40 @@ class BuildCdnPacksTests(unittest.TestCase):
             self.assertEqual(after_dict["topicPacks"], saved_topics)
             self.assertEqual(after_dict["newsUpdatedAtUtc"], after_news["newsUpdatedAtUtc"])
 
+    def test_colab_publish_topics_dry_run_preserves_existing_manifest(self) -> None:
+        import colab_publish_topics
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work_dir = root / "work"
+            repo_dir = work_dir / "wordhunt-cdn-data"
+            repo_dir.mkdir(parents=True, exist_ok=True)
+
+            # Seed existing dict/ + levels/ manifest
+            self.assertEqual(builder.main(["--sample", "--out", str(repo_dir)]), 0)
+            seeded = json.loads((repo_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(seeded["dictionaryPacks"]), 26)
+            self.assertEqual(len(seeded["levelBatches"]), 1)
+
+            rc = colab_publish_topics.main([
+                "--github-user",
+                "sample-user",
+                "--work-dir",
+                str(work_dir),
+                "--sample",
+                "--dry-run",
+                "--content-version",
+                "2026.12.18.colab1",
+            ])
+            self.assertEqual(rc, 0)
+
+            updated = json.loads((repo_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(updated["dictionaryPacks"], seeded["dictionaryPacks"])
+            self.assertEqual(updated["levelBatches"], seeded["levelBatches"])
+            self.assertEqual(len(updated["topicPacks"]), 50)
+            self.assertEqual(len(updated["newsPacks"]), 28)
+            self.assertEqual(updated["newsRetentionDays"], 15)
+
 
 if __name__ == "__main__":
     unittest.main()

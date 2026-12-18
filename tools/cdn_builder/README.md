@@ -36,9 +36,39 @@ What `colab_publish_dict.py` automatically handles:
 
 ---
 
-## 3. Manual CLI Usage (Kaikki + `--preserve-manifest` + Levels)
+## 2B. Mobile Colab: Publish Broad Topics & Initial 15-Day News (`colab_publish_topics.py`)
 
-### Dictionary-Only Incremental Build (Preserving Existing `levels/`)
+To build all **50 Knowledge Topics (`topics/topic_*.json.gz`)** plus initial **15-day Rolling News (`news/*.json.gz`)** on an Android phone in Google Colab while keeping existing `dict/` and `levels/` intact via `--preserve-manifest`:
+
+```bash
+!git clone --depth 1 https://github.com/chaptain-chamerica/WordHunt.git /content/WordHunt
+!python3 /content/WordHunt/tools/cdn_builder/colab_publish_topics.py --github-user <YOUR_GITHUB_USER>
+```
+
+Useful flags:
+- `--per-topic 25`: Number of articles per topic pack (resumable via `/content/cdn_work/topics_checkpoint.json`).
+- `--days 15`: Rolling news retention window (articles older than 15 days are pruned automatically).
+- `--skip-news` / `--skip-topics`: Update only one feed domain.
+- `--dry-run`: Build and validate without pushing.
+
+---
+
+## 2C. Automatic Daily News Sync via GitHub Actions (`sync-daily-news.yml`)
+
+Keep `wordhunt-cdn-data` updated every day automatically (with **15-day rolling deletion** so old news never piles up):
+
+1. In your **`wordhunt-cdn-data`** GitHub repository, copy these files from `tools/cdn_builder/cdn_repo_workflows/`:
+   - `.github/workflows/sync-daily-news.yml` (runs daily at `01:30 UTC` + manual `Run workflow` button, executes `sync_news_topics.py --build-news --days 15 --preserve-manifest manifest.json --out .`, pushes only changed `news/` + `manifest.json`, and purges jsDelivr cache).
+   - *(Optional maintenance)* `.github/workflows/compact-git-history.yml` (manual `workflow_dispatch` workflow requiring typing `COMPACT` to squash commit history into a single clean snapshot if `.git` history grows large after months of daily runs).
+2. Enable write permissions in **`wordhunt-cdn-data`**:
+   - Open **Settings → Actions → General → Workflow permissions** → select **Read and write permissions** → **Save**.
+3. Open **Actions → WordHunt Daily News CDN Sync → Run workflow** once to test immediately.
+
+---
+
+## 3. Manual CLI Usage (Kaikki + Topics/News + `--preserve-manifest` + Levels)
+
+### Dictionary-Only Incremental Build (Preserving Existing `levels/`, `topics/`, `news/`)
 ```bash
 python3 tools/cdn_builder/build_cdn_packs.py \
   --download-kaikki \
@@ -47,7 +77,12 @@ python3 tools/cdn_builder/build_cdn_packs.py \
   --content-version 2026.12.17.2
 ```
 
-### Campaign Levels Build (`--levels-input`, Preserving Existing `dict/`)
+### Offline Sample Check for News & Topics (`--sample`)
+```bash
+python3 tools/cdn_builder/sync_news_topics.py --sample --out /tmp/cdn_feeds
+```
+
+### Campaign Levels Build (`--levels-input`, Preserving Existing `dict/`, `topics/`, `news/`)
 Place `.txt` or `.txt.gz` files named `level_0001.txt` … `level_10000.txt` inside `./campaign_levels/`:
 - Line 1 (if <= 14 words and no trailing `.`, `!`, or `?`) becomes the passage headline; remaining lines become paragraph body.
 - Word counts are validated against `LevelSpec.offlineCampaignWordCount` (`1,000` words at Level 1 → `20,000` words at Level 10,000). Pass `--allow-short-levels` only for local experiments.
@@ -60,7 +95,7 @@ python3 tools/cdn_builder/build_cdn_packs.py \
   --content-version 2026.12.17.3
 ```
 
-Every output `.json.gz` file is automatically checked to stay under **4 MiB compressed / 15 MiB uncompressed** (dictionary packs) and **45 MiB** (level batches, safely below jsDelivr's 50 MB and GitHub's 100 MB per-file caps).
+Every output `.json.gz` file is automatically checked to stay under **4 MiB compressed / 15 MiB uncompressed** (dictionary packs), **5 MiB compressed** (topics/news packs), and **45 MiB** (level batches, safely below jsDelivr's 50 MB and GitHub's 100 MB per-file caps).
 
 ---
 
@@ -79,4 +114,4 @@ CDN_BASE_URL=https://cdn.jsdelivr.net/gh/<your-username>/wordhunt-cdn-data@main
 ### Cache Busting / Purging on jsDelivr
 - After updating `manifest.json` on `@main`, purge immediately by opening:
   `https://purge.jsdelivr.net/gh/<your-username>/wordhunt-cdn-data@main/manifest.json`
-- For full production releases, tagging (`git tag v1 && git push origin v1`) and pointing `CDN_BASE_URL` to `@v1` avoids stale edge caches completely.
+- Note: Use `@main` (not a frozen `@v1` tag) when using the daily rolling news workflow so players receive updated `news/` and `manifest.json` every day.
