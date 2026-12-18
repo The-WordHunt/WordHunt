@@ -455,6 +455,29 @@ class BuildCdnPacksTests(unittest.TestCase):
             self.assertEqual(len(merged_3["levelBatches"]), 3)
             self.assertEqual(merged_3["dictionaryPacks"], orig_dict)
 
+            # 4. Verify --rebuild on Batch 2 preserves Batch 1, Batch 3, and all dict/news/topics
+            rc_rebuild = colab_levels.main([
+                "--github-user",
+                "sample-user",
+                "--work-dir",
+                str(work_dir),
+                "--batch-start",
+                "2",
+                "--batch-end",
+                "2",
+                "--rebuild",
+                "--sample",
+                "--dry-run",
+                "--content-version",
+                "2026.12.18.lv3",
+            ])
+            self.assertEqual(rc_rebuild, 0)
+            merged_rebuilt = json.loads((repo_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(merged_rebuilt["levelBatches"]), 3)
+            self.assertEqual(merged_rebuilt["dictionaryPacks"], orig_dict)
+            self.assertEqual(merged_rebuilt["newsPacks"], orig_news)
+            self.assertEqual(merged_rebuilt["topicPacks"], orig_topics)
+
     def test_high_batch_anthology_stitching_and_bundled_apk_batch1(self) -> None:
         import fetch_levels_corpus as levels_fetcher
 

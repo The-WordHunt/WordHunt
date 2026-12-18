@@ -110,6 +110,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--work-dir", default="/content/cdn_work", help="Working directory for cloned repo & checkpoints")
     parser.add_argument("--batch-start", type=int, default=1, help="1-based start batch (1..100, default: 1)")
     parser.add_argument("--batch-end", type=int, default=100, help="1-based end batch inclusive (1..100, default: 100)")
+    parser.add_argument("--rebuild", action="store_true", help="Rebuild [--batch-start..--batch-end] cleanly while preserving other batches")
     parser.add_argument("--sample", action="store_true", help="Use offline sample mode instead of live web scraping")
     parser.add_argument("--content-version", help="Override manifest contentVersion (default: YYYY.MM.DD.1)")
     parser.add_argument("--dry-run", action="store_true", help="Build & validate locally without git push")
@@ -146,6 +147,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--out-cdn",
         str(repo_dir),
     ]
+    if args.rebuild:
+        fetch_argv.append("--rebuild")
     if args.sample:
         fetch_argv.append("--sample")
 

@@ -1508,6 +1508,7 @@ def save_checkpoint(
 def seed_seen_keys_from_existing_batches(
     cdn_dir: Optional[Path],
     seen_dedup_keys: Set[str],
+    skip_level_range: Optional[Tuple[int, int]] = None,
 ) -> int:
     if not cdn_dir:
         return 0
@@ -1519,6 +1520,9 @@ def seed_seen_keys_from_existing_batches(
         try:
             payload = json.loads(gzip.decompress(pack_file.read_bytes()).decode("utf-8"))
             for item in payload.get("levels", []):
+                lvl_num = int(item.get("level") or 0)
+                if skip_level_range and skip_level_range[0] <= lvl_num <= skip_level_range[1]:
+                    continue
                 title = str(item.get("title") or "").strip()
                 body = str(item.get("body") or "").strip()
                 if title:
@@ -1545,6 +1549,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Path to word_freq.bin for 2D reading maturity scoring",
     )
     parser.add_argument("--checkpoint", help="Optional resumable JSON checkpoint path")
+    parser.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="Clear only [--batch-start..--batch-end] from checkpoint & re-seed dedup from other CDN batches",
+    )
     parser.add_argument("--sample", action="store_true", help="Run offline deterministic smoke mode (no internet)")
     parser.add_argument("--out-levels-txt", help="Optional directory to export level_XXXX.txt(.gz) files")
     parser.add_argument(
@@ -1578,8 +1587,28 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     ckpt_path = Path(args.checkpoint) if args.checkpoint else None
     levels_by_num, seen_dedup_keys = load_checkpoint(ckpt_path)
+
+    sel_start = (args.batch_start - 1) * BATCH_SIZE + 1
+    sel_end = args.batch_end * BATCH_SIZE
+    if args.rebuild:
+        removed = [lvl for lvl in list(levels_by_num.keys()) if sel_start <= lvl <= sel_end]
+        for lvl in removed:
+            levels_by_num.pop(lvl, None)
+        # Recompute seen_dedup_keys cleanly from kept checkpoint levels outside [sel_start..sel_end]
+        seen_dedup_keys = set()
+        for item in levels_by_num.values():
+            title = str(item.get("title") or "").strip()
+            body = str(item.get("body") or "").strip()
+            if title:
+                seen_dedup_keys.add(f"t:{re.sub(r'[^a-z0-9]+', ' ', title.lower()).strip()}")
+            if body:
+                seen_dedup_keys.add(f"b:{hashlib.sha1(body[:400].encode('utf-8')).hexdigest()[:12]}")
+        if removed:
+            print(f"[rebuild] Cleared {len(removed)} checkpoint levels in {sel_start}..{sel_end}; kept {len(levels_by_num)} other levels.")
+
     if args.out_cdn:
-        seeded_cnt = seed_seen_keys_from_existing_batches(Path(args.out_cdn), seen_dedup_keys)
+        skip_rng = (sel_start, sel_end) if args.rebuild else None
+        seeded_cnt = seed_seen_keys_from_existing_batches(Path(args.out_cdn), seen_dedup_keys, skip_level_range=skip_rng)
         if seeded_cnt > 0:
             print(f"[dedup] Seeded {seeded_cnt} existing CDN level fingerprints from {args.out_cdn}")
 
