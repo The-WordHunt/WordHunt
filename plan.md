@@ -367,7 +367,7 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 10 — Python Feed Builders (`sync_news_topics.py`) with 15-Day Rolling Prune & `--preserve-manifest`
+### [x] Step 10 — Python Feed Builders (`sync_news_topics.py`) with 15-Day Rolling Prune & `--preserve-manifest`
 **Goal:** Build a stdlib-only Python CLI in `tools/cdn_builder/` that builds `topics/topic_<id>.json.gz` and rolling 15-day `news/news_<beatId>.json.gz` + `news/daily_edition.json.gz`, while strictly preserving `dictionaryPacks` and `levelBatches` in `manifest.json`.
 - **Files to create/edit:**
   - `/tools/cdn_builder/build_cdn_packs.py`:
@@ -528,3 +528,8 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
   - Updated `/app/src/main/java/com/example/data/repository/PassageRepository.kt` to route `fetchDailyChallenge`, `fetchForHuntTopic`, and `fetchForNewsTopic` through Layer-2 CDN before Layer-3 HTTP APIs (preserving offline gating, disabled passage history, and offline campaign/WordSwarm/Lorem/Gibberish modes), and updated `/app/src/main/java/com/example/data/remote/RemoteSources.kt` (`WikiRemoteSource.parseMediaWikiPages`) to stream via Moshi `JsonReader` so Layer-3 MediaWiki failover is pure-JVM testable without `org.json` stubs.
   - Added backward-compatible manifest + 15-min `ETag` `304` + SHA-256 feed verification tests in `/app/src/test/java/com/example/CdnPackManagerTest.kt` and Layer-2 priority + Layer-3 fallback test `passageRepository_prefersLayer2CdnFeedPacks_andFallsBackToLayer3ApisOnMiss` in `/app/src/test/java/com/example/PuzzleEngineTest.kt`.
   - Verified `compile_applet` succeeded and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**40/40** + **7/7** = **47/47** tests, 0 failures, 0 skipped); ready for **Step 10**.
+- **2026-12-17 (Step 10 Complete):**
+  - Updated `/tools/cdn_builder/build_cdn_packs.py` with `merge_preserved_manifest` (preserving all 4 manifest domains: `dictionaryPacks`, `levelBatches`, `newsPacks`, `topicPacks`, plus `newsUpdatedAtUtc` and `newsRetentionDays`) and extended `validate_output_directory` to verify `newsPacks` and `topicPacks` SHA-256 checksums, byte lengths, and article counts.
+  - Created stdlib-only `/tools/cdn_builder/sync_news_topics.py` covering all **19** `RssTopicCategory` feed lists, **27** `HuntNewsCatalog` beats (+ `daily_edition.json.gz`), and **50** `HuntTopicsCatalog` topics, implementing HTML/boilerplate stripping, multi-snippet dispatch weaving, `--build-news --days 15` rolling prune (`> 15` days dropped automatically), `--build-topics --per-topic 25` with resumable `--checkpoint`, `<= 5 MiB` compressed cap enforcement, `--sample` offline generation, and `--preserve-manifest`.
+  - Updated `/tools/cdn_builder/test_build_cdn_packs.py` with `test_15_day_rolling_purge_drops_older_than_15_days_and_retains_window` and `test_sync_news_topics_sample_and_bidirectional_preserve_manifest`.
+  - Verified `python3 -m unittest discover -s tools/cdn_builder -v` passed (**4/4** tests, 0 failures), `compile_applet` succeeded, and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**40/40** + **7/7** = **47/47** tests); ready for **Step 11**.

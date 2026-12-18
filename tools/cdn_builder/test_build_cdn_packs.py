@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import gzip
 import json
 import sys
@@ -16,6 +17,7 @@ if str(BUILDER_DIR) not in sys.path:
 
 import build_cdn_packs as builder
 import colab_publish_dict as colab_pub
+import sync_news_topics as feed_sync
 
 
 class BuildCdnPacksTests(unittest.TestCase):
@@ -195,6 +197,129 @@ class BuildCdnPacksTests(unittest.TestCase):
             self.assertEqual(rc_colab, 0)
             colab_manifest = json.loads((sample_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(colab_manifest["levelBatches"], original_levels)
+
+    def test_15_day_rolling_purge_drops_older_than_15_days_and_retains_window(self) -> None:
+        ref_date = dt.date(2026, 12, 18)
+        seeded = [
+            {
+                "id": f"art_day_{age}",
+                "title": f"Global Headline Day {age}",
+                "body": "Detailed dispatch prose covering regional observatories and clean power networks across coastal cities.",
+                "publishedDate": (ref_date - dt.timedelta(days=age)).isoformat(),
+                "sourceUrl": f"https://example.org/story/{age}",
+            }
+            for age in range(0, 21)
+        ]
+        # Duplicate URL on day 0 should deduplicate cleanly
+        seeded.append(dict(seeded[0]))
+
+        kept = feed_sync.prune_articles_by_retention(
+            articles=seeded,
+            reference_date=ref_date,
+            retention_days=15,
+        )
+        kept_ids = {item["id"] for item in kept}
+        self.assertEqual(len(kept), 16)
+        for age in range(0, 16):
+            self.assertIn(f"art_day_{age}", kept_ids)
+        for age in range(16, 21):
+            self.assertNotIn(f"art_day_{age}", kept_ids)
+
+    def test_sync_news_topics_sample_and_bidirectional_preserve_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cdn_dir = root / "wordhunt_cdn"
+
+            # 1. Seed dict + levels manifest first
+            self.assertEqual(builder.main(["--sample", "--out", str(cdn_dir)]), 0)
+            seeded_manifest = json.loads((cdn_dir / "manifest.json").read_text(encoding="utf-8"))
+            original_dict = seeded_manifest["dictionaryPacks"]
+            original_levels = seeded_manifest["levelBatches"]
+
+            # 2. Build sample news + topics with --preserve-manifest
+            rc = feed_sync.main([
+                "--sample",
+                "--days",
+                "15",
+                "--reference-date",
+                "2026-12-18",
+                "--preserve-manifest",
+                str(cdn_dir / "manifest.json"),
+                "--out",
+                str(cdn_dir),
+                "--content-version",
+                "2026.12.18.1",
+            ])
+            self.assertEqual(rc, 0)
+
+            merged = json.loads((cdn_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(merged["dictionaryPacks"], original_dict)
+            self.assertEqual(merged["levelBatches"], original_levels)
+            self.assertEqual(merged["newsRetentionDays"], 15)
+            # 27 news beats + daily_edition = 28 newsPacks; 50 topics
+            self.assertEqual(len(merged["newsPacks"]), len(feed_sync.NEWS_BEATS) + 1)
+            self.assertEqual(len(merged["topicPacks"]), len(feed_sync.KNOWLEDGE_TOPICS))
+
+            # Verify sample news pack had 0..20d seeded and >15d pruned cleanly
+            sample_top = json.loads(
+                gzip.decompress((cdn_dir / "news" / "news_top_headlines.json.gz").read_bytes()).decode("utf-8")
+            )
+            dates = [a["publishedDate"] for a in sample_top["articles"]]
+            self.assertIn("2026-12-18", dates)
+            self.assertIn("2026-12-03", dates)  # exact day 15 retained
+            self.assertNotIn("2026-12-02", dates)  # day 16 purged
+            self.assertNotIn("2026-11-28", dates)  # day 20 purged
+
+            # 3. Run news-only sync -> keeps dictionaryPacks, levelBatches, AND topicPacks untouched
+            saved_topics = merged["topicPacks"]
+            rc_news_only = feed_sync.main([
+                "--build-news",
+                "--sample",
+                "--days",
+                "15",
+                "--reference-date",
+                "2026-12-18",
+                "--preserve-manifest",
+                str(cdn_dir / "manifest.json"),
+                "--out",
+                str(cdn_dir),
+                "--content-version",
+                "2026.12.18.2",
+            ])
+            self.assertEqual(rc_news_only, 0)
+            after_news = json.loads((cdn_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(after_news["dictionaryPacks"], original_dict)
+            self.assertEqual(after_news["levelBatches"], original_levels)
+            self.assertEqual(after_news["topicPacks"], saved_topics)
+
+            # 4. Run dict-only rebuild -> keeps newsPacks, topicPacks, newsUpdatedAtUtc, and levelBatches intact
+            mini_kaikki = root / "mini_kaikki.jsonl"
+            mini_kaikki.write_text(
+                json.dumps({
+                    "word": "zenith",
+                    "lang_code": "en",
+                    "pos": "noun",
+                    "senses": [{"glosses": ["The point on the celestial sphere directly above an observer."]}],
+                }) + "\n",
+                encoding="utf-8",
+            )
+            rc_dict = builder.main([
+                "--dict-input",
+                str(mini_kaikki),
+                "--no-wordnet",
+                "--preserve-manifest",
+                str(cdn_dir / "manifest.json"),
+                "--out",
+                str(cdn_dir),
+                "--content-version",
+                "2026.12.18.3",
+            ])
+            self.assertEqual(rc_dict, 0)
+            after_dict = json.loads((cdn_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(after_dict["levelBatches"], original_levels)
+            self.assertEqual(after_dict["newsPacks"], after_news["newsPacks"])
+            self.assertEqual(after_dict["topicPacks"], saved_topics)
+            self.assertEqual(after_dict["newsUpdatedAtUtc"], after_news["newsUpdatedAtUtc"])
 
 
 if __name__ == "__main__":

@@ -968,6 +968,72 @@ def _merge_level_batches(
     return sorted(by_id.values(), key=lambda x: (int(x.get("batchIndex", 0)), str(x.get("id", ""))))
 
 
+def merge_preserved_manifest(
+    content_version: str,
+    preserved_manifest: Optional[Dict[str, Any]] = None,
+    dictionary_packs: Optional[List[Dict[str, Any]]] = None,
+    level_batches: Optional[List[Dict[str, Any]]] = None,
+    news_packs: Optional[List[Dict[str, Any]]] = None,
+    topic_packs: Optional[List[Dict[str, Any]]] = None,
+    news_updated_at_utc: Optional[str] = None,
+    news_retention_days: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Merges newly built CDN descriptors with an existing manifest.json so updating
+    one domain (e.g. dict/, levels/, news/, or topics/) never wipes the others.
+    """
+    base = preserved_manifest if isinstance(preserved_manifest, dict) else {}
+
+    resolved_dict = (
+        list(dictionary_packs)
+        if dictionary_packs is not None
+        else list(base.get("dictionaryPacks", []))
+    )
+
+    preserved_levels = base.get("levelBatches") if isinstance(base.get("levelBatches"), list) else []
+    if level_batches is not None:
+        resolved_levels = (
+            _merge_level_batches(preserved_levels, level_batches)
+            if preserved_levels and level_batches
+            else list(level_batches)
+        )
+    else:
+        resolved_levels = list(preserved_levels)
+
+    resolved_news = (
+        list(news_packs)
+        if news_packs is not None
+        else list(base.get("newsPacks", []))
+    )
+    resolved_topics = (
+        list(topic_packs)
+        if topic_packs is not None
+        else list(base.get("topicPacks", []))
+    )
+    resolved_news_updated = (
+        news_updated_at_utc
+        if news_updated_at_utc is not None
+        else str(base.get("newsUpdatedAtUtc", "") or "")
+    )
+    resolved_news_retention = (
+        int(news_retention_days)
+        if news_retention_days is not None
+        else int(base.get("newsRetentionDays", 15) or 15)
+    )
+
+    return {
+        "schemaVersion": 1,
+        "contentVersion": content_version,
+        "generatedAtUtc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "newsUpdatedAtUtc": resolved_news_updated,
+        "newsRetentionDays": resolved_news_retention,
+        "dictionaryPacks": resolved_dict,
+        "newsPacks": resolved_news,
+        "topicPacks": resolved_topics,
+        "levelBatches": resolved_levels,
+    }
+
+
 def shard_and_write_packs(
     out_dir: Path,
     dict_store: Dict[str, Dict[str, Any]],
@@ -989,8 +1055,9 @@ def shard_and_write_packs(
     written_level_ids: Set[str] = set()
 
     # 1. Shard dictionary by starting letter a..z + other
-    dict_descriptors: List[Dict[str, Any]] = []
+    dict_descriptors: Optional[List[Dict[str, Any]]] = None
     if dict_store:
+        dict_descriptors = []
         buckets: Dict[str, Dict[str, Dict[str, Any]]] = {}
         for norm_word in sorted(dict_store.keys()):
             b = bucket_for_word(norm_word)
@@ -1028,12 +1095,11 @@ def shard_and_write_packs(
                     "entryCount": len(capped_map),
                 }
             )
-    elif preserved_manifest and isinstance(preserved_manifest.get("dictionaryPacks"), list):
-        dict_descriptors = list(preserved_manifest["dictionaryPacks"])
 
     # 2. Group levels into batches of 100 (levels_0001_0100.json.gz .. levels_9901_10000.json.gz)
-    newly_written_levels: List[Dict[str, Any]] = []
+    newly_written_levels: Optional[List[Dict[str, Any]]] = None
     if levels_by_num:
+        newly_written_levels = []
         batches: Dict[int, List[Dict[str, Any]]] = {}
         for lvl in sorted(levels_by_num.keys()):
             batch_idx = (lvl - 1) // BATCH_SIZE
@@ -1070,21 +1136,12 @@ def shard_and_write_packs(
                 }
             )
 
-    if preserved_manifest and isinstance(preserved_manifest.get("levelBatches"), list):
-        if newly_written_levels:
-            level_descriptors = _merge_level_batches(preserved_manifest["levelBatches"], newly_written_levels)
-        else:
-            level_descriptors = list(preserved_manifest["levelBatches"])
-    else:
-        level_descriptors = newly_written_levels
-
-    manifest = {
-        "schemaVersion": 1,
-        "contentVersion": content_version,
-        "generatedAtUtc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "dictionaryPacks": dict_descriptors,
-        "levelBatches": level_descriptors,
-    }
+    manifest = merge_preserved_manifest(
+        content_version=content_version,
+        preserved_manifest=preserved_manifest,
+        dictionary_packs=dict_descriptors,
+        level_batches=newly_written_levels,
+    )
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     (out_dir / "manifest.json").write_bytes(manifest_bytes)
     return manifest, written_dict_ids, written_level_ids
@@ -1140,6 +1197,18 @@ def validate_output_directory(
         assert sha256_bytes(raw_gz) == desc["sha256"], f"SHA-256 mismatch for {desc['id']}"
         unpacked = json.loads(gzip.decompress(raw_gz).decode("utf-8"))
         assert len(unpacked.get("levels", [])) == desc["levelCount"], f"Level count mismatch for {desc['id']}"
+
+    for section_name in ("newsPacks", "topicPacks"):
+        for desc in manifest.get(section_name, []):
+            pack_path = out_dir / desc["path"]
+            if not pack_path.is_file():
+                assert desc.get("sha256") and desc.get("path"), f"Malformed preserved {section_name} descriptor {desc}"
+                continue
+            raw_gz = pack_path.read_bytes()
+            assert len(raw_gz) == desc["compressedBytes"], f"Byte mismatch for {desc['id']}"
+            assert sha256_bytes(raw_gz) == desc["sha256"], f"SHA-256 mismatch for {desc['id']}"
+            unpacked = json.loads(gzip.decompress(raw_gz).decode("utf-8"))
+            assert len(unpacked.get("articles", [])) == desc["articleCount"], f"Article count mismatch for {desc['id']}"
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -1230,7 +1299,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(
                 f"[manifest] Preserving untouched sections from {pm_path} "
                 f"(dictPacks={len(preserved_manifest.get('dictionaryPacks', []))}, "
-                f"levelBatches={len(preserved_manifest.get('levelBatches', []))})."
+                f"levelBatches={len(preserved_manifest.get('levelBatches', []))}, "
+                f"newsPacks={len(preserved_manifest.get('newsPacks', []))}, "
+                f"topicPacks={len(preserved_manifest.get('topicPacks', []))})."
             )
         else:
             print(f"[manifest] Note: --preserve-manifest target {pm_path} not found yet; creating fresh manifest.")
