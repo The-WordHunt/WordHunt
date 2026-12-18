@@ -51,18 +51,28 @@ Hosted root base URL (user chose **GitHub + jsDelivr / GitHub Pages**, e.g. `htt
 │   ├── ...
 │   ├── dict_z.json.gz
 │   └── dict_other.json.gz
+├── news/
+│   ├── daily_edition.json.gz
+│   ├── news_top_headlines.json.gz
+│   └── ... (1 rolling pack per HuntNewsCatalog beat, strictly trimmed to last 15 days)
+├── topics/
+│   ├── topic_astronomy_cosmos.json.gz
+│   └── ... (1 evergreen curated pack per HuntTopicsCatalog topic)
 └── levels/
     ├── levels_0001_0100.json.gz
     ├── levels_0101_0200.json.gz
     └── ... (up to levels_9901_10000.json.gz)
 ```
 
-### 2.1 `manifest.json` Schema
+### 2.1 `manifest.json` Schema (Backward-Compatible Extension)
+All new fields MUST have safe defaults in Kotlin/Moshi (`""`, `15`, `emptyList()`) so existing `dictionaryPacks` and `levelBatches` parsing never breaks:
 ```json
 {
   "schemaVersion": 1,
   "contentVersion": "2026.12.17.1",
   "generatedAtUtc": "2026-12-17T08:00:00Z",
+  "newsUpdatedAtUtc": "2026-12-17T08:00:00Z",
+  "newsRetentionDays": 15,
   "dictionaryPacks": [
     {
       "id": "dict_a",
@@ -71,6 +81,28 @@ Hosted root base URL (user chose **GitHub + jsDelivr / GitHub Pages**, e.g. `htt
       "sha256": "<hex>",
       "compressedBytes": 184320,
       "entryCount": 5240
+    }
+  ],
+  "newsPacks": [
+    {
+      "id": "news_top_headlines",
+      "categoryId": "news_top_headlines",
+      "path": "news/news_top_headlines.json.gz",
+      "sha256": "<hex>",
+      "compressedBytes": 84210,
+      "articleCount": 42,
+      "latestPublishedDate": "2026-12-17"
+    }
+  ],
+  "topicPacks": [
+    {
+      "id": "topic_astronomy_cosmos",
+      "categoryId": "astronomy_cosmos",
+      "path": "topics/topic_astronomy_cosmos.json.gz",
+      "sha256": "<hex>",
+      "compressedBytes": 142600,
+      "articleCount": 28,
+      "latestPublishedDate": "2026-12-17"
     }
   ],
   "levelBatches": [
@@ -130,6 +162,28 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
       "wordCount": 1012,
       "body": "Paragraph one...\n\nParagraph two...",
       "handcraftedClues": {}
+    }
+  ]
+}
+```
+
+### 2.4 `news/<beat>.json.gz` & `topics/topic_<id>.json.gz` Schema (Uncompressed JSON)
+```json
+{
+  "categoryId": "news_top_headlines",
+  "updatedAtUtc": "2026-12-17T08:00:00Z",
+  "retentionDays": 15,
+  "articles": [
+    {
+      "id": "rss_9f2a1c4b8e10",
+      "title": "Global Summit Reaches Ocean Conservation Accord",
+      "subtitle": "The Guardian · 2026-12-17",
+      "sourceName": "The Guardian",
+      "publishedDate": "2026-12-17",
+      "theme": "WORLD",
+      "wordCount": 940,
+      "body": "Paragraph one...\n\nParagraph two...",
+      "sourceUrl": "https://www.theguardian.com/..."
     }
   ]
 }
@@ -265,36 +319,131 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 8 — Discuss & Build 10,000-Level Production Corpus Generator (`tools/cdn_builder/fetch_levels_corpus.py`)
-**Goal:** After dictionary rollout is verified, discuss the 10,000-level reading corpus with the user, then build the Colab-ready fetcher/packer for `levels_0001_0100.json.gz` … `levels_9901_10000.json.gz`.
+## 3C. Phase 2B — Broad Topics & 15-Day Rolling Daily News CDN Sync (Steps 8–11)
+
+> **User Priority & Design Goals:**
+> - **Scale Protection:** Complete Daily News & Topics CDN sync **before** generating the 10,000 campaign levels so lakhs of concurrent players hit jsDelivr CDN packs (`news/` & `topics/`) instead of hammering third-party RSS/Wikipedia/OpenAlex APIs.
+> - **15-Day Rolling Retention for News:** Daily News CDN packs keep only the **latest 15 days** of articles per beat/category (on Day 16, Day 1 articles are automatically pruned/deleted).
+> - **Preserve Online Access Rule:** Keep `LexiHuntApp.kt` internet gating (`viewModel.isOnline()`) intact for **Topics** and **Daily News** cards as requested by the user (`WordSwarm`, `Lorem Ipsum`, `Gibberish`, `Paste Your Own Text`, `Featured Archive`, and `Levels` remain playable offline).
+
+### [ ] Step 8 — Broaden `HuntTopicsCatalog`, `HuntNewsCatalog`, & `RssNewsRemoteSource` Categories
+**Goal:** Expand Topic & News variety significantly so players get dozens of rich choices across global regions, science, tech, culture, society, nature, law, sports, books, and daily life.
+- **Files to edit:**
+  - `/app/src/main/java/com/example/data/remote/NewsAndScienceSources.kt`:
+    - Expand `RssTopicCategory` & `feedsByCategory` beyond the current 10 categories by adding reliable, keyless RSS feeds (e.g., `INDIA_ASIA_NEWS`, `FINANCE_MARKETS`, `EDUCATION_CAREER`, `BOOKS_IDEAS`, `FOOD_AGRICULTURE`, `LAW_POLICY`, `GAMING_DIGITAL`, `TRAVEL_CITIES`, `ENERGY_SUSTAINABILITY`) using dependable public feeds (The Guardian, BBC, NPR, ScienceDaily, NASA, MIT News, Ars Technica, UN News, Phys.org, Mongabay, Smithsonian, etc.).
+  - `/app/src/main/java/com/example/domain/engine/HuntNewsCatalog.kt`:
+    - Expand `HuntNewsCatalog.all` from 12 beats → **24+ broad news beats** organized into clean `category` sections (e.g., *Breaking & Global*, *India & Asia*, *Tech, AI & Cyber*, *Space & Physics*, *Business, Markets & Careers*, *Health, Earth & Energy*, *Culture, Cinema & Books*, *History, Law & Society*, *Sports & Gaming*). Preserve all existing 12 `id` strings so bookmarks/state stay backward-compatible.
+  - `/app/src/main/java/com/example/domain/engine/HuntTopicsCatalog.kt`:
+    - Expand `HuntTopicsCatalog.all` from 24 topics → **48+ broad knowledge topics** across rich categories (adding e.g. *Mathematics & Cryptography*, *Robotics & Engineering*, *Cybersecurity & Privacy*, *Renewable Energy & Grids*, *Neuroscience & Brain*, *Dinosaurs & Paleontology*, *Polar & Deep Sea*, *Indian & Asian Heritage*, *World Geography & Wonders*, *Law, Civics & Diplomacy*, *Linguistics & Writing*, *Photography & Design*, *Sports History & Olympics*, *Maritime & Aviation Pioneers*, *Inventions & Makers*, *Horticulture & Fungi*, *Finance & Monetary History*, *Journalism & Print*, *Cinema & Stagecraft*, *World Mythology & Epics*, *Sociology & Cities*, *Space Telescopes & Probes*, *Behavioral Science*, *Conservation & Forests*). Keep all existing 24 `id` strings unchanged.
+  - `/app/src/main/java/com/example/ui/screens/TopicsScreen.kt`, `/app/src/main/java/com/example/ui/screens/NewsTopicsScreen.kt`, & `/app/src/main/java/com/example/ui/screens/HomeScreen.kt`:
+    - Verify dynamic category grouping, search bar filtering, and card subtitles (`${HuntNewsCatalog.all.size}` / `${HuntTopicsCatalog.all.size}`) handle 48+ topics & 24+ news beats smoothly (add category quick-filter chips or jump pills if scrolling gets long).
+- **Acceptance Criteria:**
+  - `HuntTopicsCatalog.all` has >= 45 unique IDs with non-empty keywords; `HuntNewsCatalog.all` has >= 22 unique IDs mapped to valid `RssTopicCategory` entries.
+  - Add pure JVM catalog integrity unit tests in `PuzzleEngineTest.kt` checking unique IDs, non-empty keywords, and valid `RssTopicCategory` feed mappings.
+  - `compile_applet` + `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` pass.
+
+---
+
+### [ ] Step 9 — Extend CDN Models, `CdnPackManager` (`news/` & `topics/`), & Layer-2 Routing in `PassageRepository`
+**Goal:** Enable Android to load `topics/topic_<id>.json.gz`, `news/news_<beatId>.json.gz`, and `news/daily_edition.json.gz` from Layer 2 CDN first, falling back cleanly to Layer 3 live APIs on cache miss.
+- **Files to edit:**
+  - `/app/src/main/java/com/example/data/remote/cdn/CdnModels.kt`:
+    - Extend `CdnManifest` with `newsUpdatedAtUtc: String = ""`, `newsRetentionDays: Int = 15`, `newsPacks: List<FeedPackDescriptor> = emptyList()`, `topicPacks: List<FeedPackDescriptor> = emptyList()`.
+    - Add `@Immutable @JsonClass(generateAdapter = true)` `FeedPackDescriptor`, `CdnFeedPackPayload`, and `CdnFeedArticle`, plus streaming Moshi `JsonReader` parser `parseFeedPackSource(source: BufferedSource)` and `parseFeedPackJson(rawJson: String)`.
+  - `/app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt`:
+    - Store downloaded packs in `filesDir/cdn_packs/news/` and `filesDir/cdn_packs/topics/` with atomic `.tmp` → SHA-256 check → `Files.move`, per-pack `Mutex`, `Accept-Encoding: identity`, and bounded LRU cache (`MAX_CACHED_FEED_PACKS = 3`).
+    - Add `refreshManifestForNews()`: uses a tighter news freshness TTL (e.g., `15 minutes` + `If-None-Match` `ETag` `304` conditional check) so Daily News & Daily Edition stay same-day fresh without redundant transfers.
+    - Add `getOrFetchTopicPassage(topicId: String, attemptIndex: Int, maxWords: Int, excludeDocumentId: String? = null): PassageDocument?` and `getOrFetchNewsPassage(beatId: String, attemptIndex: Int, maxWords: Int, excludeDocumentId: String? = null): PassageDocument?` and `getOrFetchDailyEdition(dateKey: String, maxWords: Int): PassageDocument?`. Scale body cleanly via `TextCleaner.cleanCustomText(..., maxWords = maxWords)` and return valid `PassageDocument` (`>= 110` words).
+  - `/app/src/main/java/com/example/data/repository/PassageRepository.kt`:
+    - Wire Layer 2 CDN before Layer 3 live APIs in:
+      1. `fetchDailyChallenge`: try `cdnPackManager.getOrFetchDailyEdition(dateKey, levelSpec.maxPassageWords)` (after `refreshManifestForNews()`) → fallback to existing live Wikipedia/RSS chain → offline `CuratedPassages` fallback.
+      2. `fetchForHuntTopic`: for non-`"surprise_mix"` (and resolved `"surprise_mix"` topic), try `cdnPackManager.getOrFetchTopicPassage(...)` first → fallback to existing `buildFailoverAttemptsForTopic` live APIs → `loadLocalFallback`.
+      3. `fetchForNewsTopic`: try `cdnPackManager.getOrFetchNewsPassage(...)` first (after `refreshManifestForNews()`) → fallback to existing live RSS/Spaceflight/Wiki chain → `loadLocalFallback`.
+    - **Preserve existing rules:** Keep `LexiHuntApp.kt` `viewModel.isOnline()` gate on Topics/Daily News intact, keep `cacheDao` passage-history disabled, and keep `fetchOfflineCampaignLevel` / `WordSwarm` / `Lorem` / `Gibberish` untouched.
+- **Acceptance Criteria:**
+  - `CdnPackManagerTest.kt` tests backward-compatible parsing of old `manifest.json` without `newsPacks`/`topicPacks`, SHA-256 verification of `.json.gz` feed packs, and ETag `304` news manifest refresh.
+  - `PuzzleEngineTest.kt` tests verify `PassageRepository` picks CDN `topic_`/`news_` pack first when present (skipping live RSS/Wiki HTTP calls) and falls back cleanly to Layer 3 HTTP sources on CDN miss.
+  - `compile_applet` + pure JVM tests pass.
+
+---
+
+### [ ] Step 10 — Python Feed Builders (`sync_news_topics.py`) with 15-Day Rolling Prune & `--preserve-manifest`
+**Goal:** Build a stdlib-only Python CLI in `tools/cdn_builder/` that builds `topics/topic_<id>.json.gz` and rolling 15-day `news/news_<beatId>.json.gz` + `news/daily_edition.json.gz`, while strictly preserving `dictionaryPacks` and `levelBatches` in `manifest.json`.
+- **Files to create/edit:**
+  - `/tools/cdn_builder/build_cdn_packs.py`:
+    - Ensure `merge_preserved_manifest` / `--preserve-manifest` preserves all 4 manifest sections (`dictionaryPacks`, `levelBatches`, `newsPacks`, `topicPacks`, plus `newsUpdatedAtUtc`/`newsRetentionDays`) cleanly whenever only one domain is rebuilt.
+  - `/tools/cdn_builder/sync_news_topics.py` (Python 3, stdlib-only: `urllib.request`, `xml.etree.ElementTree`, `json`, `gzip`, `hashlib`, `datetime`, `re`):
+    - **News Mode (`--build-news --days 15`):**
+      - Fetches articles across all `HuntNewsCatalog` beats (using the exact same RSS feed list as `RssNewsRemoteSource.kt` + Spaceflight API + Wikimedia Featured/Wikinews), strips HTML/boilerplate cleanly, merges consecutive feed dispatches cleanly when a single snippet is under ~250 words so every round has rich `>= 250–1,400` words prose.
+      - Reads existing `out/news/news_<beatId>.json.gz` (if present), merges new articles up front, deduplicates by normalized `sourceUrl` or title hash, and **deletes every article whose `publishedDate` is older than `today - retention_days` (`15 days`)** — guarantees Day 16 automatically drops Day 1!
+      - Builds `news/daily_edition.json.gz` with curated daily dispatches for the active 15-day window.
+      - Enforces `<= 5 MiB` per compressed `.json.gz` pack and updates `manifest.json` (`newsPacks`, `newsUpdatedAtUtc`, `newsRetentionDays = 15`) while preserving `dictionaryPacks`, `topicPacks`, and `levelBatches`.
+    - **Topics Mode (`--build-topics --per-topic 25`):**
+      - Fetches 20–30 diverse evergreen articles per `HuntTopicsCatalog` topic from Wikipedia / Simple Wiki / Wikisource / Wikivoyage / OpenAlex / ArXiv / Gutendex (with polite `User-Agent`, retry/backoff, and resumable JSON checkpoint `--checkpoint` so Colab/CI runs never lose progress), sizes each passage cleanly (`900–4,500` words), writes `topics/topic_<id>.json.gz`, and updates `manifest.json` (`topicPacks`) preserving all other packs.
+    - **Sample Mode (`--sample`):**
+      - Generates valid offline sample `news/` (including multi-day timestamps to exercise 15-day pruning) and `topics/` `.json.gz` packs + `manifest.json` with zero network calls for tests.
+  - `/tools/cdn_builder/test_build_cdn_packs.py`:
+    - Add unit tests verifying:
+      1. **15-day rolling purge:** Feeding articles dated `0..20` days old drops `> 15` day old records and retains `0..15` day old records.
+      2. **Manifest preservation:** Syncing `--build-news --sample --preserve-manifest` keeps existing `dictionaryPacks` and `levelBatches` intact.
+- **Acceptance Criteria:**
+  - `python3 -m unittest discover -s tools/cdn_builder -v` passes all tests.
+  - `compile_applet` + `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` pass.
+
+---
+
+### [ ] Step 11 — GitHub Actions Daily Cron Workflow, Mobile Colab Topics Runner, & End-to-End Verification
+**Goal:** Automate daily 15-day rolling news updates inside the user's `wordhunt-cdn-data` GitHub repo (free GitHub Actions), provide zero-indentation Colab upload for initial `topics/` packs, and verify end-to-end in tests.
+- **Files to create/edit:**
+  - `/tools/cdn_builder/cdn_repo_workflows/sync-daily-news.yml`:
+    - Copy-ready GitHub Actions workflow for `wordhunt-cdn-data/.github/workflows/sync-daily-news.yml` with `schedule: - cron: '30 1 * * *'` (daily UTC run) + `workflow_dispatch` manual trigger.
+    - Runs `sync_news_topics.py --build-news --days 15 --preserve-manifest manifest.json --out .`, commits & pushes updated `news/*.json.gz` + `manifest.json` (with `git diff --cached --quiet` guard so empty runs don't create empty commits), and pings `https://purge.jsdelivr.net/gh/${{ github.repository }}@main/manifest.json` + updated `news/*.json.gz` paths.
+    - Includes a documented optional monthly history-compaction / shallow-orphan step (or separate manual cleanup workflow `/tools/cdn_builder/cdn_repo_workflows/compact-git-history.yml` gated behind `workflow_dispatch` confirmation) so `.git` object history never balloons even after years of daily news updates.
+  - `/tools/cdn_builder/colab_publish_topics.py`:
+    - Zero-indentation Android-phone Colab runner (same ergonomic pattern as `colab_publish_dict.py`) to build & push initial full `topics/topic_*.json.gz` + sample/initial `news/*.json.gz` to `wordhunt-cdn-data` preserving `dict/` and `levels/`.
+  - `/tools/cdn_builder/README.md`:
+    - Document one-time setup for copying `sync-daily-news.yml` into `wordhunt-cdn-data/.github/workflows/` + running `colab_publish_topics.py` from Colab.
+  - `/app/src/test/java/com/example/PuzzleEngineTest.kt`:
+    - Add end-to-end JVM integration test executing `python3 tools/cdn_builder/sync_news_topics.py --sample`, serving generated `manifest.json`, `news/*.json.gz`, and `topics/*.json.gz` over a local `HttpServer`, and verifying `CdnPackManager` + `PassageRepository` return verified CDN Topic, Daily News, and Daily Edition passages cleanly.
+- **Acceptance Criteria:**
+  - `python3 -m unittest discover -s tools/cdn_builder -v` passes.
+  - `compile_applet` and all JVM tests in `PuzzleEngineTest` + `CdnPackManagerTest` pass.
+  - User verifies live `news/` & `topics/` packs in `wordhunt-cdn-data` + GitHub Actions daily workflow before proceeding to **Step 12 (10,000-Level Corpus)**.
+
+---
+
+## 3D. Phase 2C — 10,000-Level Production Corpus & Finalization (Steps 12–13)
+
+### [ ] Step 12 — Discuss & Build 10,000-Level Production Corpus Generator (`tools/cdn_builder/fetch_levels_corpus.py`)
+**Goal:** After dictionary, topics, and 15-day daily news CDN rollout are verified, discuss the 10,000-level reading corpus with the user, then build the Colab-ready fetcher/packer for `levels_0001_0100.json.gz` … `levels_9901_10000.json.gz`.
 > **MANDATORY USER GATE:** Do **NOT** auto-select/download the 10,000 levels without first confirming with the user: (a) Gutenberg vs Wikipedia vs mixed ratio, (b) topic categories, and (c) whether Batch 1 (`levels_0001_0100`) or top starter levels should stay CDN-only or also be bundled in APK assets.
 - **Tasks:**
   1. Discuss & lock corpus preferences with the user.
   2. Build `tools/cdn_builder/fetch_levels_corpus.py` (supports resumable checkpoints so Colab timeouts never lose progress, cleans boilerplate/HTML/citations matching Android `TextCleaner` rules, slices/assembles exact word counts matching `LevelSpec.offlineCampaignWordCount(1..10000)` from `1,000` words at Level 1 to `20,000` words at Level 10,000, deduplicates passages, and enforces `<= 45 MiB` per `.json.gz` batch pack).
-  3. Integrate with `build_cdn_packs.py --levels-input ... --preserve-manifest ...` so existing `dictionaryPacks` stay intact in `manifest.json`.
+  3. Integrate with `build_cdn_packs.py --levels-input ... --preserve-manifest ...` so existing `dictionaryPacks`, `newsPacks`, and `topicPacks` stay intact in `manifest.json`.
   4. Provide zero-indentation Colab runner for the user to generate & push the 100 level batch packs (`levels_0001_0100.json.gz` … `levels_9901_10000.json.gz`) to `wordhunt-cdn-data`.
 - **Acceptance Criteria:**
   - Resumable smoke test builds clean batches respecting exact `LevelSpec.offlineCampaignWordCount`, `build_cdn_packs.py` validator passes, and `compile_applet` + unit tests stay green.
 
 ---
 
-### [ ] Step 9 — Offline/CDN Finalization Check (Before Phase 3 Multiplayer)
-**Goal:** Confirm all offline, Room cache, Kaikki dictionary CDN packs, and 10,000 level packs are rock-solid in debug builds (**HOLD Play Store release/version bump** — Multiplayer Phase 3 comes next before release!).
+### [ ] Step 13 — Offline/CDN Finalization Check (Before Phase 3 Multiplayer)
+**Goal:** Confirm all offline, Room cache, Kaikki dictionary, Topics, 15-day rolling Daily News, and 10,000 level packs are rock-solid in debug builds (**HOLD Play Store release/version bump** — Multiplayer Phase 3 comes next before release!).
 - **Tasks:**
-  1. **Tag Versioning & Cache Check:** Switch `CDN_BASE_URL` cleanly to versioned GitHub tag (`@v1`) once production dictionary + levels are uploaded so CDN cache updates reliably.
-  2. **Open-Data Attribution (Draft for Settings):** Keep open-data credits list ready (`Wiktionary/Kaikki CC BY-SA 4.0`, `WordNet`, `CMUdict`, `Project Gutenberg`, `Wikipedia`) — final Play Store release & `minifyEnabled` hardening will happen ONLY after Multiplayer is completed.
+  1. **Tag Versioning & Cache Check:** Keep live `@main` for rolling `news/` while pinning or verifying stable cache behavior (`ETag` + SHA-256) across dictionary, topics, news, and 10,000 levels.
+  2. **Open-Data Attribution (Draft for Settings):** Keep open-data credits list ready (`Wiktionary/Kaikki CC BY-SA 4.0`, `WordNet`, `CMUdict`, `Project Gutenberg`, `Wikipedia`, plus RSS/News outlet attributions) — final Play Store release & `minifyEnabled` hardening will happen ONLY after Multiplayer is completed.
   3. **Stop Gate:** Run full `compile_applet` + `./gradlew :app:testDebugUnitTest` and verify single-player + CDN baseline is 100% green before starting Phase 3 Multiplayer.
 
 ---
 
-## 3C. Phase 3 — Multiplayer Mode (High Priority — Design Discussion Pending)
+## 3E. Phase 3 — Multiplayer Mode (High Priority — Design Discussion Pending)
 
-> **User Priority:** Multiplayer is the most important upcoming feature and will be built **right after** all offline + CDN data work (Steps 6–8) finishes. Do **NOT** bump release version or finalize Play Store release until Phase 3 Multiplayer is designed and implemented.
-- **Pending Design Decisions (Discuss with User before writing Step 10+):**
+> **User Priority:** Multiplayer is the most important upcoming feature and will be built **right after** all offline + CDN data work (Steps 8–13) finishes. Do **NOT** bump release version or finalize Play Store release until Phase 3 Multiplayer is designed and implemented.
+- **Pending Design Decisions (Discuss with User before writing Step 14+):**
   - Mode type: **1v1 Real-Time Race** (same passage, first/highest score wins), **Turn-Based / Co-op Word Hunt**, and/or **Shared Room / Private Room Code + Random Matchmaking**?
   - Win condition: **Shared target words race** (each hunted word claimed/locked globally vs independent progress racing the clock) + **WordSwarm vs Editorial/Topics**?
   - Backend: **Firebase Firestore + Google Sign-In (`CredentialManager`)** (per platform rules: real-time snapshot rooms, zero anonymous auth) or **Async Challenges / Daily Leaderboard**?
-  - Exact Phase 3 implementation steps (`Step 10+`) will be written here once the user locks the multiplayer mechanics.
+  - Exact Phase 3 implementation steps (`Step 14+`) will be written here once the user locks the multiplayer mechanics.
 
 ---
 
@@ -363,6 +512,11 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 - **2026-12-17 (Step 7 Complete):**
   - User confirmed current APK/CDN setup stays as-is and verified **Step 7** (full Kaikki dictionary CDN rollout + live verification) is complete.
   - Next unchecked step in `/plan.md` is **`[ ] Step 8`** (Discuss & Build 10,000-Level Production Corpus Generator — mandatory corpus mix discussion with user first).
+- **2026-12-17 (Phase 2B Roadmap Added — Broad Topics & 15-Day Rolling Daily News CDN Sync):**
+  - Per user request, added detailed **Phase 2B (`Steps 8–11`)** *before* the 10,000-level production rollout (shifted cleanly to **`Steps 12–13`**; Multiplayer remains **Phase 3**, `Step 14+`).
+  - Defined backward-compatible `manifest.json` (`newsPacks`, `topicPacks`, `newsRetentionDays = 15`) and `news/*.json.gz` / `topics/*.json.gz` schemas in Section 2.
+  - **Next Studio Start Here:** Execute **`[ ] Step 8`** first (broaden `RssNewsRemoteSource`, `HuntNewsCatalog` to 24+ beats, and `HuntTopicsCatalog` to 48+ topics), then **`[ ] Step 9`** (CDN models + `CdnPackManager` + `PassageRepository` Layer-2 routing), **`[ ] Step 10`** (`sync_news_topics.py` with 15-day rolling prune + `--preserve-manifest`), and **`[ ] Step 11`** (GitHub Actions daily cron workflow + mobile Colab Topics runner + E2E verification) before starting Step 12 user corpus discussion.
+
 
 
 
