@@ -979,12 +979,15 @@ def _search_gutenberg_org_books(
     start_index: int = 1,
     max_items: int = 25,
     exclude_ids: Optional[Set[int]] = None,
+    sort_order: str = "downloads",
 ) -> List[Tuple[int, str]]:
-    """Fast direct HTML English discovery on gutenberg.org (replaces slow/blocked gutendex.com)."""
+    """Fast direct HTML English discovery on gutenberg.org (clamped to Gutenberg's 5000-item search window)."""
     clean_q = query.strip()
     effective_q = f"{clean_q} l.en" if clean_q else "l.en"
     q = urllib.parse.quote(effective_q)
-    url = f"https://www.gutenberg.org/ebooks/search/?query={q}&sort_order=downloads&start_index={max(1, start_index)}"
+    safe_sort = sort_order if sort_order in ("downloads", "release_date", "title") else "downloads"
+    clamped_start = max(1, min(4975, int(start_index)))
+    url = f"https://www.gutenberg.org/ebooks/search/?query={q}&sort_order={safe_sort}&start_index={clamped_start}"
     page_html = _http_get_text(url, timeout=14, max_bytes=800_000, retries=1)
     if not page_html:
         return []
@@ -1113,19 +1116,19 @@ def fetch_gutenberg_candidates(
     if not allow_search_fallback:
         return out
 
-    # Multi-page deep English gutenberg.org search fallback (paginates past curated top-200 books cleanly)
+    # Multi-page deep English gutenberg.org search fallback (stays inside Gutenberg's 1..4975 window across sort orders)
     base_start = 201 + ((batch_index * 75) % 4500) if batch_index >= 50 else 1 + ((batch_index * 25) % 400)
     existing_catalog_ids = {e[0] for e in GUTENBERG_CURATED_CATALOG}
     search_pages = [
-        (query.split()[0] if query.strip() else "", 1),
-        ("", base_start),
-        ("", base_start + 25),
-        ("", base_start + 50),
-        ("", base_start + 75),
-        ("", base_start + 100),
-        ("", base_start + 125),
+        (query.split()[0] if query.strip() else "", 1, "downloads"),
+        ("", 1 + ((base_start - 1) % 4700), "downloads"),
+        ("", 1 + ((base_start + 24) % 4700), "downloads"),
+        ("", 1 + ((base_start + 49) % 4700), "downloads"),
+        ("", 1 + ((base_start - 1) % 4700), "release_date"),
+        ("", 1 + ((base_start + 24) % 4700), "release_date"),
+        ("", 1 + ((base_start - 1) % 4700), "title"),
     ]
-    for s_query, s_idx in search_pages:
+    for s_query, s_idx, s_sort in search_pages:
         with _GUTENBERG_CACHE_LOCK:
             cur_skip = existing_catalog_ids | _GUTENBERG_EXHAUSTED_IDS | local_attempted
         discovered_books = _search_gutenberg_org_books(
@@ -1133,6 +1136,7 @@ def fetch_gutenberg_candidates(
             start_index=s_idx,
             max_items=25,
             exclude_ids=cur_skip,
+            sort_order=s_sort,
         )
         extra_entries = [(bid, btitle, theme) for bid, btitle in discovered_books if bid not in cur_skip]
         for idx in range(0, len(extra_entries), wave_size):
@@ -1477,21 +1481,37 @@ def fetch_candidates_for_batch(
                 _GUTENBERG_EXHAUSTED_IDS.add(bid)
         return unseen
 
-    while (not _slots_feasible(batch_spec, stitched) or len(stitched) < BATCH_SIZE + 4) and sweeps < 12:
+    gb_sweep_keywords = [
+        "", "", "", "",
+        "volume", "memoirs", "letters", "chronicles",
+        "expedition", "complete works", "philosophy", "essays",
+    ]
+    sort_modes = ("downloads", "release_date", "title")
+    while (not _slots_feasible(batch_spec, stitched) or len(stitched) < BATCH_SIZE + 5) and sweeps < 24:
         sweeps += 1
-        # 1. Deep English gutenberg.org search (advances pages cleanly, skipping already-attempted & exhausted IDs)
+        # 1. Deep multi-sort English gutenberg.org search (scans up to 6 pages per sweep if earlier IDs were already consumed)
         with _GUTENBERG_CACHE_LOCK:
             cur_skip = _GUTENBERG_EXHAUSTED_IDS | attempted_book_ids
         discovered_books: List[Tuple[int, str]] = []
-        for page_hop in range(2):
-            q_sweep = broad_queries[(sweeps - 1) % len(broad_queries)] if (sweeps == 1 and page_hop == 0) else ""
-            s_idx = extra_page + (sweeps - 1) * 50 + page_hop * 25
+        sort_mode = sort_modes[(sweeps - 1) // 4 % len(sort_modes)]
+        kw_idx = (sweeps - 1) % len(gb_sweep_keywords)
+        for page_hop in range(6):
+            if sweeps == 1 and page_hop == 0:
+                q_sweep = broad_queries[0]
+                s_idx = 1
+            elif sweeps > 12:
+                q_sweep = gb_sweep_keywords[4 + ((sweeps + page_hop) % (len(gb_sweep_keywords) - 4))]
+                s_idx = 1 + ((page_hop * 25) % 4700)
+            else:
+                q_sweep = ""
+                s_idx = 1 + ((extra_page + (sweeps - 1) * 75 + page_hop * 25 - 1) % 4700)
             discovered_books.extend(
                 _search_gutenberg_org_books(
                     query=q_sweep,
                     start_index=s_idx,
                     max_items=25,
                     exclude_ids=cur_skip | {b[0] for b in discovered_books},
+                    sort_order=sort_mode,
                 )
             )
             if len(discovered_books) >= 14:
@@ -1503,7 +1523,7 @@ def fetch_candidates_for_batch(
 
         deduped = _dedup_pool(raw_candidates)
         stitched = stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
-        if _slots_feasible(batch_spec, stitched) and len(stitched) >= BATCH_SIZE + 4:
+        if _slots_feasible(batch_spec, stitched) and len(stitched) >= BATCH_SIZE + 5:
             break
 
         # 2. Broad Wikipedia search at fresh sroffset
@@ -1597,8 +1617,21 @@ def stitch_candidates_for_batch(
         return built, list(acc_items)
 
     if shorter:
-        built_short, _ = _combine_pool(shorter, target_wc=max(max_words_end, min_words) + 120)
+        built_short, leftover_short = _combine_pool(shorter, target_wc=max(max_words_end, min_words) + 120)
         ready.extend(built_short)
+        if leftover_short:
+            leftover_wc = sum(int(x["wordCount"]) for x in leftover_short)
+            if leftover_wc >= min_words:
+                combined_body = "\n\n".join(str(x["body"]) for x in leftover_short)
+                acc_titles = [str(x["title"]) for x in leftover_short]
+                ready.append({
+                    "title": f"{acc_titles[0]} & Companion Chronicles",
+                    "theme": leftover_short[0].get("theme") or theme,
+                    "body": combined_body,
+                    "wordCount": cdn_base.count_words(combined_body),
+                    "sourceUrl": f"combo://{hashlib.sha1('|'.join(acc_titles).encode('utf-8')).hexdigest()[:12]}",
+                    "sourceTierWeight": max(float(x.get("sourceTierWeight", 0.3)) for x in leftover_short),
+                })
 
     ready.extend(mid_len)
 

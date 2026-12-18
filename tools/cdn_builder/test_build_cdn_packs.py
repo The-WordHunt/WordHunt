@@ -632,7 +632,7 @@ class BuildCdnPacksTests(unittest.TestCase):
 
         deep_pages_seen = []
 
-        def fake_gb_search(query="", start_index=1, max_items=25, exclude_ids=None):
+        def fake_gb_search(query="", start_index=1, max_items=25, exclude_ids=None, sort_order="downloads"):
             deep_pages_seen.append((query, start_index))
             excl = exclude_ids or set()
             base_id = 900000 + start_index * 10
