@@ -739,14 +739,18 @@ def split_gutenberg_book_into_passages(
 
 
 GUTENBERG_CURATED_CATALOG: List[Tuple[int, str, str]] = [
+    # --- Literature, Epics & Fiction ---
     (21, "Aesop's Fables", "LITERATURE"),
     (2591, "Grimms' Fairy Tales", "LITERATURE"),
+    (1597, "Andersen's Fairy Tales", "LITERATURE"),
     (120, "Treasure Island", "LITERATURE"),
     (236, "The Jungle Book", "LITERATURE"),
     (103, "Around the World in Eighty Days", "LITERATURE"),
     (1661, "The Adventures of Sherlock Holmes", "LITERATURE"),
     (2852, "The Hound of the Baskervilles", "LITERATURE"),
     (244, "A Study in Scarlet", "LITERATURE"),
+    (2097, "The Sign of the Four", "LITERATURE"),
+    (108, "The Return of Sherlock Holmes", "LITERATURE"),
     (164, "Twenty Thousand Leagues Under the Sea", "LITERATURE"),
     (18857, "A Journey to the Center of the Earth", "LITERATURE"),
     (35, "The Time Machine", "LITERATURE"),
@@ -754,12 +758,8 @@ GUTENBERG_CURATED_CATALOG: List[Tuple[int, str, str]] = [
     (84, "Frankenstein", "LITERATURE"),
     (43, "Dr. Jekyll and Mr. Hyde", "LITERATURE"),
     (46, "A Christmas Carol", "LITERATURE"),
-    (2147, "Works of Edgar Allan Poe", "LITERATURE"),
-    (944, "The Voyage of the Beagle", "BIOLOGY"),
-    (1228, "On the Origin of Species", "BIOLOGY"),
-    (205, "Walden", "BIOLOGY"),
-    (2680, "Meditations", "HISTORY"),
-    (1497, "The Republic", "HISTORY"),
+    (2147, "Works of Edgar Allan Poe Vol 1", "LITERATURE"),
+    (2148, "Works of Edgar Allan Poe Vol 2", "LITERATURE"),
     (1727, "The Odyssey", "LITERATURE"),
     (6130, "The Iliad", "LITERATURE"),
     (1342, "Pride and Prejudice", "LITERATURE"),
@@ -767,11 +767,24 @@ GUTENBERG_CURATED_CATALOG: List[Tuple[int, str, str]] = [
     (766, "David Copperfield", "LITERATURE"),
     (1184, "The Count of Monte Cristo", "LITERATURE"),
     (2600, "War and Peace", "LITERATURE"),
+    (135, "Les Misérables", "LITERATURE"),
+    (996, "Don Quixote", "LITERATURE"),
+    (1399, "Anna Karenina", "LITERATURE"),
+    (28054, "The Brothers Karamazov", "LITERATURE"),
+    (2554, "Crime and Punishment", "LITERATURE"),
+    (2638, "The Idiot", "LITERATURE"),
+    (145, "Middlemarch", "LITERATURE"),
+    (1023, "Bleak House", "LITERATURE"),
+    (98, "A Tale of Two Cities", "LITERATURE"),
+    (580, "The Pickwick Papers", "LITERATURE"),
     (76, "Adventures of Huckleberry Finn", "LITERATURE"),
+    (74, "The Adventures of Tom Sawyer", "LITERATURE"),
+    (3200, "Complete Works of Mark Twain", "LITERATURE"),
     (514, "Little Women", "LITERATURE"),
     (829, "Gulliver's Travels", "LITERATURE"),
     (521, "Robinson Crusoe", "LITERATURE"),
     (1257, "The Three Musketeers", "LITERATURE"),
+    (1259, "Twenty Years After", "LITERATURE"),
     (1260, "Jane Eyre", "LITERATURE"),
     (768, "Wuthering Heights", "LITERATURE"),
     (1400, "Great Expectations", "LITERATURE"),
@@ -779,44 +792,213 @@ GUTENBERG_CURATED_CATALOG: List[Tuple[int, str, str]] = [
     (25344, "The Scarlet Letter", "LITERATURE"),
     (158, "Emma", "LITERATURE"),
     (161, "Sense and Sensibility", "LITERATURE"),
-    (1232, "The Prince", "HISTORY"),
-    (132, "The Art of War", "HISTORY"),
-    (20203, "Autobiography of Benjamin Franklin", "HISTORY"),
+    (105, "Persuasion", "LITERATURE"),
+    (141, "Mansfield Park", "LITERATURE"),
+    (121, "Northanger Abbey", "LITERATURE"),
     (155, "The Moonstone", "LITERATURE"),
     (583, "The Woman in White", "LITERATURE"),
     (204, "The Innocence of Father Brown", "LITERATURE"),
     (2226, "Kim", "LITERATURE"),
     (11, "Alice's Adventures in Wonderland", "LITERATURE"),
     (12, "Through the Looking-Glass", "LITERATURE"),
-    (27827, "Kama Sutra / Classical Sanskrit Prose", "HISTORY"),
-    (1998, "Thus Spoke Zarathustra", "HISTORY"),
-    (4300, "Ulysses", "LITERATURE"),
-    (28054, "The Brothers Karamazov", "LITERATURE"),
-    (2554, "Crime and Punishment", "LITERATURE"),
-    (1399, "Anna Karenina", "LITERATURE"),
-    (996, "Don Quixote", "LITERATURE"),
-    (145, "Middlemarch", "LITERATURE"),
-    (1023, "Bleak House", "LITERATURE"),
     (174, "The Picture of Dorian Gray", "LITERATURE"),
     (345, "Dracula", "LITERATURE"),
-    (2097, "The Sign of the Four", "LITERATURE"),
-    (108, "The Return of Sherlock Holmes", "LITERATURE"),
+    (4300, "Ulysses", "LITERATURE"),
+    (2413, "Madame Bovary", "LITERATURE"),
+    (110, "Tess of the d'Urbervilles", "LITERATURE"),
+    (6593, "History of Tom Jones", "LITERATURE"),
+    (2160, "Expedition of Humphry Clinker", "LITERATURE"),
+    (4085, "Adventures of Roderick Random", "LITERATURE"),
+    (6761, "Ferdinand Count Fathom", "LITERATURE"),
+    (3090, "Short Stories of Guy de Maupassant", "LITERATURE"),
+    (57333, "Short Stories by Anton Chekhov", "LITERATURE"),
+    (128, "Arabian Nights Entertainments", "LITERATURE"),
+    (24869, "The Ramayana of Valmiki", "LITERATURE"),
+    (15476, "The Mahabharata Vol 3", "LITERATURE"),
+    (8800, "The Divine Comedy", "LITERATURE"),
+    (26, "Paradise Lost", "LITERATURE"),
+    (16328, "Beowulf", "LITERATURE"),
+    (203, "Uncle Tom's Cabin", "LITERATURE"),
+    (219, "Heart of Darkness", "LITERATURE"),
+    (215, "The Call of the Wild", "LITERATURE"),
+    (45, "Anne of Green Gables", "LITERATURE"),
+    (113, "The Secret Garden", "LITERATURE"),
+    (289, "The Wind in the Willows", "LITERATURE"),
+    (3600, "Essays of Michel de Montaigne", "LITERATURE"),
+    (16643, "Essays by Ralph Waldo Emerson", "LITERATURE"),
+    (2944, "Emerson Essays First Series", "LITERATURE"),
+    (56463, "Bacon's Essays and Wisdom", "LITERATURE"),
+    (4500, "Complete Works of George Meredith", "LITERATURE"),
+    (3254, "Complete Works of John Galsworthy", "LITERATURE"),
+    (175, "The Phantom of the Opera", "LITERATURE"),
+    (3176, "The Innocents Abroad", "LITERATURE"),
+
+    # --- Astronomy, Physics, Chemistry & Technology ---
+    (28247, "Popular History of Astronomy in the 19th Century", "ASTRONOMY"),
+    (27378, "The Story of the Heavens", "ASTRONOMY"),
+    (46036, "The Sidereal Messenger of Galileo Galilei", "ASTRONOMY"),
+    (53740, "The Telescope", "ASTRONOMY"),
+    (57320, "Telescopic Work for Starlight Evenings", "ASTRONOMY"),
+    (4065, "Side-Lights on Astronomy", "ASTRONOMY"),
+    (16767, "Half-hours with the Telescope", "ASTRONOMY"),
+    (15620, "Recreations in Astronomy", "ASTRONOMY"),
+    (53172, "Stargazing Past and Present", "ASTRONOMY"),
+    (40240, "Letters on Astronomy", "ASTRONOMY"),
+    (39866, "Terrestrial and Celestial Globes Vol 1", "ASTRONOMY"),
+    (39867, "Terrestrial and Celestial Globes Vol 2", "ASTRONOMY"),
+    (33504, "Opticks by Isaac Newton", "ASTRONOMY"),
+    (52709, "Popular Scientific Recreations", "ASTRONOMY"),
+    (55390, "Triumphs and Wonders of the 19th Century", "TECHNOLOGY"),
+    (48151, "History of Inventions, Discoveries and Origins", "TECHNOLOGY"),
+    (41538, "Progress of Invention in the 19th Century", "TECHNOLOGY"),
+    (41160, "The Romance of Modern Invention", "TECHNOLOGY"),
+    (28553, "How it Works", "TECHNOLOGY"),
+    (14986, "Experimental Researches in Electricity Vol 1", "TECHNOLOGY"),
+    (39225, "Modern Machine-Shop Practice Vol I and II", "TECHNOLOGY"),
+    (14474, "The Chemical History of a Candle", "TECHNOLOGY"),
+    (51326, "The Principles of Chemistry Vol I", "TECHNOLOGY"),
+    (54210, "The Principles of Chemistry Vol II", "TECHNOLOGY"),
+    (30775, "Elements of Chemistry by Lavoisier", "TECHNOLOGY"),
+    (33283, "Calculus Made Easy", "TECHNOLOGY"),
+    (53143, "Henley's 20th Century Formulas and Processes", "TECHNOLOGY"),
+    (39733, "Cooley's Cyclopaedia of Practical Receipts Vol 1", "TECHNOLOGY"),
+    (41957, "Cooley's Cyclopaedia of Practical Receipts Vol 2", "TECHNOLOGY"),
+    (5000, "Notebooks of Leonardo da Vinci", "TECHNOLOGY"),
+
+    # --- Biology, Geology, Botany & Medicine ---
+    (944, "The Voyage of the Beagle", "BIOLOGY"),
+    (3704, "Journal of Researches in Natural History and Geology", "BIOLOGY"),
+    (1228, "On the Origin of Species", "BIOLOGY"),
+    (2009, "The Origin of Species 6th Edition", "BIOLOGY"),
+    (2300, "The Descent of Man", "BIOLOGY"),
+    (205, "Walden", "BIOLOGY"),
+    (326, "Steep Trails by John Muir", "BIOLOGY"),
+    (55264, "On Growth and Form", "BIOLOGY"),
+    (33224, "Principles of Geology", "WORLD"),
+    (34350, "Manual of Elementary Geology", "WORLD"),
+    (27842, "Economic Aspect of Geology", "WORLD"),
+    (54889, "Observations of a Naturalist in the Pacific Vol 1", "BIOLOGY"),
+    (49572, "Observations of a Naturalist in the Pacific Vol 2", "BIOLOGY"),
+    (59131, "Natural History of Pliny Vol 3", "BIOLOGY"),
+    (60230, "Natural History of Pliny Vol 2", "BIOLOGY"),
+    (61113, "Natural History of Pliny Vol 4", "BIOLOGY"),
+    (62704, "Natural History of Pliny Vol 6", "BIOLOGY"),
+    (39423, "Manual of Botany of the Northern United States", "BIOLOGY"),
+    (33757, "Elements of Botany", "BIOLOGY"),
+    (45917, "Origin of Cultivated Plants", "BIOLOGY"),
+    (15191, "Commercial Products of the Vegetable Kingdom", "BIOLOGY"),
+    (45313, "System of Practical Medicine Vol 2", "BIOLOGY"),
+    (53305, "System of Practical Medicine Vol 3", "BIOLOGY"),
+    (57628, "Principles of Psychology Vol 1", "BIOLOGY"),
+    (26163, "Creative Evolution", "BIOLOGY"),
+    (42537, "Avifauna of Micronesia Evolution and Distribution", "BIOLOGY"),
+
+    # --- History, Philosophy, Voyages, Architecture, Music & World ---
+    (25717, "Decline and Fall of the Roman Empire Complete", "HISTORY"),
+    (4200, "The Diary of Samuel Pepys Complete", "HISTORY"),
+    (1301, "The French Revolution: A History", "HISTORY"),
+    (7142, "History of the Peloponnesian War", "HISTORY"),
+    (2707, "The History of Herodotus Vol 1", "HISTORY"),
+    (2848, "Antiquities of the Jews", "HISTORY"),
+    (34122, "Roman Society from Nero to Marcus Aurelius", "HISTORY"),
+    (38326, "Bede's Ecclesiastical History of England", "HISTORY"),
+    (50883, "Narrative and Critical History of America Vol 2", "HISTORY"),
+    (44608, "The Babur-nama in English", "HISTORY"),
+    (53092, "Ancient Bronze Implements of Great Britain", "HISTORY"),
+    (42715, "Pompeii: Its Life and Art", "HISTORY"),
+    (45950, "Ancient Society by Lewis H. Morgan", "HISTORY"),
+    (2680, "Meditations by Marcus Aurelius", "HISTORY"),
+    (1497, "The Republic by Plato", "HISTORY"),
+    (8438, "Nicomachean Ethics of Aristotle", "HISTORY"),
+    (1232, "The Prince", "HISTORY"),
+    (132, "The Art of War", "HISTORY"),
+    (20203, "Autobiography of Benjamin Franklin", "HISTORY"),
+    (3300, "The Wealth of Nations", "HISTORY"),
+    (3207, "Leviathan by Thomas Hobbes", "HISTORY"),
+    (7370, "Second Treatise of Government", "HISTORY"),
+    (815, "Democracy in America Vol 1", "HISTORY"),
+    (34901, "On Liberty by John Stuart Mill", "HISTORY"),
+    (852, "Democracy and Education", "HISTORY"),
+    (4280, "Critique of Pure Reason", "HISTORY"),
+    (45988, "Novum Organum by Francis Bacon", "HISTORY"),
+    (5827, "The Problems of Philosophy", "HISTORY"),
+    (1998, "Thus Spake Zarathustra", "HISTORY"),
+    (4363, "Beyond Good and Evil", "HISTORY"),
+    (52319, "Genealogy of Morals", "HISTORY"),
+    (3296, "Confessions of St. Augustine", "HISTORY"),
+    (18269, "Pascal's Pensées", "HISTORY"),
+    (10800, "The Anatomy of Melancholy", "WORLD"),
+    (3623, "The Golden Bough", "WORLD"),
+    (41360, "Elementary Forms of the Religious Life", "WORLD"),
+    (28496, "Introduction to the Science of Sociology", "WORLD"),
+    (44884, "Geography of Strabo Vol 1", "WORLD"),
+    (8419, "Journals of Lewis and Clark", "WORLD"),
+    (10636, "Travels of Marco Polo Vol 1", "WORLD"),
+    (12410, "Travels of Marco Polo Vol 2", "WORLD"),
+    (64257, "Three Voyages of William Barents to the Arctic", "WORLD"),
+    (9815, "Hakluyt's Principal Navigations Vol 1", "WORLD"),
+    (25645, "Hakluyt's Principal Navigations Vol 2", "WORLD"),
+    (7466, "Hakluyt's Principal Navigations Vol 3", "WORLD"),
+    (8107, "Hakluyt's Principal Navigations Vol 4", "WORLD"),
+    (28500, "All About Coffee", "WORLD"),
+    (20239, "Ten Books on Architecture by Vitruvius", "WORLD"),
+    (41687, "How France Built Her Cathedrals", "WORLD"),
+    (35898, "The Seven Lamps of Architecture", "WORLD"),
+    (48602, "Early Norman Castles of the British Isles", "WORLD"),
+    (60518, "Military Architecture in England", "WORLD"),
+    (33900, "Principles of Orchestration", "LITERATURE"),
+    (40540, "The Complete Opera Book", "LITERATURE"),
+    (45259, "Life and Letters of Tchaikovsky", "LITERATURE"),
+    (43412, "Life of Mozart Vol 2", "LITERATURE"),
+    (5197, "My Life Vol 1 by Richard Wagner", "LITERATURE"),
+    (51356, "The Birth of Tragedy", "LITERATURE"),
 ]
 
 _GUTENBERG_TEXT_CACHE: Dict[str, str] = {}
+_GUTENBERG_CACHE_LOCK = threading.Lock()
 
 
-def _get_gutenberg_text_cached(text_url: str, timeout: int = 14) -> Optional[str]:
-    cached = _GUTENBERG_TEXT_CACHE.get(text_url)
+def _get_gutenberg_text_cached(text_url: str, timeout: int = 18) -> Optional[str]:
+    with _GUTENBERG_CACHE_LOCK:
+        cached = _GUTENBERG_TEXT_CACHE.get(text_url)
     if cached is not None:
         return cached
-    raw = _http_get_text(text_url, timeout=timeout, max_bytes=4_500_000, retries=1)
+    raw = _http_get_text(text_url, timeout=timeout, max_bytes=12_000_000, retries=1)
     if raw:
-        if len(_GUTENBERG_TEXT_CACHE) >= 32:
-            oldest_key = next(iter(_GUTENBERG_TEXT_CACHE))
-            _GUTENBERG_TEXT_CACHE.pop(oldest_key, None)
-        _GUTENBERG_TEXT_CACHE[text_url] = raw
+        with _GUTENBERG_CACHE_LOCK:
+            if len(_GUTENBERG_TEXT_CACHE) >= 80:
+                oldest_key = next(iter(_GUTENBERG_TEXT_CACHE))
+                _GUTENBERG_TEXT_CACHE.pop(oldest_key, None)
+            _GUTENBERG_TEXT_CACHE[text_url] = raw
     return raw
+
+
+def _search_gutenberg_org_books(query: str = "", start_index: int = 1, max_items: int = 25) -> List[Tuple[int, str]]:
+    """Fast direct HTML discovery on gutenberg.org (replaces slow/blocked gutendex.com)."""
+    q = urllib.parse.quote(query.strip()) if query.strip() else ""
+    if q:
+        url = f"https://www.gutenberg.org/ebooks/search/?query={q}&sort_order=downloads&start_index={max(1, start_index)}"
+    else:
+        url = f"https://www.gutenberg.org/ebooks/search/?sort_order=downloads&start_index={max(1, start_index)}"
+    page_html = _http_get_text(url, timeout=14, max_bytes=800_000, retries=1)
+    if not page_html:
+        return []
+    found: List[Tuple[int, str]] = []
+    seen_ids: Set[int] = set()
+    for m in re.finditer(r'href="/ebooks/(\d+)".*?<span class="title">(.*?)</span>', page_html, re.S):
+        bid = int(m.group(1))
+        if bid in seen_ids:
+            continue
+        title = html.unescape(WHITESPACE_RE.sub(" ", re.sub(r"<[^>]+>", " ", m.group(2)))).strip()[:85]
+        low = title.lower()
+        # Skip non-English / dictionary / erotica / index noise
+        if any(bad in low for bad in ("(chinese)", "(spanish)", "(french)", "(german)", "(latin)", "(esperanto)", "dictionary", "romance of lust", "copyright entries")):
+            continue
+        seen_ids.add(bid)
+        found.append((bid, title))
+        if len(found) >= max_items:
+            break
+    return found
 
 
 def _filter_unseen_parts(
@@ -840,13 +1022,15 @@ def fetch_gutenberg_candidates(
     theme: str,
     min_words: int,
     max_words_cap: int,
-    max_books: int = 2,
+    max_books: int = 3,
     batch_index: int = 0,
     seen_dedup_keys: Optional[Set[str]] = None,
     needed_count: int = 12,
-    allow_gutendex: bool = True,
+    needed_words: int = 0,
+    allow_search_fallback: bool = True,
 ) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
+    out_words = 0
     q_words = {w.lower() for w in WORD_ALPHA_RE.findall(query) if len(w) >= 3}
     matched = [
         entry for entry in GUTENBERG_CURATED_CATALOG
@@ -860,17 +1044,12 @@ def fetch_gutenberg_candidates(
     seen_ids = {e[0] for e in matched}
     ordered_books = matched + [e for e in rotated_catalog if e[0] not in seen_ids]
 
-    scanned = 0
-    for ebook_id, book_title, book_theme in ordered_books:
-        if scanned >= max_books and len(out) >= needed_count:
-            break
-        if scanned >= max_books * 2:
-            break
-        scanned += 1
+    def _load_one_book(entry: Tuple[int, str, str]) -> List[Dict[str, Any]]:
+        ebook_id, book_title, book_theme = entry
         text_url = f"https://www.gutenberg.org/cache/epub/{ebook_id}/pg{ebook_id}.txt"
-        raw = _get_gutenberg_text_cached(text_url, timeout=14)
+        raw = _get_gutenberg_text_cached(text_url, timeout=18)
         if not raw:
-            continue
+            return []
         parts = split_gutenberg_book_into_passages(
             book_title=book_title,
             raw_text=raw,
@@ -879,55 +1058,43 @@ def fetch_gutenberg_candidates(
             min_words=min_words,
             max_words_cap=max_words_cap,
         )
-        out.extend(_filter_unseen_parts(parts, seen_dedup_keys))
-        if len(out) >= needed_count:
+        return _filter_unseen_parts(parts, seen_dedup_keys)
+
+    # Scan curated catalog in small concurrent waves until volume/count & contributing books satisfied
+    productive_books = 0
+    wave_size = 4
+    for idx in range(0, len(ordered_books), wave_size):
+        chunk = ordered_books[idx : idx + wave_size]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=wave_size) as pool:
+            for unseen_parts in pool.map(_load_one_book, chunk):
+                if unseen_parts:
+                    productive_books += 1
+                    out.extend(unseen_parts)
+                    out_words += sum(int(p.get("wordCount", 0)) for p in unseen_parts)
+        if len(out) >= needed_count and out_words >= needed_words:
+            return out
+        if productive_books >= max_books and len(out) >= needed_count and needed_words <= 0:
+            return out
+        if idx >= max_books * 3 and out_words >= needed_words and len(out) >= needed_count:
             return out
 
-    if not allow_gutendex:
+    if not allow_search_fallback:
         return out
 
-    # Paginated Gutendex fallback if curated catalog chapters were exhausted by earlier batches
-    start_page = 1 + (batch_index % 30)
-    for page in (start_page, start_page + 1):
-        if len(out) >= needed_count:
+    # Direct gutenberg.org search fallback if curated catalog chapters were exhausted
+    start_idx = 1 + ((batch_index * 25) % 400)
+    discovered_books = _search_gutenberg_org_books(query="", start_index=start_idx, max_items=25)
+    existing_catalog_ids = {e[0] for e in ordered_books}
+    extra_entries = [(bid, btitle, theme) for bid, btitle in discovered_books if bid not in existing_catalog_ids]
+    for idx in range(0, len(extra_entries), wave_size):
+        chunk = extra_entries[idx : idx + wave_size]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=wave_size) as pool:
+            for unseen_parts in pool.map(_load_one_book, chunk):
+                if unseen_parts:
+                    out.extend(unseen_parts)
+                    out_words += sum(int(p.get("wordCount", 0)) for p in unseen_parts)
+        if len(out) >= needed_count and out_words >= needed_words:
             break
-        params_dict: Dict[str, str] = {
-            "languages": "en",
-            "mime_type": "text/plain",
-            "page": str(page),
-        }
-        if query.strip():
-            params_dict["search"] = query.strip()
-        params = urllib.parse.urlencode(params_dict)
-        data = _http_get_json(f"https://gutendex.com/books?{params}", timeout=10, retries=1)
-        if not data:
-            break
-        results = data.get("results") or []
-        if not results:
-            break
-        for book in results[:max_books]:
-            formats = book.get("formats") or {}
-            text_url = next(
-                (v for k, v in formats.items() if "text/plain" in str(k).lower() and isinstance(v, str) and v.startswith("http")),
-                None,
-            )
-            if not text_url:
-                continue
-            raw = _get_gutenberg_text_cached(text_url, timeout=12)
-            if not raw:
-                continue
-            title = WHITESPACE_RE.sub(" ", str(book.get("title") or "Classic Volume")).strip()[:80]
-            parts = split_gutenberg_book_into_passages(
-                book_title=title,
-                raw_text=raw,
-                theme=theme,
-                source_url=text_url,
-                min_words=min_words,
-                max_words_cap=max_words_cap,
-            )
-            out.extend(_filter_unseen_parts(parts, seen_dedup_keys))
-            if len(out) >= needed_count:
-                break
     return out
 
 
@@ -1144,10 +1311,13 @@ def fetch_candidates_for_batch(
 
         unique_titles_fetched: Set[str] = {str(c.get("title") or "").strip().lower() for c in raw_candidates}
         running_words = sum(int(c.get("wordCount", 0)) for c in _dedup_pool(raw_candidates))
+        # For high-word-count batches (>= 76), pull ~110 focused topic Wikipedia extracts fast, then bulk long-form Gutenberg volumes
+        wiki_title_cap = 110 if batch_idx >= 75 else 320
+        wiki_early_stop_count = 75 if batch_idx >= 75 else 150
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             futs = [
                 pool.submit(_fetch_single_wiki_extract, t, host, theme, tier_w, raw_floor)
-                for (t, host, tier_w) in discovered_titles[:320]
+                for (t, host, tier_w) in discovered_titles[:wiki_title_cap]
             ]
             for fut in concurrent.futures.as_completed(futs):
                 try:
@@ -1158,7 +1328,9 @@ def fetch_candidates_for_batch(
                         if t_key and t_key not in unique_titles_fetched:
                             unique_titles_fetched.add(t_key)
                             running_words += int(res.get("wordCount", 0))
-                        if len(unique_titles_fetched) >= 150 and running_words >= target_word_budget:
+                        if len(unique_titles_fetched) >= wiki_early_stop_count and (
+                            batch_idx >= 75 or running_words >= target_word_budget
+                        ):
                             for rem in futs:
                                 rem.cancel()
                             break
@@ -1168,34 +1340,80 @@ def fetch_candidates_for_batch(
     deduped = _dedup_pool(raw_candidates)
     total_unique_words = sum(int(c.get("wordCount", 0)) for c in deduped)
 
-    # Only pull Gutenberg when word budget / article count needs boosting (or 1-2 cached books for deep literary tiers >= 51)
+    # Pull Gutenberg books concurrently when word budget / article count needs boosting (and always for Batches 51..100)
     need_more_volume = len(deduped) < 120 or total_unique_words < target_word_budget
     if need_more_volume or ("gutenberg" in sources and batch_idx >= 50):
-        gb_max_books = 5 if max_words_end >= 5_000 else (2 if need_more_volume else 1)
-        gb_needed = 65 if max_words_end >= 5_000 else 30
+        words_deficit = max(0, target_word_budget - total_unique_words)
+        if batch_idx >= 75:
+            # Split long books into ~4.5k-6.5k word sections so 100% of chapters stitch cleanly toward 10k-20k folios
+            gb_split_min = max(4_000, min_words // 3)
+            gb_split_max = max(6_500, max_words_end // 2)
+            gb_max_books = 16
+            gb_needed = 160
+        else:
+            gb_split_min = min_words
+            gb_split_max = max(max_words_end + 300, 2_000)
+            gb_max_books = 6 if max_words_end >= 5_000 else (3 if need_more_volume else 1)
+            gb_needed = 65 if max_words_end >= 5_000 else 30
+
         added = fetch_gutenberg_candidates(
-            " ".join(queries[:3]),
+            " ".join(queries[:4]),
             theme=theme,
-            min_words=min_words,
-            max_words_cap=max(max_words_end + 300, 2_000),
+            min_words=gb_split_min,
+            max_words_cap=gb_split_max,
             max_books=gb_max_books,
             batch_index=batch_idx,
             seen_dedup_keys=global_seen,
             needed_count=gb_needed,
-            allow_gutendex=need_more_volume,
+            needed_words=words_deficit,
+            allow_search_fallback=need_more_volume,
         )
         raw_candidates.extend(added)
         deduped = _dedup_pool(raw_candidates)
 
     stitched = stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
 
-    # Extra safety sweep: first broaden Wikipedia search offsets, then Gutendex pages until all 100 slots pass
-    extra_page = 1 + (batch_idx % 25)
+    # Extra safety sweep: fast gutenberg.org book search + Wikipedia offset sweep until all 100 slots pass
+    extra_page = 1 + ((batch_idx * 25) % 450)
     sweeps = 0
     broad_queries = queries + ["science", "history", "invention", "engineering", "geography", "nature"]
-    while not _slots_feasible(batch_spec, stitched) and sweeps < 8:
+    while not _slots_feasible(batch_spec, stitched) and sweeps < 6:
         sweeps += 1
-        # 1. Broad Wikipedia search at fresh sroffset
+        # 1. Direct gutenberg.org popular book sweep (massive fast words for long batches)
+        discovered_books = _search_gutenberg_org_books(
+            query=broad_queries[(sweeps - 1) % len(broad_queries)] if sweeps <= 2 else "",
+            start_index=extra_page + (sweeps - 1) * 25,
+            max_items=12,
+        )
+        gb_split_min = max(4_000, min_words // 3) if batch_idx >= 75 else min_words
+        gb_split_max = max(6_500, max_words_end // 2) if batch_idx >= 75 else max(max_words_end + 300, 2_000)
+
+        def _fetch_extra_gb(item: Tuple[int, str]) -> List[Dict[str, Any]]:
+            bid, btitle = item
+            text_url = f"https://www.gutenberg.org/cache/epub/{bid}/pg{bid}.txt"
+            raw = _get_gutenberg_text_cached(text_url, timeout=16)
+            if not raw:
+                return []
+            parts = split_gutenberg_book_into_passages(
+                book_title=btitle,
+                raw_text=raw,
+                theme=theme,
+                source_url=text_url,
+                min_words=gb_split_min,
+                max_words_cap=gb_split_max,
+            )
+            return _filter_unseen_parts(parts, global_seen)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            for extra_parts in pool.map(_fetch_extra_gb, discovered_books[:8]):
+                raw_candidates.extend(extra_parts)
+
+        deduped = _dedup_pool(raw_candidates)
+        stitched = stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
+        if _slots_feasible(batch_spec, stitched):
+            break
+
+        # 2. Broad Wikipedia search at fresh sroffset
         q_idx = (sweeps - 1) % len(broad_queries)
         extra_titles: List[str] = []
         seen_t_extra = {str(c.get("title") or "").strip().lower() for c in raw_candidates}
@@ -1216,41 +1434,6 @@ def fetch_candidates_for_batch(
                     max_workers=4,
                 )
             )
-
-        deduped = _dedup_pool(raw_candidates)
-        stitched = stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
-        if _slots_feasible(batch_spec, stitched):
-            break
-
-        # 2. Gutendex paginated sweep
-        params = urllib.parse.urlencode({
-            "languages": "en",
-            "mime_type": "text/plain",
-            "page": str(extra_page + sweeps),
-        })
-        data = _http_get_json(f"https://gutendex.com/books?{params}", timeout=12, retries=1)
-        results = (data or {}).get("results") or []
-        for book in results[:8]:
-            formats = book.get("formats") or {}
-            text_url = next(
-                (v for k, v in formats.items() if "text/plain" in str(k).lower() and isinstance(v, str) and v.startswith("http")),
-                None,
-            )
-            if not text_url:
-                continue
-            raw = _http_get_text(text_url, timeout=12, max_bytes=4_500_000, retries=1)
-            if not raw:
-                continue
-            title = WHITESPACE_RE.sub(" ", str(book.get("title") or "Classic Volume")).strip()[:80]
-            parts = split_gutenberg_book_into_passages(
-                book_title=title,
-                raw_text=raw,
-                theme=theme,
-                source_url=text_url,
-                min_words=min_words,
-                max_words_cap=max(max_words_end + 300, 2_000),
-            )
-            raw_candidates.extend(_filter_unseen_parts(parts, global_seen))
         deduped = _dedup_pool(raw_candidates)
         stitched = stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
 
