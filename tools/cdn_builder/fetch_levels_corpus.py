@@ -844,7 +844,7 @@ def fetch_gutenberg_candidates(
             break
         scanned += 1
         text_url = f"https://www.gutenberg.org/cache/epub/{ebook_id}/pg{ebook_id}.txt"
-        raw = _http_get_text(text_url, timeout=12, max_bytes=3_200_000, retries=1)
+        raw = _http_get_text(text_url, timeout=14, max_bytes=4_500_000, retries=1)
         if not raw:
             continue
         parts = split_gutenberg_book_into_passages(
@@ -860,16 +860,18 @@ def fetch_gutenberg_candidates(
             return out
 
     # Paginated Gutendex fallback if curated catalog chapters were exhausted by earlier batches
-    for page in range(1, 4):
+    for page in range(1, 5):
         if len(out) >= needed_count:
             break
-        params = urllib.parse.urlencode({
+        params_dict: Dict[str, str] = {
             "languages": "en",
             "mime_type": "text/plain",
-            "search": query.strip(),
             "page": str(page),
-        })
-        data = _http_get_json(f"https://gutendex.com/books?{params}", timeout=10, retries=1)
+        }
+        if query.strip():
+            params_dict["search"] = query.strip()
+        params = urllib.parse.urlencode(params_dict)
+        data = _http_get_json(f"https://gutendex.com/books?{params}", timeout=12, retries=1)
         if not data:
             break
         results = data.get("results") or []
@@ -883,7 +885,7 @@ def fetch_gutenberg_candidates(
             )
             if not text_url:
                 continue
-            raw = _http_get_text(text_url, timeout=10, max_bytes=3_000_000, retries=1)
+            raw = _http_get_text(text_url, timeout=12, max_bytes=4_500_000, retries=1)
             if not raw:
                 continue
             title = WHITESPACE_RE.sub(" ", str(book.get("title") or "Classic Volume")).strip()[:80]
@@ -1110,38 +1112,88 @@ def fetch_candidates_for_batch(
                 except Exception:
                     pass
 
-    if "gutenberg" in sources or len(raw_candidates) < 130:
-        gb_max_books = 6 if max_words_end >= 4_000 else 3
-        gb_needed = 45 if max_words_end >= 4_000 else 20
-        for q in queries[:5]:
-            raw_candidates.extend(
-                fetch_gutenberg_candidates(
-                    q,
-                    theme=theme,
-                    min_words=min_words,
-                    max_words_cap=max(max_words_end + 300, 2_000),
-                    max_books=gb_max_books,
-                    batch_index=batch_idx,
-                    seen_dedup_keys=global_seen,
-                    needed_count=gb_needed,
-                )
+    start_lvl = int(batch_spec["startLevel"])
+    end_lvl = int(batch_spec["endLevel"])
+    required_total_words = sum(
+        cdn_base.offline_campaign_word_count(lvl) for lvl in range(start_lvl, end_lvl + 1)
+    )
+    target_word_budget = int(required_total_words * 1.35)
+    total_raw_words = sum(int(c.get("wordCount", 0)) for c in raw_candidates)
+
+    if "gutenberg" in sources or len(raw_candidates) < 130 or total_raw_words < target_word_budget:
+        gb_max_books = 8 if max_words_end >= 4_000 else 3
+        gb_needed = 65 if max_words_end >= 4_000 else 25
+        for q in queries[:8]:
+            added = fetch_gutenberg_candidates(
+                q,
+                theme=theme,
+                min_words=min_words,
+                max_words_cap=max(max_words_end + 300, 2_000),
+                max_books=gb_max_books,
+                batch_index=batch_idx,
+                seen_dedup_keys=global_seen,
+                needed_count=gb_needed,
             )
-            if len(raw_candidates) >= 180:
+            raw_candidates.extend(added)
+            total_raw_words += sum(int(c.get("wordCount", 0)) for c in added)
+            if len(raw_candidates) >= 160 and total_raw_words >= target_word_budget:
                 break
 
-    # Deduplicate raw pool by title/url & against earlier batches
-    deduped: List[Dict[str, Any]] = []
-    local_seen: Set[str] = set()
-    for c in raw_candidates:
-        title_key = str(c.get("title") or "").strip().lower()
-        url_key = f"u:{str(c.get('sourceUrl') or '').strip().lower()}"
-        fp = f"b:{hashlib.sha1(str(c.get('body') or '')[:400].encode('utf-8')).hexdigest()[:12]}"
-        if not title_key or title_key in local_seen or url_key in global_seen or fp in global_seen:
-            continue
-        local_seen.add(title_key)
-        deduped.append(c)
+    def _dedup_pool(items: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        deduped_out: List[Dict[str, Any]] = []
+        local_seen: Set[str] = set()
+        for c in items:
+            title_key = str(c.get("title") or "").strip().lower()
+            url_key = f"u:{str(c.get('sourceUrl') or '').strip().lower()}"
+            fp = f"b:{hashlib.sha1(str(c.get('body') or '')[:400].encode('utf-8')).hexdigest()[:12]}"
+            if not title_key or title_key in local_seen or url_key in global_seen or fp in global_seen:
+                continue
+            local_seen.add(title_key)
+            deduped_out.append(c)
+        return deduped_out
 
-    return stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
+    deduped = _dedup_pool(raw_candidates)
+    stitched = stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
+
+    # Extra safety sweep via broad Gutendex catalog if a high-word-count batch (e.g. 15k-20k words) still lacks slot coverage
+    extra_page = 1 + (batch_idx % 25)
+    sweeps = 0
+    while not _slots_feasible(batch_spec, stitched) and sweeps < 8:
+        sweeps += 1
+        params = urllib.parse.urlencode({
+            "languages": "en",
+            "mime_type": "text/plain",
+            "page": str(extra_page + sweeps),
+        })
+        data = _http_get_json(f"https://gutendex.com/books?{params}", timeout=12, retries=1)
+        results = (data or {}).get("results") or []
+        if not results:
+            break
+        for book in results[:8]:
+            formats = book.get("formats") or {}
+            text_url = next(
+                (v for k, v in formats.items() if "text/plain" in str(k).lower() and isinstance(v, str) and v.startswith("http")),
+                None,
+            )
+            if not text_url:
+                continue
+            raw = _http_get_text(text_url, timeout=12, max_bytes=4_500_000, retries=1)
+            if not raw:
+                continue
+            title = WHITESPACE_RE.sub(" ", str(book.get("title") or "Classic Volume")).strip()[:80]
+            parts = split_gutenberg_book_into_passages(
+                book_title=title,
+                raw_text=raw,
+                theme=theme,
+                source_url=text_url,
+                min_words=min_words,
+                max_words_cap=max(max_words_end + 300, 2_000),
+            )
+            raw_candidates.extend(_filter_unseen_parts(parts, global_seen))
+        deduped = _dedup_pool(raw_candidates)
+        stitched = stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
+
+    return stitched
 
 
 def _slots_feasible(batch_spec: Dict[str, Any], pool: Sequence[Dict[str, Any]]) -> bool:
@@ -1392,6 +1444,34 @@ def save_checkpoint(
     tmp.replace(path)
 
 
+def seed_seen_keys_from_existing_batches(
+    cdn_dir: Optional[Path],
+    seen_dedup_keys: Set[str],
+) -> int:
+    if not cdn_dir:
+        return 0
+    levels_dir = cdn_dir / "levels"
+    if not levels_dir.is_dir():
+        return 0
+    seeded = 0
+    for pack_file in sorted(levels_dir.glob("levels_*.json.gz")):
+        try:
+            payload = json.loads(gzip.decompress(pack_file.read_bytes()).decode("utf-8"))
+            for item in payload.get("levels", []):
+                title = str(item.get("title") or "").strip()
+                body = str(item.get("body") or "").strip()
+                if title:
+                    title_norm = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+                    seen_dedup_keys.add(f"t:{title_norm}")
+                if body:
+                    fp = hashlib.sha1(body[:400].encode("utf-8")).hexdigest()[:12]
+                    seen_dedup_keys.add(f"b:{fp}")
+                seeded += 1
+        except Exception:
+            pass
+    return seeded
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="Fetch & assemble 10,000-level WordHunt corpus with 2D reading maturity progression."
@@ -1437,6 +1517,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     ckpt_path = Path(args.checkpoint) if args.checkpoint else None
     levels_by_num, seen_dedup_keys = load_checkpoint(ckpt_path)
+    if args.out_cdn:
+        seeded_cnt = seed_seen_keys_from_existing_batches(Path(args.out_cdn), seen_dedup_keys)
+        if seeded_cnt > 0:
+            print(f"[dedup] Seeded {seeded_cnt} existing CDN level fingerprints from {args.out_cdn}")
 
     for b_one_based in range(args.batch_start, args.batch_end + 1):
         batch_idx = b_one_based - 1
