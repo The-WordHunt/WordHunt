@@ -563,6 +563,11 @@ class BuildCdnPacksTests(unittest.TestCase):
         )
         self.assertEqual(len(assigned), 100)
 
+        # Verify all 100 batches have unique maturity-progressed topics and queries
+        specs = [levels_fetcher.build_batch_spec(i) for i in range(100)]
+        self.assertEqual(len({s["title"] for s in specs}), 100)
+        self.assertTrue(all(len(s["queries"]) >= 10 for s in specs))
+
 
 if __name__ == "__main__":
     unittest.main()

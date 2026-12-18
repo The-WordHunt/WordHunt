@@ -23,14 +23,17 @@ import datetime as dt
 import gzip
 import hashlib
 import html
+import http.client
 import json
 import math
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -75,189 +78,120 @@ GUTENBERG_START_MARKERS = (
     "***START OF THE PROJECT GUTENBERG",
 )
 
-# 20 distinct reading domains cycling across 100 batches with increasing macro maturity.
-# Each batch (0..99) pairs a distinct theme, sub-topic angle, and escalating query depth.
-DOMAIN_ARCS: List[Dict[str, Any]] = [
-    {
-        "name": "Everyday Wonders & How Things Work",
-        "theme": "TECHNOLOGY",
-        "queries": [
-            ["mechanical clock", "magnetic compass", "glassmaking", "suspension bridge", "printing press", "watermill", "lighthouse", "thermometer", "barometer", "paper making"],
-            ["steam locomotive", "pendulum", "sewing machine", "bicycle", "camera obscura", "elevator", "parachute", "wind turbine", "lock and key", "porcelain"],
-            ["horology", "chronometer", "lenses", "arch bridge", "aqueduct", "canals", "foundry", "turbine", "gearbox", "hydraulic press"],
-        ],
-    },
-    {
-        "name": "Wild Animals & Living Oceans",
-        "theme": "BIOLOGY",
-        "queries": [
-            ["coral reef", "bird migration", "sea turtle", "honey bee", "penguin", "octopus", "monarch butterfly", "whale", "owl", "beaver"],
-            ["bioluminescence", "echolocation", "mangrove", "albatross", "cheetah", "elephant", "salmon", "chameleon", "arctic fox", "firefly"],
-            ["hydrothermal vent", "cetacean", "symbiosis", "pelagic", "cephalopod", "kelp forest", "estuary", "marsupial", "hibernation", "mimicry"],
-        ],
-    },
-    {
-        "name": "Fables, Folklore & Adventure Tales",
-        "theme": "LITERATURE",
-        "queries": [
-            ["Aesop", "Panchatantra", "folklore", "fairy tale", "King Arthur", "Robin Hood", "Sindbad", "Norse mythology", "fable", "legend"],
-            ["Aesop fables", "Grimm fairy tales", "Arabian Nights", "Jungle Book", "Treasure Island", "Robinson Crusoe", "Gulliver", "mythology", "odyssey", "folk tale"],
-            ["beowulf", "epic poetry", "Arthurian", "Odyssey", "Kalevala", "Icelandic sagas", "mythological", "chivalry", "heroic verse", "ballad"],
-        ],
-    },
-    {
-        "name": "Night Sky, Planets & Spaceflight",
-        "theme": "ASTRONOMY",
-        "queries": [
-            ["Solar System", "Moon", "Mars", "Saturn", "comet", "solar eclipse", "constellation", "Milky Way", "Apollo 11", "Hubble Space Telescope"],
-            ["Voyager program", "Jupiter", "aurora", "asteroid belt", "International Space Station", "Mars rover", "telescope", "meteor shower", "nebula", "Venus"],
-            ["exoplanet", "supernova", "James Webb Space Telescope", "Cassini", "pulsar", "black hole", "gravitational wave", "cosmology", "astrophysics", "kepler"],
-        ],
-    },
-    {
-        "name": "Ancient Cities & World Wonders",
-        "theme": "HISTORY",
-        "queries": [
-            ["Great Pyramid of Giza", "Colosseum", "Petra", "Machu Picchu", "Great Wall of China", "Taj Mahal", "Stonehenge", "Acropolis", "Pompeii", "Angkor Wat"],
-            ["Indus Valley", "Mesopotamia", "Silk Road", "Rosetta Stone", "Alexandria", "Babylon", "Persepolis", "Easter Island", "Timbuktu", "Chichen Itza"],
-            ["archaeology", "Sumer", "Phoenicia", "Byzantine", "Carthage", "bronze age", "cuneiform", "epigraphy", "megalith", "civilization"],
-        ],
-    },
-    {
-        "name": "Food, Spices & Everyday Origins",
-        "theme": "WORLD",
-        "queries": [
-            ["tea", "chocolate", "salt", "rice", "coffee", "spice trade", "bread", "olive oil", "honey", "vanilla"],
-            ["cinnamon", "saffron", "sugar", "wheat", "maize", "fermentation", "cheese", "citrus", "pepper", "apple"],
-            ["agronomy", "botanical exchange", "Columbian exchange", "granary", "terrace farming", "irrigation", "viticulture", "horticulture", "spice route", "preservation"],
-        ],
-    },
-    {
-        "name": "Volcanoes, Storms & Earth Forces",
-        "theme": "WORLD",
-        "queries": [
-            ["volcano", "glacier", "monsoon", "earthquake", "geyser", "waterfall", "canyon", "tornado", "river delta", "cave"],
-            ["plate tectonics", "tsunami", "iceberg", "desert", "hurricane", "fjord", "mineral", "karst", "tundra", "hotspot geology"],
-            ["seismology", "paleoclimatology", "stratigraphy", "geothermal", "orogeny", "permafrost", "sedimentary", "caldera", "magma", "glaciology"],
-        ],
-    },
-    {
-        "name": "Human Body, Brain & Medicine",
-        "theme": "BIOLOGY",
-        "queries": [
-            ["human heart", "sleep", "vaccine", "human eye", "skeleton", "lungs", "memory", "blood", "penicillin", "nutrition"],
-            ["immune system", "nervous system", "circadian rhythm", "hearing", "red blood cell", "antibiotics", "digestion", "liver", "muscle", "vitamins"],
-            ["neuroscience", "hippocampus", "epidemiology", "immunology", "synapse", "cardiology", "microbiome", "anatomy", "physiology", "pharmacology"],
-        ],
-    },
-    {
-        "name": "Mystery, Detective & Suspense Fiction",
-        "theme": "LITERATURE",
-        "queries": [
-            ["Sherlock Holmes", "detective fiction", "Edgar Allan Poe", "Arthur Conan Doyle", "cryptogram", "Agatha Christie", "mystery fiction", "Wilkie Collins", "Chesterton", "Father Brown"],
-            ["A Study in Scarlet", "Hound of the Baskervilles", "Adventures of Sherlock Holmes", "Moonstone", "Woman in White", "Gold-Bug", "Purloined Letter", "Innocence of Father Brown", "Thirty-Nine Steps", "Riddle of the Sands"],
-            ["gothic fiction", "locked room mystery", "forensic", "detective", "suspense", "casebook", "memoirs", "chronicle", "espionage", "intrigue"],
-        ],
-    },
-    {
-        "name": "Indian & Asian Heritage Chronicles",
-        "theme": "HISTORY",
-        "queries": [
-            ["Nalanda", "Ajanta Caves", "Jantar Mantar", "Chola dynasty", "Hampi", "Ellora Caves", "Sanchi", "Konark", "Varanasi", "Kyoto"],
-            ["Maurya Empire", "Gupta Empire", "Takshashila", "Angkor", "Borobudur", "Samarkand", "Bukhara", "Kanchipuram", "Vijayanagara", "Pataliputra"],
-            ["Sanskrit", "Aryabhata", "Sushruta", "Silk Road Asia", "maritime Southeast Asia", "astronomy in India", "temple architecture", "classical dance", "numismatics", "manuscript"],
-        ],
-    },
-    {
-        "name": "Clever Inventions & Codebreakers",
-        "theme": "TECHNOLOGY",
-        "queries": [
-            ["telegraph", "transistor", "Alan Turing", "Enigma machine", "radio", "electric motor", "battery", "typewriter", "radar", "phonograph"],
-            ["cryptography", "Morse code", "semiconductor", "Babbage", "Ada Lovelace", "internet", "algorithm", "microprocessor", "fiber optics", "laser"],
-            ["information theory", "public-key cryptography", "compiler", "distributed computing", "boolean algebra", "automata", "cybernetics", "encryption", "signal processing", "architecture"],
-        ],
-    },
-    {
-        "name": "Botany, Forests & Green Planet",
-        "theme": "BIOLOGY",
-        "queries": [
-            ["photosynthesis", "rainforest", "oak", "bamboo", "cactus", "mushroom", "pollination", "sequoia", "fern", "orchid"],
-            ["mycorrhiza", "mangrove forest", "carnivorous plant", "seed dispersal", "peatland", "lichen", "banyan", "pine", "wetland", "alpine flora"],
-            ["botany", "mycology", "forestry", "agroforestry", "plant physiology", "dendrology", "palynology", "bryophyte", "ecotone", "biome"],
-        ],
-    },
-    {
-        "name": "Maritime Voyages & Polar Expeditions",
-        "theme": "HISTORY",
-        "queries": [
-            ["Polynesian navigation", "astrolabe", "Antarctica", "Ernest Shackleton", "Roald Amundsen", "Ferdinand Magellan", "James Cook", "compass navigation", "clipper ship", "Panama Canal"],
-            ["Northwest Passage", "Suez Canal", "Age of Discovery", "cartography", "sextant", "trade winds", "Galapagos", "Cape Horn", "Vasco da Gama", "Zheng He"],
-            ["maritime history", "hydrography", "oceanography", "polar exploration", "circumnavigation", "nautical chart", "longitude", "galleon", "expedition", "archipelago"],
-        ],
-    },
-    {
-        "name": "Early Sci-Fi & Voyage Classics",
-        "theme": "LITERATURE",
-        "queries": [
-            ["Jules Verne", "H. G. Wells", "Twenty Thousand Leagues", "Time Machine", "Journey to the Center of the Earth", "War of the Worlds", "Lost World", "From the Earth to the Moon", "Invisible Man", "Frankenstein"],
-            ["First Men in the Moon", "Mysterious Island", "Five Weeks in a Balloon", "Food of the Gods", "Sleeper Awakes", "Star Rover", "Princess of Mars", "Flatland", "Looking Backward", "Erewhon"],
-            ["speculative fiction", "scientific romance", "utopian fiction", "automaton", "submarine", "airship", "voyage", "expedition", "observatory", "chronicle"],
-        ],
-    },
-    {
-        "name": "Physics, Light & Energy",
-        "theme": "ASTRONOMY",
-        "queries": [
-            ["gravity", "rainbow", "sound", "electricity", "magnetism", "solar energy", "nuclear fusion", "mirror", "prism", "heat"],
-            ["thermodynamics", "electromagnetism", "optics", "Isaac Newton", "Michael Faraday", "Marie Curie", "superconductivity", "hydroelectricity", "resonance", "refraction"],
-            ["quantum mechanics", "general relativity", "particle physics", "Maxwell equations", "spectroscopy", "entropy", "wave mechanics", "photonics", "plasma physics", "standard model"],
-        ],
-    },
-    {
-        "name": "Mind, Language & Psychology",
-        "theme": "WORLD",
-        "queries": [
-            ["language", "alphabet", "braille", "sign language", "optical illusion", "dream", "attention", "curiosity", "habit", "perception"],
-            ["linguistics", "etymology", "hieroglyphs", "lexicography", "cognitive bias", "metacognition", "phonetics", "bilingualism", "mnemonic", "reading"],
-            ["cognitive psychology", "psycholinguistics", "decision theory", "behavioral economics", "consciousness", "semiotics", "semantics", "pragmatics", "neuropsychology", "epistemology"],
-        ],
-    },
-    {
-        "name": "Architecture, Cities & Bridges",
-        "theme": "WORLD",
-        "queries": [
-            ["bridge", "dome", "skyscraper", "cathedral", "windmill", "subway", "harbor", "clock tower", "brick", "arch"],
-            ["Gothic architecture", "Roman aqueduct", "urban planning", "suspension bridge", "Renaissance architecture", "stepwell", "amphitheater", "palace", "masonry", "stained glass"],
-            ["structural engineering", "concrete", "cantilever", "urbanism", "geodesic dome", "sustainable architecture", "acoustic design", "vernacular architecture", "fortification", "city planning"],
-        ],
-    },
-    {
-        "name": "Music, Painting & Cinema Craft",
-        "theme": "LITERATURE",
-        "queries": [
-            ["orchestra", "violin", "piano", "jazz", "impressionism", "watercolor", "sculpture", "animation", "silent film", "pottery"],
-            ["Renaissance art", "symphony", "acoustics", "printmaking", "calligraphy", "fresco", "cinematography", "opera", "woodcut", "luthier"],
-            ["musicology", "counterpoint", "chiaroscuro", "art history", "dramaturgy", "film score", "polyphony", "baroque music", "modernism", "aesthetics"],
-        ],
-    },
-    {
-        "name": "Law, Trade & World Ideas",
-        "theme": "HISTORY",
-        "queries": [
-            ["democracy", "currency", "library", "university", "Olympic Games", "postal service", "treaty", "constitution", "calendar", "museum"],
-            ["Magna Carta", "printing", "macroeconomics", "double-entry bookkeeping", "diplomacy", "parliament", "international law", "maritime trade", "guild", "central bank"],
-            ["jurisprudence", "political philosophy", "Stoicism", "humanism", "social contract", "historiography", "monetary history", "civic governance", "ethics", "natural law"],
-        ],
-    },
-    {
-        "name": "Naturalist Chronicles & Classic Epics",
-        "theme": "LITERATURE",
-        "queries": [
-            ["Charles Darwin", "Alexander von Humboldt", "John Muir", "Henry David Thoreau", "Marco Polo", "Herodotus", "Plutarch", "Marcus Aurelius", "Michel de Montaigne", "Francis Bacon"],
-            ["Voyage of the Beagle", "Origin of Species", "Walden", "Meditations", "Travels of Marco Polo", "Iliad", "Odyssey", "Aeneid", "David Copperfield", "Moby-Dick"],
-            ["natural history", "treatise", "essay", "biography", "chronicle", "philosophy", "classical antiquity", "voyage", "expedition", "letters"],
-        ],
-    },
+# 100 unique, maturity-progressed reading topics (Batches 01..100).
+# Every single batch has its own distinct topic & fresh queries tailored to its reading maturity
+# tier so adjacent batches feel varied and later batches never waste time deduplicating earlier queries.
+# Tuple format: (title, theme, queries_list)
+BATCH_TOPICS_100: List[Tuple[str, str, List[str]]] = [
+    # --- Tier 1: Batches 01..20 (Levels 1..2000 | ~1,000..1,148 words | Accessible Everyday Curiosity) ---
+    ("Everyday Wonders & How Things Work", "TECHNOLOGY", ["mechanical clock", "magnetic compass", "glassmaking", "suspension bridge", "printing press", "watermill", "lighthouse", "thermometer", "barometer", "paper making", "pendulum", "bicycle"]),
+    ("Backyard Birds & Garden Pollinators", "BIOLOGY", ["honey bee", "hummingbird", "monarch butterfly", "bumblebee", "robin", "dragonfly", "ladybug", "firefly", "woodpecker", "sparrow", "swallow migration", "nectar"]),
+    ("Aesop, Folk Tales & Talking Animals", "LITERATURE", ["Aesop's Fables", "Panchatantra", "Brothers Grimm", "fairy tale", "folklore", "trickster", "fable", "Hans Christian Andersen", "oral tradition", "allegory", "proverb", "storytelling"]),
+    ("Sun, Moon & Solar System Neighbors", "ASTRONOMY", ["Solar System", "Moon", "Mars", "Saturn", "Jupiter", "solar eclipse", "comet", "meteor shower", "Mercury planet", "Venus", "Neptune", "asteroid belt"]),
+    ("Kitchen Origins: Tea, Spice & Bread", "WORLD", ["tea", "chocolate", "cinnamon", "saffron", "salt", "olive oil", "vanilla", "bread", "coffee", "sugar", "black pepper", "rice"]),
+    ("Simple Machines & Early Crafts", "TECHNOLOGY", ["lever", "pulley", "wheel", "windmill", "pottery", "weaving", "candle", "rope", "arch", "brick", "sail", "anchor"]),
+    ("Ocean Giants & Coral Reefs", "BIOLOGY", ["coral reef", "sea turtle", "blue whale", "octopus", "penguin", "dolphin", "sea otter", "clownfish", "kelp forest", "jellyfish", "seahorse", "manatee"]),
+    ("Clouds, Rain & Everyday Weather", "WORLD", ["cloud", "rainbow", "thunderstorm", "monsoon", "snow", "dew", "fog", "wind", "frost", "hail", "lightning", "barometric pressure"]),
+    ("Ancient Monuments & Stone Wonders", "HISTORY", ["Great Pyramid of Giza", "Stonehenge", "Colosseum", "Petra", "Taj Mahal", "Machu Picchu", "Great Wall of China", "Angkor Wat", "Easter Island", "Acropolis", "Chichen Itza", "Parthenon"]),
+    ("Human Senses & Healthy Habits", "BIOLOGY", ["human eye", "human ear", "sleep", "taste", "smell", "skin", "skeleton", "human heart", "lungs", "nutrition", "hydration", "vitamin"]),
+    ("Musical Instruments & Rhythm", "LITERATURE", ["piano", "violin", "flute", "drum", "guitar", "cello", "trumpet", "harp", "tabla", "clarinet", "xylophone", "percussion"]),
+    ("Rivers, Waterfalls & Islands", "WORLD", ["Amazon River", "Nile", "Ganges", "Niagara Falls", "Victoria Falls", "island", "river delta", "estuary", "lake", "waterfall", "oasis", "lagoon"]),
+    ("Forest Trees & Desert Plants", "BIOLOGY", ["oak", "bamboo", "cactus", "redwood", "maple", "banyan", "pine", "palm tree", "fern", "orchid", "moss", "willow"]),
+    ("Gems, Crystals & Useful Metals", "TECHNOLOGY", ["quartz", "diamond", "amber", "copper", "iron", "gold", "silver", "bronze", "jade", "granite", "marble", "obsidian"]),
+    ("Trains, Ships & Early Travel", "HISTORY", ["steam locomotive", "clipper ship", "steamboat", "hot air balloon", "canoe", "stagecoach", "carriage", "tram", "ferry", "harbor", "railroad", "canal"]),
+    ("Stars, Constellations & Night Sky", "ASTRONOMY", ["constellation", "Milky Way", "Polaris", "Orion constellation", "aurora", "star", "Andromeda Galaxy", "nebula", "lunar phase", "zodiac", "stargazing", "observatory"]),
+    ("Wild Cats, Bears & Savanna Herds", "BIOLOGY", ["cheetah", "African elephant", "giant panda", "polar bear", "wolf", "giraffe", "kangaroo", "beaver", "arctic fox", "snow leopard", "zebra", "flamingo"]),
+    ("World Sports & Traditional Games", "WORLD", ["Olympic Games", "chess", "archery", "cricket", "marathon", "badminton", "tennis", "swimming", "rowing", "go game", "gymnastics", "cycling"]),
+    ("Myths of Greece, Norse & India", "LITERATURE", ["Greek mythology", "Norse mythology", "Odysseus", "Heracles", "King Arthur", "Robin Hood", "Beowulf", "Pegasus", "valkyrie", "Ramayana", "Mahabharata", "Sindbad"]),
+    ("Maps, Globes & Early Explorers", "HISTORY", ["cartography", "globe", "Marco Polo", "Ferdinand Magellan", "James Cook", "Zheng He", "Vasco da Gama", "atlas", "equator", "latitude", "longitude", "Polynesian navigation"]),
+
+    # --- Tier 2: Batches 21..40 (Levels 2001..4000 | ~1,150..1,860 words | Curious Explorer & World Chronicles) ---
+    ("Volcanoes, Geysers & Caves", "WORLD", ["volcano", "geyser", "lava", "caldera", "karst", "stalactite", "Mount Vesuvius", "Pompeii", "Yellowstone", "hot spring", "magma", "basalt"]),
+    ("Telescopes & Space Voyages", "ASTRONOMY", ["Apollo 11", "Voyager program", "Hubble Space Telescope", "International Space Station", "Mars rover", "Cassini", "Galileo Galilei", "Sputnik", "spacewalk", "lunar lander", "probe", "rocket"]),
+    ("Memory, Dreams & the Human Brain", "BIOLOGY", ["human brain", "memory", "dream", "circadian rhythm", "reflex", "neuron", "optical illusion", "attention", "habit", "learning", "cerebellum", "sleep cycle"]),
+    ("Silk Road & Ancient Trade Cities", "HISTORY", ["Silk Road", "Samarkand", "Bukhara", "Alexandria", "Babylon", "Timbuktu", "Petra trade", "caravanserai", "incense route", "Persepolis", "Palmyra", "Damascus"]),
+    ("Adventure Novels & Sea Voyages", "LITERATURE", ["Treasure Island", "Robinson Crusoe", "The Jungle Book", "Around the World in Eighty Days", "Gulliver's Travels", "Swiss Family Robinson", "Kidnapped", "Call of the Wild", "White Fang", "Black Beauty", "Heidi", "Peter Pan"]),
+    ("Electricity, Batteries & Lighting", "TECHNOLOGY", ["electricity", "battery", "electric motor", "incandescent light bulb", "Michael Faraday", "Nikola Tesla", "Thomas Edison", "dynamo", "electromagnet", "lightning rod", "generator", "arc lamp"]),
+    ("Rainforest Canopies & Wetlands", "BIOLOGY", ["tropical rainforest", "mangrove", "wetland", "peatland", "epiphyte", "sloth", "toucan", "poison dart frog", "biodiversity", "canopy", "marsh", "swamp"]),
+    ("Indian Heritage, Temples & Stepwells", "HISTORY", ["Nalanda", "Ajanta Caves", "Ellora Caves", "Jantar Mantar", "Konark Sun Temple", "Hampi", "Sanchi", "stepwell", "Chola dynasty", "Vijayanagara", "Varanasi", "Takshashila"]),
+    ("Bridges, Tunnels & Great Canals", "TECHNOLOGY", ["Panama Canal", "Suez Canal", "Golden Gate Bridge", "Brooklyn Bridge", "arch bridge", "aqueduct", "viaduct", "tunnel", "canal lock", "cantilever bridge", "dam", "breakwater"]),
+    ("Glaciers, Icebergs & Polar Seas", "WORLD", ["glacier", "iceberg", "Antarctica", "Arctic", "fjord", "permafrost", "Ernest Shackleton", "Roald Amundsen", "tundra", "ice sheet", "moraine", "pack ice"]),
+    ("Photography, Lenses & Early Cinema", "TECHNOLOGY", ["camera obscura", "daguerreotype", "photography", "silent film", "animation", "lens", "microscope", "prism", "projector", "cinematography", "pinhole camera", "darkroom"]),
+    ("Vaccines, Hygiene & Medical Milestones", "BIOLOGY", ["vaccine", "penicillin", "Louis Pasteur", "Alexander Fleming", "antiseptic", "Edward Jenner", "antibiotic", "red blood cell", "immune system", "stethoscope", "quarantine", "first aid"]),
+    ("Alphabet, Ink & Paper History", "HISTORY", ["alphabet", "papyrus", "parchment", "ink", "Rosetta Stone", "hieroglyphs", "cuneiform", "calligraphy", "movable type", "Johannes Gutenberg", "bookbinding", "braille"]),
+    ("Animal Migration & Echolocation", "BIOLOGY", ["bird migration", "echolocation", "bioluminescence", "salmon", "albatross", "bat", "arctic tern", "magnetic sense", "hibernation", "camouflage", "mimicry", "symbiosis"]),
+    ("Domes, Cathedrals & Skyscrapers", "WORLD", ["dome", "cathedral", "skyscraper", "Gothic architecture", "Pantheon", "Hagia Sophia", "stained glass", "minaret", "bell tower", "vault", "pagoda", "masonry"]),
+    ("Earthquakes, Tsunamis & Storms", "WORLD", ["earthquake", "tsunami", "hurricane", "tornado", "plate tectonics", "seismometer", "fault line", "trade winds", "jet stream", "cyclone", "floodplain", "erosion"]),
+    ("Sound, Acoustics & Radio Waves", "TECHNOLOGY", ["sound", "acoustics", "radio", "phonograph", "telegraph", "Morse code", "echo", "resonance", "ultrasonics", "microphone", "loudspeaker", "Guglielmo Marconi"]),
+    ("Carnivorous Plants, Fungi & Seeds", "BIOLOGY", ["carnivorous plant", "Venus flytrap", "mushroom", "mycorrhiza", "lichen", "seed dispersal", "pollination", "photosynthesis", "spore", "sequoia", "cactus", "germination"]),
+    ("World Calendars, Clocks & Navigation", "HISTORY", ["calendar", "sundial", "hourglass", "water clock", "marine chronometer", "astrolabe", "sextant", "leap year", "time zone", "Gregorian calendar", "horology", "John Harrison"]),
+    ("Pioneers of Flight & Soaring Craft", "TECHNOLOGY", ["Wright brothers", "glider", "airship", "parachute", "helicopter", "jet engine", "aerodynamics", "kite", "Montgolfier", "propeller", "wind tunnel", "seaplane"]),
+
+    # --- Tier 3: Batches 41..60 (Levels 4001..6000 | ~1,865..4,274 words | Deep Storytelling, Discovery & History) ---
+    ("Sherlock Holmes & Detective Lore", "LITERATURE", ["Sherlock Holmes", "Arthur Conan Doyle", "A Study in Scarlet", "Hound of the Baskervilles", "Edgar Allan Poe", "C. Auguste Dupin", "Wilkie Collins", "The Moonstone", "Father Brown", "G. K. Chesterton", "detective fiction", "locked-room mystery"]),
+    ("Transistors, Computing & Codebreakers", "TECHNOLOGY", ["Alan Turing", "Enigma machine", "transistor", "Bletchley Park", "Charles Babbage", "Ada Lovelace", "cryptography", "algorithm", "microprocessor", "fiber optics", "laser", "integrated circuit"]),
+    ("Galapagos, Evolution & Naturalists", "BIOLOGY", ["Charles Darwin", "Galapagos Islands", "Voyage of the Beagle", "natural selection", "Alfred Russel Wallace", "adaptive radiation", "fossil", "speciation", "coral atoll", "finches", "giant tortoise", "biodiversity"]),
+    ("Mesopotamia, Indus & Bronze Age", "HISTORY", ["Mesopotamia", "Indus Valley Civilization", "Sumer", "Phoenicia", "Carthage", "Bronze Age", "Hammurabi", "Mohenjo-daro", "Harappa", "ziggurat", "Ur", "Assyria"]),
+    ("Early Science Fiction & Verne Classics", "LITERATURE", ["Jules Verne", "H. G. Wells", "Twenty Thousand Leagues Under the Seas", "The Time Machine", "The War of the Worlds", "Journey to the Center of the Earth", "From the Earth to the Moon", "The Invisible Man", "The Lost World", "Frankenstein", "scientific romance", "speculative fiction"]),
+    ("Exoplanets, Pulsars & Supernovae", "ASTRONOMY", ["exoplanet", "supernova", "pulsar", "James Webb Space Telescope", "Kepler space telescope", "red giant", "white dwarf", "neutron star", "habitable zone", "globular cluster", "solar wind", "brown dwarf"]),
+    ("Renaissance Art, Fresco & Sculpture", "LITERATURE", ["Renaissance art", "Leonardo da Vinci", "Michelangelo", "Raphael", "fresco", "chiaroscuro", "oil painting", "printmaking", "woodcut", "marble sculpture", "perspective", "Florence"]),
+    ("Monsoons, Ocean Currents & El Nino", "WORLD", ["ocean current", "Gulf Stream", "El Nino", "climate", "atmosphere", "stratosphere", "albedo", "carbon cycle", "thermohaline circulation", "upwelling", "watershed", "rain shadow"]),
+    ("Engines, Steam & Thermodynamics", "TECHNOLOGY", ["steam engine", "James Watt", "thermodynamics", "turbine", "heat engine", "internal combustion", "refrigeration", "hydraulics", "gearbox", "foundry", "metallurgy", "Bessemer process"]),
+    ("Botany, Spices & Agricultural Exchange", "BIOLOGY", ["Columbian exchange", "agronomy", "irrigation", "terrace farming", "horticulture", "fermentation", "yeast", "wheat", "maize", "botanical garden", "grafting", "nitrogen fixation"]),
+    ("Medieval Guilds, Universities & Libraries", "HISTORY", ["university", "medieval guild", "Library of Alexandria", "Bodleian Library", "Magna Carta", "printing", "scriptorium", "Hanseatic League", "scholasticism", "charter", "manuscript", "illuminated manuscript"]),
+    ("Symphony, Opera & Musical Craft", "LITERATURE", ["symphony", "orchestra", "opera", "baroque music", "Ludwig van Beethoven", "Wolfgang Amadeus Mozart", "Johann Sebastian Bach", "jazz", "counterpoint", "string quartet", "concerto", "conductor"]),
+    ("Gravity, Light & Quantum Pioneers", "ASTRONOMY", ["gravity", "Isaac Newton", "Albert Einstein", "general relativity", "optics", "refraction", "spectroscopy", "diffraction", "electromagnetic spectrum", "speed of light", "Marie Curie", "radioactivity"]),
+    ("Byzantine, Ottoman & Silk Empires", "HISTORY", ["Byzantine Empire", "Constantinople", "Justinian", "Achaemenid Empire", "Maurya Empire", "Gupta Empire", "Tang dynasty", "Han dynasty", "Abassid Caliphate", "Mughal architecture", "Baghdad", "Kyoto"]),
+    ("Marine Biology & Abyssal Trenches", "BIOLOGY", ["hydrothermal vent", "cephalopod", "cetacean", "Mariana Trench", "benthic zone", "pelagic zone", "plankton", "giant squid", "nautilus", "deep sea", "oceanography", "ichthyology"]),
+    ("Gothic Fiction & Classic Mystery", "LITERATURE", ["Gothic fiction", "Mary Shelley", "Dr. Jekyll and Mr. Hyde", "A Christmas Carol", "Woman in White", "Shirley Jackson", "The Thirty-Nine Steps", "Riddle of the Sands", "mystery", "frame story", "epistolary novel", "ghost story"]),
+    ("Himalayas, Andes & Alpine Cultures", "WORLD", ["Himalayas", "Andes", "Tibetan Plateau", "Alps", "Sherpa", "mountaineering", "altitude", "snow line", "pass", "terrace agriculture", "yak", "condor"]),
+    ("Laws, Treaties & Civic Constitutions", "HISTORY", ["constitution", "treaty", "democracy", "parliament", "international law", "diplomacy", "postal union", "patent", "central bank", "currency", "double-entry bookkeeping", "civic governance"]),
+    ("Microbiology, Cells & Physiology", "BIOLOGY", ["cell biology", "DNA", "enzyme", "metabolism", "nervous system", "synapse", "cardiology", "microbiome", "immunity", "antibody", "mitochondria", "genetics"]),
+    ("Linguistics, Writing Systems & Braille", "WORLD", ["linguistics", "etymology", "phonetics", "sign language", "lexicography", "Sanskrit", "orthography", "bilingualism", "decipherment", "Linear B", "semantics", "translation"]),
+
+    # --- Tier 4: Batches 61..80 (Levels 6001..8000 | ~4,278..9,356 words | Analytical Prose, Classics & Scientific Foundations) ---
+    ("Epics of Antiquity: Iliad & Odyssey", "LITERATURE", ["Iliad", "Odyssey", "Aeneid", "Homer", "Virgil", "epic poetry", "Trojan War", "Greek tragedy", "Sophocles", "Aristophanes", "classical antiquity", "hexameter"]),
+    ("Quantum Mechanics & Particle Physics", "ASTRONOMY", ["quantum mechanics", "Niels Bohr", "Max Planck", "Werner Heisenberg", "Erwin Schrodinger", "particle physics", "photon", "standard model", "superconductivity", "wave-particle duality", "nuclear fusion", "synchrotron"]),
+    ("Victorian Panorama: Dickens & Austen", "LITERATURE", ["Charles Dickens", "Great Expectations", "David Copperfield", "Oliver Twist", "Jane Austen", "Pride and Prejudice", "Emma", "Sense and Sensibility", "Charlotte Bronte", "Jane Eyre", "Emily Bronte", "Wuthering Heights"]),
+    ("Paleoclimatology, Strata & Deep Time", "WORLD", ["paleoclimatology", "stratigraphy", "geological time scale", "ice core", "Cambrian", "Cretaceous", "sedimentary rock", "orogeny", "continental drift", "paleontology", "radiometric dating", "mineralogy"]),
+    ("Neuroscience, Cognition & Perception", "BIOLOGY", ["neuroscience", "hippocampus", "cognitive bias", "consciousness", "metacognition", "visual cortex", "neuroplasticity", "psychophysics", "spatial memory", "mirror neuron", "language acquisition", "perception"]),
+    ("Maritime Empires & Oceanic Hydrography", "HISTORY", ["Age of Discovery", "hydrography", "nautical chart", "trade map", "East India Company", "caravel", "galleon", "chronometer", "Arctic exploration", "Northwest Passage", "circumnavigation", "harbor engineering"]),
+    ("Black Holes, Cosmology & Dark Matter", "ASTRONOMY", ["black hole", "cosmology", "Big Bang", "gravitational wave", "cosmic microwave background", "dark matter", "dark energy", "Edwin Hubble", "quasar", "accretion disk", "interferometry", "astrophysics"]),
+    ("Stoicism, Ethics & Classical Philosophy", "HISTORY", ["Stoicism", "Marcus Aurelius", "Meditations", "Plato", "The Republic", "Aristotle", "Seneca", "Epictetus", "virtue ethics", "Socratic method", "natural philosophy", "civic virtue"]),
+    ("Information Theory & Computing Foundations", "TECHNOLOGY", ["information theory", "Claude Shannon", "Boolean algebra", "compiler", "operating system", "public-key cryptography", "distributed computing", "automata theory", "error correction", "graph theory", "packet switching", "computer architecture"]),
+    ("Forest Ecology, Mycology & Biomes", "BIOLOGY", ["mycology", "plant physiology", "forest ecology", "biome", "ecological succession", "keystone species", "food web", "dendrology", "palynology", "boreal forest", "savanna", "trophic cascade"]),
+    ("American & French Romantic Classics", "LITERATURE", ["Herman Melville", "Moby-Dick", "Mark Twain", "Adventures of Huckleberry Finn", "Nathaniel Hawthorne", "The Scarlet Letter", "Alexandre Dumas", "The Count of Monte Cristo", "The Three Musketeers", "Louisa May Alcott", "Little Women", "Victor Hugo"]),
+    ("Monetary History & Global Economics", "HISTORY", ["monetary history", "macroeconomics", "gold standard", "guild system", "maritime insurance", "mercantilism", "industrial revolution", "economic history", "agricultural revolution", "supply chain", "clearinghouse", "trade treaty"]),
+    ("Structural Engineering & Megastructures", "TECHNOLOGY", ["structural engineering", "reinforced concrete", "geodesic dome", "suspension cable", "wind engineering", "earthquake engineering", "materials science", "composite material", "hydraulic engineering", "urban transit", "port infrastructure", "aerospace structures"]),
+    ("Epidemiology, Immunology & Pharmacology", "BIOLOGY", ["epidemiology", "immunology", "pharmacology", "pathology", "biochemistry", "virology", "clinical trial", "public health", "toxins", "vaccine development", "homeostasis", "endocrinology"]),
+    ("Naturalists: Humboldt, Muir & Thoreau", "BIOLOGY", ["Alexander von Humboldt", "John Muir", "Henry David Thoreau", "Walden", "Gilbert White", "Rachel Carson", "natural history", "biogeography", "conservation", "national park", "alpine ecology", "watershed conservation"]),
+    ("Archaeology, Epigraphy & Lost Archives", "HISTORY", ["archaeology", "epigraphy", "numismatics", "stratigraphic excavation", "Dendrochronology", "Dead Sea Scrolls", "Dunhuang manuscripts", "Palimpsest", "palaeography", "clay tablet", "obsidian trade", "archaeoastronomy"]),
+    ("Electromagnetism, Maxwell & Photonics", "TECHNOLOGY", ["electromagnetism", "James Clerk Maxwell", "Maxwell's equations", "photonics", "waveguide", "semiconductor physics", "hall effect", "plasma physics", "radar engineering", "antenna theory", "supercapacitor", "cryogenics"]),
+    ("Comparative Literature, Essays & Letters", "LITERATURE", ["Michel de Montaigne", "Francis Bacon", "Plutarch", "Parallel Lives", "Herodotus", "Thucydides", "essay", "biography", "literary criticism", "rhetoric", "satire", "dramaturgy"]),
+    ("Urbanism, Waterworks & Sacred Spaces", "WORLD", ["urban planning", "vernacular architecture", "acoustic architecture", "ancient Roman architecture", "stepwell architecture", "temple architecture", "canal city", "garden city", "sustainable architecture", "fortification", "citadel", "amphitheater"]),
+    ("Semantics, Pragmatics & Decision Theory", "WORLD", ["pragmatics", "semiotics", "epistemology", "decision theory", "behavioral economics", "game theory", "rationality", "formal logic", "philosophy of language", "historiography", "hermeneutics", "philology"]),
+
+    # --- Tier 5: Batches 81..100 (Levels 8001..10000 | ~9,362..20,000 words | Grand Treatises, Epics & Long-Form Classics) ---
+    ("Origin of Species & Evolutionary Theory", "BIOLOGY", ["On the Origin of Species", "evolutionary biology", "phylogenetics", "paleobiology", "molecular evolution", "embryology", "comparative anatomy", "island biogeography", "taxonomy", "genetics history"]),
+    ("The Odyssey & Mediterranean Epics", "LITERATURE", ["Odyssey", "Iliad", "Argonautica", "Metamorphoses", "Greek mythology", "Mediterranean history", "epic tradition", "mythography", "archaic Greece", "classical literature"]),
+    ("Statecraft: The Prince & Art of War", "HISTORY", ["Niccolo Machiavelli", "The Prince", "The Art of War", "Sun Tzu", "political philosophy", "Renaissance humanism", "civic republicanism", "diplomatic history", "jurisprudence", "social contract"]),
+    ("Naturalist Expeditions: Beagle & Amazon", "BIOLOGY", ["Voyage of the Beagle", "Henry Walter Bates", "Amazon basin", "botanical expedition", "ornithology", "entomology", "marine survey", "naturalist", "fauna", "flora"]),
+    ("Grand Maritime Chronicles: Moby-Dick", "LITERATURE", ["Moby-Dick", "whaling history", "maritime literature", "Pacific navigation", "sea shanty", "tall ship", "lighthouse engineering", "nautical meteorology", "Cape Horn", "harbor history"]),
+    ("World Chronicles: Herodotus to Ibn Khaldun", "HISTORY", ["Herodotus", "Ibn Khaldun", "Sima Qian", "Livy", "Tacitus", "Polybius", "chronicle", "comparative history", "world history", "annals"]),
+    ("Astrophysics & Celestial Mechanics", "ASTRONOMY", ["celestial mechanics", "Johannes Kepler", "orbital mechanics", "Lagrange point", "heliophysics", "galactic dynamics", "stellar nucleosynthesis", "radiotelescope", "cosmological principle", "relativity"]),
+    ("Victorian Social Panoramas & Realism", "LITERATURE", ["Leo Tolstoy", "War and Peace", "Middlemarch", "Bleak House", "Vanity Fair", "literary realism", "nineteenth-century literature", "Anthony Trollope", "Thomas Hardy", "Far from the Madding Crowd"]),
+    ("Earth Systems, Tectonics & Geochemistry", "WORLD", ["geochemistry", "mantle convection", "subduction", "metamorphic rock", "hydrology", "glaciology", "geomagnetism", "volcanology", "biosphere", "mineral deposits"]),
+    ("Aesthetics, Counterpoint & Polyphony", "LITERATURE", ["aesthetics", "polyphony", "musicology", "baroque architecture", "art history", "mannerism", "impressionism", "modernist architecture", "sculpture history", "theater history"]),
+    ("Constitutional Thought & World Law", "HISTORY", ["natural law", "constitutional law", "habeas corpus", "Bill of Rights", "Roman law", "common law", "federation", "arbitration", "maritime law", "treaty system"]),
+    ("Scientific Revolutions & Principia", "ASTRONOMY", ["Scientific Revolution", "Philosophiae Naturalis Principia Mathematica", "Robert Boyle", "Antoine Lavoisier", "Robert Hooke", "Royal Society", "history of chemistry", "history of physics", "empiricism", "thermodynamic laws"]),
+    ("Speculative Worlds & Utopian Prose", "LITERATURE", ["utopian fiction", "Thomas More", "Flatland", "Looking Backward", "Erewhon", "Samuel Butler", "cybernetics", "automaton", "futurism", "science fiction history"]),
+    ("Ancient Asian Science & Manuscript Lore", "HISTORY", ["Aryabhata", "Sushruta Samhita", "Charaka", "Indian astronomy", "history of mathematics", "Islamic Golden Age", "House of Wisdom", "Al-Khwarizmi", "Ibn Sina", "Al-Biruni"]),
+    ("Global Biospheres & Conservation Science", "BIOLOGY", ["conservation biology", "restoration ecology", "wetland ecology", "coral ecology", "pollination biology", "migratory corridors", "seed bank", "forest hydrology", "climate adaptation", "ecosystem services"]),
+    ("Philology, Dictionaries & World Scripts", "WORLD", ["Samuel Johnson", "Oxford English Dictionary", "comparative philology", "Indo-European languages", "etymological dictionary", "writing systems", "syllabary", "logogram", "printing history", "typography"]),
+    ("Autobiographies, Memoirs & Essays", "LITERATURE", ["Autobiography of Benjamin Franklin", "John Stuart Mill", "Ralph Waldo Emerson", "transcendentalism", "confessions", "belles-lettres", "epistolary collection", "memoir", "travelogue", "journal"]),
+    ("Industrial Systems, Rail & Metallurgy", "TECHNOLOGY", ["railway engineering", "civil engineering", "telecommunications", "power grid", "chemical engineering", "precision manufacturing", "mass production", "metrology", "aviation history", "marine engineering"]),
+    ("Classical Antiquity & Mediterranean Synthesis", "HISTORY", ["Roman Republic", "Roman Empire", "Hellenistic period", "Athenian democracy", "Sparta", "Persian Empire", "Ptolemaic Kingdom", "ancient trade", "classical sculpture", "archaeological site"]),
+    ("Grand Anthology of Human Knowledge", "LITERATURE", ["encyclopedia", "natural history", "philosophy of science", "world literature", "humanism", "Enlightenment", "universal history", "comparative mythology", "scientific method", "library history"]),
 ]
 
 # Curated starter list for Batch 1 so offline APK levels 1..100 have rich, ultra-clean topics
@@ -507,47 +441,39 @@ def compute_reading_maturity(
 def build_batch_spec(batch_index: int) -> Dict[str, Any]:
     """
     Deterministic 100-batch specification (`batch_index` 0..99).
-    Macro reading maturity increases smoothly from Batch 01 -> Batch 100,
-    while cycling across 20 engaging reading domains so adjacent batches always feel fresh.
+    Every single batch receives its own unique topic & fresh query set from `BATCH_TOPICS_100`
+    aligned with its reading maturity tier, while word counts scale from ~1,000 -> ~20,000 words.
     """
-    arc = DOMAIN_ARCS[batch_index % len(DOMAIN_ARCS)]
-    cycle = batch_index // len(DOMAIN_ARCS)  # 0..4
-    start_level = batch_index * BATCH_SIZE + 1
-    end_level = (batch_index + 1) * BATCH_SIZE
+    safe_idx = max(0, min(MAX_BATCHES - 1, batch_index))
+    topic_title, theme, base_queries = BATCH_TOPICS_100[safe_idx]
+    start_level = safe_idx * BATCH_SIZE + 1
+    end_level = (safe_idx + 1) * BATCH_SIZE
     min_words_start = cdn_base.offline_campaign_word_count(start_level)
     max_words_end = cdn_base.offline_campaign_word_count(end_level)
 
-    # Pick progressively deeper query tiers as batch_index climbs
-    q_tiers = arc["queries"]
-    if batch_index < 20:
-        queries = q_tiers[0] + q_tiers[1][:5]
+    if safe_idx < 20:
         sources = ["simple_wiki", "en_wiki", "gutenberg_short"]
-    elif batch_index < 50:
-        queries = q_tiers[1] + q_tiers[2][:5] + q_tiers[0][:3]
+    elif safe_idx < 50:
         sources = ["en_wiki", "wikivoyage", "gutenberg"]
-    elif batch_index < 75:
-        queries = q_tiers[2] + q_tiers[1]
+    elif safe_idx < 75:
         sources = ["en_wiki", "wikisource", "gutenberg"]
     else:
-        queries = q_tiers[2] + q_tiers[1]
         sources = ["gutenberg", "wikisource", "en_wiki"]
 
-    # Rotate starting offset so later cycles explore deeper sub-queries first
-    rot = (cycle * 3) % len(queries)
-    rotated_queries = queries[rot:] + queries[:rot]
-    if batch_index == 0:
-        rotated_queries = BATCH_1_TITLES + rotated_queries
+    queries = list(base_queries)
+    if safe_idx == 0:
+        queries = BATCH_1_TITLES + queries
 
     return {
-        "batchIndex": batch_index,
+        "batchIndex": safe_idx,
         "startLevel": start_level,
         "endLevel": end_level,
-        "title": arc["name"],
-        "theme": arc["theme"],
+        "title": topic_title,
+        "theme": theme,
         "minWordsStart": min_words_start,
         "maxWordsEnd": max_words_end,
         "sources": sources,
-        "queries": rotated_queries,
+        "queries": queries,
     }
 
 
@@ -562,7 +488,74 @@ def _http_get_json(url: str, timeout: int = 20, retries: int = 2) -> Optional[Di
         return None
 
 
+_TLS_HTTP = threading.local()
+
+
 def _http_get_text(url: str, timeout: int = 20, max_bytes: int = 3_500_000, retries: int = 2) -> Optional[str]:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme == "https" and parsed.netloc and not parsed.username:
+        host = parsed.netloc
+        path = parsed.path or "/"
+        if parsed.query:
+            path = f"{path}?{parsed.query}"
+        conns = getattr(_TLS_HTTP, "conns", None)
+        if conns is None:
+            conns = {}
+            _TLS_HTTP.conns = conns
+
+        for attempt in range(retries + 1):
+            conn = conns.get(host)
+            if conn is None:
+                conn = http.client.HTTPSConnection(host, timeout=timeout)
+                conns[host] = conn
+            else:
+                conn.timeout = timeout
+            try:
+                conn.request(
+                    "GET",
+                    path,
+                    headers={
+                        "User-Agent": USER_AGENT,
+                        "Accept": "application/json, text/plain, */*",
+                        "Accept-Encoding": "gzip",
+                        "Connection": "keep-alive",
+                    },
+                )
+                resp = conn.getresponse()
+                raw = resp.read(max_bytes + 1)
+                if resp.status in (301, 302, 303, 307, 308):
+                    loc = resp.getheader("Location")
+                    if loc:
+                        url = urllib.parse.urljoin(url, loc)
+                        break  # Fall through to urllib redirect handler
+                if resp.status in (429, 500, 502, 503, 504):
+                    if attempt < retries:
+                        ra = resp.getheader("Retry-After")
+                        delay = float(ra) if ra and ra.isdigit() else 0.7 * (2 ** attempt)
+                        time.sleep(min(4.0, delay))
+                        continue
+                    return None
+                if resp.status != 200:
+                    return None
+                if len(raw) > max_bytes:
+                    raw = raw[:max_bytes]
+                if "gzip" in str(resp.getheader("Content-Encoding") or "").lower():
+                    try:
+                        raw = zlib.decompress(raw, 16 + zlib.MAX_WBITS)
+                    except Exception:
+                        pass
+                return raw.decode("utf-8", errors="replace")
+            except Exception:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                conns.pop(host, None)
+                if attempt < retries:
+                    time.sleep(0.35 * (attempt + 1))
+                    continue
+                return None
+
     req = urllib.request.Request(
         url,
         headers={
@@ -793,7 +786,37 @@ GUTENBERG_CURATED_CATALOG: List[Tuple[int, str, str]] = [
     (583, "The Woman in White", "LITERATURE"),
     (204, "The Innocence of Father Brown", "LITERATURE"),
     (2226, "Kim", "LITERATURE"),
+    (11, "Alice's Adventures in Wonderland", "LITERATURE"),
+    (12, "Through the Looking-Glass", "LITERATURE"),
+    (27827, "Kama Sutra / Classical Sanskrit Prose", "HISTORY"),
+    (1998, "Thus Spoke Zarathustra", "HISTORY"),
+    (4300, "Ulysses", "LITERATURE"),
+    (28054, "The Brothers Karamazov", "LITERATURE"),
+    (2554, "Crime and Punishment", "LITERATURE"),
+    (1399, "Anna Karenina", "LITERATURE"),
+    (996, "Don Quixote", "LITERATURE"),
+    (145, "Middlemarch", "LITERATURE"),
+    (1023, "Bleak House", "LITERATURE"),
+    (174, "The Picture of Dorian Gray", "LITERATURE"),
+    (345, "Dracula", "LITERATURE"),
+    (2097, "The Sign of the Four", "LITERATURE"),
+    (108, "The Return of Sherlock Holmes", "LITERATURE"),
 ]
+
+_GUTENBERG_TEXT_CACHE: Dict[str, str] = {}
+
+
+def _get_gutenberg_text_cached(text_url: str, timeout: int = 14) -> Optional[str]:
+    cached = _GUTENBERG_TEXT_CACHE.get(text_url)
+    if cached is not None:
+        return cached
+    raw = _http_get_text(text_url, timeout=timeout, max_bytes=4_500_000, retries=1)
+    if raw:
+        if len(_GUTENBERG_TEXT_CACHE) >= 32:
+            oldest_key = next(iter(_GUTENBERG_TEXT_CACHE))
+            _GUTENBERG_TEXT_CACHE.pop(oldest_key, None)
+        _GUTENBERG_TEXT_CACHE[text_url] = raw
+    return raw
 
 
 def _filter_unseen_parts(
@@ -821,6 +844,7 @@ def fetch_gutenberg_candidates(
     batch_index: int = 0,
     seen_dedup_keys: Optional[Set[str]] = None,
     needed_count: int = 12,
+    allow_gutendex: bool = True,
 ) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     q_words = {w.lower() for w in WORD_ALPHA_RE.findall(query) if len(w) >= 3}
@@ -828,7 +852,7 @@ def fetch_gutenberg_candidates(
         entry for entry in GUTENBERG_CURATED_CATALOG
         if any(qw in entry[1].lower() for qw in q_words)
     ]
-    start = (batch_index * max_books) % len(GUTENBERG_CURATED_CATALOG)
+    start = (batch_index * max(1, max_books)) % len(GUTENBERG_CURATED_CATALOG)
     rotated_catalog = [
         GUTENBERG_CURATED_CATALOG[(start + i) % len(GUTENBERG_CURATED_CATALOG)]
         for i in range(len(GUTENBERG_CURATED_CATALOG))
@@ -840,11 +864,11 @@ def fetch_gutenberg_candidates(
     for ebook_id, book_title, book_theme in ordered_books:
         if scanned >= max_books and len(out) >= needed_count:
             break
-        if scanned >= max_books * 3:
+        if scanned >= max_books * 2:
             break
         scanned += 1
         text_url = f"https://www.gutenberg.org/cache/epub/{ebook_id}/pg{ebook_id}.txt"
-        raw = _http_get_text(text_url, timeout=14, max_bytes=4_500_000, retries=1)
+        raw = _get_gutenberg_text_cached(text_url, timeout=14)
         if not raw:
             continue
         parts = split_gutenberg_book_into_passages(
@@ -859,8 +883,12 @@ def fetch_gutenberg_candidates(
         if len(out) >= needed_count:
             return out
 
+    if not allow_gutendex:
+        return out
+
     # Paginated Gutendex fallback if curated catalog chapters were exhausted by earlier batches
-    for page in range(1, 5):
+    start_page = 1 + (batch_index % 30)
+    for page in (start_page, start_page + 1):
         if len(out) >= needed_count:
             break
         params_dict: Dict[str, str] = {
@@ -871,7 +899,7 @@ def fetch_gutenberg_candidates(
         if query.strip():
             params_dict["search"] = query.strip()
         params = urllib.parse.urlencode(params_dict)
-        data = _http_get_json(f"https://gutendex.com/books?{params}", timeout=12, retries=1)
+        data = _http_get_json(f"https://gutendex.com/books?{params}", timeout=10, retries=1)
         if not data:
             break
         results = data.get("results") or []
@@ -885,7 +913,7 @@ def fetch_gutenberg_candidates(
             )
             if not text_url:
                 continue
-            raw = _http_get_text(text_url, timeout=12, max_bytes=4_500_000, retries=1)
+            raw = _get_gutenberg_text_cached(text_url, timeout=12)
             if not raw:
                 continue
             title = WHITESPACE_RE.sub(" ", str(book.get("title") or "Classic Volume")).strip()[:80]
@@ -1074,6 +1102,13 @@ def fetch_candidates_for_batch(
             )
         )
 
+    start_lvl = int(batch_spec["startLevel"])
+    end_lvl = int(batch_spec["endLevel"])
+    required_total_words = sum(
+        cdn_base.offline_campaign_word_count(lvl) for lvl in range(start_lvl, end_lvl + 1)
+    )
+    target_word_budget = int(required_total_words * 1.30)
+
     # Collect candidate titles via fast search, checking UNIQUE deduplicated count (not raw count)
     batch_idx = int(batch_spec["batchIndex"])
     if len(_dedup_pool(raw_candidates)) < 130:
@@ -1082,23 +1117,22 @@ def fetch_candidates_for_batch(
 
         def _search_q(q: str) -> List[Tuple[str, str, float]]:
             found: List[Tuple[str, str, float]] = []
-            offset = (batch_idx // len(DOMAIN_ARCS)) * 10
             if "simple_wiki" in sources:
-                for t in fetch_wiki_search_titles(q, "simple.wikipedia.org", limit=10, offset=offset):
+                for t in fetch_wiki_search_titles(q, "simple.wikipedia.org", limit=10, offset=0):
                     found.append((t, "simple.wikipedia.org", 0.05))
             if "en_wiki" in sources:
-                for t in fetch_wiki_search_titles(q, "en.wikipedia.org", limit=15, offset=offset):
+                for t in fetch_wiki_search_titles(q, "en.wikipedia.org", limit=24, offset=0):
                     found.append((t, "en.wikipedia.org", 0.25))
             if "wikivoyage" in sources:
-                for t in fetch_wiki_search_titles(q, "en.wikivoyage.org", limit=8, offset=offset):
+                for t in fetch_wiki_search_titles(q, "en.wikivoyage.org", limit=8, offset=0):
                     found.append((t, "en.wikivoyage.org", 0.20))
             if "wikisource" in sources:
-                for t in fetch_wiki_search_titles(q, "en.wikisource.org", limit=8, offset=offset):
+                for t in fetch_wiki_search_titles(q, "en.wikisource.org", limit=10, offset=0):
                     found.append((t, "en.wikisource.org", 0.50))
             return found
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
-            for fut in concurrent.futures.as_completed([pool.submit(_search_q, q) for q in queries[:20]]):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            for fut in concurrent.futures.as_completed([pool.submit(_search_q, q) for q in queries[:14]]):
                 try:
                     for t, host, tier_w in fut.result():
                         kl = t.lower()
@@ -1109,52 +1143,49 @@ def fetch_candidates_for_batch(
                     pass
 
         unique_titles_fetched: Set[str] = {str(c.get("title") or "").strip().lower() for c in raw_candidates}
-        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        running_words = sum(int(c.get("wordCount", 0)) for c in _dedup_pool(raw_candidates))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             futs = [
                 pool.submit(_fetch_single_wiki_extract, t, host, theme, tier_w, raw_floor)
-                for (t, host, tier_w) in discovered_titles[:280]
+                for (t, host, tier_w) in discovered_titles[:320]
             ]
             for fut in concurrent.futures.as_completed(futs):
                 try:
                     res = fut.result()
                     if res is not None:
+                        t_key = str(res.get("title") or "").strip().lower()
                         raw_candidates.append(res)
-                        unique_titles_fetched.add(str(res.get("title") or "").strip().lower())
-                        if len(unique_titles_fetched) >= 150 and max_words_end <= 1_800:
+                        if t_key and t_key not in unique_titles_fetched:
+                            unique_titles_fetched.add(t_key)
+                            running_words += int(res.get("wordCount", 0))
+                        if len(unique_titles_fetched) >= 150 and running_words >= target_word_budget:
                             for rem in futs:
                                 rem.cancel()
                             break
                 except Exception:
                     pass
 
-    start_lvl = int(batch_spec["startLevel"])
-    end_lvl = int(batch_spec["endLevel"])
-    required_total_words = sum(
-        cdn_base.offline_campaign_word_count(lvl) for lvl in range(start_lvl, end_lvl + 1)
-    )
-    target_word_budget = int(required_total_words * 1.35)
     deduped = _dedup_pool(raw_candidates)
     total_unique_words = sum(int(c.get("wordCount", 0)) for c in deduped)
 
-    if "gutenberg" in sources or len(deduped) < 120 or total_unique_words < target_word_budget:
-        gb_max_books = 8 if max_words_end >= 4_000 else 3
-        gb_needed = 65 if max_words_end >= 4_000 else 30
-        for q in queries[:8]:
-            added = fetch_gutenberg_candidates(
-                q,
-                theme=theme,
-                min_words=min_words,
-                max_words_cap=max(max_words_end + 300, 2_000),
-                max_books=gb_max_books,
-                batch_index=batch_idx,
-                seen_dedup_keys=global_seen,
-                needed_count=gb_needed,
-            )
-            raw_candidates.extend(added)
-            deduped = _dedup_pool(raw_candidates)
-            total_unique_words = sum(int(c.get("wordCount", 0)) for c in deduped)
-            if len(deduped) >= 135 and total_unique_words >= target_word_budget:
-                break
+    # Only pull Gutenberg when word budget / article count needs boosting (or 1-2 cached books for deep literary tiers >= 51)
+    need_more_volume = len(deduped) < 120 or total_unique_words < target_word_budget
+    if need_more_volume or ("gutenberg" in sources and batch_idx >= 50):
+        gb_max_books = 5 if max_words_end >= 5_000 else (2 if need_more_volume else 1)
+        gb_needed = 65 if max_words_end >= 5_000 else 30
+        added = fetch_gutenberg_candidates(
+            " ".join(queries[:3]),
+            theme=theme,
+            min_words=min_words,
+            max_words_cap=max(max_words_end + 300, 2_000),
+            max_books=gb_max_books,
+            batch_index=batch_idx,
+            seen_dedup_keys=global_seen,
+            needed_count=gb_needed,
+            allow_gutendex=need_more_volume,
+        )
+        raw_candidates.extend(added)
+        deduped = _dedup_pool(raw_candidates)
 
     stitched = stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
 
@@ -1177,12 +1208,12 @@ def fetch_candidates_for_batch(
         if extra_titles:
             raw_candidates.extend(
                 fetch_wiki_extracts_by_titles(
-                    extra_titles[:60],
+                    extra_titles[:100],
                     host="en.wikipedia.org",
                     theme=theme,
                     source_tier_weight=0.25,
                     min_words=raw_floor,
-                    max_workers=6,
+                    max_workers=4,
                 )
             )
 
