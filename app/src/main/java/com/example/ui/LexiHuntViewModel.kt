@@ -1,6 +1,9 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.CdnStateStore
@@ -95,12 +98,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     val curatedPassages: List<PassageDocument> = passageRepository.getCuratedPassages()
 
-    val recentCachedPassages: StateFlow<List<PassageDocument>> = passageRepository.recentCachedPassages
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList()
-        )
+    fun isOnline(): Boolean {
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
 
     private val _gameState = MutableStateFlow(GameUiState())
     val gameState: StateFlow<GameUiState> = _gameState.asStateFlow()
@@ -128,14 +132,23 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     init {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            com.example.domain.engine.OfflineLexicon.ensureLoaded(application)
+            // 1. Let initial UI frames settle smoothly before loading assets
+            delay(350L)
+            com.example.domain.engine.OfflineLexicon.ensureCoreLoaded(application)
+
+            // 2. Yield briefly, then load CMUdict rhyme index on its own lock
+            delay(450L)
+            com.example.domain.engine.OfflineLexicon.ensureRhymeLoaded(application)
+
+            // 3. Lastly check manifest and cache active batch .json.gz to disk without RAM parsing
+            delay(500L)
             runCatching {
                 val manifest = cdnPackManager.refreshManifest(force = false)
                 if (manifest != null) {
                     val currentLevel = runCatching {
                         prefsRepository.preferences.first().nextRecommendedCampaignLevel
                     }.getOrDefault(1)
-                    cdnPackManager.prewarmCampaignBatch(currentLevel)
+                    cdnPackManager.prewarmCampaignBatchFileOnly(currentLevel)
                 }
             }
         }

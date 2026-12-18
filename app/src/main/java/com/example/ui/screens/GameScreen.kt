@@ -460,13 +460,13 @@ private fun FloatingCornerCircleButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                translationY = pressOffsetY.toPx()
             }
-            .offset(y = pressOffsetY)
             .puffyOuterShadow(
                 cornerRadius = 24.dp,
                 shadowColor = clayTint,
-                blurRadius = if (isPressed) 6.dp else 12.dp,
-                offsetY = if (isPressed) 2.5.dp else 5.dp,
+                blurRadius = 12.dp,
+                offsetY = 5.dp,
                 alpha = 0.38f
             )
             .clip(CircleShape)

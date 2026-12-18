@@ -225,6 +225,40 @@ class CdnPackManager(
         return getOrFetchCampaignLevel(level) != null
     }
 
+    /**
+     * Downloads and SHA-256 verifies the active campaign batch `.json.gz` to disk
+     * without decompressing or parsing all 100 level passages into memory during startup.
+     */
+    suspend fun prewarmCampaignBatchFileOnly(level: Int): Boolean {
+        if (level !in 1..LevelSpec.MAX_CAMPAIGN_LEVEL) return false
+        val batchIndex = (level - 1) / LevelSpec.BATCH_SIZE
+        val startLevel = batchIndex * LevelSpec.BATCH_SIZE + 1
+        val endLevel = (batchIndex + 1) * LevelSpec.BATCH_SIZE
+        val batchId = String.format(Locale.US, "levels_%04d_%04d", startLevel, endLevel)
+
+        val baseUrl = resolveBaseUrl()
+        if (baseUrl.isBlank()) return false
+        val manifest = refreshManifest(force = false) ?: return false
+        val descriptor = manifest.levelBatches.firstOrNull {
+            it.id == batchId || it.batchIndex == batchIndex || level in it.startLevel..it.endLevel
+        } ?: return false
+        val relativePath = sanitizeRelativePath(descriptor.path)
+        val localFile = File(cacheRootDir, relativePath)
+
+        return mutexForPack(batchId).withLock {
+            ensureLocalPackFile(
+                packId = batchId,
+                localFile = localFile,
+                baseUrl = baseUrl,
+                remotePath = descriptor.path,
+                expectedSha256 = descriptor.sha256,
+                onUpdated = {
+                    synchronized(cacheLock) { parsedLevelBatchCache.remove(batchId) }
+                }
+            )
+        }
+    }
+
     private suspend fun ensureAndReadDictPack(
         packId: String,
         localFile: File,

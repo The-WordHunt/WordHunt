@@ -238,31 +238,48 @@ internal fun NativePaperPassageReader(
         )
     }
 
+    val targetNormKeys = remember(session.targetWords) {
+        session.targetWords.map { it.normalizedWord }.distinct()
+    }
+
+    val tokenLookupAndTargetIndex = remember(session.visibleSentences, targetNormKeys) {
+        val lookup = HashMap<String, PassageToken>(session.visibleSentences.size * 18)
+        val byNorm = HashMap<String, MutableList<String>>(session.visibleSentences.size * 6)
+        for (sentence in session.visibleSentences) {
+            for (token in sentence.tokens) {
+                lookup[token.id] = token
+                if (token.isWord && token.normalizedWord.isNotBlank()) {
+                    byNorm.getOrPut(token.normalizedWord) { ArrayList(2) }.add(token.id)
+                }
+            }
+        }
+        val byTarget = HashMap<String, List<String>>(targetNormKeys.size)
+        for (targetNorm in targetNormKeys) {
+            val matched = ArrayList<String>(4)
+            for ((wordNorm, ids) in byNorm) {
+                if (PuzzleGenerator.matchesTarget(targetNorm, wordNorm)) {
+                    matched.addAll(ids)
+                }
+            }
+            byTarget[targetNorm] = matched
+        }
+        lookup to byTarget
+    }
+
+    val tokenLookup = tokenLookupAndTargetIndex.first
+    val tokenIdsByTargetNorm = tokenLookupAndTargetIndex.second
+
     val foundNormWords = remember(session.targetWords) {
         session.targetWords.filter { it.found }.map { it.normalizedWord }.toSet()
     }
 
-    val foundTokenIds = remember(session.visibleSentences, foundNormWords) {
+    val foundTokenIds = remember(tokenIdsByTargetNorm, foundNormWords) {
         if (foundNormWords.isEmpty()) {
             emptySet()
         } else {
             buildSet {
-                for (sentence in session.visibleSentences) {
-                    for (token in sentence.tokens) {
-                        if (token.isWord && foundNormWords.any { PuzzleGenerator.matchesTarget(it, token.normalizedWord) }) {
-                            add(token.id)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    val tokenLookup = remember(session.visibleSentences) {
-        buildMap {
-            for (sentence in session.visibleSentences) {
-                for (token in sentence.tokens) {
-                    put(token.id, token)
+                for (foundNorm in foundNormWords) {
+                    tokenIdsByTargetNorm[foundNorm]?.let(::addAll)
                 }
             }
         }

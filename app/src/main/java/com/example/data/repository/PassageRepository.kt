@@ -49,7 +49,8 @@ data class FetchResult(
 
 class PassageRepository(
     context: Context,
-    private val cacheDao: PassageCacheDao,
+    @Suppress("unused")
+    private val cacheDao: PassageCacheDao? = null,
     wordMeaningCacheDao: WordMeaningCacheDao? = null,
     private val cdnPackManager: CdnPackManager? = null,
     private val wikiSource: WikiRemoteSource = WikiRemoteSource(),
@@ -77,9 +78,6 @@ class PassageRepository(
         OfflineLexicon.ensureLoaded(appContext)
         return clueEnricher.lookupWordMeaning(word)
     }
-
-    val recentCachedPassages: Flow<List<PassageDocument>> =
-        cacheDao.observeRecentPassages().map { list -> list.map { it.toDomain() } }
 
     fun getCuratedPassages(): List<PassageDocument> = CuratedPassages.all
 
@@ -138,7 +136,6 @@ class PassageRepository(
                 id = "daily_${dateKey}_${remoteDoc.id}",
                 subtitle = "Daily Edition · $dateKey · ${remoteDoc.wordCount} words"
             )
-            cacheDao.upsertPassage(CachedPassageEntity.fromDomain(dailyDoc))
             return FetchResult(document = dailyDoc)
         }
 
@@ -259,7 +256,6 @@ class PassageRepository(
         }
 
         if (remoteDoc != null) {
-            cacheDao.upsertPassage(CachedPassageEntity.fromDomain(remoteDoc))
             return FetchResult(remoteDoc)
         }
 
@@ -308,7 +304,6 @@ class PassageRepository(
             val taggedDoc = remoteDoc.copy(
                 subtitle = "${activeTopic.title} · $sourceTag · ${remoteDoc.wordCount} words"
             )
-            cacheDao.upsertPassage(CachedPassageEntity.fromDomain(taggedDoc))
             return FetchResult(taggedDoc)
         }
 
@@ -348,7 +343,6 @@ class PassageRepository(
             val taggedDoc = remoteDoc.copy(
                 subtitle = "${newsTopic.title} · Live News · ${remoteDoc.wordCount} words"
             )
-            cacheDao.upsertPassage(CachedPassageEntity.fromDomain(taggedDoc))
             return FetchResult(taggedDoc)
         }
 
@@ -443,32 +437,11 @@ class PassageRepository(
         return null
     }
 
-    private suspend fun loadLocalFallback(
+    private fun loadLocalFallback(
         theme: PassageTheme,
         topicLabel: String,
         excludeDocumentId: String?
     ): FetchResult {
-        val recentThemeCached = cacheDao.getRecentByTheme(theme.name)
-            .map { it.toDomain() }
-            .firstOrNull { it.id != excludeDocumentId }
-        if (recentThemeCached != null) {
-            return FetchResult(
-                document = recentThemeCached,
-                usedFallback = true,
-                statusNote = "Offline mode — loaded a saved $topicLabel passage."
-            )
-        }
-
-        val anyCached = cacheDao.getAnyRandomCached()?.toDomain()
-            ?.takeIf { it.id != excludeDocumentId }
-        if (anyCached != null) {
-            return FetchResult(
-                document = anyCached,
-                usedFallback = true,
-                statusNote = "Offline mode — loaded a saved passage from your library."
-            )
-        }
-
         val curatedPool = CuratedPassages.all.filter { it.id != excludeDocumentId }
         val themeMatch = curatedPool.filter { it.theme == theme }.randomOrNull()
             ?: curatedPool.randomOrNull()

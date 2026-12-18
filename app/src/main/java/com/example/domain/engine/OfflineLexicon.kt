@@ -73,7 +73,9 @@ object OfflineLexicon {
     private var freqLoaded = false
     @Volatile
     private var rhymeLoaded = false
-    private val loadLock = Any()
+    private val wordNetLock = Any()
+    private val freqLock = Any()
+    private val rhymeLock = Any()
 
     suspend fun ensureLoaded(context: Context? = null) {
         if (wordNetLoaded && freqLoaded && rhymeLoaded) return
@@ -82,53 +84,82 @@ object OfflineLexicon {
         }
     }
 
+    suspend fun ensureCoreLoaded(context: Context? = null) {
+        if (wordNetLoaded && freqLoaded) return
+        withContext(Dispatchers.IO) {
+            ensureCoreLoadedBlocking(context)
+        }
+    }
+
+    suspend fun ensureRhymeLoaded(context: Context? = null) {
+        if (rhymeLoaded) return
+        withContext(Dispatchers.IO) {
+            ensureRhymeLoadedBlocking(context)
+        }
+    }
+
     fun ensureLoadedBlocking(context: Context? = null) {
-        if (wordNetLoaded && freqLoaded && rhymeLoaded) return
-        synchronized(loadLock) {
-            if (!wordNetLoaded) {
-                openAssetStream(context, wordNetAssetCandidates)?.let { stream ->
-                    runCatching {
-                        openBufferedAssetReader(stream).use { reader ->
-                            var line = reader.readLine()
-                            while (line != null) {
-                                val tabIdx = line.indexOf('\t')
-                                if (tabIdx > 0) {
-                                    val word = line.substring(0, tabIdx)
-                                    val packed = line.substring(tabIdx + 1)
-                                    wordNetRawMap[word] = packed
+        ensureCoreLoadedBlocking(context)
+        ensureRhymeLoadedBlocking(context)
+    }
+
+    fun ensureCoreLoadedBlocking(context: Context? = null) {
+        if (!wordNetLoaded) {
+            synchronized(wordNetLock) {
+                if (!wordNetLoaded) {
+                    openAssetStream(context, wordNetAssetCandidates)?.let { stream ->
+                        runCatching {
+                            openBufferedAssetReader(stream).use { reader ->
+                                var line = reader.readLine()
+                                while (line != null) {
+                                    val tabIdx = line.indexOf('\t')
+                                    if (tabIdx > 0) {
+                                        val word = line.substring(0, tabIdx)
+                                        val packed = line.substring(tabIdx + 1)
+                                        wordNetRawMap[word] = packed
+                                    }
+                                    line = reader.readLine()
                                 }
-                                line = reader.readLine()
                             }
                         }
-                    }
-                    if (wordNetRawMap.isNotEmpty()) {
-                        wordNetLoaded = true
+                        if (wordNetRawMap.isNotEmpty()) {
+                            wordNetLoaded = true
+                        }
                     }
                 }
             }
+        }
 
-            if (!freqLoaded) {
-                openAssetStream(context, wordFreqAssetCandidates)?.let { stream ->
-                    runCatching {
-                        openBufferedAssetReader(stream).use { reader ->
-                            var rank = 0
-                            var line = reader.readLine()
-                            while (line != null) {
-                                val w = line.trim().lowercase(Locale.ROOT)
-                                if (w.isNotEmpty()) {
-                                    freqRankMap.putIfAbsent(w, rank)
-                                    rank++
+        if (!freqLoaded) {
+            synchronized(freqLock) {
+                if (!freqLoaded) {
+                    openAssetStream(context, wordFreqAssetCandidates)?.let { stream ->
+                        runCatching {
+                            openBufferedAssetReader(stream).use { reader ->
+                                var rank = 0
+                                var line = reader.readLine()
+                                while (line != null) {
+                                    val w = line.trim().lowercase(Locale.ROOT)
+                                    if (w.isNotEmpty()) {
+                                        freqRankMap.putIfAbsent(w, rank)
+                                        rank++
+                                    }
+                                    line = reader.readLine()
                                 }
-                                line = reader.readLine()
                             }
                         }
-                    }
-                    if (freqRankMap.isNotEmpty()) {
-                        freqLoaded = true
+                        if (freqRankMap.isNotEmpty()) {
+                            freqLoaded = true
+                        }
                     }
                 }
             }
+        }
+    }
 
+    fun ensureRhymeLoadedBlocking(context: Context? = null) {
+        if (rhymeLoaded) return
+        synchronized(rhymeLock) {
             if (!rhymeLoaded) {
                 openAssetStream(context, rhymeAssetCandidates)?.let { stream ->
                     runCatching {
@@ -203,8 +234,8 @@ object OfflineLexicon {
     fun entryFor(normalizedWord: String): LexiconEntry? {
         val norm = normalizedWord.lowercase(Locale.ROOT)
         if (norm.isBlank()) return null
-        if (!wordNetLoaded || !freqLoaded || !rhymeLoaded) {
-            ensureLoadedBlocking(null)
+        if (!wordNetLoaded || !freqLoaded) {
+            ensureCoreLoadedBlocking(null)
         }
         lookupExactCombined(norm)?.let { return it }
         for (lemma in candidateLemmas(norm)) {
@@ -243,13 +274,13 @@ object OfflineLexicon {
             synonym = syn,
             antonym = ant,
             definition = def,
-            rhyme = findOfflineRhyme(word),
+            rhyme = if (rhymeLoaded) findOfflineRhyme(word) else null,
             partOfSpeech = pos
         )
     }
 
     private fun inferWordNetRarity(norm: String): VocabRarity {
-        if (!freqLoaded) ensureLoadedBlocking(null)
+        if (!freqLoaded) ensureCoreLoadedBlocking(null)
         if (norm in commonWordSet) return VocabRarity.COMMON
         if (norm in literaryWordSet) return VocabRarity.RARE_LITERARY
 
@@ -336,7 +367,7 @@ object OfflineLexicon {
     }
 
     fun sampleWordNetSingleWords(limit: Int = 8_000): List<String> {
-        if (!wordNetLoaded || !freqLoaded) ensureLoadedBlocking(null)
+        if (!wordNetLoaded || !freqLoaded) ensureCoreLoadedBlocking(null)
         if (wordNetRawMap.isEmpty()) return emptyList()
         val ranked = ArrayList<Pair<Int, String>>(limit.coerceAtMost(wordNetRawMap.size))
         val unranked = ArrayList<String>(1_024)
@@ -364,7 +395,7 @@ object OfflineLexicon {
     }
 
     fun wordNetSize(): Int {
-        if (!wordNetLoaded) ensureLoadedBlocking(null)
+        if (!wordNetLoaded) ensureCoreLoadedBlocking(null)
         return wordNetRawMap.size
     }
 
@@ -375,19 +406,19 @@ object OfflineLexicon {
     }
 
     fun rhymeIndexSize(): Int {
-        if (!rhymeLoaded) ensureLoadedBlocking(null)
+        if (!rhymeLoaded) ensureRhymeLoadedBlocking(null)
         return wordToRhymeBuckets.size
     }
 
     fun frequencyIndexSize(): Int {
-        if (!freqLoaded) ensureLoadedBlocking(null)
+        if (!freqLoaded) ensureCoreLoadedBlocking(null)
         return freqRankMap.size
     }
 
     fun findOfflineRhyme(normalizedWord: String): String? {
         val norm = normalizedWord.lowercase(Locale.ROOT)
         if (norm.isBlank()) return null
-        if (!rhymeLoaded) ensureLoadedBlocking(null)
+        if (!rhymeLoaded) ensureRhymeLoadedBlocking(null)
 
         entries[norm]?.rhyme?.let { curated ->
             safeClueCandidate(norm, curated, null)?.let { return it }

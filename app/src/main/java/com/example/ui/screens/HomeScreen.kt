@@ -120,7 +120,6 @@ import kotlin.math.roundToInt
 @Composable
 fun HomeScreen(
     curatedPassages: List<PassageDocument>,
-    recentCachedPassages: List<PassageDocument>,
     preferences: ReadingPreferences,
     loadingState: LoadingUiState,
     todayDateKey: String,
@@ -146,9 +145,7 @@ fun HomeScreen(
             }
         }
     }
-    val selectedTab = pagerState.targetPage
-    val pagerProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-        .coerceIn(0f, 2f)
+    val selectedTab by remember { androidx.compose.runtime.derivedStateOf { pagerState.targetPage } }
 
     BackHandler(enabled = pagerState.currentPage != 0) {
         dockScrubFlow.value = null
@@ -172,14 +169,13 @@ fun HomeScreen(
     ) {
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 1,
+            beyondViewportPageCount = 0,
             modifier = Modifier.fillMaxSize()
         ) { tab ->
             when (tab) {
                 0 -> HuntTabContent(
                     sectionSubtitle = "Unlimited Word Hunt · Custom & Live",
                     curatedPassages = curatedPassages,
-                    recentCachedPassages = recentCachedPassages,
                     preferences = preferences,
                     onPlayHuntMode = onPlayHuntMode,
                     onOpenTopics = onOpenTopics,
@@ -207,7 +203,9 @@ fun HomeScreen(
         FloatingNewspaperDock(
             items = dockItems,
             selectedIndex = selectedTab,
-            pagerProgress = pagerProgress,
+            pagerProgressProvider = {
+                (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)
+            },
             onScrub = { fraction ->
                 dockScrubFlow.value = fraction
             },
@@ -258,7 +256,6 @@ fun HomeScreen(
 private fun HuntTabContent(
     sectionSubtitle: String,
     curatedPassages: List<PassageDocument>,
-    recentCachedPassages: List<PassageDocument>,
     preferences: ReadingPreferences,
     onPlayHuntMode: (PassageTheme) -> Unit,
     onOpenTopics: () -> Unit,
@@ -672,24 +669,12 @@ private fun HuntTabContent(
                     }
                 }
 
-                // Curated & Saved Passages
+                // Curated Passages
                 if (curatedPassages.isNotEmpty()) {
                     EditorialDoubleRule(modifier = Modifier.padding(top = 6.dp))
                     SectionKicker(text = "Featured Archive · Tap to Play", accentColor = ClayGreen)
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         curatedPassages.take(4).forEach { doc ->
-                            ClayArchiveRow(
-                                document = doc,
-                                onClick = { onPlaySpecificPassage(doc) }
-                            )
-                        }
-                    }
-                }
-
-                if (recentCachedPassages.isNotEmpty()) {
-                    SectionKicker(text = "Recently Played", accentColor = ClayMutedInk)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        recentCachedPassages.take(3).forEach { doc ->
                             ClayArchiveRow(
                                 document = doc,
                                 onClick = { onPlaySpecificPassage(doc) }

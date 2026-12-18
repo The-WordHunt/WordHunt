@@ -1,7 +1,16 @@
 package com.example.ui
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -12,6 +21,10 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NewsTopicsScreen
 import com.example.ui.screens.PasteTextScreen
 import com.example.ui.screens.TopicsScreen
+import com.example.ui.theme.ClayBlue
+import com.example.ui.theme.ClayInk
+import com.example.ui.theme.ClayMutedInk
+import com.example.ui.theme.ClayWhite
 
 const val ROUTE_HOME = "home"
 const val ROUTE_GAME = "game"
@@ -25,10 +38,10 @@ fun LexiHuntApp(
 ) {
     val navController = rememberNavController()
     val preferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
-    val recentCached by viewModel.recentCachedPassages.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
     val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
     val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
+    var offlineRequiredFeatureLabel by remember { mutableStateOf<String?>(null) }
 
     NavHost(
         navController = navController,
@@ -37,7 +50,6 @@ fun LexiHuntApp(
         composable(ROUTE_HOME) {
             HomeScreen(
                 curatedPassages = viewModel.curatedPassages,
-                recentCachedPassages = recentCached,
                 preferences = preferences,
                 loadingState = loadingState,
                 todayDateKey = viewModel.todayDateKey(),
@@ -47,10 +59,18 @@ fun LexiHuntApp(
                     }
                 },
                 onOpenTopics = {
-                    navController.navigate(ROUTE_TOPICS)
+                    if (viewModel.isOnline()) {
+                        navController.navigate(ROUTE_TOPICS)
+                    } else {
+                        offlineRequiredFeatureLabel = "Topics"
+                    }
                 },
                 onOpenNewsTopics = {
-                    navController.navigate(ROUTE_NEWS_TOPICS)
+                    if (viewModel.isOnline()) {
+                        navController.navigate(ROUTE_NEWS_TOPICS)
+                    } else {
+                        offlineRequiredFeatureLabel = "Daily News"
+                    }
                 },
                 onPlayCampaignLevel = { level ->
                     viewModel.playCampaignLevel(level) {
@@ -90,8 +110,12 @@ fun LexiHuntApp(
                 loadingState = loadingState,
                 onBack = { navController.popBackStack() },
                 onSelectTopic = { topic ->
-                    viewModel.playHuntTopic(topic) {
-                        navController.navigate(ROUTE_GAME)
+                    if (viewModel.isOnline()) {
+                        viewModel.playHuntTopic(topic) {
+                            navController.navigate(ROUTE_GAME)
+                        }
+                    } else {
+                        offlineRequiredFeatureLabel = "Topics"
                     }
                 }
             )
@@ -103,8 +127,12 @@ fun LexiHuntApp(
                 loadingState = loadingState,
                 onBack = { navController.popBackStack() },
                 onSelectNewsTopic = { newsTopic ->
-                    viewModel.playNewsTopic(newsTopic) {
-                        navController.navigate(ROUTE_GAME)
+                    if (viewModel.isOnline()) {
+                        viewModel.playNewsTopic(newsTopic) {
+                            navController.navigate(ROUTE_GAME)
+                        }
+                    } else {
+                        offlineRequiredFeatureLabel = "Daily News"
                     }
                 }
             )
@@ -148,5 +176,39 @@ fun LexiHuntApp(
                 }
             )
         }
+    }
+
+    offlineRequiredFeatureLabel?.let { featureLabel ->
+        AlertDialog(
+            onDismissRequest = { offlineRequiredFeatureLabel = null },
+            containerColor = ClayWhite,
+            title = {
+                Text(
+                    text = "Internet Required",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ClayInk
+                )
+            },
+            text = {
+                Text(
+                    text = "$featureLabel fetches live articles online. Please connect to the internet to open $featureLabel.\n\nMeaningful Words, Lorem Ipsum, Gibberish, Paste Your Own Text, and Levels remain playable offline.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayMutedInk
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { offlineRequiredFeatureLabel = null },
+                    modifier = Modifier.testTag("offline_online_mode_ok_button")
+                ) {
+                    Text(
+                        text = "OK",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ClayBlue
+                    )
+                }
+            },
+            modifier = Modifier.testTag("offline_online_mode_dialog")
+        )
     }
 }
