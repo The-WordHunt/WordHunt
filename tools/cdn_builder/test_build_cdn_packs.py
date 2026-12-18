@@ -591,6 +591,99 @@ class BuildCdnPacksTests(unittest.TestCase):
         self.assertEqual(len({s["title"] for s in specs}), 100)
         self.assertTrue(all(len(s["queries"]) >= 10 for s in specs))
 
+    def test_batch91_exhausted_catalog_pagination_and_stitch_preservation(self) -> None:
+        from unittest import mock
+        import fetch_levels_corpus as levels_fetcher
+
+        # 1. Stitcher must never drop total count below 100 when tall_ready=20 and mid_len=90
+        spec_91 = levels_fetcher.build_batch_spec(90)
+        min_w = int(spec_91["minWordsStart"])
+        max_w = int(spec_91["maxWordsEnd"])
+        mixed_pool = []
+        for idx in range(20):
+            body = f"Tall volume {idx}. " + (" ".join(["jurisprudence"] * (max_w + 50)))
+            mixed_pool.append({
+                "title": f"Tall Legal Volume {idx}",
+                "theme": spec_91["theme"],
+                "body": body,
+                "wordCount": builder.count_words(body),
+                "sourceUrl": f"https://example.org/tall/{idx}",
+                "sourceTierWeight": 0.65,
+            })
+        for idx in range(90):
+            body = f"Mid volume {idx}. " + (" ".join(["statute"] * (min_w + 10)))
+            mixed_pool.append({
+                "title": f"Mid Legal Volume {idx}",
+                "theme": spec_91["theme"],
+                "body": body,
+                "wordCount": builder.count_words(body),
+                "sourceUrl": f"https://example.org/mid/{idx}",
+                "sourceTierWeight": 0.5,
+            })
+        stitched_mixed = levels_fetcher.stitch_candidates_for_batch(spec_91, mixed_pool)
+        self.assertGreaterEqual(len(stitched_mixed), 100)
+
+        # 2. Simulate ALL curated catalog books exhausted -> deep gutenberg.org search pages must step forward cleanly
+        seen_exhausted = set()
+        for bid, _, _ in levels_fetcher.GUTENBERG_CURATED_CATALOG:
+            url = f"https://www.gutenberg.org/cache/epub/{bid}/pg{bid}.txt"
+            for p in range(1, 25):
+                seen_exhausted.add(f"u:{url}#part={p}".lower())
+
+        deep_pages_seen = []
+
+        def fake_gb_search(query="", start_index=1, max_items=25, exclude_ids=None):
+            deep_pages_seen.append((query, start_index))
+            excl = exclude_ids or set()
+            base_id = 900000 + start_index * 10
+            limit = 1 if start_index <= 1 else max_items
+            return [
+                (base_id + k, f"Deep Archive Book {start_index}_{k}")
+                for k in range(limit)
+                if (base_id + k) not in excl
+            ]
+
+        para_block = (
+            "Constitutional jurists examined treaties, arbitration statutes, maritime charters, and appellate decrees "
+            "across comparative municipal systems throughout successive centuries of public codification."
+        )
+
+        def fake_get_text(url, timeout=18):
+            if "pg9" not in url:
+                return ""
+            slug = url.rsplit("/", 1)[-1]
+            return (
+                f"*** START OF THE PROJECT GUTENBERG EBOOK {slug} ***\n\n"
+                + "\n\n".join(
+                    f"Book {slug} Chapter {c}: {para_block} Folio paragraph {c} records statutory deliberation."
+                    for c in range(2800)
+                )
+                + "\n\n*** END OF THE PROJECT GUTENBERG EBOOK ***"
+            )
+
+        with mock.patch.object(levels_fetcher, "_GUTENBERG_EXHAUSTED_IDS", set()), \
+             mock.patch.object(levels_fetcher, "_search_gutenberg_org_books", side_effect=fake_gb_search), \
+             mock.patch.object(levels_fetcher, "_get_gutenberg_text_cached", side_effect=fake_get_text), \
+             mock.patch.object(levels_fetcher, "fetch_wiki_search_titles", return_value=[]):
+            cands = levels_fetcher.fetch_candidates_for_batch(spec_91, seen_dedup_keys=set(seen_exhausted))
+
+        self.assertGreaterEqual(len(cands), 100)
+        self.assertTrue(levels_fetcher._slots_feasible(spec_91, cands))
+        self.assertTrue(any(si > 400 for _, si in deep_pages_seen))
+
+        freq_ranks = levels_fetcher.load_word_freq_ranks(
+            Path(__file__).resolve().parents[2] / "app" / "src" / "main" / "assets" / "word_freq.bin"
+        )
+        assigned = levels_fetcher.assign_batch_levels_with_2d_maturity(
+            batch_spec=spec_91,
+            candidates=cands,
+            freq_ranks=freq_ranks,
+            seen_dedup_keys=set(seen_exhausted),
+        )
+        self.assertEqual(len(assigned), 100)
+        for lvl in range(9001, 9101):
+            self.assertGreaterEqual(assigned[lvl]["wordCount"], builder.offline_campaign_word_count(lvl))
+
 
 if __name__ == "__main__":
     unittest.main()
