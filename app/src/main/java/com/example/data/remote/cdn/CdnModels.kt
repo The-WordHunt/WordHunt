@@ -14,7 +14,11 @@ data class CdnManifest(
     val schemaVersion: Int = 1,
     val contentVersion: String = "",
     val generatedAtUtc: String = "",
+    val newsUpdatedAtUtc: String = "",
+    val newsRetentionDays: Int = 15,
     val dictionaryPacks: List<DictPackDescriptor> = emptyList(),
+    val newsPacks: List<FeedPackDescriptor> = emptyList(),
+    val topicPacks: List<FeedPackDescriptor> = emptyList(),
     val levelBatches: List<LevelBatchDescriptor> = emptyList()
 )
 
@@ -27,6 +31,18 @@ data class DictPackDescriptor(
     val sha256: String,
     val compressedBytes: Long = 0L,
     val entryCount: Int = 0
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class FeedPackDescriptor(
+    val id: String,
+    val categoryId: String = "",
+    val path: String,
+    val sha256: String,
+    val compressedBytes: Long = 0L,
+    val articleCount: Int = 0,
+    val latestPublishedDate: String = ""
 )
 
 @Immutable
@@ -90,6 +106,29 @@ data class CdnLevelEntry(
     val handcraftedClues: Map<String, String> = emptyMap()
 )
 
+@Immutable
+@JsonClass(generateAdapter = true)
+data class CdnFeedPackPayload(
+    val categoryId: String = "",
+    val updatedAtUtc: String = "",
+    val retentionDays: Int = 15,
+    val articles: List<CdnFeedArticle> = emptyList()
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class CdnFeedArticle(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val sourceName: String = "",
+    val publishedDate: String = "",
+    val theme: String = "MIXED",
+    val wordCount: Int = 0,
+    val body: String,
+    val sourceUrl: String? = null
+)
+
 private object CdnMoshi {
     val instance: Moshi = Moshi.Builder().build()
 
@@ -104,6 +143,7 @@ private object CdnMoshi {
     val dictEntryAdapter = instance.adapter(CdnDictionaryEntry::class.java)
 
     val levelBatchAdapter = instance.adapter(CdnLevelBatchPayload::class.java)
+    val feedPackAdapter = instance.adapter(CdnFeedPackPayload::class.java)
 }
 
 fun parseManifestJson(rawJson: String): CdnManifest? {
@@ -159,5 +199,20 @@ fun parseLevelBatchJson(rawJson: String): CdnLevelBatchPayload? {
 fun parseLevelBatchSource(source: BufferedSource): CdnLevelBatchPayload? {
     return runCatching {
         CdnMoshi.levelBatchAdapter.fromJson(source)
+    }.getOrNull()
+}
+
+fun parseFeedPackJson(rawJson: String): CdnFeedPackPayload? {
+    if (rawJson.isBlank()) return null
+    return runCatching {
+        CdnMoshi.feedPackAdapter.fromJson(rawJson)
+    }.getOrNull()
+}
+
+fun parseFeedPackSource(source: BufferedSource): CdnFeedPackPayload? {
+    return runCatching {
+        JsonReader.of(source).use { reader ->
+            CdnMoshi.feedPackAdapter.fromJson(reader)
+        }
     }.getOrNull()
 }

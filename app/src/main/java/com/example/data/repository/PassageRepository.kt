@@ -48,7 +48,7 @@ data class FetchResult(
 )
 
 class PassageRepository(
-    context: Context,
+    context: Context? = null,
     @Suppress("unused")
     private val cacheDao: PassageCacheDao? = null,
     wordMeaningCacheDao: WordMeaningCacheDao? = null,
@@ -65,7 +65,7 @@ class PassageRepository(
         cdnPackManager = cdnPackManager
     )
 ) {
-    private val appContext = context.applicationContext
+    private val appContext = context?.applicationContext
     private val offlineLevelsSource = OfflineLevelsSource(appContext, cdnPackManager = cdnPackManager)
     private val wordSwarmGenerator = WordSwarmGenerator(appContext)
 
@@ -93,6 +93,19 @@ class PassageRepository(
      * Deterministic Daily Edition passage for a given date key (YYYY-MM-DD).
      */
     suspend fun fetchDailyChallenge(dateKey: String, levelSpec: LevelSpec): FetchResult {
+        val cdnDailyDoc = cdnPackManager?.let { manager ->
+            runCatching {
+                manager.refreshManifestForNews(force = false)
+                manager.getOrFetchDailyEdition(
+                    dateKey = dateKey,
+                    maxWords = levelSpec.maxPassageWords
+                )
+            }.getOrNull()
+        }
+        if (cdnDailyDoc != null && cdnDailyDoc.wordCount >= 110 && cdnDailyDoc.cleanedBody.isNotBlank()) {
+            return FetchResult(document = cdnDailyDoc)
+        }
+
         val seed = abs(dateKey.hashCode())
         val themePool = PassageTheme.entries.filter {
             it != PassageTheme.MIXED &&
@@ -283,6 +296,30 @@ class PassageRepository(
         val theme = activeTopic.fallbackTheme
         val wordCap = levelSpec.maxPassageWords
 
+        val cdnTopicDoc = cdnPackManager?.let { manager ->
+            runCatching {
+                manager.getOrFetchTopicPassage(
+                    topicId = activeTopic.id,
+                    attemptIndex = attemptIndex,
+                    maxWords = wordCap,
+                    excludeDocumentId = excludeDocumentId
+                )
+            }.getOrNull()
+        }
+        if (cdnTopicDoc != null && cdnTopicDoc.wordCount >= 110 && cdnTopicDoc.cleanedBody.isNotBlank()) {
+            val sourceTag = when (cdnTopicDoc.source) {
+                PassageSource.NEWS -> "Fresh News"
+                PassageSource.RESEARCH -> "Research"
+                PassageSource.LITERATURE -> "Classic"
+                else -> activeTopic.title
+            }
+            return FetchResult(
+                cdnTopicDoc.copy(
+                    subtitle = "${activeTopic.title} · $sourceTag · ${cdnTopicDoc.wordCount} words"
+                )
+            )
+        }
+
         val attempts = buildFailoverAttemptsForTopic(
             topic = activeTopic,
             keyword = keyword,
@@ -321,6 +358,26 @@ class PassageRepository(
         attemptIndex: Int = 0
     ): FetchResult {
         val wordCap = levelSpec.maxPassageWords
+
+        val cdnNewsDoc = cdnPackManager?.let { manager ->
+            runCatching {
+                manager.refreshManifestForNews(force = false)
+                manager.getOrFetchNewsPassage(
+                    beatId = newsTopic.id,
+                    attemptIndex = attemptIndex,
+                    maxWords = wordCap,
+                    excludeDocumentId = excludeDocumentId
+                )
+            }.getOrNull()
+        }
+        if (cdnNewsDoc != null && cdnNewsDoc.wordCount >= 110 && cdnNewsDoc.cleanedBody.isNotBlank()) {
+            return FetchResult(
+                cdnNewsDoc.copy(
+                    subtitle = "${newsTopic.title} · Live News · ${cdnNewsDoc.wordCount} words"
+                )
+            )
+        }
+
         val effectiveAttempt = attemptIndex + newsTopic.feedOffset
         val keyword = newsTopic.fallbackKeywords[attemptIndex.coerceAtLeast(0) % newsTopic.fallbackKeywords.size]
         val secondaryKeyword = newsTopic.fallbackKeywords[(attemptIndex + 1).coerceAtLeast(0) % newsTopic.fallbackKeywords.size]

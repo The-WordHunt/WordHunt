@@ -16,14 +16,23 @@ import java.io.StringReader
 
 enum class RssTopicCategory(val label: String) {
     WORLD_NEWS("World News"),
+    INDIA_ASIA_NEWS("India & Asia"),
     SPACE_SCIENCE("Space & Science"),
     TECH_AI("Tech & AI"),
     BIOLOGY_NATURE("Nature & Wildlife"),
     CLIMATE_EARTH("Earth & Climate"),
+    ENERGY_SUSTAINABILITY("Energy & Renewables"),
     MEDICINE_HEALTH("Health & Medicine"),
     ECONOMICS_BUSINESS("Economy & Trade"),
+    FINANCE_MARKETS("Finance & Markets"),
+    EDUCATION_CAREER("Education & Career"),
     CULTURE_ARTS("Culture & Arts"),
+    BOOKS_IDEAS("Books & Ideas"),
     ARCHAEOLOGY_HISTORY("History & Discovery"),
+    FOOD_AGRICULTURE("Food & Agriculture"),
+    LAW_POLICY("Law & Policy"),
+    TRAVEL_CITIES("Travel & Cities"),
+    GAMING_DIGITAL("Gaming & Digital"),
     SPORTS("Sports")
 }
 
@@ -53,20 +62,28 @@ class RssNewsRemoteSource(
             RssFeedSpec("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml"),
             RssFeedSpec("UN News", "https://news.un.org/feed/subscribe/en/news/all/rss.xml")
         ),
+        RssTopicCategory.INDIA_ASIA_NEWS to listOf(
+            RssFeedSpec("BBC Asia", "https://feeds.bbci.co.uk/news/world/asia/rss.xml"),
+            RssFeedSpec("The Guardian India", "https://www.theguardian.com/world/india/rss"),
+            RssFeedSpec("BBC India", "https://feeds.bbci.co.uk/news/world/asia/india/rss.xml"),
+            RssFeedSpec("The Guardian Asia", "https://www.theguardian.com/world/asia-pacific/rss")
+        ),
         RssTopicCategory.SPACE_SCIENCE to listOf(
             RssFeedSpec("ScienceDaily Space", "https://www.sciencedaily.com/rss/space_time.xml"),
             RssFeedSpec("NASA News", "https://www.nasa.gov/news-release/feed/"),
-            RssFeedSpec("ScienceDaily Top", "https://www.sciencedaily.com/rss/top/science.xml"),
+            RssFeedSpec("Phys.org Physics", "https://phys.org/rss-feed/physics-news/"),
             RssFeedSpec("The Guardian Science", "https://www.theguardian.com/science/rss")
         ),
         RssTopicCategory.TECH_AI to listOf(
             RssFeedSpec("The Guardian Tech", "https://www.theguardian.com/uk/technology/rss"),
             RssFeedSpec("Ars Technica", "https://feeds.arstechnica.com/arstechnica/technology-lab"),
             RssFeedSpec("MIT News AI", "https://news.mit.edu/topic/mitartificial-intelligence2-rss.xml"),
+            RssFeedSpec("ScienceDaily CS", "https://www.sciencedaily.com/rss/computers_math/computer_science.xml"),
             RssFeedSpec("BBC Tech", "https://feeds.bbci.co.uk/news/technology/rss.xml")
         ),
         RssTopicCategory.BIOLOGY_NATURE to listOf(
             RssFeedSpec("ScienceDaily Nature", "https://www.sciencedaily.com/rss/plants_animals.xml"),
+            RssFeedSpec("Mongabay", "https://news.mongabay.com/feed/"),
             RssFeedSpec("The Guardian Environment", "https://www.theguardian.com/environment/rss"),
             RssFeedSpec("ScienceDaily Top", "https://www.sciencedaily.com/rss/top/science.xml")
         ),
@@ -75,8 +92,14 @@ class RssNewsRemoteSource(
             RssFeedSpec("ScienceDaily Earth", "https://www.sciencedaily.com/rss/earth_climate.xml"),
             RssFeedSpec("BBC Science", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml")
         ),
+        RssTopicCategory.ENERGY_SUSTAINABILITY to listOf(
+            RssFeedSpec("The Guardian Energy", "https://www.theguardian.com/environment/energy/rss"),
+            RssFeedSpec("ScienceDaily Energy", "https://www.sciencedaily.com/rss/matter_energy/energy_technology.xml"),
+            RssFeedSpec("Mongabay Forests", "https://news.mongabay.com/feed/")
+        ),
         RssTopicCategory.MEDICINE_HEALTH to listOf(
             RssFeedSpec("ScienceDaily Health", "https://www.sciencedaily.com/rss/health_medicine.xml"),
+            RssFeedSpec("ScienceDaily Brain", "https://www.sciencedaily.com/rss/mind_brain.xml"),
             RssFeedSpec("NPR Health", "https://feeds.npr.org/1128/rss.xml"),
             RssFeedSpec("BBC Health", "https://feeds.bbci.co.uk/news/health/rss.xml")
         ),
@@ -85,20 +108,59 @@ class RssNewsRemoteSource(
             RssFeedSpec("NPR Economy", "https://feeds.npr.org/1017/rss.xml"),
             RssFeedSpec("BBC Business", "https://feeds.bbci.co.uk/news/business/rss.xml")
         ),
+        RssTopicCategory.FINANCE_MARKETS to listOf(
+            RssFeedSpec("The Guardian Economics", "https://www.theguardian.com/business/economics/rss"),
+            RssFeedSpec("BBC Business", "https://feeds.bbci.co.uk/news/business/rss.xml"),
+            RssFeedSpec("NPR Business", "https://feeds.npr.org/1006/rss.xml")
+        ),
+        RssTopicCategory.EDUCATION_CAREER to listOf(
+            RssFeedSpec("The Guardian Education", "https://www.theguardian.com/education/rss"),
+            RssFeedSpec("NPR Education", "https://feeds.npr.org/1013/rss.xml"),
+            RssFeedSpec("BBC Education", "https://feeds.bbci.co.uk/news/education/rss.xml")
+        ),
         RssTopicCategory.CULTURE_ARTS to listOf(
             RssFeedSpec("The Guardian Culture", "https://www.theguardian.com/culture/rss"),
             RssFeedSpec("NPR Arts", "https://feeds.npr.org/1008/rss.xml"),
             RssFeedSpec("BBC Arts", "https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml")
         ),
+        RssTopicCategory.BOOKS_IDEAS to listOf(
+            RssFeedSpec("The Guardian Books", "https://www.theguardian.com/books/rss"),
+            RssFeedSpec("NPR Books", "https://feeds.npr.org/1032/rss.xml"),
+            RssFeedSpec("Smithsonian Mag", "https://www.smithsonianmag.com/rss/latest_articles/")
+        ),
         RssTopicCategory.ARCHAEOLOGY_HISTORY to listOf(
             RssFeedSpec("ScienceDaily Ruins", "https://www.sciencedaily.com/rss/fossils_ruins/ancient_civilizations.xml"),
+            RssFeedSpec("Smithsonian History", "https://www.smithsonianmag.com/rss/history/"),
             RssFeedSpec("The Guardian Science", "https://www.theguardian.com/science/rss")
+        ),
+        RssTopicCategory.FOOD_AGRICULTURE to listOf(
+            RssFeedSpec("The Guardian Food", "https://www.theguardian.com/food/rss"),
+            RssFeedSpec("NPR Food", "https://feeds.npr.org/1053/rss.xml"),
+            RssFeedSpec("Mongabay Dispatch", "https://news.mongabay.com/feed/")
+        ),
+        RssTopicCategory.LAW_POLICY to listOf(
+            RssFeedSpec("The Guardian Law", "https://www.theguardian.com/law/rss"),
+            RssFeedSpec("NPR Politics", "https://feeds.npr.org/1014/rss.xml"),
+            RssFeedSpec("UN News", "https://news.un.org/feed/subscribe/en/news/all/rss.xml")
+        ),
+        RssTopicCategory.TRAVEL_CITIES to listOf(
+            RssFeedSpec("The Guardian Cities", "https://www.theguardian.com/cities/rss"),
+            RssFeedSpec("The Guardian Travel", "https://www.theguardian.com/travel/rss"),
+            RssFeedSpec("Smithsonian Travel", "https://www.smithsonianmag.com/rss/travel/")
+        ),
+        RssTopicCategory.GAMING_DIGITAL to listOf(
+            RssFeedSpec("The Guardian Games", "https://www.theguardian.com/games/rss"),
+            RssFeedSpec("Ars Technica Gaming", "https://feeds.arstechnica.com/arstechnica/gaming"),
+            RssFeedSpec("Ars Technica Tech", "https://feeds.arstechnica.com/arstechnica/technology-lab")
         ),
         RssTopicCategory.SPORTS to listOf(
             RssFeedSpec("The Guardian Sport", "https://www.theguardian.com/sport/rss"),
             RssFeedSpec("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml")
         )
     )
+
+    fun configuredFeeds(category: RssTopicCategory): List<String> =
+        feedsByCategory[category].orEmpty().map { it.url }
 
     suspend fun fetchCategoryNews(
         category: RssTopicCategory,

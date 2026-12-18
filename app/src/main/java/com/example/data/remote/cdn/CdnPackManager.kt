@@ -81,6 +81,11 @@ class CdnPackManager(
             return size > MAX_CACHED_LEVEL_BATCHES
         }
     }
+    private val parsedFeedPackCache = object : LinkedHashMap<String, CdnFeedPackPayload>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CdnFeedPackPayload>?): Boolean {
+            return size > MAX_CACHED_FEED_PACKS
+        }
+    }
 
     private fun mutexForPack(packId: String): Mutex =
         packMutexes.computeIfAbsent(packId) { Mutex() }
@@ -91,7 +96,16 @@ class CdnPackManager(
         return raw.trim().trimEnd('/')
     }
 
-    suspend fun refreshManifest(force: Boolean = false): CdnManifest? = manifestMutex.withLock {
+    suspend fun refreshManifest(force: Boolean = false): CdnManifest? =
+        refreshManifestInternal(force = force, ttlMs = MANIFEST_TTL_MS)
+
+    suspend fun refreshManifestForNews(force: Boolean = false): CdnManifest? =
+        refreshManifestInternal(force = force, ttlMs = NEWS_MANIFEST_TTL_MS)
+
+    private suspend fun refreshManifestInternal(
+        force: Boolean,
+        ttlMs: Long
+    ): CdnManifest? = manifestMutex.withLock {
         val baseUrl = resolveBaseUrl()
         if (baseUrl.isBlank()) {
             return@withLock null
@@ -102,7 +116,7 @@ class CdnPackManager(
         val lastCheckedMs = runCatching { cdnStateStore.getManifestLastCheckedMs() }.getOrDefault(0L)
         val nowMs = clockMs()
 
-        if (!force && cachedManifest != null && lastCheckedMs > 0L && (nowMs - lastCheckedMs) < MANIFEST_TTL_MS) {
+        if (!force && cachedManifest != null && lastCheckedMs > 0L && (nowMs - lastCheckedMs) < ttlMs) {
             return@withLock cachedManifest
         }
 
@@ -259,6 +273,148 @@ class CdnPackManager(
         }
     }
 
+    suspend fun getOrFetchTopicPassage(
+        topicId: String,
+        attemptIndex: Int = 0,
+        maxWords: Int = 1_400,
+        excludeDocumentId: String? = null
+    ): PassageDocument? {
+        val cleanId = topicId.trim()
+        if (cleanId.isBlank() || cleanId == "surprise_mix") return null
+
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (baseUrl.isNotBlank()) {
+            refreshManifest(force = false)
+        } else {
+            runCatching { cdnStateStore.getCachedManifestJson() }.getOrNull()?.let(::parseManifestJson)
+        }
+
+        val defaultPackId = if (cleanId.startsWith("topic_")) cleanId else "topic_$cleanId"
+        val descriptor = manifest?.topicPacks?.firstOrNull {
+            it.categoryId.equals(cleanId, ignoreCase = true) ||
+                it.id.equals(defaultPackId, ignoreCase = true) ||
+                it.id.equals(cleanId, ignoreCase = true)
+        }
+        val packId = descriptor?.id ?: defaultPackId
+        val relativePath = sanitizeRelativePath(descriptor?.path ?: "topics/$packId.json.gz")
+        val localFile = File(cacheRootDir, relativePath)
+
+        val payload = ensureAndReadFeedPack(
+            packId = packId,
+            localFile = localFile,
+            baseUrl = baseUrl,
+            remotePath = descriptor?.path,
+            expectedSha256 = descriptor?.sha256
+        ) ?: return null
+
+        return selectFeedArticleDocument(
+            articles = payload.articles,
+            attemptIndex = attemptIndex,
+            maxWords = maxWords,
+            excludeDocumentId = excludeDocumentId,
+            docIdPrefix = "cdn_topic_$cleanId",
+            isNewsPack = false
+        )
+    }
+
+    suspend fun getOrFetchNewsPassage(
+        beatId: String,
+        attemptIndex: Int = 0,
+        maxWords: Int = 1_400,
+        excludeDocumentId: String? = null
+    ): PassageDocument? {
+        val cleanId = beatId.trim()
+        if (cleanId.isBlank()) return null
+
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (baseUrl.isNotBlank()) {
+            refreshManifestForNews(force = false)
+        } else {
+            runCatching { cdnStateStore.getCachedManifestJson() }.getOrNull()?.let(::parseManifestJson)
+        }
+
+        val defaultPackId = if (cleanId.startsWith("news_")) cleanId else "news_$cleanId"
+        val descriptor = manifest?.newsPacks?.firstOrNull {
+            it.id.equals(cleanId, ignoreCase = true) ||
+                it.categoryId.equals(cleanId, ignoreCase = true) ||
+                it.id.equals(defaultPackId, ignoreCase = true)
+        }
+        val packId = descriptor?.id ?: defaultPackId
+        val relativePath = sanitizeRelativePath(descriptor?.path ?: "news/$packId.json.gz")
+        val localFile = File(cacheRootDir, relativePath)
+
+        val payload = ensureAndReadFeedPack(
+            packId = packId,
+            localFile = localFile,
+            baseUrl = baseUrl,
+            remotePath = descriptor?.path,
+            expectedSha256 = descriptor?.sha256
+        ) ?: return null
+
+        return selectFeedArticleDocument(
+            articles = payload.articles,
+            attemptIndex = attemptIndex,
+            maxWords = maxWords,
+            excludeDocumentId = excludeDocumentId,
+            docIdPrefix = "cdn_news_$cleanId",
+            isNewsPack = true
+        )
+    }
+
+    suspend fun getOrFetchDailyEdition(
+        dateKey: String,
+        maxWords: Int = 1_400
+    ): PassageDocument? {
+        val cleanDate = dateKey.trim()
+        if (cleanDate.isBlank()) return null
+
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (baseUrl.isNotBlank()) {
+            refreshManifestForNews(force = false)
+        } else {
+            runCatching { cdnStateStore.getCachedManifestJson() }.getOrNull()?.let(::parseManifestJson)
+        }
+
+        val descriptor = manifest?.newsPacks?.firstOrNull {
+            it.id.equals("daily_edition", ignoreCase = true) ||
+                it.categoryId.equals("daily_edition", ignoreCase = true) ||
+                it.path.equals("news/daily_edition.json.gz", ignoreCase = true)
+        }
+        val packId = descriptor?.id ?: "daily_edition"
+        val relativePath = sanitizeRelativePath(descriptor?.path ?: "news/daily_edition.json.gz")
+        val localFile = File(cacheRootDir, relativePath)
+
+        val payload = ensureAndReadFeedPack(
+            packId = packId,
+            localFile = localFile,
+            baseUrl = baseUrl,
+            remotePath = descriptor?.path,
+            expectedSha256 = descriptor?.sha256
+        ) ?: return null
+
+        val eligible = payload.articles.filter { it.title.isNotBlank() && it.body.isNotBlank() }
+        if (eligible.isEmpty()) return null
+
+        val seed = kotlin.math.abs(cleanDate.hashCode())
+        val sameDay = eligible.filter { it.publishedDate.trim() == cleanDate }
+        val pool = sameDay.ifEmpty { eligible }
+        val startIdx = seed % pool.size
+
+        val safeMaxWords = maxWords.coerceIn(250, 5_000)
+        for (offset in pool.indices) {
+            val article = pool[(startIdx + offset) % pool.size]
+            val doc = mapFeedArticleToDocument(
+                article = article,
+                docId = "daily_${cleanDate}_${article.id}",
+                maxWords = safeMaxWords,
+                isNewsPack = true,
+                customSubtitleOverride = { wc -> "Daily Edition · $cleanDate · $wc words" }
+            )
+            if (doc != null) return doc
+        }
+        return null
+    }
+
     private suspend fun ensureAndReadDictPack(
         packId: String,
         localFile: File,
@@ -323,6 +479,40 @@ class CdnPackManager(
         } ?: return@withLock null
         synchronized(cacheLock) {
             parsedLevelBatchCache[packId] = parsed
+        }
+        parsed
+    }
+
+    private suspend fun ensureAndReadFeedPack(
+        packId: String,
+        localFile: File,
+        baseUrl: String,
+        remotePath: String?,
+        expectedSha256: String?
+    ): CdnFeedPackPayload? = mutexForPack(packId).withLock {
+        val synced = ensureLocalPackFile(
+            packId = packId,
+            localFile = localFile,
+            baseUrl = baseUrl,
+            remotePath = remotePath,
+            expectedSha256 = expectedSha256,
+            onUpdated = {
+                synchronized(cacheLock) { parsedFeedPackCache.remove(packId) }
+            }
+        )
+        if (!synced) return@withLock null
+
+        synchronized(cacheLock) {
+            parsedFeedPackCache[packId]?.let { return@withLock it }
+        }
+
+        val parsed = withContext(Dispatchers.IO) {
+            openPackBufferedSource(localFile)?.use { source ->
+                parseFeedPackSource(source)
+            }
+        } ?: return@withLock null
+        synchronized(cacheLock) {
+            parsedFeedPackCache[packId] = parsed
         }
         parsed
     }
@@ -563,14 +753,100 @@ class CdnPackManager(
         )
     }
 
+    private fun selectFeedArticleDocument(
+        articles: List<CdnFeedArticle>,
+        attemptIndex: Int,
+        maxWords: Int,
+        excludeDocumentId: String?,
+        docIdPrefix: String,
+        isNewsPack: Boolean
+    ): PassageDocument? {
+        val eligible = articles.filter { it.title.isNotBlank() && it.body.isNotBlank() }
+        if (eligible.isEmpty()) return null
+
+        val nonExcluded = if (!excludeDocumentId.isNullOrBlank()) {
+            eligible.filter { article ->
+                val fullId = "${docIdPrefix}_${article.id}"
+                article.id != excludeDocumentId && fullId != excludeDocumentId
+            }.ifEmpty { eligible }
+        } else {
+            eligible
+        }
+
+        val startIdx = attemptIndex.coerceAtLeast(0) % nonExcluded.size
+        val safeMaxWords = maxWords.coerceIn(250, 5_000)
+        for (offset in nonExcluded.indices) {
+            val article = nonExcluded[(startIdx + offset) % nonExcluded.size]
+            val doc = mapFeedArticleToDocument(
+                article = article,
+                docId = "${docIdPrefix}_${article.id}",
+                maxWords = safeMaxWords,
+                isNewsPack = isNewsPack
+            )
+            if (doc != null) return doc
+        }
+        return null
+    }
+
+    private fun mapFeedArticleToDocument(
+        article: CdnFeedArticle,
+        docId: String,
+        maxWords: Int,
+        isNewsPack: Boolean,
+        customSubtitleOverride: ((Int) -> String)? = null
+    ): PassageDocument? {
+        val scaledBody = TextCleaner.cleanCustomText(article.body, maxWords = maxWords)
+        val wordCount = TextCleaner.countWords(scaledBody)
+        if (wordCount < 110 || scaledBody.isBlank()) return null
+
+        val resolvedTheme = resolvePassageTheme(article.theme)
+        val resolvedSource = if (isNewsPack) {
+            PassageSource.NEWS
+        } else {
+            resolveTopicSource(article.sourceName)
+        }
+        val subtitle = customSubtitleOverride?.invoke(wordCount) ?: run {
+            val base = article.subtitle.trim().ifBlank {
+                article.sourceName.trim().ifBlank { resolvedSource.label }
+            }
+            "$base · $wordCount words"
+        }
+
+        return PassageDocument(
+            id = docId,
+            title = article.title.trim(),
+            subtitle = subtitle,
+            source = resolvedSource,
+            theme = resolvedTheme,
+            cleanedBody = scaledBody,
+            wordCount = wordCount,
+            sourceUrl = article.sourceUrl?.trim()?.takeIf { it.startsWith("http") }
+        )
+    }
+
+    private fun resolveTopicSource(rawSourceName: String): PassageSource {
+        val lower = rawSourceName.trim().lowercase(Locale.ROOT)
+        return when {
+            lower.contains("arxiv") || lower.contains("openalex") || lower.contains("europepmc") || lower.contains("research") ->
+                PassageSource.RESEARCH
+            lower.contains("gutenberg") || lower.contains("gutendex") || lower.contains("wikisource") || lower.contains("literature") ->
+                PassageSource.LITERATURE
+            lower.contains("rss") || lower.contains("news") || lower.contains("guardian") || lower.contains("bbc") || lower.contains("npr") || lower.contains("spaceflight") ->
+                PassageSource.NEWS
+            else -> PassageSource.WIKIPEDIA
+        }
+    }
+
     private fun resolvePassageTheme(rawTheme: String): PassageTheme {
         val cleaned = rawTheme.trim().uppercase(Locale.ROOT)
         PassageTheme.entries.firstOrNull { it.name == cleaned }?.let { return it }
         return when (cleaned) {
-            "SCIENCE" -> PassageTheme.ASTRONOMY
-            "NATURE" -> PassageTheme.BIOLOGY
-            "TECH" -> PassageTheme.TECHNOLOGY
-            "CULTURE" -> PassageTheme.WORLD
+            "SCIENCE", "SPACE", "PHYSICS" -> PassageTheme.ASTRONOMY
+            "NATURE", "HEALTH", "MEDICINE" -> PassageTheme.BIOLOGY
+            "TECH", "AI", "CYBER", "COMPUTING" -> PassageTheme.TECHNOLOGY
+            "ECONOMY", "FINANCE", "LAW" -> PassageTheme.HISTORY
+            "BOOKS", "ARTS" -> PassageTheme.LITERATURE
+            "CULTURE", "NEWS", "INDIA", "ASIA", "SOCIETY", "SPORTS" -> PassageTheme.WORLD
             else -> PassageTheme.MIXED
         }
     }
@@ -605,9 +881,11 @@ class CdnPackManager(
     companion object {
         private const val SUPPORTED_SCHEMA_VERSION = 1
         private const val MANIFEST_TTL_MS = 6L * 60L * 60L * 1000L
+        private const val NEWS_MANIFEST_TTL_MS = 15L * 60L * 1000L
         private const val MAX_PACK_BYTES = 48L * 1024L * 1024L
         private const val STREAM_BUFFER_BYTES = 16 * 1024
         private const val MAX_CACHED_DICT_BUCKETS = 2
         private const val MAX_CACHED_LEVEL_BATCHES = 1
+        private const val MAX_CACHED_FEED_PACKS = 3
     }
 }

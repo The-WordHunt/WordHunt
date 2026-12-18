@@ -765,8 +765,8 @@ class PuzzleEngineTest {
 
         val topNewsTopic = com.example.domain.engine.HuntNewsCatalog.byId("news_top_headlines")
         assertEquals("Top Headlines", topNewsTopic.title)
-        assertEquals(24, com.example.domain.engine.HuntTopicsCatalog.all.size)
-        assertEquals(12, com.example.domain.engine.HuntNewsCatalog.all.size)
+        assertTrue(com.example.domain.engine.HuntTopicsCatalog.all.size >= 48)
+        assertTrue(com.example.domain.engine.HuntNewsCatalog.all.size >= 24)
         assertTrue(com.example.domain.engine.HuntTopicsCatalog.all.all { it.keywords.isNotEmpty() })
         assertTrue(com.example.domain.engine.HuntNewsCatalog.all.all { it.fallbackKeywords.isNotEmpty() })
     }
@@ -1604,6 +1604,280 @@ class PuzzleEngineTest {
             assertEquals("cdn_lv_42", offlineLv42!!.id)
         } finally {
             server?.stop(0)
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun broadCatalogs_haveUniqueIdsNonEmptyKeywordsAndValidRssFeeds() {
+        val topics = com.example.domain.engine.HuntTopicsCatalog.all
+        val newsBeats = com.example.domain.engine.HuntNewsCatalog.all
+        val rssSource = com.example.data.remote.RssNewsRemoteSource()
+
+        // Topic catalog breadth & integrity
+        assertTrue("Expected >= 48 knowledge topics, got ${topics.size}", topics.size >= 48)
+        assertEquals("Topic IDs must be strictly unique", topics.size, topics.map { it.id }.toSet().size)
+        val legacyTopicIds = listOf(
+            "surprise_mix", "astronomy_cosmos", "quantum_physics", "aviation_flight",
+            "deep_oceans", "biology_genetics", "botany_forests", "wildlife_safari",
+            "volcanoes_earth", "climate_weather", "ancient_history", "archaeology_ruins",
+            "mythology_folklore", "classic_literature", "mystery_detective", "art_cinema",
+            "music_rhythm", "ai_computing", "architecture_cities", "medicine_anatomy",
+            "psychology_mind", "philosophy_ethics", "economics_trade", "culinary_spices"
+        )
+        val currentTopicIds = topics.map { it.id }.toSet()
+        for (legacyId in legacyTopicIds) {
+            assertTrue("Missing backward-compatible topic ID: $legacyId", legacyId in currentTopicIds)
+        }
+        for (topic in topics) {
+            assertTrue("Blank metadata in topic ${topic.id}", topic.id.isNotBlank() && topic.title.isNotBlank() && topic.subtitle.isNotBlank() && topic.category.isNotBlank())
+            assertTrue("Expected >= 4 non-blank keywords for ${topic.id}", topic.keywords.count { it.isNotBlank() } >= 4)
+            topic.rssCategory?.let { rssCat ->
+                assertTrue("Expected >= 2 RSS feeds for ${rssCat.name}", rssSource.configuredFeeds(rssCat).size >= 2)
+            }
+        }
+
+        // News catalog breadth & integrity
+        assertTrue("Expected >= 24 news beats, got ${newsBeats.size}", newsBeats.size >= 24)
+        assertEquals("News beat IDs must be strictly unique", newsBeats.size, newsBeats.map { it.id }.toSet().size)
+        val legacyNewsIds = listOf(
+            "news_top_headlines", "news_world_affairs", "news_tech_ai", "news_space_missions",
+            "news_science_discoveries", "news_business_economy", "news_health_medicine",
+            "news_climate_energy", "news_nature_wildlife", "news_culture_arts",
+            "news_archaeology_finds", "news_sports_world"
+        )
+        val currentNewsIds = newsBeats.map { it.id }.toSet()
+        for (legacyId in legacyNewsIds) {
+            assertTrue("Missing backward-compatible news ID: $legacyId", legacyId in currentNewsIds)
+        }
+        for (beat in newsBeats) {
+            assertTrue("Blank metadata in news beat ${beat.id}", beat.id.isNotBlank() && beat.title.isNotBlank() && beat.subtitle.isNotBlank() && beat.category.isNotBlank())
+            assertTrue("Expected >= 3 non-blank fallback keywords for ${beat.id}", beat.fallbackKeywords.count { it.isNotBlank() } >= 3)
+            assertTrue("Expected >= 2 RSS feeds for ${beat.rssCategory.name}", rssSource.configuredFeeds(beat.rssCategory).size >= 2)
+        }
+
+        // Every RssTopicCategory enum entry has >= 2 valid HTTPS RSS URLs
+        for (category in com.example.data.remote.RssTopicCategory.entries) {
+            val feeds = rssSource.configuredFeeds(category)
+            assertTrue("Expected >= 2 feeds for ${category.name}, got ${feeds.size}", feeds.size >= 2)
+            assertTrue("Expected HTTPS feeds for ${category.name}", feeds.all { it.startsWith("https://") })
+        }
+    }
+
+    @Test
+    fun passageRepository_prefersLayer2CdnFeedPacks_andFallsBackToLayer3ApisOnMiss() = kotlinx.coroutines.runBlocking {
+        val tempRoot = java.nio.file.Files.createTempDirectory("repo_layer2_routing_test").toFile()
+        try {
+            val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                produceFile = { java.io.File(tempRoot, "cdn_prefs.preferences_pb") }
+            )
+            val cdnStore = com.example.data.local.CdnStateStore(ds)
+
+            fun gzipUtf8(text: String): ByteArray {
+                val bos = java.io.ByteArrayOutputStream()
+                java.util.zip.GZIPOutputStream(bos).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                return bos.toByteArray()
+            }
+
+            fun sha256Hex(bytes: ByteArray): String =
+                java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(bytes)
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+            val topicBody = (1..155).joinToString(" ") { idx ->
+                "Exoplanet transit telemetry record $idx tracks atmospheric absorption spectra."
+            }
+            val newsBody = (1..155).joinToString(" ") { idx ->
+                "Global dispatch bulletin $idx summarizes international science cooperation today."
+            }
+            val dailyBody = (1..155).joinToString(" ") { idx ->
+                "Daily feature paragraph $idx highlights polar aurora forecasting and climate sensors."
+            }
+            val layer3WikiBody = (1..200).joinToString(" ") { idx ->
+                "Savanna wildlife migration observation $idx records seasonal bird flight corridors."
+            }
+
+            val topicGz = gzipUtf8(
+                """{"categoryId":"astronomy_cosmos","updatedAtUtc":"2026-12-17T08:00:00Z","retentionDays":365,"articles":[{"id":"t1","title":"CDN Astronomy Transit","sourceName":"Wikipedia","publishedDate":"2026-12-17","theme":"ASTRONOMY","wordCount":155,"body":"$topicBody"}]}"""
+            )
+            val newsGz = gzipUtf8(
+                """{"categoryId":"news_top_headlines","updatedAtUtc":"2026-12-17T08:00:00Z","retentionDays":15,"articles":[{"id":"n1","title":"CDN World Accord","sourceName":"The Guardian","publishedDate":"2026-12-17","theme":"WORLD","wordCount":155,"body":"$newsBody"}]}"""
+            )
+            val dailyGz = gzipUtf8(
+                """{"categoryId":"daily_edition","updatedAtUtc":"2026-12-17T08:00:00Z","retentionDays":15,"articles":[{"id":"d1","title":"CDN Daily Aurora Feature","sourceName":"BBC World","publishedDate":"2026-12-17","theme":"WORLD","wordCount":155,"body":"$dailyBody"}]}"""
+            )
+
+            val manifestJson = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.17.6",
+                  "generatedAtUtc": "2026-12-17T08:00:00Z",
+                  "newsUpdatedAtUtc": "2026-12-17T08:00:00Z",
+                  "newsRetentionDays": 15,
+                  "dictionaryPacks": [],
+                  "topicPacks": [
+                    {
+                      "id": "topic_astronomy_cosmos",
+                      "categoryId": "astronomy_cosmos",
+                      "path": "topics/topic_astronomy_cosmos.json.gz",
+                      "sha256": "${sha256Hex(topicGz)}",
+                      "compressedBytes": ${topicGz.size},
+                      "articleCount": 1
+                    }
+                  ],
+                  "newsPacks": [
+                    {
+                      "id": "news_top_headlines",
+                      "categoryId": "news_top_headlines",
+                      "path": "news/news_top_headlines.json.gz",
+                      "sha256": "${sha256Hex(newsGz)}",
+                      "compressedBytes": ${newsGz.size},
+                      "articleCount": 1,
+                      "latestPublishedDate": "2026-12-17"
+                    },
+                    {
+                      "id": "daily_edition",
+                      "categoryId": "daily_edition",
+                      "path": "news/daily_edition.json.gz",
+                      "sha256": "${sha256Hex(dailyGz)}",
+                      "compressedBytes": ${dailyGz.size},
+                      "articleCount": 1,
+                      "latestPublishedDate": "2026-12-17"
+                    }
+                  ],
+                  "levelBatches": []
+                }
+            """.trimIndent()
+
+            val cdnClient = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    when {
+                        path.endsWith("/manifest.json") -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(manifestJson.toResponseBody("application/json".toMediaType()))
+                            .build()
+                        path.endsWith("/topics/topic_astronomy_cosmos.json.gz") -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(topicGz.toResponseBody("application/gzip".toMediaType()))
+                            .build()
+                        path.endsWith("/news/news_top_headlines.json.gz") -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(newsGz.toResponseBody("application/gzip".toMediaType()))
+                            .build()
+                        path.endsWith("/news/daily_edition.json.gz") -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(dailyGz.toResponseBody("application/gzip".toMediaType()))
+                            .build()
+                        else -> okhttp3.Response.Builder()
+                            .request(chain.request())
+                            .protocol(okhttp3.Protocol.HTTP_1_1)
+                            .code(404)
+                            .message("Not Found")
+                            .body(ByteArray(0).toResponseBody(null))
+                            .build()
+                    }
+                }
+                .build()
+
+            val layer3Calls = java.util.concurrent.atomic.AtomicInteger(0)
+            val layer3WikiPayload = """
+                {
+                  "query": {
+                    "pages": {
+                      "9001": {
+                        "title": "Layer3 Savanna Migration",
+                        "fullurl": "https://en.wikipedia.org/wiki/Bird_migration",
+                        "extract": "$layer3WikiBody"
+                      }
+                    }
+                  }
+                }
+            """.trimIndent()
+
+            val layer3Client = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    layer3Calls.incrementAndGet()
+                    okhttp3.Response.Builder()
+                        .request(chain.request())
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(layer3WikiPayload.toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+                .build()
+
+            val cdnManager = com.example.data.remote.cdn.CdnPackManager(
+                context = null,
+                client = cdnClient,
+                cdnStateStore = cdnStore,
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/user/wordhunt-cdn-data@main" },
+                cacheRootDir = java.io.File(tempRoot, "cdn_packs")
+            )
+
+            val repo = com.example.data.repository.PassageRepository(
+                context = null,
+                cdnPackManager = cdnManager,
+                wikiSource = com.example.data.remote.WikiRemoteSource(layer3Client),
+                gutendexSource = com.example.data.remote.GutendexRemoteSource(layer3Client),
+                openAlexSource = com.example.data.remote.OpenAlexRemoteSource(layer3Client),
+                rssNewsSource = com.example.data.remote.RssNewsRemoteSource(layer3Client),
+                spaceflightSource = com.example.data.remote.SpaceflightNewsSource(layer3Client),
+                europePmcSource = com.example.data.remote.EuropePmcRemoteSource(layer3Client),
+                arxivSource = com.example.data.remote.ArxivRemoteSource(layer3Client)
+            )
+
+            val spec = LevelSpec.forCustomDifficulty(5, TargetDisplayMode.MIXED)
+
+            // 1. Topic CDN hit skips Layer 3 HTTP sources completely
+            val topicResult = repo.fetchForHuntTopic(
+                topic = com.example.domain.engine.HuntTopicsCatalog.byId("astronomy_cosmos"),
+                levelSpec = spec
+            )
+            assertFalse(topicResult.usedFallback)
+            assertEquals("cdn_topic_astronomy_cosmos_t1", topicResult.document.id)
+            assertEquals("CDN Astronomy Transit", topicResult.document.title)
+            assertEquals(0, layer3Calls.get())
+
+            // 2. News CDN hit skips Layer 3 RSS/Wiki sources completely
+            val newsResult = repo.fetchForNewsTopic(
+                newsTopic = com.example.domain.engine.HuntNewsCatalog.byId("news_top_headlines"),
+                levelSpec = spec
+            )
+            assertFalse(newsResult.usedFallback)
+            assertEquals("cdn_news_news_top_headlines_n1", newsResult.document.id)
+            assertEquals("CDN World Accord", newsResult.document.title)
+            assertEquals(0, layer3Calls.get())
+
+            // 3. Daily Edition CDN hit skips Layer 3 live sources completely
+            val dailyResult = repo.fetchDailyChallenge("2026-12-17", spec)
+            assertFalse(dailyResult.usedFallback)
+            assertEquals("daily_2026-12-17_d1", dailyResult.document.id)
+            assertEquals("CDN Daily Aurora Feature", dailyResult.document.title)
+            assertEquals(0, layer3Calls.get())
+
+            // 4. Unlisted topic in manifest falls back smoothly to Layer 3 live API
+            val fallbackTopicResult = repo.fetchForHuntTopic(
+                topic = com.example.domain.engine.HuntTopicsCatalog.byId("wildlife_safari"),
+                levelSpec = spec
+            )
+            assertFalse(fallbackTopicResult.usedFallback)
+            assertEquals("Layer3 Savanna Migration", fallbackTopicResult.document.title)
+            assertTrue("Expected Layer 3 HTTP call on CDN miss", layer3Calls.get() >= 1)
+        } finally {
             tempRoot.deleteRecursively()
         }
     }

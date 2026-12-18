@@ -326,7 +326,7 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 > - **15-Day Rolling Retention for News:** Daily News CDN packs keep only the **latest 15 days** of articles per beat/category (on Day 16, Day 1 articles are automatically pruned/deleted).
 > - **Preserve Online Access Rule:** Keep `LexiHuntApp.kt` internet gating (`viewModel.isOnline()`) intact for **Topics** and **Daily News** cards as requested by the user (`WordSwarm`, `Lorem Ipsum`, `Gibberish`, `Paste Your Own Text`, `Featured Archive`, and `Levels` remain playable offline).
 
-### [ ] Step 8 — Broaden `HuntTopicsCatalog`, `HuntNewsCatalog`, & `RssNewsRemoteSource` Categories
+### [x] Step 8 — Broaden `HuntTopicsCatalog`, `HuntNewsCatalog`, & `RssNewsRemoteSource` Categories
 **Goal:** Expand Topic & News variety significantly so players get dozens of rich choices across global regions, science, tech, culture, society, nature, law, sports, books, and daily life.
 - **Files to edit:**
   - `/app/src/main/java/com/example/data/remote/NewsAndScienceSources.kt`:
@@ -344,7 +344,7 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 9 — Extend CDN Models, `CdnPackManager` (`news/` & `topics/`), & Layer-2 Routing in `PassageRepository`
+### [x] Step 9 — Extend CDN Models, `CdnPackManager` (`news/` & `topics/`), & Layer-2 Routing in `PassageRepository`
 **Goal:** Enable Android to load `topics/topic_<id>.json.gz`, `news/news_<beatId>.json.gz`, and `news/daily_edition.json.gz` from Layer 2 CDN first, falling back cleanly to Layer 3 live APIs on cache miss.
 - **Files to edit:**
   - `/app/src/main/java/com/example/data/remote/cdn/CdnModels.kt`:
@@ -516,9 +516,15 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
   - Per user request, added detailed **Phase 2B (`Steps 8–11`)** *before* the 10,000-level production rollout (shifted cleanly to **`Steps 12–13`**; Multiplayer remains **Phase 3**, `Step 14+`).
   - Defined backward-compatible `manifest.json` (`newsPacks`, `topicPacks`, `newsRetentionDays = 15`) and `news/*.json.gz` / `topics/*.json.gz` schemas in Section 2.
   - **Next Studio Start Here:** Execute **`[ ] Step 8`** first (broaden `RssNewsRemoteSource`, `HuntNewsCatalog` to 24+ beats, and `HuntTopicsCatalog` to 48+ topics), then **`[ ] Step 9`** (CDN models + `CdnPackManager` + `PassageRepository` Layer-2 routing), **`[ ] Step 10`** (`sync_news_topics.py` with 15-day rolling prune + `--preserve-manifest`), and **`[ ] Step 11`** (GitHub Actions daily cron workflow + mobile Colab Topics runner + E2E verification) before starting Step 12 user corpus discussion.
-
-
-
-
-
-
+- **2026-12-17 (Step 8 Complete):**
+  - Expanded `/app/src/main/java/com/example/data/remote/NewsAndScienceSources.kt` (`RssTopicCategory`) from 10 to **19** categories (adding `INDIA_ASIA_NEWS`, `ENERGY_SUSTAINABILITY`, `FINANCE_MARKETS`, `EDUCATION_CAREER`, `BOOKS_IDEAS`, `FOOD_AGRICULTURE`, `LAW_POLICY`, `TRAVEL_CITIES`, and `GAMING_DIGITAL`) with reliable keyless HTTPS feeds (BBC, The Guardian, NPR, ScienceDaily, NASA, MIT News, Phys.org, Mongabay, Smithsonian, Ars Technica, UN News) and exposed `configuredFeeds(category)` for JVM test verification.
+  - Expanded `/app/src/main/java/com/example/domain/engine/HuntNewsCatalog.kt` from 12 to **27** unique news beats across 9 clean categories while preserving all 12 legacy beat IDs.
+  - Expanded `/app/src/main/java/com/example/domain/engine/HuntTopicsCatalog.kt` from 24 to **50** unique knowledge topics across 8 clean categories while preserving all 24 legacy topic IDs.
+  - Updated `/app/src/main/java/com/example/ui/screens/TopicsScreen.kt` and `/app/src/main/java/com/example/ui/screens/NewsTopicsScreen.kt` with horizontal category quick-filter chips (48.dp minimum touch target, Compose `testTag`s), keyword-aware search filtering, dynamic topic/beat counters, and empty-state filter reset actions (while `/app/src/main/java/com/example/ui/screens/HomeScreen.kt` dynamically displays `${HuntNewsCatalog.all.size}` and `${HuntTopicsCatalog.all.size}`).
+  - Added pure JVM catalog integrity test `broadCatalogs_haveUniqueIdsNonEmptyKeywordsAndValidRssFeeds` in `/app/src/test/java/com/example/PuzzleEngineTest.kt` and verified `compile_applet` + `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**39/39** + **5/5** = **44/44** tests, 0 failures, 0 skipped); ready for **Step 9**.
+- **2026-12-17 (Step 9 Complete):**
+  - Extended `/app/src/main/java/com/example/data/remote/cdn/CdnModels.kt` (`CdnManifest` fields `newsUpdatedAtUtc`, `newsRetentionDays`, `newsPacks`, `topicPacks`, plus `FeedPackDescriptor`, `CdnFeedPackPayload`, `CdnFeedArticle`, and streaming Moshi `JsonReader` `parseFeedPackSource` / `parseFeedPackJson`).
+  - Extended `/app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt` with `news/` & `topics/` atomic SHA-256 verified downloads, `Accept-Encoding: identity`, `MAX_CACHED_FEED_PACKS = 3` LRU caching, `refreshManifestForNews()` (15-min TTL + `If-None-Match` `304`), and `getOrFetchTopicPassage`, `getOrFetchNewsPassage`, `getOrFetchDailyEdition`.
+  - Updated `/app/src/main/java/com/example/data/repository/PassageRepository.kt` to route `fetchDailyChallenge`, `fetchForHuntTopic`, and `fetchForNewsTopic` through Layer-2 CDN before Layer-3 HTTP APIs (preserving offline gating, disabled passage history, and offline campaign/WordSwarm/Lorem/Gibberish modes), and updated `/app/src/main/java/com/example/data/remote/RemoteSources.kt` (`WikiRemoteSource.parseMediaWikiPages`) to stream via Moshi `JsonReader` so Layer-3 MediaWiki failover is pure-JVM testable without `org.json` stubs.
+  - Added backward-compatible manifest + 15-min `ETag` `304` + SHA-256 feed verification tests in `/app/src/test/java/com/example/CdnPackManagerTest.kt` and Layer-2 priority + Layer-3 fallback test `passageRepository_prefersLayer2CdnFeedPacks_andFallsBackToLayer3ApisOnMiss` in `/app/src/test/java/com/example/PuzzleEngineTest.kt`.
+  - Verified `compile_applet` succeeded and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**40/40** + **7/7** = **47/47** tests, 0 failures, 0 skipped); ready for **Step 10**.

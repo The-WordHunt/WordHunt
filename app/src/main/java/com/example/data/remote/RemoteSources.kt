@@ -6,9 +6,11 @@ import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.squareup.moshi.JsonReader
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.Buffer
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -194,38 +196,77 @@ class WikiRemoteSource(
         maxWords: Int,
         attemptIndex: Int = 0
     ): PassageDocument? {
-        val root = JSONObject(jsonRaw)
-        val queryObj = root.optJSONObject("query") ?: return null
-        val pagesObj = queryObj.optJSONObject("pages") ?: return null
-
         val safeMaxWords = maxWords.coerceIn(250, 5_000)
-        val keys = pagesObj.keys()
         val candidates = mutableListOf<PassageDocument>()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val page = pagesObj.optJSONObject(key) ?: continue
-            val title = page.optString("title").trim()
-            val extract = page.optString("extract").trim()
-            val fullUrl = page.optString("fullurl").takeIf { it.isNotBlank() }
-            if (title.isBlank() || extract.isBlank()) continue
-
-            val cleaned = TextCleaner.cleanWikiExtract(extract, maxWords = safeMaxWords)
-            val wordCount = TextCleaner.countWords(cleaned)
-            if (wordCount >= 140) {
-                candidates.add(
-                    PassageDocument(
-                        id = "${sourceType.name.lowercase()}_${key}_${System.currentTimeMillis()}",
-                        title = title,
-                        subtitle = "$subtitlePrefix • $wordCount words",
-                        source = sourceType,
-                        theme = theme,
-                        cleanedBody = cleaned,
-                        wordCount = wordCount,
-                        sourceUrl = fullUrl
-                    )
-                )
+        val reader = JsonReader.of(Buffer().writeUtf8(jsonRaw))
+        reader.isLenient = true
+        if (reader.peek() != JsonReader.Token.BEGIN_OBJECT) return null
+        reader.beginObject()
+        while (reader.hasNext()) {
+            if (reader.nextName() == "query" && reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    if (reader.nextName() == "pages" && reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            val key = reader.nextName()
+                            if (reader.peek() != JsonReader.Token.BEGIN_OBJECT) {
+                                reader.skipValue()
+                                continue
+                            }
+                            var title = ""
+                            var extract = ""
+                            var fullUrl: String? = null
+                            reader.beginObject()
+                            while (reader.hasNext()) {
+                                when (reader.nextName()) {
+                                    "title" -> title = if (reader.peek() == JsonReader.Token.STRING) reader.nextString().trim() else {
+                                        reader.skipValue()
+                                        ""
+                                    }
+                                    "extract" -> extract = if (reader.peek() == JsonReader.Token.STRING) reader.nextString().trim() else {
+                                        reader.skipValue()
+                                        ""
+                                    }
+                                    "fullurl" -> fullUrl = if (reader.peek() == JsonReader.Token.STRING) {
+                                        reader.nextString().takeIf { it.isNotBlank() }
+                                    } else {
+                                        reader.skipValue()
+                                        null
+                                    }
+                                    else -> reader.skipValue()
+                                }
+                            }
+                            reader.endObject()
+                            if (title.isBlank() || extract.isBlank()) continue
+                            val cleaned = TextCleaner.cleanWikiExtract(extract, maxWords = safeMaxWords)
+                            val wordCount = TextCleaner.countWords(cleaned)
+                            if (wordCount >= 140) {
+                                candidates.add(
+                                    PassageDocument(
+                                        id = "${sourceType.name.lowercase()}_${key}_${System.currentTimeMillis()}",
+                                        title = title,
+                                        subtitle = "$subtitlePrefix • $wordCount words",
+                                        source = sourceType,
+                                        theme = theme,
+                                        cleanedBody = cleaned,
+                                        wordCount = wordCount,
+                                        sourceUrl = fullUrl
+                                    )
+                                )
+                            }
+                        }
+                        reader.endObject()
+                    } else {
+                        reader.skipValue()
+                    }
+                }
+                reader.endObject()
+            } else {
+                reader.skipValue()
             }
         }
+        reader.endObject()
         if (candidates.isEmpty()) return null
 
         val minPreferred = (safeMaxWords * 0.58f).toInt().coerceIn(220, 1_100)

@@ -2,12 +2,14 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,15 +37,22 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,17 +100,27 @@ fun TopicsScreen(
     onSelectTopic: (HuntTopic) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("All") }
+    val listState = rememberLazyListState()
 
-    val filteredTopics = remember(searchQuery) {
+    val categories = remember {
+        listOf("All") + HuntTopicsCatalog.all.map { it.category }.distinct()
+    }
+
+    LaunchedEffect(selectedCategory) {
+        listState.scrollToItem(0)
+    }
+
+    val filteredTopics = remember(searchQuery, selectedCategory) {
         val q = searchQuery.trim()
-        if (q.isEmpty()) {
-            HuntTopicsCatalog.all
-        } else {
-            HuntTopicsCatalog.all.filter { topic ->
+        HuntTopicsCatalog.all.filter { topic ->
+            val matchesCategory = selectedCategory == "All" || topic.category == selectedCategory
+            val matchesQuery = q.isEmpty() ||
                 topic.title.contains(q, ignoreCase = true) ||
-                    topic.subtitle.contains(q, ignoreCase = true) ||
-                    topic.category.contains(q, ignoreCase = true)
-            }
+                topic.subtitle.contains(q, ignoreCase = true) ||
+                topic.category.contains(q, ignoreCase = true) ||
+                topic.keywords.any { it.contains(q, ignoreCase = true) }
+            matchesCategory && matchesQuery
         }
     }
 
@@ -126,8 +147,8 @@ fun TopicsScreen(
                         .widthIn(max = 720.dp)
                         .align(Alignment.CenterHorizontally)
                         .statusBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -146,7 +167,10 @@ fun TopicsScreen(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            SectionKicker(text = "Explore Topics", accentColor = ClayGreen)
+                            SectionKicker(
+                                text = "Explore ${HuntTopicsCatalog.all.size} Topics",
+                                accentColor = ClayGreen
+                            )
                             Text(
                                 text = "Choose a Topic",
                                 style = MaterialTheme.typography.headlineMedium,
@@ -171,7 +195,7 @@ fun TopicsScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search ${HuntTopicsCatalog.all.size} topics...") },
+                        placeholder = { Text("Search ${HuntTopicsCatalog.all.size} topics or keywords...") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
@@ -202,9 +226,50 @@ fun TopicsScreen(
                             .fillMaxWidth()
                             .testTag("topics_search_input")
                     )
+
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(items = categories, key = { it }) { category ->
+                            val isSelected = category == selectedCategory
+                            val chipSlug = category.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { selectedCategory = category }
+                                    .semantics {
+                                        role = Role.Button
+                                        selected = isSelected
+                                    }
+                                    .testTag("topics_category_chip_$chipSlug"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isSelected) ClayGreenContainer else ClayWhite,
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) ClayGreen else ClayBorder
+                                    )
+                                ) {
+                                    Text(
+                                        text = category,
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 13.sp,
+                                        color = if (isSelected) OnClayGreenContainer else ClayInk,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 720.dp)
@@ -215,12 +280,31 @@ fun TopicsScreen(
                     if (groupedCategories.isEmpty()) {
                         item {
                             ClayCard(cornerRadius = 22.dp, lipHeight = 4.dp) {
-                                Text(
-                                    text = "No matching topics found. Try another keyword.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = ClayMutedInk,
-                                    modifier = Modifier.padding(20.dp)
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "No matching topics found. Try another keyword or switch back to All categories.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ClayMutedInk
+                                    )
+                                    if (selectedCategory != "All" || searchQuery.isNotBlank()) {
+                                        TextButton(
+                                            onClick = {
+                                                selectedCategory = "All"
+                                                searchQuery = ""
+                                            },
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("topics_reset_filters_button")
+                                        ) {
+                                            Text("Show all ${HuntTopicsCatalog.all.size} topics")
+                                        }
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -233,7 +317,7 @@ fun TopicsScreen(
                                     else -> ClayBlue
                                 }
                                 SectionKicker(
-                                    text = category,
+                                    text = "$category (${topicsInCategory.size})",
                                     accentColor = accent,
                                     modifier = Modifier.padding(top = 6.dp)
                                 )

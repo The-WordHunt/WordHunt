@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.example.data.local.CdnStateStore
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.cdn.CdnPackManager
+import com.example.data.remote.cdn.parseManifestJson
 import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
 import kotlinx.coroutines.async
@@ -519,6 +520,305 @@ class CdnPackManagerTest {
             assertEquals(1, packDownloads["a"])
             assertEquals(1, packDownloads["b"])
             assertEquals(1, packDownloads["c"])
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+
+    @Test
+    fun parseManifest_isBackwardCompatibleWithoutNewsOrTopicsFields() {
+        val legacyManifestJson = """
+            {
+              "schemaVersion": 1,
+              "contentVersion": "2026.12.17.1",
+              "generatedAtUtc": "2026-12-17T08:00:00Z",
+              "dictionaryPacks": [
+                {
+                  "id": "dict_a",
+                  "bucket": "a",
+                  "path": "dict/dict_a.json.gz",
+                  "sha256": "abc123",
+                  "compressedBytes": 1024,
+                  "entryCount": 10
+                }
+              ],
+              "levelBatches": []
+            }
+        """.trimIndent()
+
+        val parsed = parseManifestJson(legacyManifestJson)
+        assertNotNull(parsed)
+        assertEquals(1, parsed!!.schemaVersion)
+        assertEquals("", parsed.newsUpdatedAtUtc)
+        assertEquals(15, parsed.newsRetentionDays)
+        assertTrue(parsed.newsPacks.isEmpty())
+        assertTrue(parsed.topicPacks.isEmpty())
+        assertEquals(1, parsed.dictionaryPacks.size)
+    }
+
+    @Test
+    fun feedPacks_verifySha256_respect15MinuteNewsManifestTtl_andRejectTamperedPacks() = runBlocking {
+        val tempDir = Files.createTempDirectory("cdn_feed_packs_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+            var nowMs = 1_700_000_000_000L
+
+            val longAstronomyBody = (1..160).joinToString(" ") { idx ->
+                "Astrophysics sentence $idx describes exoplanet atmospheres and orbital spectrographs."
+            }
+            val longNewsBody = (1..150).joinToString(" ") { idx ->
+                "International marine conservation dispatch $idx tracks ocean treaties across regions."
+            }
+            val longDailyBody = (1..145).joinToString(" ") { idx ->
+                "Editorial daily dispatch $idx examines solar observatories and mountain weather."
+            }
+
+            val topicJson = """
+                {
+                  "categoryId": "astronomy_cosmos",
+                  "updatedAtUtc": "2026-12-17T08:00:00Z",
+                  "retentionDays": 365,
+                  "articles": [
+                    {
+                      "id": "t_art_1",
+                      "title": "Deep Space Spectrographs",
+                      "subtitle": "Wikipedia",
+                      "sourceName": "Wikipedia",
+                      "publishedDate": "2026-12-17",
+                      "theme": "SPACE",
+                      "wordCount": 160,
+                      "body": "$longAstronomyBody",
+                      "sourceUrl": "https://en.wikipedia.org/wiki/Exoplanet"
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val newsJson = """
+                {
+                  "categoryId": "news_top_headlines",
+                  "updatedAtUtc": "2026-12-17T08:00:00Z",
+                  "retentionDays": 15,
+                  "articles": [
+                    {
+                      "id": "n_art_1",
+                      "title": "Global Ocean Conservation Accord",
+                      "subtitle": "The Guardian · 2026-12-17",
+                      "sourceName": "The Guardian",
+                      "publishedDate": "2026-12-17",
+                      "theme": "WORLD",
+                      "wordCount": 150,
+                      "body": "$longNewsBody",
+                      "sourceUrl": "https://www.theguardian.com/environment"
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val dailyJson = """
+                {
+                  "categoryId": "daily_edition",
+                  "updatedAtUtc": "2026-12-17T08:00:00Z",
+                  "retentionDays": 15,
+                  "articles": [
+                    {
+                      "id": "d_art_1",
+                      "title": "Mountain Ridge Solar Watch",
+                      "subtitle": "Daily Edition",
+                      "sourceName": "BBC World",
+                      "publishedDate": "2026-12-17",
+                      "theme": "SCIENCE",
+                      "wordCount": 145,
+                      "body": "$longDailyBody",
+                      "sourceUrl": "https://www.bbc.com/news"
+                    }
+                  ]
+                }
+            """.trimIndent()
+
+            val topicGz = gzipUtf8(topicJson)
+            val newsGz = gzipUtf8(newsJson)
+            val dailyGz = gzipUtf8(dailyJson)
+            val tamperedNewsGz = gzipUtf8("""{"categoryId":"news_tampered","articles":[]}""")
+
+            val topicSha = sha256Hex(topicGz)
+            val newsSha = sha256Hex(newsGz)
+            val dailySha = sha256Hex(dailyGz)
+
+            val manifestJson = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.17.5",
+                  "generatedAtUtc": "2026-12-17T08:00:00Z",
+                  "newsUpdatedAtUtc": "2026-12-17T08:00:00Z",
+                  "newsRetentionDays": 15,
+                  "dictionaryPacks": [],
+                  "topicPacks": [
+                    {
+                      "id": "topic_astronomy_cosmos",
+                      "categoryId": "astronomy_cosmos",
+                      "path": "topics/topic_astronomy_cosmos.json.gz",
+                      "sha256": "$topicSha",
+                      "compressedBytes": ${topicGz.size},
+                      "articleCount": 1,
+                      "latestPublishedDate": "2026-12-17"
+                    },
+                    {
+                      "id": "topic_tampered_test",
+                      "categoryId": "tampered_test",
+                      "path": "topics/topic_tampered_test.json.gz",
+                      "sha256": "$topicSha",
+                      "compressedBytes": ${tamperedNewsGz.size},
+                      "articleCount": 1
+                    }
+                  ],
+                  "newsPacks": [
+                    {
+                      "id": "news_top_headlines",
+                      "categoryId": "news_top_headlines",
+                      "path": "news/news_top_headlines.json.gz",
+                      "sha256": "$newsSha",
+                      "compressedBytes": ${newsGz.size},
+                      "articleCount": 1,
+                      "latestPublishedDate": "2026-12-17"
+                    },
+                    {
+                      "id": "daily_edition",
+                      "categoryId": "daily_edition",
+                      "path": "news/daily_edition.json.gz",
+                      "sha256": "$dailySha",
+                      "compressedBytes": ${dailyGz.size},
+                      "articleCount": 1,
+                      "latestPublishedDate": "2026-12-17"
+                    }
+                  ],
+                  "levelBatches": []
+                }
+            """.trimIndent()
+
+            val manifestCalls = AtomicInteger(0)
+            val manifestIfNoneMatch = mutableListOf<String?>()
+            val packIdentityHeaders = mutableListOf<String?>()
+
+            val onlineClient = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    when {
+                        path.endsWith("/manifest.json") -> {
+                            val idx = manifestCalls.incrementAndGet()
+                            manifestIfNoneMatch.add(chain.request().header("If-None-Match"))
+                            if (idx == 1) {
+                                Response.Builder()
+                                    .request(chain.request())
+                                    .protocol(Protocol.HTTP_1_1)
+                                    .code(200)
+                                    .message("OK")
+                                    .header("ETag", "\"news-etag-1\"")
+                                    .body(manifestJson.toResponseBody("application/json".toMediaType()))
+                                    .build()
+                            } else {
+                                Response.Builder()
+                                    .request(chain.request())
+                                    .protocol(Protocol.HTTP_1_1)
+                                    .code(304)
+                                    .message("Not Modified")
+                                    .body(ByteArray(0).toResponseBody(null))
+                                    .build()
+                            }
+                        }
+                        path.endsWith("/topics/topic_astronomy_cosmos.json.gz") -> {
+                            packIdentityHeaders.add(chain.request().header("Accept-Encoding"))
+                            Response.Builder()
+                                .request(chain.request())
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body(topicGz.toResponseBody("application/gzip".toMediaType()))
+                                .build()
+                        }
+                        path.endsWith("/topics/topic_tampered_test.json.gz") -> {
+                            packIdentityHeaders.add(chain.request().header("Accept-Encoding"))
+                            Response.Builder()
+                                .request(chain.request())
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body(tamperedNewsGz.toResponseBody("application/gzip".toMediaType()))
+                                .build()
+                        }
+                        path.endsWith("/news/news_top_headlines.json.gz") -> {
+                            packIdentityHeaders.add(chain.request().header("Accept-Encoding"))
+                            Response.Builder()
+                                .request(chain.request())
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body(newsGz.toResponseBody("application/gzip".toMediaType()))
+                                .build()
+                        }
+                        path.endsWith("/news/daily_edition.json.gz") -> {
+                            packIdentityHeaders.add(chain.request().header("Accept-Encoding"))
+                            Response.Builder()
+                                .request(chain.request())
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body(dailyGz.toResponseBody("application/gzip".toMediaType()))
+                                .build()
+                        }
+                        else -> Response.Builder()
+                            .request(chain.request())
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(404)
+                            .message("Not Found")
+                            .body(ByteArray(0).toResponseBody(null))
+                            .build()
+                    }
+                }
+                .build()
+
+            val manager = CdnPackManager(
+                context = null,
+                client = onlineClient,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/user/wordhunt-cdn-data@main" },
+                cacheRootDir = cacheDir,
+                clockMs = { nowMs }
+            )
+
+            // 1. Topic pack fetch + manifest check
+            val topicDoc = manager.getOrFetchTopicPassage("astronomy_cosmos", maxWords = 1_400)
+            assertNotNull(topicDoc)
+            assertEquals("Deep Space Spectrographs", topicDoc!!.title)
+            assertEquals(PassageSource.WIKIPEDIA, topicDoc.source)
+            assertEquals(PassageTheme.ASTRONOMY, topicDoc.theme)
+            assertEquals(1, manifestCalls.get())
+
+            // 2. Within 15 min -> refreshManifestForNews is throttled (no extra network call)
+            nowMs += 5L * 60L * 1000L
+            val newsDoc = manager.getOrFetchNewsPassage("news_top_headlines", maxWords = 1_400)
+            assertNotNull(newsDoc)
+            assertEquals("Global Ocean Conservation Accord", newsDoc!!.title)
+            assertEquals(PassageSource.NEWS, newsDoc.source)
+            assertEquals(1, manifestCalls.get())
+
+            // 3. Past 15 min TTL -> refreshManifestForNews sends If-None-Match and honors 304 Not Modified
+            nowMs += 15L * 60L * 1000L
+            val dailyDoc = manager.getOrFetchDailyEdition("2026-12-17", maxWords = 1_400)
+            assertNotNull(dailyDoc)
+            assertEquals("Mountain Ridge Solar Watch", dailyDoc!!.title)
+            assertEquals(PassageSource.NEWS, dailyDoc.source)
+            assertTrue(dailyDoc.subtitle.startsWith("Daily Edition · 2026-12-17"))
+            assertEquals(2, manifestCalls.get())
+            assertEquals("\"news-etag-1\"", manifestIfNoneMatch[1])
+            assertEquals(nowMs, store.getManifestLastCheckedMs())
+
+            // 4. Tampered feed pack is rejected on SHA-256 mismatch and discarded
+            val tampered = manager.getOrFetchTopicPassage("tampered_test", maxWords = 1_400)
+            assertNull(tampered)
+            assertFalse(File(cacheDir, "topics/topic_tampered_test.json.gz").exists())
+            assertFalse(File(cacheDir, "topics/topic_tampered_test.json.gz.tmp").exists())
+            assertTrue(packIdentityHeaders.all { it == "identity" })
         } finally {
             tempDir.deleteRecursively()
         }
