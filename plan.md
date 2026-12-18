@@ -539,4 +539,8 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
   - Added `test_colab_publish_topics_dry_run_preserves_existing_manifest` to `/tools/cdn_builder/test_build_cdn_packs.py` and `endToEnd_pythonNewsTopicsSamplePacks_servedOverRealHttp_verifyCdnFirstAndOfflineCache` to `/app/src/test/java/com/example/PuzzleEngineTest.kt`.
   - Verified `python3 -m unittest discover -s tools/cdn_builder -v` passed (**5/5** tests), `compile_applet` succeeded, and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed (**41/41** + **7/7** = **48/48** tests, 0 failures, 0 skipped).
   - Next pending step in `/plan.md` is **`[ ] Step 12`** (Discuss 10,000-level reading corpus mix with user FIRST before building `fetch_levels_corpus.py`), after user runs `colab_publish_topics.py` and copies `sync-daily-news.yml` to `wordhunt-cdn-data`.
+- **2026-12-18 (Topics & 15-Day Rolling News Live on CDN):**
+  - User added `sync-daily-news.yml` and `compact-git-history.yml` to `abracadabluu/wordhunt-cdn-data`, enabled Actions Read & Write permissions, and completed the Colab `colab_publish_topics.py` upload (receiving live jsDelivr & purge URLs).
+  - Ready for **`[ ] Step 12`** (mandatory discussion with user on 10,000-level paragraph corpus mix: Gutenberg vs Wikipedia ratio, topic balance, and Batch 1 APK bundling).
+
 
