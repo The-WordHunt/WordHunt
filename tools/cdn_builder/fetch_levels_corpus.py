@@ -1038,6 +1038,19 @@ def fetch_candidates_for_batch(
     raw_floor = 450 if max_words_end <= 1_800 else 650
     raw_candidates: List[Dict[str, Any]] = []
 
+    def _dedup_pool(items: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        deduped_out: List[Dict[str, Any]] = []
+        local_seen: Set[str] = set()
+        for c in items:
+            title_key = str(c.get("title") or "").strip().lower()
+            url_key = f"u:{str(c.get('sourceUrl') or '').strip().lower()}"
+            fp = f"b:{hashlib.sha1(str(c.get('body') or '')[:400].encode('utf-8')).hexdigest()[:12]}"
+            if not title_key or title_key in local_seen or url_key in global_seen or fp in global_seen:
+                continue
+            local_seen.add(title_key)
+            deduped_out.append(c)
+        return deduped_out
+
     if batch_spec["batchIndex"] == 0 and "simple_wiki" in sources:
         # Direct curated title fetch on Simple + En Wiki for crisp Batch 1 starter levels
         raw_candidates.extend(
@@ -1047,7 +1060,7 @@ def fetch_candidates_for_batch(
                 theme=theme,
                 source_tier_weight=0.05,
                 min_words=min_words,
-                max_workers=10,
+                max_workers=6,
             )
         )
         raw_candidates.extend(
@@ -1057,13 +1070,13 @@ def fetch_candidates_for_batch(
                 theme=theme,
                 source_tier_weight=0.25,
                 min_words=min_words,
-                max_workers=10,
+                max_workers=6,
             )
         )
 
-    # Collect candidate titles via fast search, then fetch extracts concurrently
+    # Collect candidate titles via fast search, checking UNIQUE deduplicated count (not raw count)
     batch_idx = int(batch_spec["batchIndex"])
-    if len(raw_candidates) < 130:
+    if len(_dedup_pool(raw_candidates)) < 130:
         discovered_titles: List[Tuple[str, str, float]] = []
         seen_t: Set[str] = {str(c.get("title") or "").strip().lower() for c in raw_candidates}
 
@@ -1084,7 +1097,7 @@ def fetch_candidates_for_batch(
                     found.append((t, "en.wikisource.org", 0.50))
             return found
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
             for fut in concurrent.futures.as_completed([pool.submit(_search_q, q) for q in queries[:20]]):
                 try:
                     for t, host, tier_w in fut.result():
@@ -1095,17 +1108,19 @@ def fetch_candidates_for_batch(
                 except Exception:
                     pass
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+        unique_titles_fetched: Set[str] = {str(c.get("title") or "").strip().lower() for c in raw_candidates}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
             futs = [
                 pool.submit(_fetch_single_wiki_extract, t, host, theme, tier_w, raw_floor)
-                for (t, host, tier_w) in discovered_titles[:260]
+                for (t, host, tier_w) in discovered_titles[:280]
             ]
             for fut in concurrent.futures.as_completed(futs):
                 try:
                     res = fut.result()
                     if res is not None:
                         raw_candidates.append(res)
-                        if len(raw_candidates) >= 160 and max_words_end <= 1_800:
+                        unique_titles_fetched.add(str(res.get("title") or "").strip().lower())
+                        if len(unique_titles_fetched) >= 150 and max_words_end <= 1_800:
                             for rem in futs:
                                 rem.cancel()
                             break
@@ -1118,11 +1133,12 @@ def fetch_candidates_for_batch(
         cdn_base.offline_campaign_word_count(lvl) for lvl in range(start_lvl, end_lvl + 1)
     )
     target_word_budget = int(required_total_words * 1.35)
-    total_raw_words = sum(int(c.get("wordCount", 0)) for c in raw_candidates)
+    deduped = _dedup_pool(raw_candidates)
+    total_unique_words = sum(int(c.get("wordCount", 0)) for c in deduped)
 
-    if "gutenberg" in sources or len(raw_candidates) < 130 or total_raw_words < target_word_budget:
+    if "gutenberg" in sources or len(deduped) < 120 or total_unique_words < target_word_budget:
         gb_max_books = 8 if max_words_end >= 4_000 else 3
-        gb_needed = 65 if max_words_end >= 4_000 else 25
+        gb_needed = 65 if max_words_end >= 4_000 else 30
         for q in queries[:8]:
             added = fetch_gutenberg_candidates(
                 q,
@@ -1135,31 +1151,47 @@ def fetch_candidates_for_batch(
                 needed_count=gb_needed,
             )
             raw_candidates.extend(added)
-            total_raw_words += sum(int(c.get("wordCount", 0)) for c in added)
-            if len(raw_candidates) >= 160 and total_raw_words >= target_word_budget:
+            deduped = _dedup_pool(raw_candidates)
+            total_unique_words = sum(int(c.get("wordCount", 0)) for c in deduped)
+            if len(deduped) >= 135 and total_unique_words >= target_word_budget:
                 break
 
-    def _dedup_pool(items: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        deduped_out: List[Dict[str, Any]] = []
-        local_seen: Set[str] = set()
-        for c in items:
-            title_key = str(c.get("title") or "").strip().lower()
-            url_key = f"u:{str(c.get('sourceUrl') or '').strip().lower()}"
-            fp = f"b:{hashlib.sha1(str(c.get('body') or '')[:400].encode('utf-8')).hexdigest()[:12]}"
-            if not title_key or title_key in local_seen or url_key in global_seen or fp in global_seen:
-                continue
-            local_seen.add(title_key)
-            deduped_out.append(c)
-        return deduped_out
-
-    deduped = _dedup_pool(raw_candidates)
     stitched = stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
 
-    # Extra safety sweep via broad Gutendex catalog if a high-word-count batch (e.g. 15k-20k words) still lacks slot coverage
+    # Extra safety sweep: first broaden Wikipedia search offsets, then Gutendex pages until all 100 slots pass
     extra_page = 1 + (batch_idx % 25)
     sweeps = 0
+    broad_queries = queries + ["science", "history", "invention", "engineering", "geography", "nature"]
     while not _slots_feasible(batch_spec, stitched) and sweeps < 8:
         sweeps += 1
+        # 1. Broad Wikipedia search at fresh sroffset
+        q_idx = (sweeps - 1) % len(broad_queries)
+        extra_titles: List[str] = []
+        seen_t_extra = {str(c.get("title") or "").strip().lower() for c in raw_candidates}
+        for q_probe in broad_queries[q_idx : q_idx + 4]:
+            for t in fetch_wiki_search_titles(q_probe, "en.wikipedia.org", limit=20, offset=20 * sweeps):
+                kl = t.lower()
+                if kl not in seen_t_extra and f"t:{re.sub(r'[^a-z0-9]+', ' ', kl).strip()}" not in global_seen:
+                    seen_t_extra.add(kl)
+                    extra_titles.append(t)
+        if extra_titles:
+            raw_candidates.extend(
+                fetch_wiki_extracts_by_titles(
+                    extra_titles[:60],
+                    host="en.wikipedia.org",
+                    theme=theme,
+                    source_tier_weight=0.25,
+                    min_words=raw_floor,
+                    max_workers=6,
+                )
+            )
+
+        deduped = _dedup_pool(raw_candidates)
+        stitched = stitch_candidates_for_batch(batch_spec=batch_spec, candidates=deduped)
+        if _slots_feasible(batch_spec, stitched):
+            break
+
+        # 2. Gutendex paginated sweep
         params = urllib.parse.urlencode({
             "languages": "en",
             "mime_type": "text/plain",
@@ -1167,8 +1199,6 @@ def fetch_candidates_for_batch(
         })
         data = _http_get_json(f"https://gutendex.com/books?{params}", timeout=12, retries=1)
         results = (data or {}).get("results") or []
-        if not results:
-            break
         for book in results[:8]:
             formats = book.get("formats") or {}
             text_url = next(

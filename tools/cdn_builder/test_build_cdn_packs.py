@@ -508,6 +508,61 @@ class BuildCdnPacksTests(unittest.TestCase):
             body_wc = builder.count_words("\n".join(lines[1:]))
             self.assertGreaterEqual(body_wc, 1000, f"Bundled level {lvl} under 1000 words: {body_wc}")
 
+    def test_batch1_overlapping_simple_and_en_titles_triggers_search_fallback(self) -> None:
+        from unittest import mock
+        import fetch_levels_corpus as levels_fetcher
+
+        spec_1 = levels_fetcher.build_batch_spec(0)
+        sample_body = " ".join(["clockwork"] * 1050)
+
+        def fake_wiki_extracts(titles, host, theme, source_tier_weight, min_words, max_workers=6, target_count=None):
+            # 70 overlapping titles across simple & en -> 140 raw items, only 70 unique titles!
+            return [
+                {
+                    "title": f"Shared Topic {i}",
+                    "theme": theme,
+                    "body": f"{host} intro {i}. " + sample_body,
+                    "wordCount": 1055,
+                    "sourceUrl": f"https://{host}/wiki/Shared_Topic_{i}",
+                    "sourceTierWeight": source_tier_weight,
+                }
+                for i in range(70)
+            ]
+
+        search_called = {"count": 0}
+
+        def fake_search_titles(query, host, limit=15, offset=0):
+            search_called["count"] += 1
+            return [f"Search Topic {query} {offset} {j}" for j in range(10)]
+
+        def fake_single_extract(title, host, theme, source_tier_weight, min_words):
+            return {
+                "title": title,
+                "theme": theme,
+                "body": f"Unique passage for {title}. " + sample_body,
+                "wordCount": 1055,
+                "sourceUrl": f"https://{host}/wiki/{title.replace(' ', '_')}",
+                "sourceTierWeight": source_tier_weight,
+            }
+
+        with mock.patch.object(levels_fetcher, "fetch_wiki_extracts_by_titles", side_effect=fake_wiki_extracts), \
+             mock.patch.object(levels_fetcher, "fetch_wiki_search_titles", side_effect=fake_search_titles), \
+             mock.patch.object(levels_fetcher, "_fetch_single_wiki_extract", side_effect=fake_single_extract), \
+             mock.patch.object(levels_fetcher, "fetch_gutenberg_candidates", return_value=[]):
+            cands = levels_fetcher.fetch_candidates_for_batch(spec_1, seen_dedup_keys=set())
+
+        self.assertGreater(search_called["count"], 0)
+        freq_ranks = levels_fetcher.load_word_freq_ranks(
+            Path(__file__).resolve().parents[2] / "app" / "src" / "main" / "assets" / "word_freq.bin"
+        )
+        assigned = levels_fetcher.assign_batch_levels_with_2d_maturity(
+            batch_spec=spec_1,
+            candidates=cands,
+            freq_ranks=freq_ranks,
+            seen_dedup_keys=set(),
+        )
+        self.assertEqual(len(assigned), 100)
+
 
 if __name__ == "__main__":
     unittest.main()
