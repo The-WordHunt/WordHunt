@@ -254,12 +254,12 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
 
 ---
 
-### [ ] Step 7 — Live Sample + Full Production Dictionary Verification (User Colab Execution & App QA)
+### [x] Step 7 — Live Sample + Full Production Dictionary Verification (User Colab Execution & App QA)
 **Goal:** Confirm end-to-end sample CDN works in the app first, then roll out full Kaikki English dictionary packs to the user's `wordhunt-cdn-data` GitHub repo.
 - **Tasks:**
   1. ~~Guide user to verify sample CDN in app~~ **(Done by user in GitHub Actions APK: `CDN PACK` & `DICTIONARY` badges confirmed live).**
-  2. Provide mobile-safe **zero-indentation** Colab script for the user (Android phone workflow) to build & push **full Kaikki + WordNet dictionary packs** (`dict_a..dict_z` + `manifest.json` with preserved `levels_0001_0100.json.gz`), purge jsDelivr cache (`purge.jsdelivr.net`), and verify random everyday + rare + inflected words in the app (including offline `CACHED` re-tap).
-  3. Confirm `DEF` in-game clue pills remain concise & anti-spoiler while Long-Press `WordMeaningDialog` shows rich multi-POS senses, phonetics, examples, and wrapping synonyms/antonyms.
+  2. ~~Provide mobile-safe **zero-indentation** Colab script for the user (Android phone workflow) to build & push **full Kaikki + WordNet dictionary packs** (`dict_a..dict_z` + `manifest.json` with preserved `levels_0001_0100.json.gz`), purge jsDelivr cache (`purge.jsdelivr.net`), and verify random everyday + rare + inflected words in the app (including offline `CACHED` re-tap).~~ **(Done & verified by user.)**
+  3. ~~Confirm `DEF` in-game clue pills remain concise & anti-spoiler while Long-Press `WordMeaningDialog` shows rich multi-POS senses, phonetics, examples, and wrapping synonyms/antonyms.~~ **(Verified by user.)**
 - **Acceptance Criteria:**
   - Live `https://cdn.jsdelivr.net/gh/<user>/<data-repo>@main/manifest.json` serves full `dict_a..dict_z` checksums + preserved levels batch, and app displays `CDN PACK` → `CACHED` cleanly across arbitrary English words.
 
@@ -360,6 +360,9 @@ Map keyed by lowercase normalized word (`PuzzleGenerator.normalizeWord`) for O(1
   - Removed `Recently Played` UI from `/app/src/main/java/com/example/ui/screens/HomeScreen.kt`, removed `recentCachedPassages` Room Flow observation from `/app/src/main/java/com/example/ui/LexiHuntViewModel.kt`, and stopped reading/writing `cached_passages` in `/app/src/main/java/com/example/data/repository/PassageRepository.kt` (preserving Room schema v3 and `cached_word_meanings` dictionary cache).
   - Added `LexiHuntViewModel.isOnline()` (`ConnectivityManager` + `NET_CAPABILITY_INTERNET`) and gated **Topics** and **Daily News** in `/app/src/main/java/com/example/ui/LexiHuntApp.kt` behind an `"Internet Required"` dialog while keeping `WordSwarm`, `Lorem Ipsum`, `Gibberish`, `Paste Your Own Text`, `Featured Archive`, and `Levels` 100% playable offline.
   - Verified `compile_applet` succeeded and `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"` passed cleanly. Next pending step: **Step 7** confirmation / **Step 8** (10,000-level paragraph corpus discussion & generator).
+- **2026-12-17 (Step 7 Complete):**
+  - User confirmed current APK/CDN setup stays as-is and verified **Step 7** (full Kaikki dictionary CDN rollout + live verification) is complete.
+  - Next unchecked step in `/plan.md` is **`[ ] Step 8`** (Discuss & Build 10,000-Level Production Corpus Generator — mandatory corpus mix discussion with user first).
 
 
 
