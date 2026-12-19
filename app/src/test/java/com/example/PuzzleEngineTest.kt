@@ -233,18 +233,18 @@ class PuzzleEngineTest {
             com.example.domain.model.WordClueKind.DEFINITION
         )
         assertTrue(syn?.second?.contains("Fleeting") == true)
-        assertTrue(syn?.second?.contains("starts with E") == true)
-        assertFalse(syn?.second?.contains("(${"ephemeral".length})") == true)
+        assertTrue(syn?.second?.contains("(${"ephemeral".length})") == true)
+        assertFalse(syn?.second?.contains("starts with", ignoreCase = true) == true)
         assertTrue(ant?.second?.contains("Sturdy") == true)
-        assertTrue(ant?.second?.contains("starts with F") == true)
-        assertFalse(ant?.second?.contains("(${"fragile".length})") == true)
+        assertTrue(ant?.second?.contains("(${"fragile".length})") == true)
+        assertFalse(ant?.second?.contains("starts with", ignoreCase = true) == true)
         assertTrue(def?.second?.contains("clock", ignoreCase = true) == true)
-        assertTrue(def?.second?.contains("starts with C") == true)
-        assertFalse(def?.second?.contains("(${"chronometer".length})") == true)
+        assertTrue(def?.second?.contains("(${"chronometer".length})") == true)
+        assertFalse(def?.second?.contains("starts with", ignoreCase = true) == true)
     }
 
     @Test
-    fun offlineLexicon_accuracyPrefersDefinitionOverLooseTruthSynonymAndOmitsLength() {
+    fun offlineLexicon_accuracyPrefersDefinitionOverLooseTruthSynonymWithLength() {
         val accuracyClue = com.example.domain.engine.OfflineLexicon.resolveOfflineClue(
             "accuracy",
             com.example.domain.model.WordClueKind.SYNONYM
@@ -252,12 +252,12 @@ class PuzzleEngineTest {
         assertEquals(com.example.domain.model.WordClueKind.DEFINITION, accuracyClue?.first)
         val text = accuracyClue?.second.orEmpty()
         assertFalse("Loose 'Truth' synonym should not override definition: $text", text.contains("Truth", ignoreCase = true))
-        assertTrue("Expected 'starts with A' hint: $text", text.contains("starts with A"))
-        assertFalse("Clue must not expose word length '(8)': $text", text.contains("(8)"))
+        assertTrue("Expected word length '(8)' hint: $text", text.contains("(8)"))
+        assertFalse("Clue must not expose 'starts with' hint: $text", text.contains("starts with", ignoreCase = true))
     }
 
     @Test
-    fun wordClueEnricher_datamuseSynonymsShowTwoCloseMatchesWithStartsWithAndNoLength() = kotlinx.coroutines.runBlocking {
+    fun wordClueEnricher_datamuseSynonymsShowTwoCloseMatchesWithLength() = kotlinx.coroutines.runBlocking {
         val mockClient = okhttp3.OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val url = chain.request().url
@@ -290,7 +290,7 @@ class PuzzleEngineTest {
         )
         val enriched = enricher.enrichTargets(listOf(target), emptyMap(), allowNetworkLookup = true).single()
         assertEquals(com.example.domain.model.WordClueKind.SYNONYM, enriched.clueKind)
-        assertEquals("""Similar to "Exactness", "Precision" · starts with C""", enriched.clueDisplay)
+        assertEquals("""Similar to "Exactness", "Precision" (8)""", enriched.clueDisplay)
     }
 
     @Test
@@ -341,6 +341,45 @@ class PuzzleEngineTest {
         assertEquals(2, batch2Prefs.activeBatchNumber)
         assertEquals(7, batch2Prefs.bonusStarsInActiveBatch)
         assertEquals(7, batch2Prefs.starsInActiveBatch)
+    }
+
+    @Test
+    fun huntCoinEconomy_diamondsAndDailyClaimCooldownBoundaries() {
+        val eco = com.example.domain.model.HuntCoinEconomy
+        assertEquals(1_000, eco.COINS_PER_DIAMOND)
+        assertEquals(500, eco.DAILY_FREE_COINS)
+        assertEquals(86_400_000L, eco.DAILY_CLAIM_COOLDOWN_MS)
+
+        val defaults = com.example.domain.model.ReadingPreferences()
+        assertEquals(0, defaults.diamonds)
+        assertEquals(0L, defaults.lastDailyCoinsClaimMs)
+
+        // Never claimed before -> immediately claimable
+        assertEquals(0L, eco.remainingDailyClaimCooldownMs(0L, 1_000_000L))
+        assertTrue(eco.canClaimDailyCoins(0L, 1_000_000L))
+
+        val lastClaim = 1_700_000_000_000L
+        // 1 ms before 24h boundary -> blocked
+        val justBefore = lastClaim + eco.DAILY_CLAIM_COOLDOWN_MS - 1L
+        assertEquals(1L, eco.remainingDailyClaimCooldownMs(lastClaim, justBefore))
+        assertFalse(eco.canClaimDailyCoins(lastClaim, justBefore))
+
+        // Halfway through cooldown -> 12h remaining
+        val halfway = lastClaim + (12L * 60L * 60L * 1_000L)
+        assertEquals(12L * 60L * 60L * 1_000L, eco.remainingDailyClaimCooldownMs(lastClaim, halfway))
+        assertFalse(eco.canClaimDailyCoins(lastClaim, halfway))
+
+        // Exact 24h boundary and after -> allowed
+        val exact = lastClaim + eco.DAILY_CLAIM_COOLDOWN_MS
+        assertEquals(0L, eco.remainingDailyClaimCooldownMs(lastClaim, exact))
+        assertTrue(eco.canClaimDailyCoins(lastClaim, exact))
+
+        val after = exact + 5_000L
+        assertEquals(0L, eco.remainingDailyClaimCooldownMs(lastClaim, after))
+        assertTrue(eco.canClaimDailyCoins(lastClaim, after))
+
+        // Clock skewed backwards -> clamped cleanly to max 24h
+        assertEquals(eco.DAILY_CLAIM_COOLDOWN_MS, eco.remainingDailyClaimCooldownMs(lastClaim, lastClaim - 60_000L))
     }
 
     @Test

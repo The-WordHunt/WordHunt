@@ -39,6 +39,20 @@ data class PurchaseStarsOutcome(
     val unlockedBatchEndLevel: Int
 )
 
+data class PurchaseDiamondsOutcome(
+    val success: Boolean,
+    val diamondsPurchased: Int,
+    val coinsRemaining: Int,
+    val totalDiamonds: Int
+)
+
+data class DailyCoinsClaimOutcome(
+    val success: Boolean,
+    val coinsAwarded: Int,
+    val totalCoins: Int,
+    val remainingCooldownMs: Long
+)
+
 class PreferencesRepository(private val context: Context) {
 
     private object Keys {
@@ -54,6 +68,8 @@ class PreferencesRepository(private val context: Context) {
         val NEWS_RECENT_ARTICLES = stringSetPreferencesKey("news_recent_articles")
         val UNLOCKED_CAMPAIGN_BATCHES = intPreferencesKey("unlocked_campaign_batches")
         val COINS = intPreferencesKey("hunt_coins")
+        val DIAMONDS = intPreferencesKey("hunt_diamonds")
+        val LAST_DAILY_COINS_CLAIM_MS = longPreferencesKey("last_daily_coins_claim_ms")
         val BONUS_BATCH_STARS = stringSetPreferencesKey("bonus_batch_stars")
         val STREAK_DAYS = intPreferencesKey("streak_days")
         val LAST_PLAYED_DAY = longPreferencesKey("last_played_epoch_day")
@@ -82,6 +98,8 @@ class PreferencesRepository(private val context: Context) {
         val levelStars = parseLevelStars(prefs[Keys.CAMPAIGN_LEVEL_STARS], completedLevels)
         val bonusBatchStars = parseBonusBatchStars(prefs[Keys.BONUS_BATCH_STARS])
         val coins = (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
+        val diamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+        val lastDailyCoinsClaimMs = (prefs[Keys.LAST_DAILY_COINS_CLAIM_MS] ?: 0L).coerceAtLeast(0L)
         val levelAttempts = parseLevelAttempts(prefs[Keys.CAMPAIGN_LEVEL_ATTEMPTS])
         val minBatchesForJourney = ((journeyLevel - 1) / LevelSpec.BATCH_SIZE) + 1
         val unlockedBatches = computeEffectiveBatches(
@@ -108,6 +126,8 @@ class PreferencesRepository(private val context: Context) {
             campaignLevelAttempts = levelAttempts,
             unlockedCampaignBatches = unlockedBatches,
             coins = coins,
+            diamonds = diamonds,
+            lastDailyCoinsClaimMs = lastDailyCoinsClaimMs,
             bonusBatchStars = bonusBatchStars,
             streakDays = streakDays,
             lastPlayedEpochDay = lastDay,
@@ -206,6 +226,84 @@ class PreferencesRepository(private val context: Context) {
                 unlockedNewBatch = nextBatches > prevBatches,
                 activeBatchStars = activeStars,
                 unlockedBatchEndLevel = nextEnd
+            )
+        }
+        return outcome
+    }
+
+    suspend fun purchaseDiamonds(diamondCount: Int): PurchaseDiamondsOutcome {
+        if (diamondCount <= 0) {
+            val prefs = context.readingPrefsDataStore.data.first()
+            return PurchaseDiamondsOutcome(
+                success = false,
+                diamondsPurchased = 0,
+                coinsRemaining = (prefs[Keys.COINS] ?: 0).coerceAtLeast(0),
+                totalDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+            )
+        }
+        val costLong = diamondCount.toLong() * HuntCoinEconomy.COINS_PER_DIAMOND.toLong()
+        var outcome = PurchaseDiamondsOutcome(
+            success = false,
+            diamondsPurchased = 0,
+            coinsRemaining = 0,
+            totalDiamonds = 0
+        )
+        context.readingPrefsDataStore.edit { prefs ->
+            val currentCoins = (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
+            val currentDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+            if (costLong <= 0L || currentCoins.toLong() < costLong) {
+                outcome = PurchaseDiamondsOutcome(
+                    success = false,
+                    diamondsPurchased = 0,
+                    coinsRemaining = currentCoins,
+                    totalDiamonds = currentDiamonds
+                )
+                return@edit
+            }
+            val remainingCoins = (currentCoins.toLong() - costLong).toInt()
+            val updatedDiamonds = (currentDiamonds.toLong() + diamondCount.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            prefs[Keys.COINS] = remainingCoins
+            prefs[Keys.DIAMONDS] = updatedDiamonds
+            outcome = PurchaseDiamondsOutcome(
+                success = true,
+                diamondsPurchased = diamondCount,
+                coinsRemaining = remainingCoins,
+                totalDiamonds = updatedDiamonds
+            )
+        }
+        return outcome
+    }
+
+    suspend fun claimDailyFreeCoins(nowMs: Long = System.currentTimeMillis()): DailyCoinsClaimOutcome {
+        var outcome = DailyCoinsClaimOutcome(
+            success = false,
+            coinsAwarded = 0,
+            totalCoins = 0,
+            remainingCooldownMs = 0L
+        )
+        context.readingPrefsDataStore.edit { prefs ->
+            val currentCoins = (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
+            val lastClaimMs = (prefs[Keys.LAST_DAILY_COINS_CLAIM_MS] ?: 0L).coerceAtLeast(0L)
+            val remainingMs = HuntCoinEconomy.remainingDailyClaimCooldownMs(lastClaimMs, nowMs)
+            if (remainingMs > 0L) {
+                outcome = DailyCoinsClaimOutcome(
+                    success = false,
+                    coinsAwarded = 0,
+                    totalCoins = currentCoins,
+                    remainingCooldownMs = remainingMs
+                )
+                return@edit
+            }
+            val updatedCoins = (currentCoins.toLong() + HuntCoinEconomy.DAILY_FREE_COINS.toLong())
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
+            prefs[Keys.COINS] = updatedCoins
+            prefs[Keys.LAST_DAILY_COINS_CLAIM_MS] = nowMs
+            outcome = DailyCoinsClaimOutcome(
+                success = true,
+                coinsAwarded = HuntCoinEconomy.DAILY_FREE_COINS,
+                totalCoins = updatedCoins,
+                remainingCooldownMs = HuntCoinEconomy.DAILY_CLAIM_COOLDOWN_MS
             )
         }
         return outcome

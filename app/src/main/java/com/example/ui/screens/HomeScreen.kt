@@ -135,8 +135,7 @@ fun HomeScreen(
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenPasteText: () -> Unit,
-    onUpdateCustomLevel: (Int) -> Unit,
-    onBuyBonusStars: (Int) -> Unit
+    onUpdateCustomLevel: (Int) -> Unit
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
@@ -222,8 +221,7 @@ fun HomeScreen(
                 1 -> LevelsTabContent(
                     sectionSubtitle = "Stage Challenge · Spot & Advance",
                     preferences = preferences,
-                    onPlayLevel = onPlayCampaignLevel,
-                    onBuyBonusStars = onBuyBonusStars
+                    onPlayLevel = onPlayCampaignLevel
                 )
                 else -> DailyTabContent(
                     sectionSubtitle = "Daily Edition · Streak & Dispatch",
@@ -758,8 +756,7 @@ private fun HuntTabContent(
 private fun LevelsTabContent(
     sectionSubtitle: String,
     preferences: ReadingPreferences,
-    onPlayLevel: (Int) -> Unit,
-    onBuyBonusStars: (Int) -> Unit
+    onPlayLevel: (Int) -> Unit
 ) {
     val visibleLevelEnd = preferences.visibleCampaignLevelEnd
     val currentFocusLevel = preferences.nextRecommendedCampaignLevel
@@ -773,11 +770,9 @@ private fun LevelsTabContent(
         targetWordCount = focusSpec.targetWordCount,
         starsInBatch = starsInBatch,
         bonusStarsInBatch = preferences.bonusStarsInActiveBatch,
-        coins = preferences.coins,
         completedLevels = preferences.completedCampaignLevels,
         levelStars = preferences.campaignLevelStars,
         onPlayLevel = onPlayLevel,
-        onBuyBonusStars = onBuyBonusStars,
         modifier = Modifier.fillMaxSize()
     )
 }

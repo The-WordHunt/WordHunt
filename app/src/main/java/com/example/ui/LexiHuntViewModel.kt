@@ -120,6 +120,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _elapsedSeconds = MutableStateFlow(0)
     val elapsedSeconds: StateFlow<Int> = _elapsedSeconds.asStateFlow()
 
+    private val _shopFeedbackMessage = MutableStateFlow<String?>(null)
+    val shopFeedbackMessage: StateFlow<String?> = _shopFeedbackMessage.asStateFlow()
+
     private enum class PlayKind { LEVELS, HUNT, TOPIC, NEWS_TOPIC, LOREM, DAILY }
 
     private var timerJob: Job? = null
@@ -184,13 +187,57 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun buyBonusStars(starCount: Int = 1) {
+        purchaseBonusStars(starCount)
+    }
+
+    fun clearShopFeedback() {
+        _shopFeedbackMessage.value = null
+    }
+
+    fun purchaseBonusStars(starCount: Int) {
         viewModelScope.launch {
             val outcome = prefsRepository.purchaseBonusStars(starCount)
-            if (outcome.unlockedNewBatch && outcome.unlockedBatchEndLevel < LevelSpec.MAX_CAMPAIGN_LEVEL) {
-                val nextBatchStart = outcome.unlockedBatchEndLevel + 1
-                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { cdnPackManager.prewarmCampaignBatchFileOnly(nextBatchStart) }
+            if (outcome.success) {
+                if (outcome.unlockedNewBatch) {
+                    if (outcome.unlockedBatchEndLevel < LevelSpec.MAX_CAMPAIGN_LEVEL) {
+                        val nextBatchStart = outcome.unlockedBatchEndLevel + 1
+                        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { cdnPackManager.prewarmCampaignBatchFileOnly(nextBatchStart) }
+                        }
+                    }
+                    _shopFeedbackMessage.value =
+                        "Bought +${outcome.starsPurchased} ★! Unlocked Levels up to ${outcome.unlockedBatchEndLevel}."
+                } else {
+                    _shopFeedbackMessage.value =
+                        "Bought +${outcome.starsPurchased} ★! Batch progress: ${outcome.activeBatchStars}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★."
                 }
+            } else {
+                _shopFeedbackMessage.value = "Not enough Coins or all levels are already unlocked."
+            }
+        }
+    }
+
+    fun purchaseDiamonds(diamondCount: Int) {
+        viewModelScope.launch {
+            val outcome = prefsRepository.purchaseDiamonds(diamondCount)
+            _shopFeedbackMessage.value = if (outcome.success) {
+                "Bought +${outcome.diamondsPurchased} 💎! Total Diamonds: ${outcome.totalDiamonds}."
+            } else {
+                "Not enough Coins to buy Diamonds."
+            }
+        }
+    }
+
+    fun claimDailyFreeCoins() {
+        viewModelScope.launch {
+            val outcome = prefsRepository.claimDailyFreeCoins()
+            _shopFeedbackMessage.value = if (outcome.success) {
+                "Claimed +${outcome.coinsAwarded} Coins! Come back in 24 hours."
+            } else {
+                val totalMinutes = ((outcome.remainingCooldownMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                val hours = totalMinutes / 60L
+                val mins = totalMinutes % 60L
+                "Already claimed. Next free Coins in ${hours}h ${mins}m."
             }
         }
     }

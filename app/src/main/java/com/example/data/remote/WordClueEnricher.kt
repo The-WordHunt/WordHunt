@@ -682,7 +682,7 @@ class WordClueEnricher(
             return target.copy(clueKind = resolvedKind, clueDisplay = display)
         }
 
-        val startHint = OfflineLexicon.startsWithHint(target.normalizedWord)
+        val lenHint = OfflineLexicon.letterCountHint(target.normalizedWord)
 
         val resolved: Pair<WordClueKind, String>? = if (!allowNetworkLookup) {
             null
@@ -692,27 +692,27 @@ class WordClueEnricher(
                     WordClueKind.SYNONYM -> {
                         val syns = fetchDatamuseWords(target.normalizedWord, "rel_syn", maxResults = 2, minScore = 100)
                         when {
-                            syns.size >= 2 -> WordClueKind.SYNONYM to formatSynonymClue(syns, startHint)
+                            syns.size >= 2 -> WordClueKind.SYNONYM to formatSynonymClue(syns, lenHint)
                             else -> fetchDictionaryDefinition(target.normalizedWord)?.let {
                                 WordClueKind.DEFINITION to it
                             } ?: syns.firstOrNull()?.let {
-                                WordClueKind.SYNONYM to formatSynonymClue(listOf(it), startHint)
+                                WordClueKind.SYNONYM to formatSynonymClue(listOf(it), lenHint)
                             }
                         }
                     }
                     WordClueKind.ANTONYM -> {
                         fetchDatamuseWords(target.normalizedWord, "rel_ant", maxResults = 1, minScore = 0).firstOrNull()?.let {
-                            WordClueKind.ANTONYM to "Opposite of \"${it.replaceFirstChar(Char::uppercaseChar)}\" $startHint".trim()
+                            WordClueKind.ANTONYM to "Opposite of \"${it.replaceFirstChar(Char::uppercaseChar)}\" $lenHint".trim()
                         } ?: fetchDictionaryDefinition(target.normalizedWord)?.let {
                             WordClueKind.DEFINITION to it
                         } ?: fetchDatamuseWords(target.normalizedWord, "rel_syn", maxResults = 2, minScore = 100)
                             .takeIf { it.isNotEmpty() }?.let {
-                                WordClueKind.SYNONYM to formatSynonymClue(it, startHint)
+                                WordClueKind.SYNONYM to formatSynonymClue(it, lenHint)
                             }
                     }
                     WordClueKind.RHYME -> {
                         fetchDatamuseWords(target.normalizedWord, "rel_rhy", maxResults = 1, minScore = 0).firstOrNull()?.let {
-                            WordClueKind.RHYME to "Rhymes with \"${it.replaceFirstChar(Char::uppercaseChar)}\" $startHint".trim()
+                            WordClueKind.RHYME to "Rhymes with \"${it.replaceFirstChar(Char::uppercaseChar)}\" $lenHint".trim()
                         } ?: fetchDictionaryDefinition(target.normalizedWord)?.let {
                             WordClueKind.DEFINITION to it
                         }
@@ -755,11 +755,11 @@ class WordClueEnricher(
         return target.copy(clueKind = fallbackKind, clueDisplay = fallbackText)
     }
 
-    private fun formatSynonymClue(synonyms: List<String>, startHint: String): String {
+    private fun formatSynonymClue(synonyms: List<String>, lenHint: String): String {
         val quoted = synonyms.take(2).joinToString(", ") { raw ->
             "\"${raw.replaceFirstChar(Char::uppercaseChar)}\""
         }
-        return "Similar to $quoted $startHint".trim()
+        return "Similar to $quoted $lenHint".trim()
     }
 
     private suspend fun fetchDatamuseWords(
@@ -810,7 +810,7 @@ class WordClueEnricher(
                 val raw = resp.body?.string() ?: return@runCatching null
                 val arr = jsonListAdapter.fromJson(raw) ?: return@runCatching null
                 val targetRoot = PuzzleGenerator.canonicalRoot(word)
-                val startHint = OfflineLexicon.startsWithHint(word)
+                val lenHint = OfflineLexicon.letterCountHint(word)
                 val firstEntry = arr.firstOrNull() as? Map<*, *> ?: return@runCatching null
                 val meanings = firstEntry["meanings"] as? List<*> ?: return@runCatching null
                 for (rawMeaning in meanings) {
@@ -825,7 +825,7 @@ class WordClueEnricher(
                         // Anti-spoiler check: reject definitions that contain the target word or root
                         if (lowerDef.contains(word) || (targetRoot.length >= 4 && lowerDef.contains(targetRoot))) continue
                         val prefix = if (pos.isNotBlank()) "[${pos.take(4)}] " else ""
-                        return@runCatching "$prefix$rawDef $startHint".trim()
+                        return@runCatching "$prefix$rawDef $lenHint".trim()
                     }
                 }
                 null

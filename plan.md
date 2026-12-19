@@ -12,7 +12,7 @@
 
 ## Steps
 
-- [ ] **Step 1: Replace `"· starts with X"` with bracketed letter count `(N)` in clues**
+- [x] **Step 1: Replace `"· starts with X"` with bracketed letter count `(N)` in clues**
   - **Files:**
     - `app/src/main/java/com/example/domain/engine/OfflineLexicon.kt`
       - Replace `startsWithHint(normalizedWord)` (`"· starts with $first"`) usage around line 456–477 with `($len)` (e.g., `"The quality of being near to the true value (8)"`).
@@ -24,7 +24,7 @@
       - Update assertions around lines 236–293 (`starts with E/F/C/A` and `clarivox` clue expectation) to expect `"(N)"` letter counts and assert `"starts with"` does **not** appear.
   - **Done when:** All clues use `(N)` bracketed letter counts, zero `"starts with"` clue strings remain in `app/src/`, and `PuzzleEngineTest` passes.
 
-- [ ] **Step 2: Extend economy models & DataStore persistence for Diamonds and 24-hour Daily Coins**
+- [x] **Step 2: Extend economy models & DataStore persistence for Diamonds and 24-hour Daily Coins**
   - **Files:**
     - `app/src/main/java/com/example/domain/model/GameModels.kt`
       - In `HuntCoinEconomy`:
@@ -48,7 +48,7 @@
       - Add unit tests verifying `COINS_PER_DIAMOND = 1_000`, `DAILY_FREE_COINS = 500`, and 24-hour cooldown boundary checks (`now < last + 24h` blocked, `now >= last + 24h` allowed).
   - **Done when:** Economy math, Diamonds balance, and 24-hour claim cooldown are fully backed by DataStore and covered by JVM unit tests.
 
-- [ ] **Step 3: Remove Coins buy bar UI from the Levels tab**
+- [x] **Step 3: Remove Coins buy bar UI from the Levels tab**
   - **Files:**
     - `app/src/main/java/com/example/ui/screens/NativeLevelsGrid.kt`
       - Remove the coin balance & `+1 ★ (100)` purchase bar UI inside `LevelsHeaderBlock` (around lines 649–705) and clean up unused `showBuyStarBar` / `coins` / `onBuyStar` UI props if no longer referenced on the Levels header.
@@ -104,3 +104,6 @@
 ## Progress Log
 
 - _2026-12-19:_ Initial `plan.md` created for clue format update (`starts with ...` → `(N)`), moving coins/stars economy out of Levels tab into a dedicated Hunt-tab Shop screen with Diamonds (`1 = 1,000 coins`), 24-hour `+500 coins` daily claim, and real-money `"Coming Soon"` store placeholder.
+- _2026-12-19 (Step 1 Complete):_ Replaced `startsWithHint` (`"· starts with X"`) with `letterCountHint` (`"(N)"`) across `OfflineLexicon.kt` and `WordClueEnricher.kt` (preserving definition preference over loose synonyms and 2-synonym Datamuse clues), updated clue assertions in `PuzzleEngineTest.kt`, confirmed zero `"starts with"` / `startsWithHint` matches in `app/src/main/`, and verified `compile_applet` + `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest" --tests "com.example.ExampleUnitTest"` passed. Ready for **Step 2**.
+- _2026-12-19 (Step 2 Complete):_ Added `COINS_PER_DIAMOND = 1_000`, `DAILY_FREE_COINS = 500`, `DAILY_CLAIM_COOLDOWN_MS = 86_400_000L`, and cooldown helpers to `HuntCoinEconomy`; added `diamonds` and `lastDailyCoinsClaimMs` to `ReadingPreferences` and DataStore `PreferencesRepository` with atomic `purchaseDiamonds` and `claimDailyFreeCoins`; added `shopFeedbackMessage`, `purchaseBonusStars`, `purchaseDiamonds`, and `claimDailyFreeCoins` to `LexiHuntViewModel` (keeping `buyBonusStars` delegating cleanly); added `huntCoinEconomy_diamondsAndDailyClaimCooldownBoundaries` unit test. Verified `compile_applet` + `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest" --tests "com.example.ExampleUnitTest"` passed. Ready for **Step 3**.
+- _2026-12-19 (Step 3 Complete):_ Removed the coin balance and `+1 ★ (100)` buy bar (`buy_bonus_star_button`, `coins`, `onBuyBonusStars`, `showBuyStarBar`, and unused `MonetizationOn` import) from `NativeLevelsGrid.kt`, updated callers in `HomeScreen.kt` and `LexiHuntApp.kt`, and kept the active batch star progress indicator (`levels_batch_star_progress`) including bonus stars intact. Confirmed zero leftover coin-buy bar references across those files and verified `compile_applet` + `./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest" --tests "com.example.ExampleUnitTest"` passed. Ready for **Step 4**.

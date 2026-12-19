@@ -100,8 +100,7 @@ fun LexiHuntApp(
                 onOpenPasteText = {
                     navController.navigate(ROUTE_PASTE)
                 },
-                onUpdateCustomLevel = viewModel::setCustomLevel,
-                onBuyBonusStars = { count -> viewModel.buyBonusStars(count) }
+                onUpdateCustomLevel = viewModel::setCustomLevel
             )
         }
 

@@ -453,9 +453,9 @@ object OfflineLexicon {
         }
     }
 
-    fun startsWithHint(normalizedWord: String): String {
-        val first = normalizedWord.trim().firstOrNull()?.uppercaseChar() ?: return ""
-        return "· starts with $first"
+    fun letterCountHint(normalizedWord: String): String {
+        val len = normalizedWord.trim().length
+        return if (len > 0) "($len)" else ""
     }
 
     private fun hasCuratedSynonym(normalizedWord: String, resolvedEntry: LexiconEntry): Boolean {
@@ -474,10 +474,10 @@ object OfflineLexicon {
         allowLooseSynonym: Boolean = true
     ): Pair<WordClueKind, String>? {
         val norm = normalizedWord.lowercase(Locale.ROOT)
-        val startHint = startsWithHint(norm)
+        val lenHint = letterCountHint(norm)
         val safeRhyme = findOfflineRhyme(norm)
         if (kind == WordClueKind.RHYME && safeRhyme != null) {
-            return WordClueKind.RHYME to "Rhymes with \"${safeRhyme.replaceFirstChar(Char::uppercaseChar)}\" $startHint".trim()
+            return WordClueKind.RHYME to "Rhymes with \"${safeRhyme.replaceFirstChar(Char::uppercaseChar)}\" $lenHint".trim()
         }
 
         val entry = entryFor(norm) ?: return null
@@ -490,29 +490,29 @@ object OfflineLexicon {
         return when (kind) {
             WordClueKind.SYNONYM -> when {
                 isCuratedSyn ->
-                    WordClueKind.SYNONYM to "Similar to \"${safeSyn!!.replaceFirstChar(Char::uppercaseChar)}\" $startHint".trim()
+                    WordClueKind.SYNONYM to "Similar to \"${safeSyn!!.replaceFirstChar(Char::uppercaseChar)}\" $lenHint".trim()
                 formattedDef != null ->
-                    WordClueKind.DEFINITION to "$formattedDef $startHint".trim()
+                    WordClueKind.DEFINITION to "$formattedDef $lenHint".trim()
                 allowLooseSynonym && safeSyn != null ->
-                    WordClueKind.SYNONYM to "Similar to \"${safeSyn.replaceFirstChar(Char::uppercaseChar)}\" $startHint".trim()
+                    WordClueKind.SYNONYM to "Similar to \"${safeSyn.replaceFirstChar(Char::uppercaseChar)}\" $lenHint".trim()
                 else -> null
             }
             WordClueKind.ANTONYM -> when {
                 safeAnt != null ->
-                    WordClueKind.ANTONYM to "Opposite of \"${safeAnt.replaceFirstChar(Char::uppercaseChar)}\" $startHint".trim()
+                    WordClueKind.ANTONYM to "Opposite of \"${safeAnt.replaceFirstChar(Char::uppercaseChar)}\" $lenHint".trim()
                 isCuratedSyn ->
-                    WordClueKind.SYNONYM to "Similar to \"${safeSyn!!.replaceFirstChar(Char::uppercaseChar)}\" $startHint".trim()
+                    WordClueKind.SYNONYM to "Similar to \"${safeSyn!!.replaceFirstChar(Char::uppercaseChar)}\" $lenHint".trim()
                 formattedDef != null ->
-                    WordClueKind.DEFINITION to "$formattedDef $startHint".trim()
+                    WordClueKind.DEFINITION to "$formattedDef $lenHint".trim()
                 allowLooseSynonym && safeSyn != null ->
-                    WordClueKind.SYNONYM to "Similar to \"${safeSyn.replaceFirstChar(Char::uppercaseChar)}\" $startHint".trim()
+                    WordClueKind.SYNONYM to "Similar to \"${safeSyn.replaceFirstChar(Char::uppercaseChar)}\" $lenHint".trim()
                 else -> null
             }
             WordClueKind.DEFINITION -> formattedDef?.let {
-                WordClueKind.DEFINITION to "$it $startHint".trim()
+                WordClueKind.DEFINITION to "$it $lenHint".trim()
             }
             WordClueKind.RHYME -> formattedDef?.let {
-                WordClueKind.DEFINITION to "$it $startHint".trim()
+                WordClueKind.DEFINITION to "$it $lenHint".trim()
             }
             else -> null
         }

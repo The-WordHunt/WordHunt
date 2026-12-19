@@ -262,8 +262,20 @@ data class PuzzleSession(
 
 object HuntCoinEconomy {
     const val COINS_PER_STAR = 100
+    const val COINS_PER_DIAMOND = 1_000
+    const val DAILY_FREE_COINS = 500
+    const val DAILY_CLAIM_COOLDOWN_MS = 24L * 60L * 60L * 1_000L
     const val MIN_REWARD_COINS = 10
     const val MAX_REWARD_COINS = 60
+
+    fun remainingDailyClaimCooldownMs(lastClaimMs: Long, nowMs: Long): Long {
+        if (lastClaimMs <= 0L) return 0L
+        return ((lastClaimMs + DAILY_CLAIM_COOLDOWN_MS) - nowMs).coerceIn(0L, DAILY_CLAIM_COOLDOWN_MS)
+    }
+
+    fun canClaimDailyCoins(lastClaimMs: Long, nowMs: Long): Boolean {
+        return remainingDailyClaimCooldownMs(lastClaimMs, nowMs) == 0L
+    }
 
     fun rewardForHuntDifficulty(customLevel: Int): Int {
         val clamped = customLevel.coerceIn(0, 10)
@@ -292,6 +304,8 @@ data class ReadingPreferences(
     val campaignLevelAttempts: Map<Int, Int> = emptyMap(),
     val unlockedCampaignBatches: Int = 1,
     val coins: Int = 0,
+    val diamonds: Int = 0,
+    val lastDailyCoinsClaimMs: Long = 0L,
     val bonusBatchStars: Map<Int, Int> = emptyMap(),
     val streakDays: Int = 0,
     val lastPlayedEpochDay: Long = -1L,

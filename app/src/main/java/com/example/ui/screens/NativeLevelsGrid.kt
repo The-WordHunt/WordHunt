@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -69,7 +68,6 @@ import androidx.core.graphics.withTranslation
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.R
-import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
@@ -109,10 +107,9 @@ internal data class LevelsHeaderUiState(
     val sectionSubtitle: String,
     val currentFocusLevel: Int,
     val targetWordCount: Int,
-    val coins: Int,
     val starsInBatch: Int,
     val bonusStarsInBatch: Int,
-    val showBuyStarBar: Boolean
+    val showBatchProgress: Boolean
 )
 
 @Immutable
@@ -136,18 +133,15 @@ internal fun NativeLevelsGrid(
     targetWordCount: Int,
     starsInBatch: Int,
     bonusStarsInBatch: Int,
-    coins: Int,
     completedLevels: Set<Int>,
     levelStars: Map<Int, Int>,
     onPlayLevel: (Int) -> Unit,
-    onBuyBonusStars: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val navBottomPx = WindowInsets.navigationBars.getBottom(density)
     val latestOnPlayLevel by rememberUpdatedState(onPlayLevel)
-    val latestOnBuyBonusStars by rememberUpdatedState(onBuyBonusStars)
 
     val fredokaTypeface = remember(context) {
         runCatching { ResourcesCompat.getFont(context, R.font.fredoka) }.getOrNull()
@@ -158,8 +152,7 @@ internal fun NativeLevelsGrid(
         NativeLevelsGridController(
             context = context,
             fredokaTypeface = fredokaTypeface,
-            onPlayLevel = { level -> latestOnPlayLevel(level) },
-            onBuyBonusStars = { count -> latestOnBuyBonusStars(count) }
+            onPlayLevel = { level -> latestOnPlayLevel(level) }
         )
     }
 
@@ -167,24 +160,22 @@ internal fun NativeLevelsGrid(
         onDispose { controller.dispose() }
     }
 
-    val showBuyStarBar = visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL
+    val showBatchProgress = visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL
     val headerState = remember(
         sectionSubtitle,
         currentFocusLevel,
         targetWordCount,
-        coins,
         starsInBatch,
         bonusStarsInBatch,
-        showBuyStarBar
+        showBatchProgress
     ) {
         LevelsHeaderUiState(
             sectionSubtitle = sectionSubtitle,
             currentFocusLevel = currentFocusLevel,
             targetWordCount = targetWordCount,
-            coins = coins,
             starsInBatch = starsInBatch,
             bonusStarsInBatch = bonusStarsInBatch,
-            showBuyStarBar = showBuyStarBar
+            showBatchProgress = showBatchProgress
         )
     }
 
@@ -294,8 +285,7 @@ private class PagerFriendlyGridRecyclerView(context: Context) : RecyclerView(con
 private class NativeLevelsGridController(
     context: Context,
     fredokaTypeface: Typeface,
-    private val onPlayLevel: (Int) -> Unit,
-    private val onBuyBonusStars: (Int) -> Unit
+    private val onPlayLevel: (Int) -> Unit
 ) {
     private val metrics = context.resources.displayMetrics
     private val styleCache = LevelCellStyleCache(context, fredokaTypeface)
@@ -472,8 +462,7 @@ private class NativeLevelsGridController(
                                 LexiHuntTheme {
                                     LevelsHeaderBlock(
                                         state = state,
-                                        onPlayCurrent = { onPlayLevel(state.currentFocusLevel) },
-                                        onBuyOneStar = { onBuyBonusStars(1) }
+                                        onPlayCurrent = { onPlayLevel(state.currentFocusLevel) }
                                     )
                                 }
                             }
@@ -560,8 +549,7 @@ private class NativeLevelsGridController(
 @Composable
 private fun LevelsHeaderBlock(
     state: LevelsHeaderUiState,
-    onPlayCurrent: () -> Unit,
-    onBuyOneStar: () -> Unit
+    onPlayCurrent: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -646,65 +634,15 @@ private fun LevelsHeaderBlock(
                         }
                     }
 
-                    if (state.showBuyStarBar) {
+                    if (state.showBatchProgress) {
                         HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.5f))
-                        val canAfford = state.coins >= HuntCoinEconomy.COINS_PER_STAR
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MonetizationOn,
-                                        contentDescription = "Coins",
-                                        tint = ClayYellowLip,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "${state.coins} Coins",
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 15.sp,
-                                        color = ClayInk
-                                    )
-                                }
-                                val bonusText = if (state.bonusStarsInBatch > 0) " (+${state.bonusStarsInBatch} bonus)" else ""
-                                Text(
-                                    text = "${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★ batch unlock$bonusText",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ClayMutedInk
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            ClayButton(
-                                onClick = onBuyOneStar,
-                                enabled = canAfford,
-                                topColor = ClayYellowTop,
-                                baseColor = ClayYellow,
-                                lipColor = ClayYellowLip,
-                                cornerRadius = 16.dp,
-                                lipHeight = 4.dp,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("buy_bonus_star_button")
-                            ) {
-                                Text(
-                                    text = "+1 ★ (${HuntCoinEconomy.COINS_PER_STAR})",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 14.sp,
-                                    color = if (canAfford) OnClayYellowContainer else ClayMutedInk
-                                )
-                            }
-                        }
+                        val bonusText = if (state.bonusStarsInBatch > 0) " (+${state.bonusStarsInBatch} bonus)" else ""
+                        Text(
+                            text = "${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★ batch unlock$bonusText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClayMutedInk,
+                            modifier = Modifier.testTag("levels_batch_star_progress")
+                        )
                     }
                 }
             }
