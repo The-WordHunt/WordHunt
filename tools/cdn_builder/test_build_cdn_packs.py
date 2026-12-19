@@ -684,6 +684,85 @@ class BuildCdnPacksTests(unittest.TestCase):
         for lvl in range(9001, 9101):
             self.assertGreaterEqual(assigned[lvl]["wordCount"], builder.offline_campaign_word_count(lvl))
 
+    def test_news_photo_credit_cleanup_and_same_story_clustering(self) -> None:
+        raw_html = (
+            "<figure><img src='x.jpg'/><figcaption>Photograph/CNN file image</figcaption></figure>"
+            "<p>Photograph/CNN. Coastal engineers reinforced seawalls ahead of high tides across southern ports "
+            "after storm gauges recorded rising swells overnight. (Photo: AP/File)</p>"
+            "<p>Photo by John Smith/Getty Images</p>"
+            "<p>Archivists also reviewed a rare photograph from 1912 showing the original timber jetty.</p>"
+        )
+        cleaned = feed_sync.clean_prose(raw_html, max_words=400)
+        self.assertNotIn("Photograph/CNN", cleaned)
+        self.assertNotIn("AP/File", cleaned)
+        self.assertNotIn("Getty Images", cleaned)
+        self.assertFalse(cleaned.startswith("."))
+        self.assertIn("Coastal engineers reinforced seawalls", cleaned)
+        self.assertIn("rare photograph from 1912", cleaned)
+
+        dup_sentence = "Negotiators agreed that customs duties on solar wafers and medical scanners will decline steadily over five years."
+        items = [
+            {
+                "title": "Brussels and Tokyo sign landmark semiconductor trade pact",
+                "outlet": "The Guardian",
+                "sourceUrl": "https://example.org/guardian/chips",
+                "publishedDate": "2026-12-18",
+                "body": (
+                    f"Trade officials signed a comprehensive semiconductor pact on Friday afternoon. {dup_sentence} "
+                    "Domestic fabs will share supply alerts, coordinated testing standards, and transparent port monitoring across shipping lanes. "
+                    "Manufacturers said the framework should trim delivery waits for hospitals, laboratories, and smaller electronics workshops."
+                ),
+                "wordCount": 52,
+            },
+            {
+                "title": "Tokyo and Brussels finalize landmark semiconductor trade accord",
+                "outlet": "BBC World",
+                "sourceUrl": "https://example.org/bbc/chips",
+                "publishedDate": "2026-12-18",
+                "body": (
+                    f"European and Japanese ministers finalized their semiconductor accord in Tokyo. {dup_sentence} "
+                    "Analysts said shared export checks and silicon reserves aim to curb factory halts during severe weather or maritime disruptions. "
+                    "Committees in both capitals scheduled briefings next week ahead of ratification."
+                ),
+                "wordCount": 49,
+            },
+            {
+                "title": "Fast bowlers dominate opening morning in Melbourne test",
+                "outlet": "NPR News",
+                "sourceUrl": "https://example.org/npr/cricket",
+                "publishedDate": "2026-12-18",
+                "body": (
+                    "Fast bowlers controlled the opening session in Melbourne after overnight moisture gave sharp seam movement off the pitch. "
+                    "Openers defended carefully through twenty tense overs while close fielders awaited mistakes. "
+                    "By lunch the visitors stood at seventy for two hoping afternoon sun would flatten the bounce. "
+                    "Coaches praised the disciplined lines targeting off stump throughout the morning spell."
+                ),
+                "wordCount": 60,
+            },
+        ]
+        # Give each story enough length individually when verifying single-story preservation vs merging
+        items[0]["body"] = items[0]["body"] + " Additional reporting covered regional port modernization, supplier audits, customs digitization, and long-term manufacturing resilience targets across twelve coastal hubs."
+        items[1]["body"] = items[1]["body"] + " Observers noted strong cross-party backing for semiconductor reliability plans, open technical benchmarks, and bilateral training scholarships for chip engineers."
+        items[2]["body"] = items[2]["body"] + (
+            " Spectators packed the southern stand before play resumed, watching spinners warm up on the boundary rope "
+            "as light winds crossed the outfield beneath clearing clouds and steady midday temperatures. "
+            "Broadcasters noted that reserve batters continued extended net drills behind the pavilion preparing for "
+            "variable bounce during the final hour before stumps. Ground staff inspected shaded footmarks near the "
+            "bowling crease while captains discussed possible spin introductions immediately after the afternoon drinks interval."
+        )
+        beat = {"id": "news_world_affairs", "theme": "WORLD"}
+
+        clustered = feed_sync.cluster_same_story_articles(items, beat, max_articles=10)
+        self.assertEqual(len(clustered), 2)
+        top = clustered[0]
+        self.assertEqual(top["sourceCount"], 2)
+        self.assertTrue(top["storyClustered"])
+        self.assertIn("The Guardian", top["subtitle"])
+        self.assertIn("BBC World", top["subtitle"])
+        self.assertEqual(top["body"].count(dup_sentence), 1)
+        self.assertNotIn("Melbourne", top["body"])
+        self.assertNotIn("From BBC", top["body"])
+
 
 if __name__ == "__main__":
     unittest.main()

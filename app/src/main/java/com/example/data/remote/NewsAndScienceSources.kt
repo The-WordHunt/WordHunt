@@ -166,116 +166,67 @@ class RssNewsRemoteSource(
         category: RssTopicCategory,
         theme: PassageTheme,
         maxWords: Int = 1_400,
-        attemptIndex: Int = 0
+        attemptIndex: Int = 0,
+        excludeDocumentIds: Set<String> = emptySet()
     ): PassageDocument = withContext(Dispatchers.IO) {
         val safeMaxWords = maxWords.coerceIn(250, 5_000)
         val specs = feedsByCategory[category].orEmpty()
         if (specs.isEmpty()) error("No RSS feeds configured for $category")
 
-        val rotatedSpecs = specs.indices.map { offset ->
-            specs[(offset + attemptIndex.coerceAtLeast(0)) % specs.size]
-        }
+        val collectedRaw = mutableListOf<RawNewsClusterItem>()
+        val seenKeys = HashSet<String>()
 
-        val collectedArticles = mutableListOf<ParsedFeedArticle>()
-        val seenTitles = HashSet<String>()
-
-        for (spec in rotatedSpecs) {
+        // Scan every configured feed in the category so multi-source matching and rich single articles are found
+        for (spec in specs) {
             val xml = runCatching { executeGet(spec.url) }.getOrNull() ?: continue
             val parsed = runCatching { parseFeedXml(xml, spec.outlet) }.getOrNull().orEmpty()
             for (article in parsed) {
-                val normTitle = article.title.lowercase()
-                if (normTitle !in seenTitles && TextCleaner.countWords(article.body) >= 35) {
-                    seenTitles.add(normTitle)
-                    collectedArticles.add(article)
+                val key = "${spec.outlet.lowercase()}:${article.title.lowercase()}"
+                if (key !in seenKeys && TextCleaner.countWords(article.body) >= 35) {
+                    seenKeys.add(key)
+                    collectedRaw.add(
+                        RawNewsClusterItem(
+                            title = article.title,
+                            body = article.body,
+                            link = article.link,
+                            outlet = article.outlet
+                        )
+                    )
                 }
-            }
-            val currentWordTotal = collectedArticles.sumOf { TextCleaner.countWords(it.body) }
-            val singleSubstantial = collectedArticles.firstOrNull {
-                TextCleaner.countWords(it.body) >= (safeMaxWords * 0.65f).toInt().coerceIn(180, 900)
-            }
-            if (singleSubstantial != null || currentWordTotal >= safeMaxWords) {
-                break
             }
         }
 
-        if (collectedArticles.isEmpty()) {
+        if (collectedRaw.isEmpty()) {
             error("No readable RSS news items returned for $category")
         }
 
-        // If one rich article satisfies the word budget (common with Guardian RSS), serve it cleanly.
-        val minSingleWords = (safeMaxWords * 0.55f).toInt().coerceIn(180, 950)
-        val singlePick = collectedArticles
-            .filter { TextCleaner.countWords(it.body) >= minSingleWords }
-            .let { pool ->
-                if (pool.isNotEmpty()) pool[attemptIndex.coerceAtLeast(0) % pool.size] else null
-            }
-
-        if (singlePick != null) {
-            val capped = TextCleaner.capToCompleteSentences(singlePick.body, safeMaxWords)
-            val wc = TextCleaner.countWords(capped)
-            if (wc >= 140) {
-                return@withContext PassageDocument(
-                    id = "rss_${category.name.lowercase()}_${singlePick.title.hashCode()}_${System.currentTimeMillis()}",
-                    title = singlePick.title,
-                    subtitle = "${singlePick.outlet} • ${category.label} • $wc words",
-                    source = PassageSource.NEWS,
-                    theme = theme,
-                    cleanedBody = capped,
-                    wordCount = wc,
-                    sourceUrl = singlePick.link
-                )
-            }
+        val stories = NewsStoryClusterer.clusterStories(collectedRaw, maxWords = safeMaxWords)
+        if (stories.isEmpty()) {
+            error("No standalone or matched RSS news stories met minimum length for $category")
         }
 
-        // Otherwise weave multiple fresh dispatches smoothly into a cohesive Daily Briefing without inline headers
-        val startOffset = (attemptIndex.coerceAtLeast(0) * 2) % collectedArticles.size
-        val ordered = collectedArticles.indices.map { i ->
-            collectedArticles[(startOffset + i) % collectedArticles.size]
-        }
-
-        val joinedParagraphs = mutableListOf<String>()
-        val usedOutlets = LinkedHashSet<String>()
-        var leadTitle = ordered.first().title
-        var leadLink = ordered.first().link
-        var runningWords = 0
-
-        for (article in ordered) {
-            val bodyWords = TextCleaner.countWords(article.body)
-            if (runningWords > 0 && runningWords + bodyWords > safeMaxWords + 80) {
-                if (runningWords >= 220) break
-            }
-            if (joinedParagraphs.isEmpty()) {
-                leadTitle = article.title
-                leadLink = article.link
-            }
-            joinedParagraphs.add(article.body)
-            usedOutlets.add(article.outlet)
-            runningWords += bodyWords
-            if (runningWords >= safeMaxWords) break
-        }
-
-        val combinedText = TextCleaner.capToCompleteSentences(
-            joinedParagraphs.joinToString("\n\n"),
-            safeMaxWords
-        )
-        val totalWords = TextCleaner.countWords(combinedText)
-        if (totalWords < 120) error("RSS combined prose too short ($totalWords words)")
-
-        val finalTitle = if (joinedParagraphs.size > 1) {
-            "$leadTitle & Today's ${category.label}"
+        val unseenStories = if (excludeDocumentIds.isNotEmpty()) {
+            stories.filter { story ->
+                val storyDocId = "rss_${category.name.lowercase()}_${story.idKey}"
+                storyDocId !in excludeDocumentIds
+            }.ifEmpty { stories }
         } else {
-            leadTitle
+            stories
         }
-        val outletSummary = usedOutlets.take(2).joinToString(" & ")
+
+        val picked = unseenStories[attemptIndex.coerceAtLeast(0) % unseenStories.size]
+        val finalDocId = "rss_${category.name.lowercase()}_${picked.idKey}"
+        val outletSummary = picked.outlets.joinToString(" & ")
+        val kindLabel = if (picked.outlets.size > 1) "${picked.outlets.size} Sources" else category.label
         return@withContext PassageDocument(
-            id = "rss_brief_${category.name.lowercase()}_${System.currentTimeMillis()}",
-            title = finalTitle,
-            subtitle = "$outletSummary • Daily Dispatch • $totalWords words",
+            id = finalDocId,
+            title = picked.title,
+            subtitle = "$outletSummary • $kindLabel • ${picked.wordCount} words",
             source = PassageSource.NEWS,
             theme = theme,
-            cleanedBody = combinedText,
-            wordCount = totalWords,
-            sourceUrl = leadLink
+            cleanedBody = picked.body,
+            wordCount = picked.wordCount,
+            sourceUrl = picked.link
         )
     }
 

@@ -94,15 +94,80 @@ object TextCleaner {
         """(?i)(?:\s*(?:Continue reading(?:\s+the\s+main\s+story)?|Read more(?:\s+here)?|Click here to read more)(?:\.\.\.|…)?\s*)+$"""
     )
 
+    private val parentheticalPhotoCreditRegex = Regex(
+        """(?i)\s*[\[(]\s*(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic|video|credit|courtesy(?:\s+of)?)(?:\s+(?:by|credit|courtesy))?\s*[:/\-–—]\s*[^\])\n]{2,120}\s*[\])]"""
+    )
+    private val agencyTokenPattern =
+        """(?:Getty(?:\s+Images)?|AP(?:\s+Photo)?|Reuters|AFP|CNN|BBC|NPR|EPA|Shutterstock|Alamy|PA(?:\s+Media)?|Corbis|Anadolu|File(?:\s+photo)?|Handout|Staff)"""
+    private val inlineSlashCreditRegex = Regex(
+        """(?i)(?:^|(?<=\s)|(?<=[.!?]\s))(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic)\s*/\s*[^.!?\n,;]{2,80}?(?=\s+[A-Z][a-z]|\s*$|\s*[.!?])"""
+    )
+    private val leadingPhotoCreditPrefixRegex = Regex(
+        """(?i)^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic)(?:\s+credit|\s+by)?\s*[:/\-–—]\s*|(?:credit|courtesy(?:\s+of)?)\s*:\s*)[^\n]{2,120}?(?:\.(?=\s|$)|$)"""
+    )
+    private val leadingShortCreditLabelRegex = Regex(
+        """(?i)^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration)\s*[:/]\s*[A-Za-z0-9 .,'&/\-]{2,60}|$agencyTokenPattern\s*/\s*(?:$agencyTokenPattern|[A-Za-z .'\-]{2,35}))(?:\s+|$)"""
+    )
+    private val trailingPhotoCreditRegex = Regex(
+        """(?i)(?:\s*(?:—|–|-|\||•|·)\s*|\s+)(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration)(?:\s+credit|\s+by)?\s*[:/\-–—]\s*[^.!?\n]{2,100}|courtesy(?:\s+of)?\s+[^.!?\n]{2,80}|(?:AP\s+Photo|Getty\s+Images|AFP/Getty(?:\s+Images)?|Reuters/File|CNN/File)(?:\s*/\s*[^.!?\n]{2,40})?)\.?$"""
+    )
+    private val standalonePhotoCreditLineRegex = Regex(
+        """(?i)^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic|video|credit|courtesy|source)(?:\s+(?:by|credit|of))?\s*[:/\-–—]?\s*.*|(?:AP\s+Photo|Getty\s+Images|Reuters|AFP|CNN|BBC|NPR|Shutterstock|Alamy)(?:\s*[/\-–—]\s*[A-Za-z0-9 .,'&/\-]+)+)\s*$"""
+    )
+
+    fun stripPhotoCredits(text: String): String {
+        if (text.isBlank()) return ""
+        val paragraphs = text.split(Regex("""\n{2,}"""))
+            .mapNotNull { rawPara ->
+                var para = rawPara.replace('\n', ' ').replace(multiSpaceRegex, " ").trim()
+                if (para.isEmpty()) return@mapNotNull null
+
+                if (standalonePhotoCreditLineRegex.matches(para) && countWords(para) <= 18) {
+                    return@mapNotNull null
+                }
+
+                // Strip parenthetical credits, slash credits like "Photograph/CNN", and leading/trailing credit clauses
+                para = para
+                    .replace(parentheticalPhotoCreditRegex, "")
+                    .replace(inlineSlashCreditRegex, "")
+                    .replace(leadingPhotoCreditPrefixRegex, "")
+                    .replace(leadingShortCreditLabelRegex, "")
+                    .replace(trailingPhotoCreditRegex, "")
+                    .replace(emptyParensRegex, "")
+                    .replace(spaceBeforePunctRegex, "$1")
+                    .replace(multiSpaceRegex, " ")
+                    .trim()
+
+                // Run one extra pass in case two credits were stacked (e.g. "Photograph/CNN Photo by X.")
+                para = para
+                    .replace(leadingPhotoCreditPrefixRegex, "")
+                    .replace(leadingShortCreditLabelRegex, "")
+                    .replace(trailingPhotoCreditRegex, "")
+                    .replace(Regex("""^\s*[,;:.|•\-–—]+\s*"""), "")
+                    .replace(spaceBeforePunctRegex, "$1")
+                    .replace(multiSpaceRegex, " ")
+                    .trim()
+
+                if (para.isBlank() || (standalonePhotoCreditLineRegex.matches(para) && countWords(para) <= 18)) {
+                    null
+                } else {
+                    para
+                }
+            }
+        return paragraphs.joinToString("\n\n").trim()
+    }
+
     fun cleanNewsSummaryOrArticle(rawHtmlOrText: String, maxWords: Int = 1400): String {
         val plain = stripHtmlToPlainText(rawHtmlOrText)
         val paragraphs = plain
             .split(Regex("""\n{2,}"""))
-            .map {
-                it.replace('\n', ' ')
+            .mapNotNull { raw ->
+                val noCta = raw.replace('\n', ' ')
                     .replace(multiSpaceRegex, " ")
                     .replace(inlineNewsCtaRegex, "")
                     .trim()
+                val cleaned = stripPhotoCredits(noCta)
+                cleaned.takeIf { it.isNotBlank() }
             }
             .filter { para ->
                 val wc = countWords(para)
@@ -111,7 +176,13 @@ object TextCleaner {
                     para.startsWith("Sign up for", ignoreCase = true) ||
                     para.startsWith("Subscribe ", ignoreCase = true) ||
                     para.startsWith("Photograph:", ignoreCase = true) ||
+                    para.startsWith("Photograph/", ignoreCase = true) ||
+                    para.startsWith("Photo:", ignoreCase = true) ||
+                    para.startsWith("Photo/", ignoreCase = true) ||
+                    para.startsWith("Photo by", ignoreCase = true) ||
                     para.startsWith("Image credit", ignoreCase = true) ||
+                    para.startsWith("Image:", ignoreCase = true) ||
+                    para.startsWith("Courtesy of", ignoreCase = true) ||
                     (para.contains("newsletter", ignoreCase = true) && wc < 30)
                 wc >= 10 && !isBoilerplate
             }

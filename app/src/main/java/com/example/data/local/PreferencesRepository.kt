@@ -17,6 +17,7 @@ import com.example.domain.model.PassageTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.TargetDisplayMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.readingPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -50,6 +51,7 @@ class PreferencesRepository(private val context: Context) {
         val CAMPAIGN_LEVEL_STARS = stringSetPreferencesKey("campaign_level_stars")
         val CAMPAIGN_LEVEL_ATTEMPTS = stringSetPreferencesKey("campaign_level_attempts")
         val HUNT_ATTEMPT_COUNTS = stringSetPreferencesKey("hunt_attempt_counts")
+        val NEWS_RECENT_ARTICLES = stringSetPreferencesKey("news_recent_articles")
         val UNLOCKED_CAMPAIGN_BATCHES = intPreferencesKey("unlocked_campaign_batches")
         val COINS = intPreferencesKey("hunt_coins")
         val BONUS_BATCH_STARS = stringSetPreferencesKey("bonus_batch_stars")
@@ -301,6 +303,45 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.HUNT_ATTEMPT_COUNTS] = map.entries.map { "${it.key}=${it.value}" }.toSet()
         }
         return currentAttempt
+    }
+
+    suspend fun getRecentNewsArticleIds(beatId: String): Set<String> {
+        val safeBeat = beatId.trim().replace('=', '_').take(64)
+        if (safeBeat.isEmpty()) return emptySet()
+        val raw = context.readingPrefsDataStore.data.first()[Keys.NEWS_RECENT_ARTICLES].orEmpty()
+        val entry = raw.firstOrNull { it.startsWith("$safeBeat=") } ?: return emptySet()
+        val value = entry.substringAfter('=', "")
+        if (value.isBlank()) return emptySet()
+        return value.split('|').filter { it.isNotBlank() }.toSet()
+    }
+
+    suspend fun recordRecentNewsArticle(beatId: String, docId: String, maxPerBeat: Int = 24) {
+        val safeBeat = beatId.trim().replace('=', '_').take(64)
+        val safeDoc = docId.trim().replace('|', '_').replace('=', '_').take(128)
+        if (safeBeat.isEmpty() || safeDoc.isEmpty()) return
+
+        context.readingPrefsDataStore.edit { prefs ->
+            val raw = prefs[Keys.NEWS_RECENT_ARTICLES].orEmpty()
+            val map = linkedMapOf<String, List<String>>()
+            raw.forEach { entry ->
+                val eq = entry.indexOf('=')
+                if (eq > 0 && eq < entry.lastIndex) {
+                    val key = entry.substring(0, eq)
+                    val ids = entry.substring(eq + 1).split('|').filter { it.isNotBlank() }
+                    if (key.isNotEmpty() && ids.isNotEmpty()) {
+                        map[key] = ids
+                    }
+                }
+            }
+            val updated = (map.remove(safeBeat).orEmpty().filter { it != safeDoc } + safeDoc)
+                .takeLast(maxPerBeat.coerceIn(4, 48))
+            map[safeBeat] = updated
+            while (map.size > 40) {
+                val oldestKey = map.keys.firstOrNull() ?: break
+                map.remove(oldestKey)
+            }
+            prefs[Keys.NEWS_RECENT_ARTICLES] = map.entries.map { "${it.key}=${it.value.joinToString("|")}" }.toSet()
+        }
     }
 
     private fun parseLevelAttempts(raw: Set<String>?): Map<Int, Int> {

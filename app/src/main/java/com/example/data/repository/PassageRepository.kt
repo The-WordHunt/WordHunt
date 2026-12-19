@@ -355,9 +355,14 @@ class PassageRepository(
         newsTopic: HuntNewsTopic,
         levelSpec: LevelSpec,
         excludeDocumentId: String? = null,
-        attemptIndex: Int = 0
+        attemptIndex: Int = 0,
+        excludeDocumentIds: Set<String> = emptySet()
     ): FetchResult {
         val wordCap = levelSpec.maxPassageWords
+        val combinedExcludes = buildSet {
+            addAll(excludeDocumentIds)
+            if (!excludeDocumentId.isNullOrBlank()) add(excludeDocumentId)
+        }
 
         val cdnNewsDoc = cdnPackManager?.let { manager ->
             runCatching {
@@ -366,7 +371,8 @@ class PassageRepository(
                     beatId = newsTopic.id,
                     attemptIndex = attemptIndex,
                     maxWords = wordCap,
-                    excludeDocumentId = excludeDocumentId
+                    excludeDocumentId = excludeDocumentId,
+                    excludeDocumentIds = combinedExcludes
                 )
             }.getOrNull()
         }
@@ -386,7 +392,15 @@ class PassageRepository(
         if (newsTopic.preferSpaceflightApi && attemptIndex % 2 == 1) {
             attempts += { spaceflightSource.fetchLatestDispatches(keyword, newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
         }
-        attempts += { rssNewsSource.fetchCategoryNews(newsTopic.rssCategory, newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
+        attempts += {
+            rssNewsSource.fetchCategoryNews(
+                category = newsTopic.rssCategory,
+                theme = newsTopic.fallbackTheme,
+                maxWords = wordCap,
+                attemptIndex = effectiveAttempt,
+                excludeDocumentIds = combinedExcludes
+            )
+        }
         if (newsTopic.preferSpaceflightApi) {
             attempts += { spaceflightSource.fetchLatestDispatches(null, newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
         }

@@ -2217,4 +2217,89 @@ class PuzzleEngineTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun newsPhotoCredits_strippedCleanlyWithoutDamagingNormalProse() {
+        val raw = """
+            Photograph/CNN. Rescue crews cleared flooded coastal highways across Kerala before sunrise after overnight storms damaged power lines. (Photo: AP/File)
+
+            Photo by Jane Doe/Getty Images
+
+            Historians examined a rare photograph taken in 1924 showing the original harbour lighthouse and wooden piers during winter reconstruction.
+        """.trimIndent()
+
+        val cleaned = TextCleaner.cleanNewsSummaryOrArticle(raw, maxWords = 400)
+        assertFalse("Expected Photograph/CNN stripped: $cleaned", cleaned.contains("Photograph/CNN", ignoreCase = true))
+        assertFalse("Expected (Photo: AP/File) stripped: $cleaned", cleaned.contains("AP/File", ignoreCase = true))
+        assertFalse("Expected Getty credit line stripped: $cleaned", cleaned.contains("Getty Images", ignoreCase = true))
+        assertFalse("Expected no leading stray dot: $cleaned", cleaned.startsWith("."))
+        assertTrue("Expected story prose preserved", cleaned.contains("Rescue crews cleared flooded coastal highways"))
+        assertTrue("Expected normal word 'photograph' preserved", cleaned.contains("rare photograph taken in 1924"))
+    }
+
+    @Test
+    fun newsStoryClusterer_mergesOnlySameStoryAcrossDistinctOutletsAndDeduplicatesWireSentences() {
+        val sharedSentence = "Negotiators confirmed that customs barriers on solar wafers and medical devices will phase down over five years."
+        val guardianBody = (
+            "Trade officials from Brussels and Tokyo signed a comprehensive semiconductor pact on Friday afternoon. " +
+                "$sharedSentence " +
+                "Domestic fabs will receive coordinated supply-chain alerts, joint testing standards, and transparent port monitoring across Pacific shipping lanes. " +
+                "Industry groups said the agreement should shorten lead times for hospitals, universities, and small electronics workshops preparing autumn production cycles."
+            )
+        val bbcBody = (
+            "European and Japanese ministers finalized their landmark semiconductor trade accord during a televised ceremony in Tokyo. " +
+                "$sharedSentence " +
+                "Analysts noted that joint export verification and shared silicon reserves are meant to prevent sudden factory halts during extreme storms or maritime bottlenecks. " +
+                "Lawmakers in both capitals plan committee briefings next week before formal ratification hearings begin."
+            )
+        val unrelatedCricketBody = (
+            "Fast bowlers dominated the opening morning in Melbourne after heavy overnight dew left sharp seam movement across the pitch. " +
+                "Openers battled patiently through twenty cautious overs while fielders packed the slip cordon waiting for defensive edges. " +
+                "By lunch the visitors had reached seventy for two, hoping calmer afternoon sunshine would flatten the bounce and ease stroke play. " +
+                "Coaches praised the disciplined bowling plans designed around tight off-stump lines and relentless patience. " +
+                "Spectators filled the southern stand before play resumed, watching spinners warm up along the boundary rope as cool winds swept across the outfield beneath clearing clouds and crisp midday temperatures throughout the afternoon session. " +
+                "Broadcasters noted that reserve batters continued extended net drills behind the pavilion preparing for variable bounce during the final hour before stumps and shifting evening shadows."
+            )
+
+        val stories = com.example.data.remote.NewsStoryClusterer.clusterStories(
+            listOf(
+                com.example.data.remote.RawNewsClusterItem(
+                    title = "Brussels and Tokyo sign landmark semiconductor trade pact",
+                    body = guardianBody,
+                    link = "https://example.org/guardian/chips",
+                    outlet = "The Guardian",
+                    epochDay = 100L
+                ),
+                com.example.data.remote.RawNewsClusterItem(
+                    title = "Tokyo and Brussels finalize landmark semiconductor trade accord",
+                    body = bbcBody,
+                    link = "https://example.org/bbc/chips",
+                    outlet = "BBC World",
+                    epochDay = 100L
+                ),
+                com.example.data.remote.RawNewsClusterItem(
+                    title = "Fast bowlers dominate opening morning in Melbourne test",
+                    body = unrelatedCricketBody,
+                    link = "https://example.org/bbc/cricket",
+                    outlet = "NPR News",
+                    epochDay = 100L
+                )
+            ),
+            maxWords = 900
+        )
+
+        assertEquals("Expected 2 clusters (merged chips story + standalone cricket story)", 2, stories.size)
+        val merged = stories.first()
+        assertEquals(setOf("The Guardian", "BBC World"), merged.outlets.toSet())
+        assertTrue("Expected clean paragraph break", merged.body.contains("\n\n"))
+        assertFalse("Expected no inline outlet header prefix", merged.body.contains("From BBC", ignoreCase = true))
+        assertEquals(
+            "Expected duplicate wire sentence to appear only once",
+            1,
+            Regex(Regex.escape(sharedSentence)).findAll(merged.body).count()
+        )
+        val cricket = stories.last()
+        assertEquals(1, cricket.outlets.size)
+        assertFalse("Unrelated story must not mix into chips story", merged.body.contains("Melbourne"))
+    }
 }

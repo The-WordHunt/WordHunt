@@ -53,12 +53,77 @@ DEFAULT_PER_TOPIC = 25
 USER_AGENT = "WordHuntCdnBuilder/1.0 (https://github.com/chaptain-chamerica/WordHunt)"
 
 WHITESPACE_RE = re.compile(r"\s+")
-HTML_SCRIPT_STYLE_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
+HTML_SCRIPT_STYLE_RE = re.compile(r"<(script|style|figure|figcaption)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
 HTML_TAG_RE = re.compile(r"<[^>]+>")
 URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 WIKI_HEADING_RE = re.compile(r"^=+\s*.*?\s*=+$", re.MULTILINE)
 CITATION_RE = re.compile(r"\[(?:\d+|[a-z]|citation needed|note \d+|clarification needed)\]", re.IGNORECASE)
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+PAREN_PHOTO_CREDIT_RE = re.compile(
+    r"\s*[\[(]\s*(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic|video|credit|courtesy(?:\s+of)?)"
+    r"(?:\s+(?:by|credit|courtesy))?\s*[:/\-\u2013\u2014]\s*[^\])\n]{2,120}\s*[\])]",
+    re.IGNORECASE,
+)
+AGENCY_TOKEN_PAT = (
+    r"(?:Getty(?:\s+Images)?|AP(?:\s+Photo)?|Reuters|AFP|CNN|BBC|NPR|EPA|Shutterstock|Alamy|PA(?:\s+Media)?|"
+    r"Corbis|Anadolu|File(?:\s+photo)?|Handout|Staff)"
+)
+INLINE_SLASH_CREDIT_RE = re.compile(
+    r"(?:^|(?<=\s)|(?<=[.!?]\s))(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic)"
+    r"\s*/\s*[^.!?\n,;]{2,80}?(?=\s+[A-Z][a-z]|\s*$|\s*[.!?])",
+    re.IGNORECASE,
+)
+LEADING_PHOTO_CREDIT_RE = re.compile(
+    r"^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic)(?:\s+credit|\s+by)?\s*[:/\-\u2013\u2014]\s*|"
+    r"(?:credit|courtesy(?:\s+of)?)\s*:\s*)[^\n]{2,120}?(?:\.(?=\s|$)|$)",
+    re.IGNORECASE,
+)
+LEADING_SHORT_CREDIT_RE = re.compile(
+    rf"^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration)\s*[:/]\s*[A-Za-z0-9 .,'&/\-]{{2,60}}|"
+    rf"{AGENCY_TOKEN_PAT}\s*/\s*(?:{AGENCY_TOKEN_PAT}|[A-Za-z .'\-]{{2,35}}))(?:\s+|$)",
+    re.IGNORECASE,
+)
+TRAILING_PHOTO_CREDIT_RE = re.compile(
+    r"(?:\s*(?:\u2014|\u2013|-|\||\u2022|\u00b7)\s*|\s+)(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration)"
+    r"(?:\s+credit|\s+by)?\s*[:/\-\u2013\u2014]\s*[^.!?\n]{2,100}|courtesy(?:\s+of)?\s+[^.!?\n]{2,80}|"
+    r"(?:AP\s+Photo|Getty\s+Images|AFP/Getty(?:\s+Images)?|Reuters/File|CNN/File)(?:\s*/\s*[^.!?\n]{2,40})?)\.?$",
+    re.IGNORECASE,
+)
+STANDALONE_PHOTO_CREDIT_RE = re.compile(
+    r"^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic|video|credit|courtesy|source)"
+    r"(?:\s+(?:by|credit|of))?\s*[:/\-\u2013\u2014]?\s*.*|"
+    r"(?:AP\s+Photo|Getty\s+Images|Reuters|AFP|CNN|BBC|NPR|Shutterstock|Alamy)(?:\s*[/\-\u2013\u2014]\s*[A-Za-z0-9 .,'&/\-]+)+)\s*$",
+    re.IGNORECASE,
+)
+EMPTY_PARENS_RE = re.compile(r"\(\s*[,;:.\-]*\s*\)|\[\s*[,;:.\-]*\s*\]")
+SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,.;:!?])")
+
+NEWS_CLUSTER_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "from", "that", "this", "these", "those", "into", "over", "under", "amid",
+    "after", "before", "about", "more", "than", "been", "were", "have", "has", "had", "will", "would", "could",
+    "should", "may", "might", "also", "just", "only", "still", "even", "now", "new", "news", "says", "said",
+    "say", "tell", "tells", "told", "report", "reports", "reported", "according", "announced", "announce",
+    "latest", "update", "updates", "breaking", "watch", "live", "explained", "opinion", "analysis", "review",
+    "how", "why", "what", "who", "where", "when", "out", "off", "back", "down", "high", "low", "big", "top",
+    "first", "second", "third", "last", "next", "year", "years", "month", "months", "week", "weeks", "day",
+    "days", "today", "yesterday", "tomorrow", "time", "times", "world", "global", "international", "national",
+    "country", "countries", "state", "states", "city", "cities", "government", "official", "officials",
+    "minister", "president", "leader", "leaders", "people", "public", "group", "team", "company", "companies",
+    "firm", "firms", "market", "markets", "economy", "economic", "business", "trade", "deal", "deals", "plan",
+    "plans", "talk", "talks", "policy", "court", "law", "case", "cases", "work", "life", "home", "part", "way",
+    "make", "makes", "made", "take", "takes", "took", "give", "gives", "gave", "find", "finds", "found", "show",
+    "shows", "shown", "help", "helps", "call", "calls", "warn", "warns", "face", "faces", "rise", "rises",
+    "fall", "falls", "hit", "hits", "keep", "keeps", "leave", "leaves", "need", "needs", "move", "moves",
+    "study", "studies", "research", "researchers", "scientist", "scientists", "data", "million", "billion",
+    "percent", "major", "india", "indian", "asia", "asian", "china", "chinese", "europe", "european",
+    "america", "american", "britain", "british", "technology", "climate", "health", "energy", "space",
+    "science", "power", "free", "open", "against", "between", "during", "since", "while", "through", "because",
+    "including", "across", "near", "around", "both", "each", "many", "most", "some", "other", "such", "much",
+    "very", "being", "their", "there", "they", "them", "its", "his", "her", "our", "your", "not", "but", "all",
+    "can", "get", "gets", "got", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "launch", "launches", "launched",
+})
 
 BOILERPLATE_SUBSTRINGS = (
     "continue reading",
@@ -265,6 +330,34 @@ KNOWLEDGE_TOPICS: List[Dict[str, Any]] = [
 ]
 
 
+def strip_photo_credits(text: str) -> str:
+    if not text:
+        return ""
+    cleaned_paras: List[str] = []
+    for raw_para in re.split(r"\n{2,}", str(text)):
+        para = WHITESPACE_RE.sub(" ", raw_para.replace("\n", " ")).strip()
+        if not para:
+            continue
+        if STANDALONE_PHOTO_CREDIT_RE.match(para) and cdn_base.count_words(para) <= 18:
+            continue
+        for _ in range(2):
+            para = PAREN_PHOTO_CREDIT_RE.sub("", para)
+            para = INLINE_SLASH_CREDIT_RE.sub("", para)
+            para = LEADING_PHOTO_CREDIT_RE.sub("", para)
+            para = LEADING_SHORT_CREDIT_RE.sub("", para)
+            para = TRAILING_PHOTO_CREDIT_RE.sub("", para)
+            para = EMPTY_PARENS_RE.sub("", para)
+            para = re.sub(r"^\s*[,;:.|\u2022\-\u2013\u2014]+\s*", "", para)
+            para = SPACE_BEFORE_PUNCT_RE.sub(r"\1", para)
+            para = WHITESPACE_RE.sub(" ", para).strip()
+        if not para:
+            continue
+        if STANDALONE_PHOTO_CREDIT_RE.match(para) and cdn_base.count_words(para) <= 18:
+            continue
+        cleaned_paras.append(para)
+    return "\n\n".join(cleaned_paras).strip()
+
+
 def strip_html_and_boilerplate(raw_text: str) -> str:
     if not raw_text:
         return ""
@@ -288,13 +381,15 @@ def strip_html_and_boilerplate(raw_text: str) -> str:
                 break
             if any(b in low for b in BOILERPLATE_SUBSTRINGS) and len(trimmed) < 160:
                 continue
+            if STANDALONE_PHOTO_CREDIT_RE.match(trimmed) and cdn_base.count_words(trimmed) <= 18:
+                continue
             lines.append(trimmed)
         para = " ".join(lines).strip()
         para = WHITESPACE_RE.sub(" ", para)
         if para:
             paragraphs.append(para)
 
-    return "\n\n".join(paragraphs)
+    return strip_photo_credits("\n\n".join(paragraphs))
 
 
 def cap_to_complete_sentences(text: str, max_words: int) -> str:
@@ -547,77 +642,227 @@ def parse_rss_or_atom_entries(
     return parsed
 
 
-def weave_dispatches_into_articles(
+def _outlet_family(outlet: str) -> str:
+    low = (outlet or "").strip().lower()
+    for prefix, family in (
+        ("the guardian", "guardian"),
+        ("guardian", "guardian"),
+        ("bbc", "bbc"),
+        ("npr", "npr"),
+        ("sciencedaily", "sciencedaily"),
+        ("ars technica", "arstechnica"),
+        ("smithsonian", "smithsonian"),
+        ("mongabay", "mongabay"),
+        ("un news", "unnews"),
+        ("nasa", "nasa"),
+        ("mit news", "mitnews"),
+        ("phys.org", "physorg"),
+        ("spaceflight", "spaceflight"),
+    ):
+        if low.startswith(prefix) or prefix in low:
+            return family
+    return re.sub(r"[^a-z0-9]+", "", low) or "unknown"
+
+
+def _stem_simple(word: str) -> str:
+    if len(word) >= 6 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) >= 6 and word.endswith("ing"):
+        return word[:-3]
+    if len(word) >= 5 and word.endswith("ed"):
+        return word[:-2]
+    if len(word) >= 5 and word.endswith("es") and not word.endswith(("ses", "xes", "zes")):
+        return word[:-2]
+    if len(word) >= 4 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _specific_tokens(text: str) -> set[str]:
+    out: set[str] = set()
+    for raw in re.findall(r"[A-Za-z]{3,}", text or ""):
+        low = raw.lower()
+        if low in NEWS_CLUSTER_STOPWORDS:
+            continue
+        stem = _stem_simple(low)
+        if len(stem) >= 3 and stem not in NEWS_CLUSTER_STOPWORDS:
+            out.add(stem)
+    return out
+
+
+def _sentence_word_set(sentence: str) -> set[str]:
+    return {w.lower() for w in re.findall(r"[A-Za-z0-9]{2,}", sentence or "")}
+
+
+def _merge_unique_story_bodies(items: Sequence[Dict[str, Any]], max_words: int = 1_400) -> str:
+    """Joins multi-source coverage of the SAME story with clean paragraph breaks and removes near-duplicate wire sentences."""
+    kept_paras: List[str] = []
+    seen_sentence_sets: List[set[str]] = []
+
+    for item in items:
+        body = strip_photo_credits(str(item.get("body") or ""))
+        if not body:
+            continue
+        for para in re.split(r"\n{2,}", body):
+            p = para.strip()
+            if not p:
+                continue
+            sents = SENTENCE_SPLIT_RE.split(p)
+            kept_sents: List[str] = []
+            for s in sents:
+                s_clean = s.strip()
+                if not s_clean:
+                    continue
+                ws = _sentence_word_set(s_clean)
+                is_dup = False
+                if len(ws) >= 6:
+                    for prev_ws in seen_sentence_sets:
+                        if len(prev_ws) < 6:
+                            continue
+                        inter = len(ws & prev_ws)
+                        union = len(ws | prev_ws)
+                        if union > 0 and (inter / union) >= 0.72:
+                            is_dup = True
+                            break
+                if not is_dup:
+                    kept_sents.append(s_clean)
+                    if len(ws) >= 6:
+                        seen_sentence_sets.append(ws)
+            if kept_sents:
+                kept_paras.append(" ".join(kept_sents))
+
+    return cap_to_complete_sentences("\n\n".join(kept_paras), max_words=max_words)
+
+
+def _is_same_story(lead: Dict[str, Any], candidate: Dict[str, Any]) -> bool:
+    if lead["_family"] == candidate["_family"]:
+        return False
+    date_diff = abs((lead["_date"] - candidate["_date"]).days)
+    if date_diff > 2:
+        return False
+
+    t_lead = lead["_title_tokens"]
+    t_cand = candidate["_title_tokens"]
+    if not t_lead or not t_cand:
+        return False
+
+    shared_title = t_lead & t_cand
+    title_union = t_lead | t_cand
+    title_overlap_ratio = len(shared_title) / max(1, min(len(t_lead), len(t_cand)))
+    title_jaccard = len(shared_title) / max(1, len(title_union))
+
+    if len(shared_title) >= 3 and (title_jaccard >= 0.30 or title_overlap_ratio >= 0.50):
+        return True
+
+    if len(shared_title) >= 2 and title_overlap_ratio >= 0.40 and any(len(tok) >= 5 for tok in shared_title):
+        shared_context = lead["_context_tokens"] & candidate["_context_tokens"]
+        if len(shared_context) >= 5:
+            return True
+
+    return False
+
+
+def cluster_same_story_articles(
     raw_items: List[Dict[str, Any]],
     beat: Dict[str, Any],
     max_articles: int = 24,
 ) -> List[Dict[str, Any]]:
     """
-    Produces standalone rich news articles (>= 250 words when possible, merging consecutive
-    short RSS snippets cleanly into cohesive dispatches).
+    Groups ONLY strictly matched coverage of the exact same news event across distinct outlets
+    (clean paragraph breaks, zero inline outlet prefixes, deduplicated sentences).
+    Standalone stories that don't match another outlet remain clean single articles — never mixed
+    with unrelated news.
     """
     if not raw_items:
         return []
-    out: List[Dict[str, Any]] = []
+
+    today = dt.date.today()
+    prepared: List[Dict[str, Any]] = []
+    seen_title_keys: set[str] = set()
+    for item in raw_items:
+        title = str(item.get("title") or "").strip()
+        body = strip_photo_credits(str(item.get("body") or ""))
+        wc = cdn_base.count_words(body)
+        if not title or wc < 35:
+            continue
+        outlet = str(item.get("outlet") or "News").strip()
+        family = _outlet_family(outlet)
+        norm_title = f"{family}:{re.sub(r'[^a-z0-9]+', ' ', title.lower()).strip()}"
+        if norm_title in seen_title_keys:
+            continue
+        seen_title_keys.add(norm_title)
+        lead_sentence = SENTENCE_SPLIT_RE.split(body)[0] if body else ""
+        prepared.append({
+            **item,
+            "body": body,
+            "wordCount": wc,
+            "_family": family,
+            "_date": parse_date_yyyy_mm_dd(str(item.get("publishedDate") or ""), today),
+            "_title_tokens": _specific_tokens(title),
+            "_context_tokens": _specific_tokens(f"{title} {lead_sentence}"),
+        })
+
+    # Prefer richer articles first so the lead headline & opening prose come from the fullest source
+    prepared.sort(key=lambda x: (x["publishedDate"], x["wordCount"]), reverse=True)
+
+    used = [False] * len(prepared)
+    clusters: List[List[Dict[str, Any]]] = []
+    for i, seed in enumerate(prepared):
+        if used[i]:
+            continue
+        used[i] = True
+        group = [seed]
+        group_families = {seed["_family"]}
+        running_words = seed["wordCount"]
+
+        for j in range(i + 1, len(prepared)):
+            if used[j] or len(group) >= 3 or running_words >= 950:
+                continue
+            cand = prepared[j]
+            if cand["_family"] in group_families:
+                continue
+            if _is_same_story(seed, cand):
+                used[j] = True
+                group.append(cand)
+                group_families.add(cand["_family"])
+                running_words += cand["wordCount"]
+        clusters.append(group)
+
     theme = beat["theme"]
     beat_id = beat["id"]
-    short_buffer: List[Dict[str, Any]] = []
-
-    def flush_buffer() -> None:
-        nonlocal short_buffer
-        if not short_buffer:
-            return
-        lead = short_buffer[0]
-        combined_body = cap_to_complete_sentences(
-            "\n\n".join(x["body"] for x in short_buffer),
-            max_words=1_400,
-        )
+    out: List[Dict[str, Any]] = []
+    for group in clusters:
+        group.sort(key=lambda x: x["wordCount"], reverse=True)
+        lead = group[0]
+        combined_body = _merge_unique_story_bodies(group, max_words=1_400)
         wc = cdn_base.count_words(combined_body)
-        if wc >= 115:
-            outlets = []
-            for x in short_buffer:
-                if x["outlet"] not in outlets:
-                    outlets.append(x["outlet"])
-            outlets_label = " & ".join(outlets[:2])
-            aid = hashlib.sha1(f"{beat_id}:{lead['title']}:{lead['publishedDate']}".encode("utf-8")).hexdigest()[:12]
-            out.append({
-                "id": f"rss_{aid}",
-                "title": lead["title"],
-                "subtitle": f"{outlets_label} · {lead['publishedDate']}",
-                "sourceName": lead["outlet"],
-                "publishedDate": lead["publishedDate"],
-                "theme": theme,
-                "wordCount": wc,
-                "body": combined_body,
-                "sourceUrl": lead.get("sourceUrl"),
-            })
-        short_buffer = []
+        if wc < 110:
+            continue
+        outlets: List[str] = []
+        for x in group:
+            if x["outlet"] not in outlets:
+                outlets.append(x["outlet"])
+        outlets_label = " & ".join(outlets[:3])
+        aid = hashlib.sha1(f"{beat_id}:v2:{lead['title']}:{lead['publishedDate']}".encode("utf-8")).hexdigest()[:12]
+        out.append({
+            "id": f"rss_{aid}",
+            "title": lead["title"],
+            "subtitle": f"{outlets_label} · {lead['publishedDate']}",
+            "sourceName": outlets_label,
+            "publishedDate": lead["publishedDate"],
+            "theme": theme,
+            "wordCount": wc,
+            "body": combined_body,
+            "sourceUrl": lead.get("sourceUrl"),
+            "sourceCount": len(outlets),
+            "storyClustered": True,
+        })
 
-    for item in raw_items:
-        if len(out) >= max_articles:
-            break
-        wc = item["wordCount"]
-        if wc >= 250:
-            flush_buffer()
-            aid = hashlib.sha1(f"{beat_id}:{item['title']}:{item['publishedDate']}".encode("utf-8")).hexdigest()[:12]
-            capped = cap_to_complete_sentences(item["body"], max_words=1_400)
-            out.append({
-                "id": f"rss_{aid}",
-                "title": item["title"],
-                "subtitle": f"{item['outlet']} · {item['publishedDate']}",
-                "sourceName": item["outlet"],
-                "publishedDate": item["publishedDate"],
-                "theme": theme,
-                "wordCount": cdn_base.count_words(capped),
-                "body": capped,
-                "sourceUrl": item.get("sourceUrl"),
-            })
-        else:
-            short_buffer.append(item)
-            buf_words = sum(x["wordCount"] for x in short_buffer)
-            if buf_words >= 340 or len(short_buffer) >= 4:
-                flush_buffer()
-    flush_buffer()
+    # Prioritize multi-source same-story articles within each day, then longer cohesive reads
+    out.sort(
+        key=lambda a: (a["publishedDate"], a.get("sourceCount", 1) > 1, a["wordCount"]),
+        reverse=True,
+    )
     return out[:max_articles]
 
 
@@ -911,10 +1156,15 @@ def build_news_packs(
                     raw_items.extend(raw_feed_cache[feed_url])
             if beat.get("preferSpaceflight"):
                 raw_items.extend(fetch_spaceflight_articles(beat["keywords"][0], limit=10, fallback_date=ref_date))
-            fresh_articles = weave_dispatches_into_articles(raw_items, beat, max_articles=24)
+            fresh_articles = cluster_same_story_articles(raw_items, beat, max_articles=24)
 
+        retained_existing = (
+            existing_articles
+            if sample_mode
+            else [a for a in existing_articles if isinstance(a, dict) and a.get("storyClustered") is True]
+        )
         merged = prune_articles_by_retention(
-            articles=list(fresh_articles) + list(existing_articles),
+            articles=list(fresh_articles) + list(retained_existing),
             reference_date=ref_date,
             retention_days=retention_days,
         )

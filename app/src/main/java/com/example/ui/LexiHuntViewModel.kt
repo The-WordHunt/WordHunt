@@ -363,15 +363,18 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Fetching ${newsTopic.title}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
-            val attemptKey = "news_${newsTopic.id}_lv_${prefs.customLevel}"
+            val attemptKey = "news_${newsTopic.id}"
             activeHuntAttemptKey = attemptKey
             val newsAttempt = prefsRepository.consumeHuntAttempt(attemptKey)
+            val recentNewsIds = prefsRepository.getRecentNewsArticleIds(newsTopic.id)
             val fetched = passageRepository.fetchForNewsTopic(
                 newsTopic = newsTopic,
                 levelSpec = levelSpec,
                 excludeDocumentId = currentDocId,
-                attemptIndex = newsAttempt
+                attemptIndex = newsAttempt,
+                excludeDocumentIds = recentNewsIds
             )
+            prefsRepository.recordRecentNewsArticle(newsTopic.id, fetched.document.id)
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
                 levelSpec = levelSpec,

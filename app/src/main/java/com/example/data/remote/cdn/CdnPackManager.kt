@@ -321,7 +321,8 @@ class CdnPackManager(
         beatId: String,
         attemptIndex: Int = 0,
         maxWords: Int = 1_400,
-        excludeDocumentId: String? = null
+        excludeDocumentId: String? = null,
+        excludeDocumentIds: Set<String> = emptySet()
     ): PassageDocument? {
         val cleanId = beatId.trim()
         if (cleanId.isBlank()) return null
@@ -356,6 +357,7 @@ class CdnPackManager(
             attemptIndex = attemptIndex,
             maxWords = maxWords,
             excludeDocumentId = excludeDocumentId,
+            excludeDocumentIds = excludeDocumentIds,
             docIdPrefix = "cdn_news_$cleanId",
             isNewsPack = true
         )
@@ -759,18 +761,28 @@ class CdnPackManager(
         maxWords: Int,
         excludeDocumentId: String?,
         docIdPrefix: String,
-        isNewsPack: Boolean
+        isNewsPack: Boolean,
+        excludeDocumentIds: Set<String> = emptySet()
     ): PassageDocument? {
         val eligible = articles.filter { it.title.isNotBlank() && it.body.isNotBlank() }
         if (eligible.isEmpty()) return null
 
-        val nonExcluded = if (!excludeDocumentId.isNullOrBlank()) {
+        val excludeImmediate = if (!excludeDocumentId.isNullOrBlank()) {
             eligible.filter { article ->
                 val fullId = "${docIdPrefix}_${article.id}"
                 article.id != excludeDocumentId && fullId != excludeDocumentId
             }.ifEmpty { eligible }
         } else {
             eligible
+        }
+
+        val nonExcluded = if (excludeDocumentIds.isNotEmpty()) {
+            excludeImmediate.filter { article ->
+                val fullId = "${docIdPrefix}_${article.id}"
+                article.id !in excludeDocumentIds && fullId !in excludeDocumentIds
+            }.ifEmpty { excludeImmediate }
+        } else {
+            excludeImmediate
         }
 
         val startIdx = attemptIndex.coerceAtLeast(0) % nonExcluded.size
@@ -795,7 +807,12 @@ class CdnPackManager(
         isNewsPack: Boolean,
         customSubtitleOverride: ((Int) -> String)? = null
     ): PassageDocument? {
-        val scaledBody = TextCleaner.cleanCustomText(article.body, maxWords = maxWords)
+        val scrubbedBody = if (isNewsPack) {
+            TextCleaner.stripPhotoCredits(article.body)
+        } else {
+            article.body
+        }
+        val scaledBody = TextCleaner.cleanCustomText(scrubbedBody, maxWords = maxWords)
         val wordCount = TextCleaner.countWords(scaledBody)
         if (wordCount < 110 || scaledBody.isBlank()) return null
 

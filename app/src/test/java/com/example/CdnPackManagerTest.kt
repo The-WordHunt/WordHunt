@@ -961,6 +961,101 @@ class CdnPackManagerTest {
         }
     }
 
+    @Test
+    fun newsPack_excludesRecentIdsAcrossPlays_andScrubsPhotoCredits(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("cdn_news_exclude_credits_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+            val bodyA = "Photograph/CNN. " + (1..130).joinToString(" ") { "Engineers checked ridge turbine $it." }
+            val bodyB = (1..130).joinToString(" ") { "Astronomers mapped faint nebula arc $it." }
+            val bodyC = (1..130).joinToString(" ") { "Botanists catalogued alpine moss colony $it." }
+            val newsGz = gzipUtf8(
+                """{"categoryId":"news_top_headlines","updatedAtUtc":"2026-12-19T01:30:00Z","retentionDays":15,"articles":[""" +
+                    """{"id":"a1","title":"Ridge Turbine","subtitle":"BBC","sourceName":"BBC","publishedDate":"2026-12-19","theme":"WORLD","wordCount":132,"body":"$bodyA"},""" +
+                    """{"id":"b2","title":"Nebula Arc","subtitle":"NASA","sourceName":"NASA","publishedDate":"2026-12-19","theme":"ASTRONOMY","wordCount":130,"body":"$bodyB"},""" +
+                    """{"id":"c3","title":"Alpine Moss","subtitle":"Guardian","sourceName":"The Guardian","publishedDate":"2026-12-19","theme":"BIOLOGY","wordCount":130,"body":"$bodyC"}""" +
+                    """]}"""
+            )
+            val sha = sha256Hex(newsGz)
+            val manifest = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.19.1",
+                  "generatedAtUtc": "2026-12-19T01:30:00Z",
+                  "newsUpdatedAtUtc": "2026-12-19T01:30:00Z",
+                  "newsRetentionDays": 15,
+                  "dictionaryPacks": [],
+                  "levelBatches": [],
+                  "newsPacks": [
+                    {"id":"news_top_headlines","categoryId":"news_top_headlines","path":"news/news_top_headlines.json.gz","sha256":"$sha","compressedBytes":${newsGz.size},"entryCount":3}
+                  ],
+                  "topicPacks": []
+                }
+            """.trimIndent()
+
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    val (code, bodyBytes, ct) = when {
+                        path.endsWith("/manifest.json") -> Triple(200, manifest.toByteArray(Charsets.UTF_8), "application/json")
+                        path.endsWith("/news/news_top_headlines.json.gz") -> Triple(200, newsGz, "application/gzip")
+                        else -> Triple(404, ByteArray(0), "text/plain")
+                    }
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(code)
+                        .message("OK")
+                        .body(bodyBytes.toResponseBody(ct.toMediaType()))
+                        .build()
+                }
+                .build()
+
+            val manager = CdnPackManager(
+                context = null,
+                client = client,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.example.invalid" },
+                cacheRootDir = cacheDir
+            )
+
+            // First fetch returns a1 with Photograph/CNN scrubbed
+            val first = manager.getOrFetchNewsPassage("news_top_headlines", attemptIndex = 0, maxWords = 1_400)
+            assertNotNull(first)
+            assertEquals("cdn_news_news_top_headlines_a1", first!!.id)
+            assertFalse("Expected Photograph/CNN scrubbed on cached pack", first.cleanedBody.contains("Photograph/CNN", ignoreCase = true))
+            assertFalse("Expected no stray leading dot", first.cleanedBody.startsWith("."))
+
+            // Excluding a1 & b2 even with attemptIndex=0 must pick c3 instead of repeating
+            val unseen = manager.getOrFetchNewsPassage(
+                beatId = "news_top_headlines",
+                attemptIndex = 0,
+                maxWords = 1_400,
+                excludeDocumentIds = setOf("cdn_news_news_top_headlines_a1", "cdn_news_news_top_headlines_b2")
+            )
+            assertNotNull(unseen)
+            assertEquals("cdn_news_news_top_headlines_c3", unseen!!.id)
+
+            // When all 3 are in excludeDocumentIds, fall back gracefully while still skipping current doc c3
+            val wrapped = manager.getOrFetchNewsPassage(
+                beatId = "news_top_headlines",
+                attemptIndex = 0,
+                maxWords = 1_400,
+                excludeDocumentId = "cdn_news_news_top_headlines_c3",
+                excludeDocumentIds = setOf(
+                    "cdn_news_news_top_headlines_a1",
+                    "cdn_news_news_top_headlines_b2",
+                    "cdn_news_news_top_headlines_c3"
+                )
+            )
+            assertNotNull(wrapped)
+            assertTrue("Expected wrap-around to still skip current doc c3", wrapped!!.id != "cdn_news_news_top_headlines_c3")
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
     private fun createStateStore(dir: File): CdnStateStore {
         val ds = PreferenceDataStoreFactory.create(
             produceFile = { File(dir, "wordhunt_cdn_prefs.preferences_pb") }
