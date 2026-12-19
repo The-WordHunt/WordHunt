@@ -1,0 +1,138 @@
+name: Build & Release Signed APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'GitHub Release tag (e.g. v1.0)'
+        required: true
+        default: 'v1.0'
+        type: string
+      release_name:
+        description: 'GitHub Release title'
+        required: true
+        default: 'WordHunt v1.0'
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release-signed:
+    name: Build, Sign & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing required secret(s). Set KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -n "$SDK_DIR" ]; then
+            SDKMANAGER=$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1)
+            if [ -n "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            fi
+          fi
+
+      - name: Decode release upload keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
+          if [ ! -s "$RUNNER_TEMP/my-upload-key.jks" ]; then
+            echo "::error::Decoded keystore is empty. Verify KEYSTORE_BASE64 secret."
+            exit 1
+          fi
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run core JVM unit tests
+        env:
+          CDN_BASE_URL: ${{ vars.CDN_BASE_URL || secrets.CDN_BASE_URL }}
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"
+
+      - name: Build Signed Release APK & AAB
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          CDN_BASE_URL: ${{ vars.CDN_BASE_URL || secrets.CDN_BASE_URL }}
+        run: ./gradlew :app:assembleRelease :app:bundleRelease
+
+      - name: Prepare versioned release assets
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+          INPUT_NAME: ${{ github.event.inputs.release_name }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+            NAME="$INPUT_NAME"
+            PRERELEASE="${INPUT_PRERELEASE:-false}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            NAME="WordHunt ${GITHUB_REF_NAME}"
+            PRERELEASE="false"
+          fi
+          mkdir -p release-assets
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/WordHunt-${TAG}-release.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "release-assets/WordHunt-${TAG}-release.aab"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WordHunt-${{ steps.meta.outputs.tag }}-signed
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.name }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            release-assets/WordHunt-${{ steps.meta.outputs.tag }}-release.apk
+            release-assets/WordHunt-${{ steps.meta.outputs.tag }}-release.aab
+
+      - name: Cleanup keystore file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/my-upload-key.jks"

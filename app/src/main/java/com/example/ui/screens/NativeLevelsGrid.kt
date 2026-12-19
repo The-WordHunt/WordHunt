@@ -2,8 +2,6 @@ package com.example.ui.screens
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -13,7 +11,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.util.LruCache
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -642,8 +639,8 @@ private fun LevelsFooterNote(state: LevelsFooterUiState) {
 }
 
 /**
- * Pre-renders and caches the 3 puffy clay button backgrounds (Default, Cleared, Current)
- * as hardware-ready Bitmaps so fling scrolling across 100+ levels has zero blur/clip cost per frame.
+ * Caches pure GPU Paint/shader styles for the 3 puffy clay button states (Default, Cleared, Current).
+ * Zero BlurMaskFilter, zero software Bitmap baking, and zero per-frame allocations during 120Hz flings.
  */
 private class LevelCellStyleCache(
     context: Context,
@@ -690,39 +687,94 @@ private class LevelCellStyleCache(
     val inkClearedColor = OnClayGreenContainer.toArgb()
     val inkCurrentColor = Color.WHITE
 
-    private val bitmapCache = LruCache<String, Bitmap>(12)
+    private data class CellDrawStyle(
+        val fillPaint: Paint,
+        val cushionPaint: Paint,
+        val rimPaint: Paint,
+        val haloShadowPaint: Paint,
+        val coreShadowPaint: Paint
+    )
 
-    fun getOrCreateBackground(state: LevelCellVisualState, widthPx: Int, heightPx: Int): Bitmap? {
-        if (widthPx <= 0 || heightPx <= 0) return null
-        val key = "${state.ordinal}_${widthPx}x$heightPx"
-        bitmapCache.get(key)?.let { cached ->
-            if (!cached.isRecycled) return cached
-        }
-        val rendered = renderPuffyBackgroundBitmap(state, widthPx, heightPx)
-        bitmapCache.put(key, rendered)
-        return rendered
-    }
+    private var cachedWidth: Int = 0
+    private var cachedHeight: Int = 0
+    private val styleByState = arrayOfNulls<CellDrawStyle>(LevelCellVisualState.entries.size)
+
+    private val haloRect = RectF()
+    private val coreRect = RectF()
+    private val pillRect = RectF()
+    private val rimRect = RectF()
 
     fun clear() {
-        bitmapCache.evictAll()
+        cachedWidth = 0
+        cachedHeight = 0
+        for (i in styleByState.indices) {
+            styleByState[i] = null
+        }
     }
 
-    private fun renderPuffyBackgroundBitmap(
+    fun drawCellBackground(
+        canvas: Canvas,
         state: LevelCellVisualState,
         widthPx: Int,
         heightPx: Int
-    ): Bitmap {
-        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+    ) {
+        if (widthPx <= 0 || heightPx <= 0) return
+        if (widthPx != cachedWidth || heightPx != cachedHeight) {
+            cachedWidth = widthPx
+            cachedHeight = heightPx
+            val left = bleedXPx
+            val top = bleedTopPx
+            val right = (widthPx - bleedXPx).coerceAtLeast(left + 4f)
+            val bottom = (heightPx - bleedBottomPx).coerceAtLeast(top + 4f)
+            pillRect.set(left, top, right, bottom)
 
-        val left = bleedXPx
-        val top = bleedTopPx
-        val right = (widthPx - bleedXPx).coerceAtLeast(left + 4f)
-        val bottom = (heightPx - bleedBottomPx).coerceAtLeast(top + 4f)
-        val pillW = right - left
-        val pillH = bottom - top
-        val r = pillCornerPx.coerceAtMost(minOf(pillW, pillH) / 2f)
+            val rimWidth = 2.4f * density
+            val rimInset = rimWidth * 0.5f
+            rimRect.set(left + rimInset, top + rimInset, right - rimInset, bottom - rimInset)
 
+            val haloDy = 4.2f * density
+            val haloPad = 1.6f * density
+            haloRect.set(left - haloPad, top + haloDy, right + haloPad, bottom + haloDy + 0.8f * density)
+
+            val coreDy = 2.8f * density
+            val coreInset = 0.4f * density
+            coreRect.set(left + coreInset, top + coreDy, right - coreInset, bottom + coreDy)
+
+            for (i in styleByState.indices) {
+                styleByState[i] = null
+            }
+        }
+
+        val style = styleByState[state.ordinal]
+            ?: buildDrawStyle(state, pillRect.top, pillRect.bottom).also {
+                styleByState[state.ordinal] = it
+            }
+
+        val pillH = pillRect.height()
+        val pillW = pillRect.width()
+        val r = pillCornerPx.coerceAtMost(minOf(pillW, pillH) * 0.5f)
+        val haloR = r + 1.2f * density
+        val rimR = (r - 1.2f * density).coerceAtLeast(0f)
+
+        // 1. Two lightweight GPU outer drop-shadow layers (soft halo + tight lip shadow)
+        canvas.drawRoundRect(haloRect, haloR, haloR, style.haloShadowPaint)
+        canvas.drawRoundRect(coreRect, r, r, style.coreShadowPaint)
+
+        // 2. Vertical gradient pill surface fill
+        canvas.drawRoundRect(pillRect, r, r, style.fillPaint)
+
+        // 3. Combined top milky highlight + bottom inner clay cushion
+        canvas.drawRoundRect(pillRect, r, r, style.cushionPaint)
+
+        // 4. Unified crisp clay rim gradient stroke
+        canvas.drawRoundRect(rimRect, rimR, rimR, style.rimPaint)
+    }
+
+    private fun buildDrawStyle(
+        state: LevelCellVisualState,
+        top: Float,
+        bottom: Float
+    ): CellDrawStyle {
         val skyTint = Color.rgb(0x91, 0xC0, 0xFF)
         val topFillColor: Int
         val bottomFillColor: Int
@@ -731,7 +783,6 @@ private class LevelCellStyleCache(
         val bottomShadeColor: Int
         val bottomShadeAlpha: Float
         val topHighlightAlpha: Float
-        val rimAlpha: Float
 
         when (state) {
             LevelCellVisualState.CURRENT -> {
@@ -742,7 +793,6 @@ private class LevelCellStyleCache(
                 bottomShadeColor = ClayBlueLip.toArgb()
                 bottomShadeAlpha = 0.65f
                 topHighlightAlpha = 0.48f
-                rimAlpha = 0.64f
             }
             LevelCellVisualState.CLEARED -> {
                 topFillColor = withAlpha(ClayGreenContainer.toArgb(), 0.96f)
@@ -752,107 +802,59 @@ private class LevelCellStyleCache(
                 bottomShadeColor = Color.rgb(0x74, 0xC6, 0x8C)
                 bottomShadeAlpha = 0.46f
                 topHighlightAlpha = 0.88f
-                rimAlpha = 0.90f
             }
             LevelCellVisualState.DEFAULT -> {
-                topFillColor = withAlpha(ClayWhite.toArgb(), 0.96f)
-                bottomFillColor = withAlpha(Color.rgb(0xF2, 0xF7, 0xFF), 0.95f)
+                topFillColor = withAlpha(ClayWhite.toArgb(), 0.97f)
+                bottomFillColor = withAlpha(Color.rgb(0xF2, 0xF7, 0xFF), 0.96f)
                 outerGlowColor = skyTint
                 outerGlowAlpha = 0.36f
                 bottomShadeColor = skyTint
                 bottomShadeAlpha = 0.44f
                 topHighlightAlpha = 0.92f
-                rimAlpha = 0.94f
             }
         }
 
-        // 1. Soft puffy tinted outer bloom drop-shadow (drawn on software Canvas so BlurMaskFilter works API 24+)
-        val shadowDy = 3.5f * density
-        val shadowBlur = (5.5f * density).coerceAtLeast(1f)
-        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = withAlpha(outerGlowColor, outerGlowAlpha)
-            maskFilter = BlurMaskFilter(shadowBlur, BlurMaskFilter.Blur.NORMAL)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, top, 0f, bottom, topFillColor, bottomFillColor, Shader.TileMode.CLAMP)
         }
-        val shadowRect = RectF(left + 0.5f * density, top + shadowDy, right - 0.5f * density, bottom + shadowDy)
-        canvas.drawRoundRect(shadowRect, r, r, shadowPaint)
-
-        // 2. Clipped pill surface gradient + inner clay cushion + top-left milky highlight
-        val pillRect = RectF(left, top, right, bottom)
-        val clipPath = Path().apply {
-            addRoundRect(pillRect, r, r, Path.Direction.CW)
+        val cushionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, top, 0f, bottom,
+                intArrayOf(
+                    withAlpha(Color.WHITE, topHighlightAlpha * 0.54f),
+                    withAlpha(Color.WHITE, topHighlightAlpha * 0.12f),
+                    Color.TRANSPARENT,
+                    Color.TRANSPARENT,
+                    withAlpha(bottomShadeColor, bottomShadeAlpha * 0.34f),
+                    withAlpha(bottomShadeColor, bottomShadeAlpha * 0.72f)
+                ),
+                floatArrayOf(0f, 0.20f, 0.38f, 0.72f, 0.90f, 1f),
+                Shader.TileMode.CLAMP
+            )
         }
-
-        canvas.withClip(clipPath) {
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    0f,
-                    top,
-                    0f,
-                    bottom,
-                    topFillColor,
-                    bottomFillColor,
-                    Shader.TileMode.CLAMP
-                )
-            }
-            drawRect(pillRect, fillPaint)
-
-            val margin = 20f * density
-            val shiftUp = 4.8f * density
-            val bottomOuter = Path().apply {
-                addRect(left - margin, top - margin, right + margin, bottom + margin, Path.Direction.CW)
-            }
-            val bottomHole = Path().apply {
-                addRoundRect(
-                    RectF(left, top - shiftUp, right, bottom - shiftUp),
-                    r,
-                    r,
-                    Path.Direction.CW
-                )
-            }
-            bottomOuter.op(bottomHole, Path.Op.DIFFERENCE)
-            val bottomShadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = withAlpha(bottomShadeColor, bottomShadeAlpha)
-                maskFilter = BlurMaskFilter((7f * density).coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
-            }
-            drawPath(bottomOuter, bottomShadePaint)
-
-            val shiftDown = 4.6f * density
-            val shiftRight = 1.6f * density
-            val topOuter = Path().apply {
-                addRect(left - margin, top - margin, right + margin, bottom + margin, Path.Direction.CW)
-            }
-            val topHole = Path().apply {
-                addRoundRect(
-                    RectF(left + shiftRight, top + shiftDown, right + shiftRight, bottom + shiftDown),
-                    r,
-                    r,
-                    Path.Direction.CW
-                )
-            }
-            topOuter.op(topHole, Path.Op.DIFFERENCE)
-            val topHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = withAlpha(Color.WHITE, topHighlightAlpha)
-                maskFilter = BlurMaskFilter((8f * density).coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
-            }
-            drawPath(topOuter, topHighlightPaint)
-        }
-
-        // 3. Crisp bright clay rim stroke
-        val strokeWidth = 1.1f * density
-        val inset = strokeWidth * 0.5f
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            this.strokeWidth = strokeWidth
-            color = withAlpha(Color.WHITE, rimAlpha)
+            strokeWidth = 2.4f * density
+            shader = LinearGradient(
+                0f, top, 0f, bottom,
+                intArrayOf(
+                    withAlpha(Color.WHITE, topHighlightAlpha * 0.82f),
+                    Color.TRANSPARENT,
+                    Color.TRANSPARENT,
+                    withAlpha(bottomShadeColor, bottomShadeAlpha * 0.62f)
+                ),
+                floatArrayOf(0f, 0.34f, 0.68f, 1f),
+                Shader.TileMode.CLAMP
+            )
         }
-        canvas.drawRoundRect(
-            RectF(left + inset, top + inset, right - inset, bottom - inset),
-            (r - inset).coerceAtLeast(0f),
-            (r - inset).coerceAtLeast(0f),
-            borderPaint
-        )
+        val haloShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = withAlpha(outerGlowColor, outerGlowAlpha * 0.28f)
+        }
+        val coreShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = withAlpha(outerGlowColor, outerGlowAlpha * 0.52f)
+        }
 
-        return bitmap
+        return CellDrawStyle(fillPaint, cushionPaint, rimPaint, haloShadowPaint, coreShadowPaint)
     }
 
     private fun withAlpha(argb: Int, alphaFraction: Float): Int {
@@ -893,7 +895,6 @@ private class ClayLevelCellView(
     private var showStarsRow: Boolean = false
 
     private val bounceOutInterpolator = OvershootInterpolator(1.5f)
-    private var cachedBg: Bitmap? = null
 
     init {
         isClickable = true
@@ -930,22 +931,12 @@ private class ClayLevelCellView(
             "Level $level"
         }
 
-        if (width > 0 && height > 0) {
-            cachedBg = styleCache.getOrCreateBackground(visualState, width, height)
-        }
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val exactHeightSpec = MeasureSpec.makeMeasureSpec(styleCache.cellTotalHeightPx, MeasureSpec.EXACTLY)
         super.onMeasure(widthMeasureSpec, exactHeightSpec)
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0) {
-            cachedBg = styleCache.getOrCreateBackground(visualState, w, h)
-        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -979,11 +970,7 @@ private class ClayLevelCellView(
         val h = height
         if (w <= 0 || h <= 0) return
 
-        val bg = cachedBg?.takeIf { !it.isRecycled && it.width == w && it.height == h }
-            ?: styleCache.getOrCreateBackground(visualState, w, h).also { cachedBg = it }
-        if (bg != null && !bg.isRecycled) {
-            canvas.drawBitmap(bg, 0f, 0f, null)
-        }
+        styleCache.drawCellBackground(canvas, visualState, w, h)
 
         val pillTop = styleCache.bleedTopPx
         val pillBottom = h - styleCache.bleedBottomPx

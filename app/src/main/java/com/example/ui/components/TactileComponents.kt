@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.graphics.BlurMaskFilter
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -51,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -126,7 +126,7 @@ import kotlin.math.roundToInt
 private val DefaultClaySkyTint = Color(0xFF91C0FF)
 
 /**
- * Draws soft tinted outer bloom drop-shadow using hardware-accelerated layered round-rects
+ * Draws soft tinted outer bloom drop-shadow using 2 hardware-accelerated layered round-rects
  * (no BlurMaskFilter software stall) cached inside drawWithCache.
  */
 fun Modifier.puffyOuterShadow(
@@ -139,38 +139,36 @@ fun Modifier.puffyOuterShadow(
     val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
     val dy = offsetY.toPx()
     val blurScale = (blurRadius.toPx() / 14.dp.toPx()).coerceIn(0.6f, 1.4f)
-    val ring1Color = shadowColor.copy(alpha = (alpha * 0.48f).coerceIn(0f, 1f))
-    val ring2Color = shadowColor.copy(alpha = (alpha * 0.24f).coerceIn(0f, 1f))
-    val ring3Color = shadowColor.copy(alpha = (alpha * 0.11f).coerceIn(0f, 1f))
-    val pad1 = 1.dp.toPx() * blurScale
-    val pad2 = 3.dp.toPx() * blurScale
-    val pad3 = 5.5.dp.toPx() * blurScale
+    val haloColor = shadowColor.copy(alpha = (alpha * 0.28f).coerceIn(0f, 1f))
+    val coreColor = shadowColor.copy(alpha = (alpha * 0.50f).coerceIn(0f, 1f))
+    val haloPad = 4.dp.toPx() * blurScale
+    val coreInset = 0.5.dp.toPx() * blurScale
+    val haloTopLeft = Offset(-haloPad * 0.3f, dy * 0.95f)
+    val haloSize = Size(size.width + haloPad * 0.6f, size.height + haloPad * 0.3f)
+    val haloRadius = CornerRadius(radiusPx + haloPad * 0.3f)
+    val coreTopLeft = Offset(coreInset, dy * 0.65f)
+    val coreSize = Size((size.width - coreInset * 2f).coerceAtLeast(1f), size.height)
+    val coreRadius = CornerRadius(radiusPx)
 
     onDrawBehind {
         drawRoundRect(
-            color = ring3Color,
-            topLeft = Offset(-pad3 * 0.35f, dy + pad3 * 0.15f),
-            size = Size(size.width + pad3 * 0.7f, size.height + pad3 * 0.45f),
-            cornerRadius = CornerRadius(radiusPx + pad3 * 0.4f)
+            color = haloColor,
+            topLeft = haloTopLeft,
+            size = haloSize,
+            cornerRadius = haloRadius
         )
         drawRoundRect(
-            color = ring2Color,
-            topLeft = Offset(-pad2 * 0.2f, dy * 0.85f),
-            size = Size(size.width + pad2 * 0.4f, size.height + pad2 * 0.25f),
-            cornerRadius = CornerRadius(radiusPx + pad2 * 0.2f)
-        )
-        drawRoundRect(
-            color = ring1Color,
-            topLeft = Offset(pad1 * 0.25f, dy * 0.65f),
-            size = Size((size.width - pad1 * 0.5f).coerceAtLeast(1f), size.height),
-            cornerRadius = CornerRadius(radiusPx)
+            color = coreColor,
+            topLeft = coreTopLeft,
+            size = coreSize,
+            cornerRadius = coreRadius
         )
     }
 }
 
 /**
- * Draws inset top-left milky highlight + bottom tinted clay cushion using pure GPU gradients/strokes
- * cached inside drawWithCache (avoids costly Path.Op.DIFFERENCE + BlurMaskFilter every draw).
+ * Draws inset top-left milky highlight + bottom tinted clay cushion using 2 pure GPU passes
+ * (combined cushion gradient + unified rim gradient stroke) cached inside drawWithCache.
  */
 fun Modifier.puffyInnerClayShading(
     cornerRadius: Dp,
@@ -179,46 +177,43 @@ fun Modifier.puffyInnerClayShading(
     topHighlightAlpha: Float = 0.85f
 ): Modifier = this.drawWithCache {
     val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+    val pillCorner = CornerRadius(radiusPx, radiusPx)
     val verticalCushionBrush = Brush.verticalGradient(
         0.0f to Color.White.copy(alpha = (topHighlightAlpha * 0.58f).coerceIn(0f, 1f)),
         0.18f to Color.White.copy(alpha = (topHighlightAlpha * 0.14f).coerceIn(0f, 1f)),
         0.34f to Color.Transparent,
         0.74f to Color.Transparent,
-        0.92f to bottomShadeColor.copy(alpha = (bottomShadeAlpha * 0.34f).coerceIn(0f, 1f)),
+        0.92f to bottomShadeColor.copy(alpha = (bottomShadeAlpha * 0.36f).coerceIn(0f, 1f)),
         1.0f to bottomShadeColor.copy(alpha = (bottomShadeAlpha * 0.72f).coerceIn(0f, 1f))
     )
-    val topLipStroke = Stroke(width = 3.dp.toPx())
-    val bottomLipStroke = Stroke(width = 4.dp.toPx())
-    val topLipBrush = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = (topHighlightAlpha * 0.75f).coerceIn(0f, 1f)),
-        0.35f to Color.Transparent
+    val rimWidth = 3.2.dp.toPx()
+    val rimInset = rimWidth * 0.5f
+    val rimStroke = Stroke(width = rimWidth)
+    val rimTopLeft = Offset(rimInset, rimInset)
+    val rimSize = Size(
+        (size.width - rimInset * 2f).coerceAtLeast(1f),
+        (size.height - rimInset * 2f).coerceAtLeast(1f)
     )
-    val bottomLipBrush = Brush.verticalGradient(
-        0.65f to Color.Transparent,
-        1f to bottomShadeColor.copy(alpha = (bottomShadeAlpha * 0.65f).coerceIn(0f, 1f))
+    val rimCorner = CornerRadius((radiusPx - rimInset).coerceAtLeast(0f))
+    val rimBrush = Brush.verticalGradient(
+        0.0f to Color.White.copy(alpha = (topHighlightAlpha * 0.76f).coerceIn(0f, 1f)),
+        0.32f to Color.Transparent,
+        0.68f to Color.Transparent,
+        1.0f to bottomShadeColor.copy(alpha = (bottomShadeAlpha * 0.66f).coerceIn(0f, 1f))
     )
-    val insetTop = 1.5.dp.toPx()
-    val insetBottom = 2.dp.toPx()
 
     onDrawWithContent {
         drawContent()
         drawRoundRect(
             brush = verticalCushionBrush,
-            cornerRadius = CornerRadius(radiusPx, radiusPx)
+            cornerRadius = pillCorner
         )
         drawRoundRect(
-            brush = topLipBrush,
-            topLeft = Offset(insetTop, insetTop),
-            size = Size((size.width - insetTop * 2f).coerceAtLeast(1f), (size.height - insetTop * 2f).coerceAtLeast(1f)),
-            cornerRadius = CornerRadius((radiusPx - insetTop).coerceAtLeast(0f)),
-            style = topLipStroke
-        )
-        drawRoundRect(
-            brush = bottomLipBrush,
-            topLeft = Offset(insetBottom, insetBottom),
-            size = Size((size.width - insetBottom * 2f).coerceAtLeast(1f), (size.height - insetBottom * 2f).coerceAtLeast(1f)),
-            cornerRadius = CornerRadius((radiusPx - insetBottom).coerceAtLeast(0f)),
-            style = bottomLipStroke
+            brush = rimBrush,
+            topLeft = rimTopLeft,
+            size = rimSize,
+            cornerRadius = rimCorner,
+            style = rimStroke
         )
     }
 }
@@ -240,35 +235,41 @@ fun ClayCard(
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (onClick != null && isPressed && enabled) 0.968f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "clay_card_scale"
-    )
-    val pressOffsetY by animateDpAsState(
-        targetValue = if (onClick != null && isPressed && enabled) 2.5.dp else 0.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "clay_card_offset"
-    )
-
-    val shape = RoundedCornerShape(cornerRadius)
-    val isLightSurface = (topColor.red + topColor.green + topColor.blue) / 3f > 0.72f
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val isLightSurface = remember(topColor) { (topColor.red + topColor.green + topColor.blue) / 3f > 0.72f }
     val outerGlowTint = if (lipColor == ClayWhiteLip) DefaultClaySkyTint else lipColor
     val bottomPadding = (lipHeight * 0.7f).coerceAtLeast(3.dp)
+    val backgroundBrush = remember(topColor, bottomColor, isLightSurface) {
+        Brush.verticalGradient(
+            listOf(
+                topColor.copy(alpha = if (isLightSurface) 0.96f else 0.98f),
+                bottomColor.copy(alpha = if (isLightSurface) 0.95f else 0.98f)
+            )
+        )
+    }
+    val borderStroke = remember(borderColor) { BorderStroke(1.1.dp, borderColor) }
 
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationY = pressOffsetY.toPx()
-            }
-            .padding(bottom = bottomPadding)
-    ) {
+    val cardModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (isPressed && enabled) 0.968f else 1f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            label = "clay_card_scale"
+        )
+        val pressOffsetY by animateDpAsState(
+            targetValue = if (isPressed && enabled) 2.5.dp else 0.dp,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            label = "clay_card_offset"
+        )
         Column(
-            modifier = Modifier
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = pressOffsetY.toPx()
+                }
+                .padding(bottom = bottomPadding)
                 .fillMaxWidth()
                 .puffyOuterShadow(
                     cornerRadius = cornerRadius,
@@ -278,36 +279,49 @@ fun ClayCard(
                     alpha = if (isLightSurface) 0.36f else 0.30f
                 )
                 .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            topColor.copy(alpha = if (isLightSurface) 0.95f else 0.98f),
-                            bottomColor.copy(alpha = if (isLightSurface) 0.94f else 0.98f)
-                        )
-                    )
-                )
+                .background(backgroundBrush)
                 .puffyInnerClayShading(
                     cornerRadius = cornerRadius,
                     bottomShadeColor = outerGlowTint,
                     bottomShadeAlpha = if (isLightSurface) 0.44f else 0.52f,
                     topHighlightAlpha = if (isLightSurface) 0.92f else 0.42f
                 )
-                .border(BorderStroke(1.1.dp, borderColor), shape)
-                .then(
-                    if (onClick != null) {
-                        Modifier.clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            enabled = enabled,
-                            onClick = onClick
-                        )
-                    } else {
-                        Modifier
-                    }
+                .border(borderStroke, shape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    onClick = onClick
                 ),
             content = content
         )
+        return
+    } else {
+        modifier
+            .padding(bottom = bottomPadding)
+            .fillMaxWidth()
+            .puffyOuterShadow(
+                cornerRadius = cornerRadius,
+                shadowColor = outerGlowTint,
+                blurRadius = 14.dp,
+                offsetY = 6.dp,
+                alpha = if (isLightSurface) 0.36f else 0.30f
+            )
+            .clip(shape)
+            .background(backgroundBrush)
+            .puffyInnerClayShading(
+                cornerRadius = cornerRadius,
+                bottomShadeColor = outerGlowTint,
+                bottomShadeAlpha = if (isLightSurface) 0.44f else 0.52f,
+                topHighlightAlpha = if (isLightSurface) 0.92f else 0.42f
+            )
+            .border(borderStroke, shape)
     }
+
+    Column(
+        modifier = cardModifier,
+        content = content
+    )
 }
 
 /**
@@ -342,10 +356,17 @@ fun ClayButton(
     val actualTop = if (enabled) topColor else ClaySoftTray
     val actualBase = if (enabled) baseColor else ClayBorder
     val actualLip = if (enabled) lipColor else ClayWhiteLip
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val bottomPadding = (lipHeight * 0.6f).coerceAtLeast(3.dp)
+    val backgroundBrush = remember(actualTop, actualBase) {
+        Brush.verticalGradient(listOf(actualTop, actualBase))
+    }
+    val borderStroke = remember(enabled) {
+        BorderStroke(1.1.dp, Color.White.copy(alpha = if (enabled) 0.55f else 0.75f))
+    }
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = 52.dp)
             .graphicsLayer {
@@ -354,40 +375,33 @@ fun ClayButton(
                 translationY = pressOffsetY.toPx()
             }
             .padding(bottom = bottomPadding)
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .puffyOuterShadow(
+                cornerRadius = cornerRadius,
+                shadowColor = actualLip,
+                blurRadius = 13.dp,
+                offsetY = 6.dp,
+                alpha = if (enabled) 0.38f else 0.20f
+            )
+            .clip(shape)
+            .background(backgroundBrush)
+            .puffyInnerClayShading(
+                cornerRadius = cornerRadius,
+                bottomShadeColor = actualLip,
+                bottomShadeAlpha = if (enabled) 0.65f else 0.35f,
+                topHighlightAlpha = if (enabled) 0.48f else 0.72f
+            )
+            .border(borderStroke, shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            )
+            .padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 50.dp)
-                .puffyOuterShadow(
-                    cornerRadius = cornerRadius,
-                    shadowColor = actualLip,
-                    blurRadius = 13.dp,
-                    offsetY = 6.dp,
-                    alpha = if (enabled) 0.38f else 0.20f
-                )
-                .clip(shape)
-                .background(Brush.verticalGradient(listOf(actualTop, actualBase)))
-                .puffyInnerClayShading(
-                    cornerRadius = cornerRadius,
-                    bottomShadeColor = actualLip,
-                    bottomShadeAlpha = if (enabled) 0.65f else 0.35f,
-                    topHighlightAlpha = if (enabled) 0.48f else 0.72f
-                )
-                .border(BorderStroke(1.1.dp, Color.White.copy(alpha = if (enabled) 0.55f else 0.75f)), shape)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    enabled = enabled,
-                    onClick = onClick
-                )
-                .padding(horizontal = 18.dp, vertical = 12.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                content()
-            }
-        }
+        content()
     }
 }
 
@@ -760,7 +774,7 @@ fun FloatingNewspaperDock(
     val latestOnSelect by rememberUpdatedState(onSelect)
     val latestOnScrub by rememberUpdatedState(onScrub)
     val dockRadius = 50.dp
-    val dockShape = RoundedCornerShape(dockRadius)
+    val dockShape = remember { RoundedCornerShape(dockRadius) }
 
     val maxIndexFloat = items.lastIndex.coerceAtLeast(0).toFloat()
     val animatedFallbackFraction by animateFloatAsState(
@@ -771,31 +785,29 @@ fun FloatingNewspaperDock(
         ),
         label = "dock_pill_slide_fraction"
     )
-    val activeFraction by remember(items.size) {
-        androidx.compose.runtime.derivedStateOf {
+    val latestPagerProgress by rememberUpdatedState(pagerProgress)
+    val latestPagerProgressProvider by rememberUpdatedState(pagerProgressProvider)
+
+    // Read only inside draw/graphicsLayer phases so pager swiping causes ZERO dock recompositions.
+    val fractionProvider: () -> Float = remember(items.size) {
+        {
+            val pProvider = latestPagerProgressProvider
+            val pFloat = latestPagerProgress
             when {
                 isDragging -> dragFraction.coerceIn(0f, maxIndexFloat)
-                pagerProgressProvider != null -> pagerProgressProvider().coerceIn(0f, maxIndexFloat)
-                pagerProgress != null -> pagerProgress.coerceIn(0f, maxIndexFloat)
+                pProvider != null -> pProvider().coerceIn(0f, maxIndexFloat)
+                pFloat != null -> pFloat.coerceIn(0f, maxIndexFloat)
                 else -> animatedFallbackFraction.coerceIn(0f, maxIndexFloat)
             }
         }
     }
 
-    val lowIdx = floor(activeFraction).toInt().coerceIn(0, items.lastIndex.coerceAtLeast(0))
-    val highIdx = ceil(activeFraction).toInt().coerceIn(0, items.lastIndex.coerceAtLeast(0))
-    val colorMix = (activeFraction - lowIdx).coerceIn(0f, 1f)
-    val interpolatedPillColor = if (items.isNotEmpty()) {
-        lerp(items[lowIdx].activeColor, items[highIdx].activeColor, colorMix)
-    } else {
-        ClayBlue
+    // Recompose tab icon/text color only when crossing the rounded integer tab boundary.
+    val highlightedIndex by remember(items.size) {
+        androidx.compose.runtime.derivedStateOf {
+            fractionProvider().roundToInt().coerceIn(0, items.lastIndex.coerceAtLeast(0))
+        }
     }
-    val interpolatedPillLip = if (items.isNotEmpty()) {
-        lerp(items[lowIdx].activeLipColor, items[highIdx].activeLipColor, colorMix)
-    } else {
-        ClayBlueLip
-    }
-    val highlightedIndex = activeFraction.roundToInt().coerceIn(0, items.lastIndex.coerceAtLeast(0))
 
     val gapDp = 4.dp
     val gapPxFloat = with(density) { gapDp.toPx() }
@@ -803,7 +815,7 @@ fun FloatingNewspaperDock(
         ((rowWidthPx.toFloat() - gapPxFloat * (items.size - 1)) / items.size).coerceAtLeast(0f)
     } else 0f
     val segmentWidthDp = with(density) { segmentWidthPx.toDp() }
-    val indicatorOffsetPx = ((segmentWidthPx + gapPxFloat) * activeFraction).roundToInt()
+    val pillStepPx = segmentWidthPx + gapPxFloat
 
     Box(
         modifier = modifier
@@ -906,15 +918,25 @@ fun FloatingNewspaperDock(
                         }
                     }
             ) {
-                // Sliding puffy active clay pill behind the 3 items (graphicsLayer avoids relayout during swipe)
+                // Sliding puffy active clay pill behind the 3 items (layer/draw phase only — zero relayout or recomposition on swipe)
                 if (segmentWidthDp > 0.dp) {
                     Box(
                         modifier = Modifier
-                            .graphicsLayer { translationX = indicatorOffsetPx.toFloat() }
+                            .graphicsLayer { translationX = pillStepPx * fractionProvider() }
                             .width(segmentWidthDp)
                             .height(48.dp)
                             .clip(CircleShape)
-                            .background(interpolatedPillColor)
+                            .drawBehind {
+                                val f = fractionProvider()
+                                val pillColor = if (items.isNotEmpty()) {
+                                    val lowIdx = floor(f).toInt().coerceIn(0, items.lastIndex)
+                                    val highIdx = ceil(f).toInt().coerceIn(0, items.lastIndex)
+                                    lerp(items[lowIdx].activeColor, items[highIdx].activeColor, (f - lowIdx).coerceIn(0f, 1f))
+                                } else {
+                                    ClayBlue
+                                }
+                                drawRect(color = pillColor)
+                            }
                             .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
                     )
                 }

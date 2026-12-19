@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -169,7 +170,7 @@ fun HomeScreen(
     ) {
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 0,
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize()
         ) { tab ->
             when (tab) {
@@ -287,9 +288,10 @@ private fun HuntTabContent(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 720.dp),
-        contentPadding = PaddingValues(bottom = 114.dp)
+        contentPadding = PaddingValues(bottom = 114.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
+        item(key = "hunt_masthead") {
             NewspaperMasthead(
                 sectionSubtitle = sectionSubtitle,
                 accentColor = ClayBlue,
@@ -298,14 +300,9 @@ private fun HuntTabContent(
             )
         }
 
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // 1. Challenge Level Slider Card (above Your Own Paragraph)
+        // 1. Challenge Level Slider Card (above Your Own Paragraph)
+        item(key = "hunt_challenge_slider") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 ClayCard(
                     topColor = ClayWhite,
                     bottomColor = Color(0xFFEAF1FE),
@@ -369,7 +366,6 @@ private fun HuntTabContent(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(82.dp)
-                                    .shadow(4.dp, RoundedCornerShape(18.dp))
                                     .clip(RoundedCornerShape(18.dp))
                                     .border(1.5.dp, Color.White, RoundedCornerShape(18.dp))
                             )
@@ -392,8 +388,12 @@ private fun HuntTabContent(
                         )
                     }
                 }
+            }
+        }
 
-                // 2. Full-Width Play Your Own Paragraph Clay Card
+        // 2. Full-Width Play Your Own Paragraph Clay Card
+        item(key = "hunt_custom_paragraph") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 ClayCard(
                     topColor = ClayWhite,
                     bottomColor = ClayGreenContainer.copy(alpha = 0.5f),
@@ -546,8 +546,12 @@ private fun HuntTabContent(
                         }
                     }
                 }
+            }
+        }
 
-                // 3. Full-Width Daily News Topics Clay Card (right below Play Your Own Paragraph)
+        // 3. Full-Width Daily News Topics Clay Card (right below Play Your Own Paragraph)
+        item(key = "hunt_daily_news") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 ClayCard(
                     topColor = ClayWhite,
                     bottomColor = ClayRedContainer.copy(alpha = 0.52f),
@@ -613,14 +617,22 @@ private fun HuntTabContent(
                         )
                     }
                 }
+            }
+        }
 
-                // 4. Four Hunt Modes in a clean 2-Column Grid
+        // 4. Four Hunt Modes in a clean 2-Column Grid
+        item(key = "hunt_modes_kicker") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 SectionKicker(text = "Hunt Modes", accentColor = ClayBlue)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+            }
+        }
+        item(key = "hunt_modes_row_1") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                         HuntModeGridCard(
                             title = "Meaningful Words",
                             subtitle = "Pure vocabulary wall",
@@ -642,10 +654,14 @@ private fun HuntTabContent(
                                 .testTag("hunt_mode_lorem_ipsum")
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+        }
+        item(key = "hunt_modes_row_2") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                         HuntModeGridCard(
                             title = "Gibberish",
                             subtitle = "26-letter P&C clusters",
@@ -666,21 +682,31 @@ private fun HuntTabContent(
                                 .weight(1f)
                                 .testTag("hunt_mode_topics")
                         )
-                    }
-                }
+            }
+        }
 
-                // Curated Passages
-                if (curatedPassages.isNotEmpty()) {
+        // Curated Passages
+        if (curatedPassages.isNotEmpty()) {
+            item(key = "hunt_archive_header") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     EditorialDoubleRule(modifier = Modifier.padding(top = 6.dp))
                     SectionKicker(text = "Featured Archive · Tap to Play", accentColor = ClayGreen)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        curatedPassages.take(4).forEach { doc ->
-                            ClayArchiveRow(
-                                document = doc,
-                                onClick = { onPlaySpecificPassage(doc) }
-                            )
-                        }
-                    }
+                }
+            }
+            items(
+                items = curatedPassages.take(4),
+                key = { doc -> "archive_${doc.id}" }
+            ) { doc ->
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    ClayArchiveRow(
+                        document = doc,
+                        onClick = { onPlaySpecificPassage(doc) }
+                    )
                 }
             }
         }
@@ -815,7 +841,6 @@ private fun DailyTabContent(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(98.dp)
-                                    .shadow(4.dp, RoundedCornerShape(20.dp))
                                     .clip(RoundedCornerShape(20.dp))
                                     .border(1.5.dp, Color.White, RoundedCornerShape(20.dp))
                             )
