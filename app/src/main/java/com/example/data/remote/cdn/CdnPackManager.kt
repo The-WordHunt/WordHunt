@@ -359,7 +359,50 @@ class CdnPackManager(
             excludeDocumentId = excludeDocumentId,
             excludeDocumentIds = excludeDocumentIds,
             docIdPrefix = "cdn_news_$cleanId",
-            isNewsPack = true
+            isNewsPack = true,
+            allowNewsDigest = true
+        )
+    }
+
+    suspend fun getOrFetchDailyDeepRead(
+        attemptIndex: Int = 0,
+        maxWords: Int = 5_000,
+        excludeDocumentId: String? = null,
+        excludeDocumentIds: Set<String> = emptySet()
+    ): PassageDocument? {
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (baseUrl.isNotBlank()) {
+            refreshManifestForNews(force = false)
+        } else {
+            runCatching { cdnStateStore.getCachedManifestJson() }.getOrNull()?.let(::parseManifestJson)
+        }
+
+        val descriptor = manifest?.newsPacks?.firstOrNull {
+            it.id.equals("daily_deep_read", ignoreCase = true) ||
+                it.categoryId.equals("daily_deep_read", ignoreCase = true) ||
+                it.path.equals("news/daily_deep_read.json.gz", ignoreCase = true)
+        }
+        val packId = descriptor?.id ?: "daily_deep_read"
+        val relativePath = sanitizeRelativePath(descriptor?.path ?: "news/daily_deep_read.json.gz")
+        val localFile = File(cacheRootDir, relativePath)
+
+        val payload = ensureAndReadFeedPack(
+            packId = packId,
+            localFile = localFile,
+            baseUrl = baseUrl,
+            remotePath = descriptor?.path,
+            expectedSha256 = descriptor?.sha256
+        ) ?: return null
+
+        return selectFeedArticleDocument(
+            articles = payload.articles,
+            attemptIndex = attemptIndex,
+            maxWords = maxWords,
+            excludeDocumentId = excludeDocumentId,
+            excludeDocumentIds = excludeDocumentIds,
+            docIdPrefix = "cdn_deep_read",
+            isNewsPack = false,
+            allowNewsDigest = false
         )
     }
 
@@ -762,7 +805,8 @@ class CdnPackManager(
         excludeDocumentId: String?,
         docIdPrefix: String,
         isNewsPack: Boolean,
-        excludeDocumentIds: Set<String> = emptySet()
+        excludeDocumentIds: Set<String> = emptySet(),
+        allowNewsDigest: Boolean = false
     ): PassageDocument? {
         val eligible = articles.filter { it.title.isNotBlank() && it.body.isNotBlank() }
         if (eligible.isEmpty()) return null
@@ -776,7 +820,7 @@ class CdnPackManager(
             eligible
         }
 
-        val nonExcluded = if (excludeDocumentIds.isNotEmpty()) {
+        val unseenCandidates = if (excludeDocumentIds.isNotEmpty()) {
             excludeImmediate.filter { article ->
                 val fullId = "${docIdPrefix}_${article.id}"
                 article.id !in excludeDocumentIds && fullId !in excludeDocumentIds
@@ -785,19 +829,87 @@ class CdnPackManager(
             excludeImmediate
         }
 
-        val startIdx = attemptIndex.coerceAtLeast(0) % nonExcluded.size
         val safeMaxWords = maxWords.coerceIn(250, 5_000)
-        for (offset in nonExcluded.indices) {
-            val article = nonExcluded[(startIdx + offset) % nonExcluded.size]
+
+        // For medium/high word budgets, prioritize longer cohesive articles while still rotating by attemptIndex.
+        val rankedLeadPool = if (safeMaxWords >= 600) {
+            unseenCandidates.sortedWith(
+                compareByDescending<CdnFeedArticle> { it.publishedDate }
+                    .thenByDescending { if (it.wordCount > 0) it.wordCount else TextCleaner.countWords(it.body) }
+            )
+        } else {
+            unseenCandidates
+        }
+
+        val startIdx = attemptIndex.coerceAtLeast(0) % rankedLeadPool.size
+        var leadArticle: CdnFeedArticle? = null
+        var leadDoc: PassageDocument? = null
+        for (offset in rankedLeadPool.indices) {
+            val candidate = rankedLeadPool[(startIdx + offset) % rankedLeadPool.size]
             val doc = mapFeedArticleToDocument(
-                article = article,
-                docId = "${docIdPrefix}_${article.id}",
+                article = candidate,
+                docId = "${docIdPrefix}_${candidate.id}",
                 maxWords = safeMaxWords,
                 isNewsPack = isNewsPack
             )
-            if (doc != null) return doc
+            if (doc != null) {
+                leadArticle = candidate
+                leadDoc = doc
+                break
+            }
         }
-        return null
+        if (leadArticle == null || leadDoc == null) return null
+        if (!allowNewsDigest || leadDoc.wordCount >= safeMaxWords - 90 || eligible.size <= 1) {
+            return leadDoc
+        }
+
+        // News Digest mode: append additional stories from the same beat cleanly with headline dividers.
+        val usedIds = HashSet<String>().apply { add(leadArticle.id) }
+        val bodyBuilder = StringBuilder(leadDoc.cleanedBody.trim())
+        var totalWords = leadDoc.wordCount
+        var usedCount = 1
+
+        val orderedExtras = buildList {
+            for (article in rankedLeadPool) {
+                if (article.id !in usedIds) add(article)
+            }
+            for (article in eligible) {
+                if (article.id !in usedIds && none { it.id == article.id }) add(article)
+            }
+        }
+
+        for (extra in orderedExtras) {
+            val budgetLeft = safeMaxWords - totalWords
+            if (budgetLeft < 90) break
+            val scrubbedExtra = if (isNewsPack) {
+                TextCleaner.stripPhotoCredits(extra.body)
+            } else {
+                extra.body
+            }
+            val extraTitle = extra.title.trim()
+            val titleWords = TextCleaner.countWords(extraTitle)
+            if (budgetLeft - titleWords < 60) continue
+            val scaledExtra = TextCleaner.cleanCustomText(scrubbedExtra, maxWords = budgetLeft - titleWords)
+            val extraWords = TextCleaner.countWords(scaledExtra)
+            if (extraWords < 60 || scaledExtra.isBlank()) continue
+            bodyBuilder.append("\n\n———\n\n")
+            if (extraTitle.isNotBlank()) {
+                bodyBuilder.append(extraTitle).append("\n\n")
+            }
+            bodyBuilder.append(scaledExtra)
+            usedIds.add(extra.id)
+            totalWords += titleWords + extraWords
+            usedCount += 1
+        }
+
+        if (usedCount <= 1) return leadDoc
+        val finalBody = bodyBuilder.toString().trim()
+        val finalWords = TextCleaner.countWords(finalBody)
+        return leadDoc.copy(
+            cleanedBody = finalBody,
+            wordCount = finalWords,
+            subtitle = "Digest ($usedCount stories) · $finalWords words"
+        )
     }
 
     private fun mapFeedArticleToDocument(

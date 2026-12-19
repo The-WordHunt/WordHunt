@@ -123,7 +123,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _shopFeedbackMessage = MutableStateFlow<String?>(null)
     val shopFeedbackMessage: StateFlow<String?> = _shopFeedbackMessage.asStateFlow()
 
-    private enum class PlayKind { LEVELS, HUNT, TOPIC, NEWS_TOPIC, LOREM, DAILY }
+    private enum class PlayKind { LEVELS, HUNT, TOPIC, NEWS_TOPIC, DEEP_READ, LOREM, DAILY }
 
     private var timerJob: Job? = null
     private var wrongFlashJob: Job? = null
@@ -435,6 +435,45 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun playDailyDeepRead(onReady: () -> Unit) {
+        viewModelScope.launch {
+            lastPlayKind = PlayKind.DEEP_READ
+            val prefs = readingPreferences.value
+            val levelSpec = LevelSpec.forCustomDifficulty(
+                customLevel = prefs.customLevel,
+                displayMode = TargetDisplayMode.MIXED,
+                theme = PassageTheme.MIXED,
+                isCustomParagraph = false
+            )
+            _loadingState.value = LoadingUiState(
+                isLoading = true,
+                statusText = "Fetching Today's Deep Read..."
+            )
+            val currentDocId = _gameState.value.session?.document?.id
+            val attemptKey = "news_daily_deep_read"
+            activeHuntAttemptKey = attemptKey
+            val attemptIndex = prefsRepository.consumeHuntAttempt(attemptKey)
+            val recentIds = prefsRepository.getRecentNewsArticleIds("daily_deep_read")
+            val fetched = passageRepository.fetchDailyDeepRead(
+                levelSpec = levelSpec,
+                excludeDocumentId = currentDocId,
+                attemptIndex = attemptIndex,
+                excludeDocumentIds = recentIds
+            )
+            prefsRepository.recordRecentNewsArticle("daily_deep_read", fetched.document.id)
+            val session = passageRepository.buildEnrichedSession(
+                document = fetched.document,
+                levelSpec = levelSpec,
+                isJourneyMode = false,
+                gameMode = GameMode.HUNT,
+                attemptIndex = attemptIndex
+            )
+            _loadingState.value = LoadingUiState(isLoading = false)
+            activateSession(session, fetched.statusNote)
+            onReady()
+        }
+    }
+
     fun playSpecificPassage(document: PassageDocument, onReady: () -> Unit) {
         viewModelScope.launch {
             val prefs = readingPreferences.value
@@ -493,6 +532,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             PlayKind.DAILY -> playDailyChallenge {}
             PlayKind.TOPIC -> playHuntTopic(lastSelectedTopic) {}
             PlayKind.NEWS_TOPIC -> playNewsTopic(lastSelectedNewsTopic) {}
+            PlayKind.DEEP_READ -> playDailyDeepRead {}
             PlayKind.HUNT, PlayKind.LOREM -> playCustomGame {}
         }
     }

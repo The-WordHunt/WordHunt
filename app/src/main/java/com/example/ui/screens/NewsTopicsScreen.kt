@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,9 +55,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.engine.HuntNewsCatalog
 import com.example.domain.engine.HuntNewsTopic
 import com.example.ui.LoadingUiState
@@ -97,6 +101,7 @@ fun NewsTopicsScreen(
     customLevel: Int,
     loadingState: LoadingUiState,
     onBack: () -> Unit,
+    onSelectDeepRead: () -> Unit = {},
     onSelectNewsTopic: (HuntNewsTopic) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -277,6 +282,18 @@ fun NewsTopicsScreen(
                     contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (selectedCategory == "All" && searchQuery.isBlank()) {
+                        item(key = "daily_deep_read_hero") {
+                            DailyDeepReadHeroCard(
+                                onClick = onSelectDeepRead,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .testTag("daily_deep_read_card")
+                            )
+                        }
+                    }
+
                     if (groupedCategories.isEmpty()) {
                         item {
                             ClayCard(cornerRadius = 22.dp, lipHeight = 4.dp) {
@@ -439,6 +456,102 @@ private fun NewsTopicGridCard(
                 text = topic.subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.onContainerColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun DailyDeepReadHeroCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ClayCard(
+        topColor = ClayBlueTop,
+        bottomColor = ClayBlueContainer.copy(alpha = 0.72f),
+        lipColor = ClayBlueLip,
+        borderColor = Color.White,
+        cornerRadius = 22.dp,
+        lipHeight = 5.dp,
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 104.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ClayBlue,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoStories,
+                                contentDescription = stringResource(R.string.daily_deep_read_title),
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        SectionKicker(
+                            text = stringResource(R.string.daily_deep_read_kicker),
+                            accentColor = ClayBlueLip
+                        )
+                        Text(
+                            text = stringResource(R.string.daily_deep_read_title),
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 18.sp,
+                            color = ClayInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ClayWhite,
+                        border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = stringResource(R.string.daily_deep_read_badge),
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 11.sp,
+                            color = OnClayBlueContainer,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        tint = OnClayBlueContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.daily_deep_read_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = OnClayBlueContainer,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

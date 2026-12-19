@@ -128,7 +128,8 @@ private class BoldItalicColorSpan(
 private fun buildNativePreparedChunks(
     chunks: List<ReadingChunkBlock>,
     title: String,
-    gapColorArgb: Int
+    gapColorArgb: Int,
+    charcoalInkArgb: Int
 ): List<NativePreparedChunk> {
     if (chunks.isEmpty()) return emptyList()
     return chunks.mapIndexed { idx, block ->
@@ -175,6 +176,31 @@ private fun buildNativePreparedChunks(
             }
 
             lastSentenceIdx = sentence.index
+        }
+
+        val prevWasDivider = idx > 0 && chunks[idx - 1].sentences.any { s ->
+            s.tokens.joinToString("") { it.text }.trim() == "———"
+        }
+        val firstSentenceText = block.sentences.firstOrNull()?.tokens?.joinToString("") { it.text }?.trim().orEmpty()
+        val isDividerChunk = firstSentenceText == "———" && block.sentences.size == 1
+        val isDigestHeadlineChunk = prevWasDivider &&
+            !isDividerChunk &&
+            block.sentences.size == 1 &&
+            block.startsNewParagraph &&
+            firstSentenceText.length in 6..160 &&
+            !firstSentenceText.endsWith(".")
+
+        if (isDividerChunk || isDigestHeadlineChunk) {
+            ssb.setSpan(
+                DrawOnlyInkSpan(
+                    color = if (isDividerChunk) gapColorArgb else charcoalInkArgb,
+                    isBold = true,
+                    isUnderline = false
+                ),
+                0,
+                ssb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
         }
 
         val continuesBelow = idx + 1 < chunks.size && !chunks[idx + 1].blockStartsNewParagraphCompat()
@@ -234,7 +260,8 @@ internal fun NativePaperPassageReader(
         buildNativePreparedChunks(
             chunks = readingChunks,
             title = session.document.title,
-            gapColorArgb = colors.gapMarkerFg
+            gapColorArgb = colors.gapMarkerFg,
+            charcoalInkArgb = colors.charcoalInk
         )
     }
 

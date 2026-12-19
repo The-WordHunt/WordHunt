@@ -256,8 +256,9 @@ class BuildCdnPacksTests(unittest.TestCase):
             self.assertEqual(merged["dictionaryPacks"], original_dict)
             self.assertEqual(merged["levelBatches"], original_levels)
             self.assertEqual(merged["newsRetentionDays"], 15)
-            # 27 news beats + daily_edition = 28 newsPacks; 50 topics
-            self.assertEqual(len(merged["newsPacks"]), len(feed_sync.NEWS_BEATS) + 1)
+            # 27 news beats + daily_edition + daily_deep_read = 29 newsPacks; 50 topics
+            self.assertEqual(len(merged["newsPacks"]), len(feed_sync.NEWS_BEATS) + 2)
+            self.assertTrue((cdn_dir / "news" / "daily_deep_read.json.gz").is_file())
             self.assertEqual(len(merged["topicPacks"]), len(feed_sync.KNOWLEDGE_TOPICS))
 
             # Verify sample news pack had 0..20d seeded and >15d pruned cleanly
@@ -352,7 +353,7 @@ class BuildCdnPacksTests(unittest.TestCase):
             self.assertEqual(updated["dictionaryPacks"], seeded["dictionaryPacks"])
             self.assertEqual(updated["levelBatches"], seeded["levelBatches"])
             self.assertEqual(len(updated["topicPacks"]), 50)
-            self.assertEqual(len(updated["newsPacks"]), 28)
+            self.assertEqual(len(updated["newsPacks"]), 29)
             self.assertEqual(updated["newsRetentionDays"], 15)
 
     def test_fetch_levels_corpus_2d_maturity_and_manifest_preservation(self) -> None:
@@ -762,6 +763,24 @@ class BuildCdnPacksTests(unittest.TestCase):
         self.assertEqual(top["body"].count(dup_sentence), 1)
         self.assertNotIn("Melbourne", top["body"])
         self.assertNotIn("From BBC", top["body"])
+
+    def test_photo_credit_cleanup_preserves_short_story_paragraphs_and_builds_daily_deep_read(self) -> None:
+        cleaned_credit = feed_sync.clean_prose(
+            "Credit: NASA. Engineers installed solar panels across twelve coastal hubs. The new array will supply power for years."
+        )
+        self.assertNotIn("Credit: NASA", cleaned_credit)
+        self.assertIn("Engineers installed solar panels across twelve coastal hubs.", cleaned_credit)
+
+        cleaned_photo_by = feed_sync.clean_prose(
+            "Photo by Jane Doe/Reuters. The prime minister announced new transit links for regional commuters this morning."
+        )
+        self.assertNotIn("Jane Doe", cleaned_photo_by)
+        self.assertIn("The prime minister announced new transit links", cleaned_photo_by)
+
+        samples = feed_sync.build_sample_daily_deep_reads(ref_date=dt.date(2026, 12, 18))
+        self.assertGreaterEqual(len(samples), 3)
+        self.assertTrue(all(item["wordCount"] >= 450 for item in samples))
+        self.assertTrue(all(item["id"].startswith("deep_") for item in samples))
 
 
 if __name__ == "__main__":

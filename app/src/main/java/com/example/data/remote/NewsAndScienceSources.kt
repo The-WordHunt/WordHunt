@@ -216,16 +216,76 @@ class RssNewsRemoteSource(
 
         val picked = unseenStories[attemptIndex.coerceAtLeast(0) % unseenStories.size]
         val finalDocId = "rss_${category.name.lowercase()}_${picked.idKey}"
-        val outletSummary = picked.outlets.joinToString(" & ")
-        val kindLabel = if (picked.outlets.size > 1) "${picked.outlets.size} Sources" else category.label
+        val remainingBudget = safeMaxWords - picked.wordCount
+        if (remainingBudget < 90 || stories.size <= 1) {
+            val outletSummary = picked.outlets.joinToString(" & ")
+            val kindLabel = if (picked.outlets.size > 1) "${picked.outlets.size} Sources" else category.label
+            return@withContext PassageDocument(
+                id = finalDocId,
+                title = picked.title,
+                subtitle = "$outletSummary • $kindLabel • ${picked.wordCount} words",
+                source = PassageSource.NEWS,
+                theme = theme,
+                cleanedBody = picked.body,
+                wordCount = picked.wordCount,
+                sourceUrl = picked.link
+            )
+        }
+
+        // News Digest mode: combine additional stories from the same beat cleanly with clear dividers
+        val bodyBuilder = StringBuilder(picked.body.trim())
+        val usedOutlets = LinkedHashSet<String>().apply { addAll(picked.outlets) }
+        val usedIds = HashSet<String>().apply { add(picked.idKey) }
+        var totalWords = picked.wordCount
+        var usedCount = 1
+
+        val orderedExtras = buildList {
+            for (story in unseenStories) {
+                if (story.idKey !in usedIds) add(story)
+            }
+            for (story in stories) {
+                if (story.idKey !in usedIds && none { it.idKey == story.idKey }) add(story)
+            }
+        }
+
+        for (extra in orderedExtras) {
+            val budgetLeft = safeMaxWords - totalWords
+            if (budgetLeft < 90) break
+            val extraTitle = extra.title.trim()
+            val titleWords = TextCleaner.countWords(extraTitle)
+            if (budgetLeft - titleWords < 60) continue
+            val trimmedExtra = TextCleaner.capToCompleteSentences(extra.body.trim(), maxWords = budgetLeft - titleWords)
+            val extraWords = TextCleaner.countWords(trimmedExtra)
+            if (extraWords < 60 || trimmedExtra.isBlank()) continue
+            bodyBuilder.append("\n\n———\n\n")
+            if (extraTitle.isNotBlank()) {
+                bodyBuilder.append(extraTitle).append("\n\n")
+            }
+            bodyBuilder.append(trimmedExtra)
+            usedIds.add(extra.idKey)
+            usedOutlets.addAll(extra.outlets)
+            totalWords += titleWords + extraWords
+            usedCount += 1
+        }
+
+        val finalBody = bodyBuilder.toString().trim()
+        val finalWords = TextCleaner.countWords(finalBody)
+        val outletSummary = usedOutlets.take(3).joinToString(" & ")
+        val subtitle = if (usedCount > 1) {
+            "$outletSummary • Digest ($usedCount stories) • $finalWords words"
+        } else {
+            val kindLabel = if (picked.outlets.size > 1) "${picked.outlets.size} Sources" else category.label
+            "$outletSummary • $kindLabel • $finalWords words"
+        }
+
         return@withContext PassageDocument(
             id = finalDocId,
             title = picked.title,
-            subtitle = "$outletSummary • $kindLabel • ${picked.wordCount} words",
+            subtitle = subtitle,
             source = PassageSource.NEWS,
             theme = theme,
-            cleanedBody = picked.body,
-            wordCount = picked.wordCount,
+            cleanedBody = finalBody,
+            wordCount = finalWords,
             sourceUrl = picked.link
         )
     }

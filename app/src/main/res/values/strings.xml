@@ -50,4 +50,8 @@
     <string name="shop_store_stars_pack_desc">Jump ahead to new 100-level batches</string>
     <string name="shop_store_diamonds_pack_title">Diamond Vault</string>
     <string name="shop_store_diamonds_pack_desc">Stock up for future Multiplayer matches</string>
+    <string name="daily_deep_read_kicker">Daily Long Read · Wikipedia</string>
+    <string name="daily_deep_read_title">Today\'s Deep Read</string>
+    <string name="daily_deep_read_subtitle">Featured Article, In The News &amp; On This Day — clean 1,000–5,000 word single-topic prose updated daily.</string>
+    <string name="daily_deep_read_badge">LONG READ</string>
 </resources>

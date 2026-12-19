@@ -132,6 +132,15 @@ fun LexiHuntApp(
                 customLevel = preferences.customLevel,
                 loadingState = loadingState,
                 onBack = { navController.popBackStack() },
+                onSelectDeepRead = {
+                    if (viewModel.isOnline()) {
+                        viewModel.playDailyDeepRead {
+                            navController.navigate(ROUTE_GAME)
+                        }
+                    } else {
+                        offlineRequiredFeatureLabel = "Today's Deep Read"
+                    }
+                },
                 onSelectNewsTopic = { newsTopic ->
                     if (viewModel.isOnline()) {
                         viewModel.playNewsTopic(newsTopic) {

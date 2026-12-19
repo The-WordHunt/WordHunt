@@ -1056,6 +1056,143 @@ class CdnPackManagerTest {
         }
     }
 
+    @Test
+    fun newsDigest_combinesShortSameBeatStoriesWithDividerAndHeadline(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("cdn_news_digest_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+            val body1 = (1..36).joinToString(" ") { "Engineers checked ridge turbine $it." }
+            val body2 = (1..36).joinToString(" ") { "Astronomers mapped faint nebula $it." }
+            val body3 = (1..36).joinToString(" ") { "Botanists catalogued alpine moss $it." }
+            val newsGz = gzipUtf8(
+                """{"categoryId":"news_science","updatedAtUtc":"2026-12-19T01:30:00Z","retentionDays":15,"articles":[""" +
+                    """{"id":"s1","title":"Ridge Turbine Update","subtitle":"BBC","sourceName":"BBC","publishedDate":"2026-12-19","theme":"SCIENCE","wordCount":180,"body":"$body1"},""" +
+                    """{"id":"s2","title":"Nebula Arc Mapped","subtitle":"NASA","sourceName":"NASA","publishedDate":"2026-12-19","theme":"ASTRONOMY","wordCount":180,"body":"$body2"},""" +
+                    """{"id":"s3","title":"Alpine Moss Survey","subtitle":"Guardian","sourceName":"The Guardian","publishedDate":"2026-12-19","theme":"BIOLOGY","wordCount":180,"body":"$body3"}""" +
+                    """]}"""
+            )
+            val sha = sha256Hex(newsGz)
+            val manifest = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.19.2",
+                  "generatedAtUtc": "2026-12-19T01:30:00Z",
+                  "newsUpdatedAtUtc": "2026-12-19T01:30:00Z",
+                  "newsRetentionDays": 15,
+                  "dictionaryPacks": [],
+                  "levelBatches": [],
+                  "newsPacks": [
+                    {"id":"news_science","categoryId":"news_science","path":"news/news_science.json.gz","sha256":"$sha","compressedBytes":${newsGz.size},"entryCount":3}
+                  ],
+                  "topicPacks": []
+                }
+            """.trimIndent()
+
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    val (code, bodyBytes, ct) = when {
+                        path.endsWith("/manifest.json") -> Triple(200, manifest.toByteArray(Charsets.UTF_8), "application/json")
+                        path.endsWith("/news/news_science.json.gz") -> Triple(200, newsGz, "application/gzip")
+                        else -> Triple(404, ByteArray(0), "text/plain")
+                    }
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(code)
+                        .message("OK")
+                        .body(bodyBytes.toResponseBody(ct.toMediaType()))
+                        .build()
+                }
+                .build()
+
+            val manager = CdnPackManager(
+                context = null,
+                client = client,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.example.invalid" },
+                cacheRootDir = cacheDir
+            )
+
+            val doc = manager.getOrFetchNewsPassage("news_science", attemptIndex = 0, maxWords = 1_000)
+            assertNotNull(doc)
+            assertTrue("Expected digest wordCount >= 500, got ${doc!!.wordCount}", doc.wordCount >= 500)
+            assertTrue("Expected divider between stories", doc.cleanedBody.contains("———"))
+            assertTrue("Expected appended story headline", doc.cleanedBody.contains("Nebula Arc Mapped"))
+            assertTrue("Expected Digest label in subtitle, got ${doc.subtitle}", doc.subtitle.contains("Digest (3 stories)"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun dailyDeepRead_fetchesSingleTopicLongReadWithoutDigest(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("cdn_deep_read_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+            val longBody1 = (1..140).joinToString(" ") { "Curators documented ancient harbor trade routes carefully $it." }
+            val longBody2 = (1..120).joinToString(" ") { "Geologists traced volcanic basalt ridges across islands $it." }
+            val gz = gzipUtf8(
+                """{"categoryId":"daily_deep_read","updatedAtUtc":"2026-12-19T01:30:00Z","retentionDays":30,"articles":[""" +
+                    """{"id":"deep_1","title":"Harbor Trade Routes","subtitle":"Wikipedia Featured Article","sourceName":"Wikipedia Featured Article","publishedDate":"2026-12-19","theme":"HISTORY","wordCount":980,"body":"$longBody1"},""" +
+                    """{"id":"deep_2","title":"Basalt Ridges","subtitle":"Wikipedia On This Day","sourceName":"Wikipedia On This Day","publishedDate":"2026-12-19","theme":"SCIENCE","wordCount":840,"body":"$longBody2"}""" +
+                    """]}"""
+            )
+            val sha = sha256Hex(gz)
+            val manifest = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.19.3",
+                  "generatedAtUtc": "2026-12-19T01:30:00Z",
+                  "newsUpdatedAtUtc": "2026-12-19T01:30:00Z",
+                  "newsRetentionDays": 15,
+                  "dictionaryPacks": [],
+                  "levelBatches": [],
+                  "newsPacks": [
+                    {"id":"daily_deep_read","categoryId":"daily_deep_read","path":"news/daily_deep_read.json.gz","sha256":"$sha","compressedBytes":${gz.size},"entryCount":2}
+                  ],
+                  "topicPacks": []
+                }
+            """.trimIndent()
+
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    val (code, bodyBytes, ct) = when {
+                        path.endsWith("/manifest.json") -> Triple(200, manifest.toByteArray(Charsets.UTF_8), "application/json")
+                        path.endsWith("/news/daily_deep_read.json.gz") -> Triple(200, gz, "application/gzip")
+                        else -> Triple(404, ByteArray(0), "text/plain")
+                    }
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(code)
+                        .message("OK")
+                        .body(bodyBytes.toResponseBody(ct.toMediaType()))
+                        .build()
+                }
+                .build()
+
+            val manager = CdnPackManager(
+                context = null,
+                client = client,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.example.invalid" },
+                cacheRootDir = cacheDir
+            )
+
+            val doc = manager.getOrFetchDailyDeepRead(attemptIndex = 0, maxWords = 5_000)
+            assertNotNull(doc)
+            assertEquals("cdn_deep_read_deep_1", doc!!.id)
+            assertFalse("Deep read must stay single-topic (no ——— digest divider)", doc.cleanedBody.contains("———"))
+            assertFalse("Deep read subtitle must not say Digest", doc.subtitle.contains("Digest"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
     private fun createStateStore(dir: File): CdnStateStore {
         val ds = PreferenceDataStoreFactory.create(
             produceFile = { File(dir, "wordhunt_cdn_prefs.preferences_pb") }

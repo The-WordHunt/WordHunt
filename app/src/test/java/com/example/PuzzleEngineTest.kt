@@ -2096,7 +2096,7 @@ class PuzzleEngineTest {
             val manifest = cdnManager.refreshManifest(force = true)
             assertNotNull("Expected feed manifest over real HTTP", manifest)
             assertEquals(50, manifest!!.topicPacks.size)
-            assertEquals(28, manifest.newsPacks.size)
+            assertEquals(29, manifest.newsPacks.size)
             assertEquals(15, manifest.newsRetentionDays)
 
             val spec = LevelSpec.forCustomDifficulty(5, TargetDisplayMode.MIXED)
@@ -2340,5 +2340,28 @@ class PuzzleEngineTest {
         val cricket = stories.last()
         assertEquals(1, cricket.outlets.size)
         assertFalse("Unrelated story must not mix into chips story", merged.body.contains("Melbourne"))
+    }
+
+    @Test
+    fun textCleaner_stripPhotoCredits_preservesShortProseParagraphsStartingWithCreditPrefix() {
+        val creditLead = "Credit: NASA. Engineers installed solar panels across twelve coastal hubs. The new array will supply power for years."
+        val cleanedCredit = TextCleaner.stripPhotoCredits(creditLead)
+        assertFalse("Expected credit prefix removed", cleanedCredit.contains("Credit: NASA", ignoreCase = true))
+        assertTrue(
+            "Expected story prose preserved",
+            cleanedCredit.contains("Engineers installed solar panels across twelve coastal hubs.")
+        )
+
+        val photoByLead = "Photo by Jane Doe/Reuters. The prime minister announced new transit links for regional commuters this morning."
+        val cleanedPhotoBy = TextCleaner.stripPhotoCredits(photoByLead)
+        assertFalse("Expected Photo by credit removed", cleanedPhotoBy.contains("Jane Doe", ignoreCase = true))
+        assertTrue(
+            "Expected sentence after Photo by preserved",
+            cleanedPhotoBy.contains("The prime minister announced new transit links")
+        )
+
+        val bareSourceLead = "Source documents confirmed that three regional hospitals reopened their pediatric wards ahead of winter."
+        val cleanedSource = TextCleaner.stripPhotoCredits(bareSourceLead)
+        assertEquals(bareSourceLead, cleanedSource)
     }
 }

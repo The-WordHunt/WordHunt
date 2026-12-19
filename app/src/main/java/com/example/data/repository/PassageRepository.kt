@@ -377,9 +377,11 @@ class PassageRepository(
             }.getOrNull()
         }
         if (cdnNewsDoc != null && cdnNewsDoc.wordCount >= 110 && cdnNewsDoc.cleanedBody.isNotBlank()) {
+            val digestTag = Regex("""Digest \(\d+ stories\)""").find(cdnNewsDoc.subtitle)?.value
+            val modeLabel = if (digestTag != null) "Live News · $digestTag" else "Live News"
             return FetchResult(
                 cdnNewsDoc.copy(
-                    subtitle = "${newsTopic.title} · Live News · ${cdnNewsDoc.wordCount} words"
+                    subtitle = "${newsTopic.title} · $modeLabel · ${cdnNewsDoc.wordCount} words"
                 )
             )
         }
@@ -411,8 +413,10 @@ class PassageRepository(
 
         val remoteDoc = tryFailoverChain(attempts)
         if (remoteDoc != null) {
+            val digestTag = Regex("""Digest \(\d+ stories\)""").find(remoteDoc.subtitle)?.value
+            val modeLabel = if (digestTag != null) "Live News · $digestTag" else "Live News"
             val taggedDoc = remoteDoc.copy(
-                subtitle = "${newsTopic.title} · Live News · ${remoteDoc.wordCount} words"
+                subtitle = "${newsTopic.title} · $modeLabel · ${remoteDoc.wordCount} words"
             )
             return FetchResult(taggedDoc)
         }
@@ -420,6 +424,75 @@ class PassageRepository(
         return loadLocalFallback(
             theme = newsTopic.fallbackTheme,
             topicLabel = newsTopic.title,
+            excludeDocumentId = excludeDocumentId
+        )
+    }
+
+    /**
+     * Long single-topic daily reads (1,000–5,000 words) powered by Wikipedia's
+     * Featured Article, In The News, and On This Day extracts.
+     */
+    suspend fun fetchDailyDeepRead(
+        levelSpec: LevelSpec,
+        excludeDocumentId: String? = null,
+        attemptIndex: Int = 0,
+        excludeDocumentIds: Set<String> = emptySet()
+    ): FetchResult {
+        val wordCap = levelSpec.maxPassageWords
+        val combinedExcludes = buildSet {
+            addAll(excludeDocumentIds)
+            if (!excludeDocumentId.isNullOrBlank()) add(excludeDocumentId)
+        }
+
+        val cdnDoc = cdnPackManager?.let { manager ->
+            runCatching {
+                manager.refreshManifestForNews(force = false)
+                manager.getOrFetchDailyDeepRead(
+                    attemptIndex = attemptIndex,
+                    maxWords = wordCap,
+                    excludeDocumentId = excludeDocumentId,
+                    excludeDocumentIds = combinedExcludes
+                )
+            }.getOrNull()
+        }
+        if (cdnDoc != null && cdnDoc.wordCount >= 110 && cdnDoc.cleanedBody.isNotBlank()) {
+            return FetchResult(
+                cdnDoc.copy(
+                    subtitle = "Today's Deep Read · ${cdnDoc.wordCount} words"
+                )
+            )
+        }
+
+        val remoteDoc = tryFailoverChain(
+            listOf(
+                {
+                    wikiSource.fetchWikipediaFeaturedNewsOrToday(
+                        theme = PassageTheme.MIXED,
+                        maxWords = wordCap,
+                        attemptIndex = attemptIndex
+                    )
+                },
+                {
+                    wikiSource.fetchRandomPassage(
+                        flavor = WikiFlavor.ENGLISH_WIKI,
+                        theme = PassageTheme.MIXED,
+                        maxWords = wordCap,
+                        attemptIndex = attemptIndex
+                    )
+                }
+            )
+        )
+        if (remoteDoc != null) {
+            return FetchResult(
+                remoteDoc.copy(
+                    subtitle = "Today's Deep Read · ${remoteDoc.wordCount} words"
+                )
+            )
+        }
+
+        return loadLocalFallback(
+            theme = PassageTheme.MIXED,
+            topicLabel = "Today's Deep Read",
             excludeDocumentId = excludeDocumentId
         )
     }

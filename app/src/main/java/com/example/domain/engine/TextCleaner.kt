@@ -103,7 +103,7 @@ object TextCleaner {
         """(?i)(?:^|(?<=\s)|(?<=[.!?]\s))(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic)\s*/\s*[^.!?\n,;]{2,80}?(?=\s+[A-Z][a-z]|\s*$|\s*[.!?])"""
     )
     private val leadingPhotoCreditPrefixRegex = Regex(
-        """(?i)^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic)(?:\s+credit|\s+by)?\s*[:/\-–—]\s*|(?:credit|courtesy(?:\s+of)?)\s*:\s*)[^\n]{2,120}?(?:\.(?=\s|$)|$)"""
+        """(?i)^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic)(?:\s+credit|\s+by\s+[A-Za-z .'\-]{2,45}|\s*[:/\-–—])\s*|(?:credit|courtesy(?:\s+of)?)\s*[:/\-–—]\s*)(?:[^.!?\n]{1,100}?)(?:\.(?=\s|$)|$)"""
     )
     private val leadingShortCreditLabelRegex = Regex(
         """(?i)^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration)\s*[:/]\s*[A-Za-z0-9 .,'&/\-]{2,60}|$agencyTokenPattern\s*/\s*(?:$agencyTokenPattern|[A-Za-z .'\-]{2,35}))(?:\s+|$)"""
@@ -112,7 +112,7 @@ object TextCleaner {
         """(?i)(?:\s*(?:—|–|-|\||•|·)\s*|\s+)(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration)(?:\s+credit|\s+by)?\s*[:/\-–—]\s*[^.!?\n]{2,100}|courtesy(?:\s+of)?\s+[^.!?\n]{2,80}|(?:AP\s+Photo|Getty\s+Images|AFP/Getty(?:\s+Images)?|Reuters/File|CNN/File)(?:\s*/\s*[^.!?\n]{2,40})?)\.?$"""
     )
     private val standalonePhotoCreditLineRegex = Regex(
-        """(?i)^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic|video|credit|courtesy|source)(?:\s+(?:by|credit|of))?\s*[:/\-–—]?\s*.*|(?:AP\s+Photo|Getty\s+Images|Reuters|AFP|CNN|BBC|NPR|Shutterstock|Alamy)(?:\s*[/\-–—]\s*[A-Za-z0-9 .,'&/\-]+)+)\s*$"""
+        """(?i)^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic|video|credit|courtesy(?:\s+of)?)(?:\s+by|\s+credit)?\s*[:/\-–—]\s*[^.!?\n]{1,100}\.?|(?:AP\s+Photo|Getty\s+Images|Reuters|AFP|CNN|BBC|NPR|Shutterstock|Alamy)(?:\s*[/\-–—]\s*[A-Za-z0-9 .,'&/\-]+)+\.?)\s*$"""
     )
 
     fun stripPhotoCredits(text: String): String {

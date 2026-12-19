@@ -75,8 +75,9 @@ INLINE_SLASH_CREDIT_RE = re.compile(
     re.IGNORECASE,
 )
 LEADING_PHOTO_CREDIT_RE = re.compile(
-    r"^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic)(?:\s+credit|\s+by)?\s*[:/\-\u2013\u2014]\s*|"
-    r"(?:credit|courtesy(?:\s+of)?)\s*:\s*)[^\n]{2,120}?(?:\.(?=\s|$)|$)",
+    r"^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic)"
+    r"(?:\s+credit|\s+by\s+[A-Za-z .'\-]{2,45}|\s*[:/\-\u2013\u2014])\s*|"
+    r"(?:credit|courtesy(?:\s+of)?)\s*[:/\-\u2013\u2014]\s*)(?:[^.!?\n]{1,100}?)(?:\.(?=\s|$)|$)",
     re.IGNORECASE,
 )
 LEADING_SHORT_CREDIT_RE = re.compile(
@@ -91,9 +92,10 @@ TRAILING_PHOTO_CREDIT_RE = re.compile(
     re.IGNORECASE,
 )
 STANDALONE_PHOTO_CREDIT_RE = re.compile(
-    r"^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic|video|credit|courtesy|source)"
-    r"(?:\s+(?:by|credit|of))?\s*[:/\-\u2013\u2014]?\s*.*|"
-    r"(?:AP\s+Photo|Getty\s+Images|Reuters|AFP|CNN|BBC|NPR|Shutterstock|Alamy)(?:\s*[/\-\u2013\u2014]\s*[A-Za-z0-9 .,'&/\-]+)+)\s*$",
+    r"^\s*(?:(?:file\s+)?(?:photograph|photo|image|picture|illustration|graphic|video|credit|courtesy(?:\s+of)?)"
+    r"(?:\s+by|\s+credit)?\s*[:/\-\u2013\u2014]\s*[^.!?\n]{1,100}\.?|"
+    r"(?:AP\s+Photo|Getty\s+Images|Reuters|AFP|CNN|BBC|NPR|Shutterstock|Alamy)"
+    r"(?:\s*[/\-\u2013\u2014]\s*[A-Za-z0-9 .,'&/\-]+)+\.?)\s*$",
     re.IGNORECASE,
 )
 EMPTY_PARENS_RE = re.compile(r"\(\s*[,;:.\-]*\s*\)|\[\s*[,;:.\-]*\s*\]")
@@ -858,9 +860,9 @@ def cluster_same_story_articles(
             "storyClustered": True,
         })
 
-    # Prioritize multi-source same-story articles within each day, then longer cohesive reads
+    # Prioritize longer cohesive reads within each day (multi-source breaks ties)
     out.sort(
-        key=lambda a: (a["publishedDate"], a.get("sourceCount", 1) > 1, a["wordCount"]),
+        key=lambda a: (a["publishedDate"], a["wordCount"], a.get("sourceCount", 1)),
         reverse=True,
     )
     return out[:max_articles]
@@ -1207,7 +1209,149 @@ def build_news_packs(
     elif "daily_edition" in existing_by_id and not (out_dir / daily_rel).is_file():
         descriptors.append(existing_by_id["daily_edition"])
 
+    # Build daily_deep_read.json.gz (1,000-5,000w single-topic Wikipedia Featured / In The News / On This Day reads)
+    deep_rel = "news/daily_deep_read.json.gz"
+    existing_deep = read_existing_feed_articles(out_dir / deep_rel)
+    if sample_mode:
+        fresh_deep = build_sample_daily_deep_reads(ref_date)
+    else:
+        fresh_deep = fetch_wikipedia_daily_deep_reads(ref_date, max_articles=12)
+    merged_deep = prune_articles_by_retention(
+        articles=fresh_deep + existing_deep,
+        reference_date=ref_date,
+        retention_days=retention_days,
+    )[:30]
+    if merged_deep:
+        deep_desc = write_feed_pack_with_cap(
+            out_dir=out_dir,
+            pack_id="daily_deep_read",
+            category_id="daily_deep_read",
+            rel_path=deep_rel,
+            articles=merged_deep,
+            updated_at_utc=updated_at_utc,
+            retention_days=retention_days,
+        )
+        descriptors.append(deep_desc)
+    elif "daily_deep_read" in existing_by_id and not (out_dir / deep_rel).is_file():
+        descriptors.append(existing_by_id["daily_deep_read"])
+
     return descriptors
+
+
+def _fetch_single_wiki_extract(title: str, source_label: str, pub_date: str, max_words: int = 5_000) -> Optional[Dict[str, Any]]:
+    params = urllib.parse.urlencode({
+        "action": "query",
+        "titles": title,
+        "prop": "extracts|info",
+        "explaintext": "1",
+        "exsectionformat": "wiki",
+        "inprop": "url",
+        "format": "json",
+    })
+    raw = http_get_text(f"https://en.wikipedia.org/w/api.php?{params}", timeout=18, retries=1)
+    if not raw:
+        return None
+    try:
+        pages = ((json.loads(raw).get("query") or {}).get("pages")) or {}
+    except Exception:
+        return None
+    for page_id, page in pages.items():
+        if str(page_id) == "-1" or not isinstance(page, dict):
+            continue
+        extract = str(page.get("extract") or "")
+        body = clean_prose(extract, max_words=max_words)
+        wc = cdn_base.count_words(body)
+        if wc < 450:
+            continue
+        clean_title = str(page.get("title") or title).strip()
+        aid = hashlib.sha1(f"deep:{pub_date}:{clean_title}".encode("utf-8")).hexdigest()[:12]
+        return {
+            "id": f"deep_{aid}",
+            "title": clean_title,
+            "subtitle": f"{source_label} · {pub_date}",
+            "sourceName": source_label,
+            "publishedDate": pub_date,
+            "theme": "MIXED",
+            "wordCount": wc,
+            "body": body,
+            "sourceUrl": page.get("fullurl"),
+        }
+    return None
+
+
+def fetch_wikipedia_daily_deep_reads(ref_date: dt.date, max_articles: int = 12) -> List[Dict[str, Any]]:
+    """
+    Pulls today's Wikipedia Featured Article, In The News linked articles, and On This Day linked articles
+    (long single-topic CC-licensed prose, zero paywalls, zero photo credits).
+    """
+    url = f"https://en.wikipedia.org/api/rest_v1/feed/featured/{ref_date.year:04d}/{ref_date.month:02d}/{ref_date.day:02d}"
+    raw = http_get_text(url, timeout=18, retries=1)
+    if not raw:
+        return []
+    try:
+        feed = json.loads(raw)
+    except Exception:
+        return []
+
+    candidates: List[Tuple[str, str]] = []
+    tfa = feed.get("tfa")
+    if isinstance(tfa, dict) and tfa.get("normalizedtitle"):
+        candidates.append((str(tfa["normalizedtitle"]).strip(), "Featured Article"))
+
+    for item in (feed.get("news") or [])[:6]:
+        if not isinstance(item, dict):
+            continue
+        for link in (item.get("links") or [])[:2]:
+            if isinstance(link, dict) and link.get("normalizedtitle"):
+                candidates.append((str(link["normalizedtitle"]).strip(), "In The News"))
+
+    for item in (feed.get("onthisday") or [])[:6]:
+        if not isinstance(item, dict):
+            continue
+        for page in (item.get("pages") or [])[:1]:
+            if isinstance(page, dict) and page.get("normalizedtitle"):
+                candidates.append((str(page["normalizedtitle"]).strip(), "On This Day"))
+
+    seen: set[str] = set()
+    out: List[Dict[str, Any]] = []
+    pub_str = ref_date.isoformat()
+    for title, label in candidates:
+        if len(out) >= max_articles:
+            break
+        key = title.lower()
+        if not title or key in seen:
+            continue
+        seen.add(key)
+        art = _fetch_single_wiki_extract(title, label, pub_str, max_words=5_000)
+        if art is not None:
+            out.append(art)
+    return out
+
+
+def build_sample_daily_deep_reads(ref_date: dt.date) -> List[Dict[str, Any]]:
+    body_para = (
+        "Astronomers, archivists, and marine cartographers collaborated for decades to turn raw field logs into "
+        "coherent long-form records accessible to everyday readers. Each annual survey documented shifting currents, "
+        "celestial transit timings, harbor soundings, and architectural repairs across coastal towns while preserving "
+        "clear prose suited for deep reading and careful vocabulary study."
+    )
+    full_body = "\n\n".join(f"Section {i + 1}: {body_para}" for i in range(12))
+    wc = cdn_base.count_words(full_body)
+    items: List[Dict[str, Any]] = []
+    for idx, label in enumerate(("Featured Article", "In The News", "On This Day")):
+        d = (ref_date - dt.timedelta(days=idx)).isoformat()
+        items.append({
+            "id": f"deep_sample_{idx}_{d.replace('-', '')}",
+            "title": f"Sample {label} — {d}",
+            "subtitle": f"{label} · {d}",
+            "sourceName": label,
+            "publishedDate": d,
+            "theme": "MIXED",
+            "wordCount": wc,
+            "body": full_body,
+            "sourceUrl": f"https://en.wikipedia.org/wiki/Sample_Deep_Read_{idx}",
+        })
+    return items
 
 
 def build_topic_packs(
