@@ -1,0 +1,109 @@
+name: WordHunt Weekly Topics CDN Sync
+
+on:
+  schedule:
+    # Runs every Sunday at 01:17 UTC (06:47 AM IST) to append new evergreen subtopics
+    # while leaving dict/, levels/, and news/ untouched.
+    - cron: '17 1 * * 0'
+  workflow_dispatch:
+    inputs:
+      per_topic:
+        description: 'Maximum evergreen articles per topic pack (default: 150)'
+        required: false
+        default: '150'
+      max_add_per_topic:
+        description: 'Maximum new articles to append per topic in one run (default: 25)'
+        required: false
+        default: '25'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wordhunt-weekly-topics-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-weekly-topics:
+    runs-on: ubuntu-latest
+    env:
+      # Override via repo variable WORDHUNT_TOOLS_REPO if forked
+      APP_TOOLS_REPO: ${{ vars.WORDHUNT_TOOLS_REPO || 'chaptain-chamerica/WordHunt' }}
+      PER_TOPIC: ${{ github.event.inputs.per_topic || '150' }}
+      MAX_ADD_PER_TOPIC: ${{ github.event.inputs.max_add_per_topic || '25' }}
+
+    steps:
+      - name: Checkout CDN data repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Checkout WordHunt CDN builder tools outside repo tree
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.APP_TOOLS_REPO }}
+          path: _tools_checkout
+          sparse-checkout: |
+            tools/cdn_builder
+          fetch-depth: 1
+
+      - name: Move tools to runner temp directory
+        shell: bash
+        run: |
+          rm -rf "${{ runner.temp }}/wordhunt_tools"
+          mv _tools_checkout "${{ runner.temp }}/wordhunt_tools"
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Append new evergreen topic articles (preserving dict/, levels/, news/)
+        shell: bash
+        run: |
+          PRESERVE_ARG=""
+          if [ -f "manifest.json" ]; then
+            PRESERVE_ARG="--preserve-manifest manifest.json"
+          fi
+          python3 "${{ runner.temp }}/wordhunt_tools/tools/cdn_builder/sync_news_topics.py" \
+            --build-topics \
+            --per-topic "${{ env.PER_TOPIC }}" \
+            --max-add-per-topic "${{ env.MAX_ADD_PER_TOPIC }}" \
+            ${PRESERVE_ARG} \
+            --out .
+
+      - name: Commit and push updated topic packs if changed
+        id: git_push
+        shell: bash
+        run: |
+          git config user.name "wordhunt-topics-bot"
+          git config user.email "wordhunt-topics-bot@users.noreply.github.com"
+          git add manifest.json topics/
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No topic pack changes to commit."
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          CHANGED_FILES=$(git diff --cached --name-only | tr '\n' ' ')
+          echo "changed_files=${CHANGED_FILES}" >> "$GITHUB_OUTPUT"
+          TODAY_UTC=$(date -u +%Y-%m-%d)
+          git commit -m "chore(topics): grow evergreen topic packs (${TODAY_UTC})"
+          git push origin HEAD
+
+      - name: Purge jsDelivr CDN edge cache
+        if: steps.git_push.outputs.changed == 'true'
+        shell: bash
+        run: |
+          BRANCH="${{ github.ref_name }}"
+          REPO="${{ github.repository }}"
+          for rel_path in ${{ steps.git_push.outputs.changed_files }}; do
+            case "$rel_path" in
+              manifest.json|topics/*.json.gz)
+                PURGE_URL="https://purge.jsdelivr.net/gh/${REPO}@${BRANCH}/${rel_path}"
+                echo "Purging ${PURGE_URL}"
+                curl -fsS --max-time 15 "${PURGE_URL}" >/dev/null || echo "Warning: purge failed for ${rel_path}"
+                ;;
+            esac
+          done

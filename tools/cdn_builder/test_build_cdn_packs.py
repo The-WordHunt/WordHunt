@@ -782,6 +782,34 @@ class BuildCdnPacksTests(unittest.TestCase):
         self.assertTrue(all(item["wordCount"] >= 450 for item in samples))
         self.assertTrue(all(item["id"].startswith("deep_") for item in samples))
 
+    def test_merge_topic_articles_appends_without_overwrite_and_caps_at_per_topic(self) -> None:
+        self.assertEqual(feed_sync.DEFAULT_PER_TOPIC, 150)
+        existing = [
+            {"id": "wiki_1", "title": "Chemical Genetics", "body": "Existing article one."},
+            {"id": "wiki_2", "title": "Epigenetics", "body": "Existing article two."},
+        ]
+        fresh = [
+            {"id": "wiki_2_dup", "title": "epigenetics", "body": "Duplicate title should skip."},
+            {"id": "wiki_3", "title": "CRISPR Gene Editing", "body": "New subtopic three."},
+            {"id": "wiki_4", "title": "Protein Folding", "body": "New subtopic four."},
+        ]
+        merged, added = feed_sync.merge_topic_articles(existing, fresh, max_articles=3)
+        self.assertEqual(added, 1)
+        self.assertEqual(len(merged), 3)
+        self.assertEqual([a["title"] for a in merged], ["Chemical Genetics", "Epigenetics", "CRISPR Gene Editing"])
+
+        merged_full, added_full = feed_sync.merge_topic_articles(merged, fresh, max_articles=3)
+        self.assertEqual(added_full, 0)
+        self.assertEqual(len(merged_full), 3)
+
+        wf_path = BUILDER_DIR / "cdn_repo_workflows" / "sync-weekly-topics.yml"
+        self.assertTrue(wf_path.is_file())
+        wf_text = wf_path.read_text(encoding="utf-8")
+        self.assertIn("--build-topics", wf_text)
+        self.assertIn("--per-topic", wf_text)
+        self.assertIn("--max-add-per-topic", wf_text)
+        self.assertIn("purge.jsdelivr.net", wf_text)
+
 
 if __name__ == "__main__":
     unittest.main()

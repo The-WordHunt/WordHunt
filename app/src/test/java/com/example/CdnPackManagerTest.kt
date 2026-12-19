@@ -1193,6 +1193,81 @@ class CdnPackManagerTest {
         }
     }
 
+    @Test
+    fun topicPack_excludesSeenIdsLevelIndependently_withoutDigest(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("cdn_topic_seen_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+            val body1 = (1..36).joinToString(" ") { "Chemical genetics uses small molecules in cells $it." }
+            val body2 = (1..36).joinToString(" ") { "Epigenetics alters gene expression without DNA edits $it." }
+            val body3 = (1..36).joinToString(" ") { "Protein folding shapes cellular enzyme activity clearly $it." }
+            val topicGz = gzipUtf8(
+                """{"categoryId":"biology_genetics","updatedAtUtc":"2026-12-19T01:30:00Z","retentionDays":3650,"articles":[""" +
+                    """{"id":"t1","title":"Chemical Genetics","subtitle":"Wikipedia","sourceName":"Wikipedia","publishedDate":"2026-12-19","theme":"BIOLOGY","wordCount":288,"body":"$body1"},""" +
+                    """{"id":"t2","title":"Epigenetics","subtitle":"Wikipedia","sourceName":"Wikipedia","publishedDate":"2026-12-19","theme":"BIOLOGY","wordCount":288,"body":"$body2"},""" +
+                    """{"id":"t3","title":"Protein Folding","subtitle":"Wikipedia","sourceName":"Wikipedia","publishedDate":"2026-12-19","theme":"BIOLOGY","wordCount":288,"body":"$body3"}""" +
+                    """]}"""
+            )
+            val sha = sha256Hex(topicGz)
+            val manifest = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.19.4",
+                  "generatedAtUtc": "2026-12-19T01:30:00Z",
+                  "newsUpdatedAtUtc": "2026-12-19T01:30:00Z",
+                  "newsRetentionDays": 15,
+                  "dictionaryPacks": [],
+                  "levelBatches": [],
+                  "newsPacks": [],
+                  "topicPacks": [
+                    {"id":"topic_biology_genetics","categoryId":"biology_genetics","path":"topics/topic_biology_genetics.json.gz","sha256":"$sha","compressedBytes":${topicGz.size},"entryCount":3}
+                  ]
+                }
+            """.trimIndent()
+
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    val (code, bodyBytes, ct) = when {
+                        path.endsWith("/manifest.json") -> Triple(200, manifest.toByteArray(Charsets.UTF_8), "application/json")
+                        path.endsWith("/topics/topic_biology_genetics.json.gz") -> Triple(200, topicGz, "application/gzip")
+                        else -> Triple(404, ByteArray(0), "text/plain")
+                    }
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(code)
+                        .message("OK")
+                        .body(bodyBytes.toResponseBody(ct.toMediaType()))
+                        .build()
+                }
+                .build()
+
+            val manager = CdnPackManager(
+                context = null,
+                client = client,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.example.invalid" },
+                cacheRootDir = cacheDir
+            )
+
+            // Excluding t1 & t2 even with attemptIndex=0 must pick unseen t3, single-topic only (no digest)
+            val picked = manager.getOrFetchTopicPassage(
+                topicId = "biology_genetics",
+                attemptIndex = 0,
+                maxWords = 1_500,
+                excludeDocumentIds = setOf("cdn_topic_biology_genetics_t1", "cdn_topic_biology_genetics_t2")
+            )
+            assertNotNull(picked)
+            assertEquals("cdn_topic_biology_genetics_t3", picked!!.id)
+            assertFalse("Topic pack must remain single-article (no ——— digest divider)", picked.cleanedBody.contains("———"))
+            assertFalse("Topic subtitle must not say Digest", picked.subtitle.contains("Digest"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
     private fun createStateStore(dir: File): CdnStateStore {
         val ds = PreferenceDataStoreFactory.create(
             produceFile = { File(dir, "wordhunt_cdn_prefs.preferences_pb") }

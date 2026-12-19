@@ -283,7 +283,8 @@ class PassageRepository(
         topic: HuntTopic,
         levelSpec: LevelSpec,
         excludeDocumentId: String? = null,
-        attemptIndex: Int = 0
+        attemptIndex: Int = 0,
+        excludeDocumentIds: Set<String> = emptySet()
     ): FetchResult {
         val activeTopic = if (topic.id == "surprise_mix") {
             val pool = HuntTopicsCatalog.all.filter { it.id != "surprise_mix" }
@@ -295,6 +296,10 @@ class PassageRepository(
         val secondaryKeyword = activeTopic.keywords[(attemptIndex + 1).coerceAtLeast(0) % activeTopic.keywords.size]
         val theme = activeTopic.fallbackTheme
         val wordCap = levelSpec.maxPassageWords
+        val combinedExcludes = buildSet {
+            addAll(excludeDocumentIds)
+            if (!excludeDocumentId.isNullOrBlank()) add(excludeDocumentId)
+        }
 
         val cdnTopicDoc = cdnPackManager?.let { manager ->
             runCatching {
@@ -302,7 +307,8 @@ class PassageRepository(
                     topicId = activeTopic.id,
                     attemptIndex = attemptIndex,
                     maxWords = wordCap,
-                    excludeDocumentId = excludeDocumentId
+                    excludeDocumentId = excludeDocumentId,
+                    excludeDocumentIds = combinedExcludes
                 )
             }.getOrNull()
         }

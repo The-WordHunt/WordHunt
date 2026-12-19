@@ -66,6 +66,7 @@ class PreferencesRepository(private val context: Context) {
         val CAMPAIGN_LEVEL_ATTEMPTS = stringSetPreferencesKey("campaign_level_attempts")
         val HUNT_ATTEMPT_COUNTS = stringSetPreferencesKey("hunt_attempt_counts")
         val NEWS_RECENT_ARTICLES = stringSetPreferencesKey("news_recent_articles")
+        val TOPIC_RECENT_ARTICLES = stringSetPreferencesKey("topic_recent_articles")
         val UNLOCKED_CAMPAIGN_BATCHES = intPreferencesKey("unlocked_campaign_batches")
         val COINS = intPreferencesKey("hunt_coins")
         val DIAMONDS = intPreferencesKey("hunt_diamonds")
@@ -439,6 +440,45 @@ class PreferencesRepository(private val context: Context) {
                 map.remove(oldestKey)
             }
             prefs[Keys.NEWS_RECENT_ARTICLES] = map.entries.map { "${it.key}=${it.value.joinToString("|")}" }.toSet()
+        }
+    }
+
+    suspend fun getRecentTopicArticleIds(topicId: String): Set<String> {
+        val safeTopic = topicId.trim().replace('=', '_').take(64)
+        if (safeTopic.isEmpty()) return emptySet()
+        val raw = context.readingPrefsDataStore.data.first()[Keys.TOPIC_RECENT_ARTICLES].orEmpty()
+        val entry = raw.firstOrNull { it.startsWith("$safeTopic=") } ?: return emptySet()
+        val value = entry.substringAfter('=', "")
+        if (value.isBlank()) return emptySet()
+        return value.split('|').filter { it.isNotBlank() }.toSet()
+    }
+
+    suspend fun recordRecentTopicArticle(topicId: String, docId: String, maxPerTopic: Int = 160) {
+        val safeTopic = topicId.trim().replace('=', '_').take(64)
+        val safeDoc = docId.trim().replace('|', '_').replace('=', '_').take(128)
+        if (safeTopic.isEmpty() || safeDoc.isEmpty()) return
+
+        context.readingPrefsDataStore.edit { prefs ->
+            val raw = prefs[Keys.TOPIC_RECENT_ARTICLES].orEmpty()
+            val map = linkedMapOf<String, List<String>>()
+            raw.forEach { entry ->
+                val eq = entry.indexOf('=')
+                if (eq > 0 && eq < entry.lastIndex) {
+                    val key = entry.substring(0, eq)
+                    val ids = entry.substring(eq + 1).split('|').filter { it.isNotBlank() }
+                    if (key.isNotEmpty() && ids.isNotEmpty()) {
+                        map[key] = ids
+                    }
+                }
+            }
+            val updated = (map.remove(safeTopic).orEmpty().filter { it != safeDoc } + safeDoc)
+                .takeLast(maxPerTopic.coerceIn(10, 200))
+            map[safeTopic] = updated
+            while (map.size > 60) {
+                val oldestKey = map.keys.firstOrNull() ?: break
+                map.remove(oldestKey)
+            }
+            prefs[Keys.TOPIC_RECENT_ARTICLES] = map.entries.map { "${it.key}=${it.value.joinToString("|")}" }.toSet()
         }
     }
 

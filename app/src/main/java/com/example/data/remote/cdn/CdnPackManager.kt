@@ -277,7 +277,8 @@ class CdnPackManager(
         topicId: String,
         attemptIndex: Int = 0,
         maxWords: Int = 1_400,
-        excludeDocumentId: String? = null
+        excludeDocumentId: String? = null,
+        excludeDocumentIds: Set<String> = emptySet()
     ): PassageDocument? {
         val cleanId = topicId.trim()
         if (cleanId.isBlank() || cleanId == "surprise_mix") return null
@@ -312,8 +313,10 @@ class CdnPackManager(
             attemptIndex = attemptIndex,
             maxWords = maxWords,
             excludeDocumentId = excludeDocumentId,
+            excludeDocumentIds = excludeDocumentIds,
             docIdPrefix = "cdn_topic_$cleanId",
-            isNewsPack = false
+            isNewsPack = false,
+            allowNewsDigest = false
         )
     }
 

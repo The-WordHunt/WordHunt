@@ -48,8 +48,10 @@ if str(BUILDER_DIR) not in sys.path:
 import build_cdn_packs as cdn_base
 
 MAX_FEED_PACK_BYTES = 5 * 1024 * 1024  # 5 MiB strict cap per compressed feed .json.gz
+TOPIC_PACK_MAX_BYTES = 2 * 1024 * 1024  # 2 MiB practical mobile-friendly cap per topic pack
 DEFAULT_RETENTION_DAYS = 15
-DEFAULT_PER_TOPIC = 25
+DEFAULT_PER_TOPIC = 150
+DEFAULT_MAX_ADD_PER_TOPIC = 25
 USER_AGENT = "WordHuntCdnBuilder/1.0 (https://github.com/chaptain-chamerica/WordHunt)"
 
 WHITESPACE_RE = re.compile(r"\s+")
@@ -908,12 +910,14 @@ def fetch_wikipedia_topic_articles(
     limit: int = 8,
     min_words: int = 240,
     max_words: int = 4_200,
+    offset: int = 0,
 ) -> List[Dict[str, Any]]:
     params = urllib.parse.urlencode({
         "action": "query",
         "generator": "search",
         "gsrsearch": query.strip(),
         "gsrlimit": str(min(12, max(4, limit))),
+        "gsroffset": str(max(0, int(offset))),
         "prop": "extracts|info",
         "explaintext": "1",
         "exsectionformat": "wiki",
@@ -955,11 +959,18 @@ def fetch_wikipedia_topic_articles(
     return out
 
 
-def fetch_openalex_articles(query: str, theme: str, ref_date: str, limit: int = 5) -> List[Dict[str, Any]]:
+def fetch_openalex_articles(
+    query: str,
+    theme: str,
+    ref_date: str,
+    limit: int = 5,
+    page: int = 1,
+) -> List[Dict[str, Any]]:
     params = urllib.parse.urlencode({
         "search": query.strip(),
         "filter": "has_abstract:true,language:en",
         "per-page": str(max(4, limit)),
+        "page": str(max(1, int(page))),
     })
     raw = http_get_text(f"https://api.openalex.org/works?{params}", timeout=18)
     if not raw:
@@ -1354,6 +1365,50 @@ def build_sample_daily_deep_reads(ref_date: dt.date) -> List[Dict[str, Any]]:
     return items
 
 
+def merge_topic_articles(
+    existing: Sequence[Dict[str, Any]],
+    fresh: Sequence[Dict[str, Any]],
+    max_articles: int = DEFAULT_PER_TOPIC,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Append unique new evergreen topic articles without overwriting existing subtopics."""
+    safe_cap = max(1, int(max_articles))
+    merged: List[Dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    seen_titles: set[str] = set()
+
+    for art in existing:
+        if not isinstance(art, dict):
+            continue
+        aid = str(art.get("id") or "").strip()
+        title_key = str(art.get("title") or "").lower().strip()
+        if not title_key or title_key in seen_titles or (aid and aid in seen_ids):
+            continue
+        if aid:
+            seen_ids.add(aid)
+        seen_titles.add(title_key)
+        merged.append(art)
+        if len(merged) >= safe_cap:
+            return merged, 0
+
+    added = 0
+    for art in fresh:
+        if not isinstance(art, dict):
+            continue
+        aid = str(art.get("id") or "").strip()
+        title_key = str(art.get("title") or "").lower().strip()
+        if not title_key or title_key in seen_titles or (aid and aid in seen_ids):
+            continue
+        if aid:
+            seen_ids.add(aid)
+        seen_titles.add(title_key)
+        merged.append(art)
+        added += 1
+        if len(merged) >= safe_cap:
+            break
+
+    return merged, added
+
+
 def build_topic_packs(
     out_dir: Path,
     ref_date: dt.date,
@@ -1361,6 +1416,8 @@ def build_topic_packs(
     updated_at_utc: str,
     sample_mode: bool,
     checkpoint_path: Optional[Path] = None,
+    max_add_per_topic: int = DEFAULT_MAX_ADD_PER_TOPIC,
+    existing_descriptors: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     completed_by_id: Dict[str, Dict[str, Any]] = {}
     if checkpoint_path and checkpoint_path.is_file():
@@ -1371,7 +1428,14 @@ def build_topic_packs(
         except Exception:
             completed_by_id = {}
 
+    existing_desc_by_id: Dict[str, Dict[str, Any]] = {}
+    for desc in existing_descriptors or ():
+        if isinstance(desc, dict) and desc.get("id"):
+            existing_desc_by_id[str(desc["id"])] = desc
+
     ref_str = ref_date.isoformat()
+    safe_cap = max(1, int(per_topic))
+    safe_max_add = max(1, int(max_add_per_topic))
     descriptors: List[Dict[str, Any]] = []
 
     for topic in KNOWLEDGE_TOPICS:
@@ -1384,38 +1448,71 @@ def build_topic_packs(
             descriptors.append(completed_by_id[tid])
             continue
 
+        existing_articles = read_existing_feed_articles(pack_file) if pack_file.is_file() else []
+        if len(existing_articles) >= safe_cap:
+            if pack_id in existing_desc_by_id:
+                descriptors.append(existing_desc_by_id[pack_id])
+            else:
+                desc = write_feed_pack_with_cap(
+                    out_dir=out_dir,
+                    pack_id=pack_id,
+                    category_id=tid,
+                    rel_path=rel_path,
+                    articles=existing_articles[:safe_cap],
+                    updated_at_utc=updated_at_utc,
+                    retention_days=3650,
+                    max_compressed_bytes=TOPIC_PACK_MAX_BYTES,
+                )
+                descriptors.append(desc)
+            continue
+
+        remaining_slots = safe_cap - len(existing_articles)
+        target_add = min(remaining_slots, safe_max_add)
+
         if sample_mode:
-            articles = build_sample_topic_articles(topic, ref_date, count=min(3, max(1, per_topic)))
+            fresh_articles = build_sample_topic_articles(topic, ref_date, count=min(3, max(1, target_add)))
+            articles, added_count = merge_topic_articles(existing_articles, fresh_articles, max_articles=safe_cap)
         else:
             collected: List[Dict[str, Any]] = []
+            existing_titles = {str(a.get("title") or "").lower().strip() for a in existing_articles if isinstance(a, dict)}
+            seen_new_titles: set[str] = set()
             theme = topic["theme"]
             bias = topic["bias"]
-            for kw in topic["keywords"]:
-                if len(collected) >= per_topic:
+            keywords = list(topic["keywords"])
+            week_num = ref_date.isocalendar().week
+            base_wiki_offset = (len(existing_articles) // max(1, len(keywords))) * 4 + (week_num % 4) * 5
+            base_oa_page = 1 + (len(existing_articles) // 10) % 6
+
+            for kw_idx, kw in enumerate(keywords):
+                if len(collected) >= target_add:
                     break
+                kw_offset = base_wiki_offset if kw_idx % 2 == 0 else max(0, (len(existing_articles) // max(1, len(keywords))) * 2)
+                candidates: List[Dict[str, Any]] = []
                 if bias == "LITERATURE":
-                    collected.extend(fetch_gutendex_articles(kw, theme, ref_str, limit=2))
-                    collected.extend(fetch_wikipedia_topic_articles(kw, "en.wikisource.org", theme, "Wikisource", ref_str, limit=4))
+                    candidates.extend(fetch_gutendex_articles(kw, theme, ref_str, limit=2))
+                    candidates.extend(fetch_wikipedia_topic_articles(kw, "en.wikisource.org", theme, "Wikisource", ref_str, limit=6, offset=kw_offset))
                 elif bias == "RESEARCH":
-                    collected.extend(fetch_wikipedia_topic_articles(kw, "en.wikipedia.org", theme, "Wikipedia", ref_str, limit=5))
-                    collected.extend(fetch_openalex_articles(kw, theme, ref_str, limit=3))
+                    candidates.extend(fetch_wikipedia_topic_articles(kw, "en.wikipedia.org", theme, "Wikipedia", ref_str, limit=8, offset=kw_offset))
+                    candidates.extend(fetch_openalex_articles(kw, theme, ref_str, limit=5, page=base_oa_page))
                 else:
-                    collected.extend(fetch_wikipedia_topic_articles(kw, "en.wikipedia.org", theme, "Wikipedia", ref_str, limit=5))
-                    collected.extend(fetch_wikipedia_topic_articles(kw, "simple.wikipedia.org", theme, "Simple Wikipedia", ref_str, limit=3))
+                    candidates.extend(fetch_wikipedia_topic_articles(kw, "en.wikipedia.org", theme, "Wikipedia", ref_str, limit=8, offset=kw_offset))
+                    candidates.extend(fetch_wikipedia_topic_articles(kw, "simple.wikipedia.org", theme, "Simple Wikipedia", ref_str, limit=4, offset=kw_offset))
+
+                for art in candidates:
+                    key = str(art.get("title") or "").lower().strip()
+                    if not key or key in existing_titles or key in seen_new_titles:
+                        continue
+                    seen_new_titles.add(key)
+                    collected.append(art)
+                    if len(collected) >= target_add:
+                        break
                 time.sleep(0.15)
 
-            # Deduplicate by normalized title while preserving richness order
-            seen_titles: set[str] = set()
-            deduped: List[Dict[str, Any]] = []
-            for art in collected:
-                key = art["title"].lower().strip()
-                if key not in seen_titles:
-                    seen_titles.add(key)
-                    deduped.append(art)
-            articles = deduped[:per_topic]
+            articles, added_count = merge_topic_articles(existing_articles, collected, max_articles=safe_cap)
 
-        if not articles:
-            articles = read_existing_feed_articles(pack_file)
+        if added_count == 0 and existing_articles and pack_id in existing_desc_by_id:
+            descriptors.append(existing_desc_by_id[pack_id])
+            continue
 
         if articles:
             desc = write_feed_pack_with_cap(
@@ -1426,6 +1523,7 @@ def build_topic_packs(
                 articles=articles,
                 updated_at_utc=updated_at_utc,
                 retention_days=3650,
+                max_compressed_bytes=TOPIC_PACK_MAX_BYTES,
             )
             descriptors.append(desc)
             completed_by_id[tid] = desc
@@ -1435,6 +1533,8 @@ def build_topic_packs(
                     json.dumps({"updatedAtUtc": updated_at_utc, "descriptors": completed_by_id}, indent=2),
                     encoding="utf-8",
                 )
+        elif pack_id in existing_desc_by_id and not pack_file.is_file():
+            descriptors.append(existing_desc_by_id[pack_id])
 
     return descriptors
 
@@ -1445,7 +1545,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--build-topics", action="store_true", help="Build topics/topic_<id>.json.gz packs")
     parser.add_argument("--sample", action="store_true", help="Generate offline sample news & topics packs without network")
     parser.add_argument("--days", type=int, default=DEFAULT_RETENTION_DAYS, help="Rolling retention window in days (default: 15)")
-    parser.add_argument("--per-topic", type=int, default=DEFAULT_PER_TOPIC, help="Target articles per topic pack (default: 25)")
+    parser.add_argument("--per-topic", type=int, default=DEFAULT_PER_TOPIC, help="Max evergreen articles per topic pack (default: 150)")
+    parser.add_argument("--max-add-per-topic", type=int, default=DEFAULT_MAX_ADD_PER_TOPIC, help="Max new articles to append per topic per run (default: 25)")
     parser.add_argument("--checkpoint", help="Optional JSON checkpoint file for resumable --build-topics runs")
     parser.add_argument("--reference-date", help="Override reference UTC date (YYYY-MM-DD) for deterministic pruning/testing")
     parser.add_argument("--preserve-manifest", help="Existing manifest.json path whose untouched sections are preserved")
@@ -1505,6 +1606,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             updated_at_utc=updated_at_utc,
             sample_mode=args.sample,
             checkpoint_path=ck_path,
+            max_add_per_topic=args.max_add_per_topic,
+            existing_descriptors=preserved_manifest.get("topicPacks") if preserved_manifest else None,
         )
 
     manifest = cdn_base.merge_preserved_manifest(
