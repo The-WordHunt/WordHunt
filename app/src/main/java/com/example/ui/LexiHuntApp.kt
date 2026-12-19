@@ -20,6 +20,7 @@ import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NewsTopicsScreen
 import com.example.ui.screens.PasteTextScreen
+import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.TopicsScreen
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayInk
@@ -31,6 +32,7 @@ const val ROUTE_GAME = "game"
 const val ROUTE_PASTE = "paste"
 const val ROUTE_TOPICS = "topics"
 const val ROUTE_NEWS_TOPICS = "news_topics"
+const val ROUTE_SHOP = "shop"
 
 @Composable
 fun LexiHuntApp(
@@ -41,6 +43,7 @@ fun LexiHuntApp(
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
     val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
     val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
+    val shopFeedbackMessage by viewModel.shopFeedbackMessage.collectAsStateWithLifecycle()
     var offlineRequiredFeatureLabel by remember { mutableStateOf<String?>(null) }
 
     NavHost(
@@ -99,6 +102,9 @@ fun LexiHuntApp(
                 },
                 onOpenPasteText = {
                     navController.navigate(ROUTE_PASTE)
+                },
+                onOpenShop = {
+                    navController.navigate(ROUTE_SHOP)
                 },
                 onUpdateCustomLevel = viewModel::setCustomLevel
             )
@@ -174,6 +180,21 @@ fun LexiHuntApp(
                         onError = onError
                     )
                 }
+            )
+        }
+
+        composable(ROUTE_SHOP) {
+            ShopScreen(
+                preferences = preferences,
+                feedbackMessage = shopFeedbackMessage,
+                onBack = {
+                    viewModel.clearShopFeedback()
+                    navController.popBackStack()
+                },
+                onClaimDailyCoins = viewModel::claimDailyFreeCoins,
+                onBuyStars = viewModel::purchaseBonusStars,
+                onBuyDiamonds = viewModel::purchaseDiamonds,
+                onDismissFeedback = viewModel::clearShopFeedback
             )
         }
     }

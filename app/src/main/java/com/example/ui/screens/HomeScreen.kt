@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,6 +116,7 @@ import com.example.ui.theme.ClayWhiteLip
 import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
+import com.example.ui.theme.ClayYellowTop
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
@@ -135,6 +138,7 @@ fun HomeScreen(
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenPasteText: () -> Unit,
+    onOpenShop: () -> Unit,
     onUpdateCustomLevel: (Int) -> Unit
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
@@ -216,6 +220,7 @@ fun HomeScreen(
                     onPlaySpecificPassage = onPlaySpecificPassage,
                     onStartInlineCustomText = onStartInlineCustomText,
                     onOpenFullPasteScreen = onOpenPasteText,
+                    onOpenShop = onOpenShop,
                     onUpdateCustomLevel = onUpdateCustomLevel
                 )
                 1 -> LevelsTabContent(
@@ -297,6 +302,7 @@ private fun HuntTabContent(
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenFullPasteScreen: () -> Unit,
+    onOpenShop: () -> Unit,
     onUpdateCustomLevel: (Int) -> Unit
 ) {
     var sliderLevel by remember { mutableFloatStateOf(preferences.customLevel.toFloat().coerceIn(0f, 10f)) }
@@ -747,6 +753,76 @@ private fun HuntTabContent(
                                 .weight(1f)
                                 .testTag("hunt_mode_topics")
                         )
+            }
+        }
+
+        // 5. Full-Width Tactile Clay Shop Button below Hunt Mode Cards
+        item(key = "hunt_open_shop") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) {
+                ClayCard(
+                    topColor = ClayYellowTop,
+                    bottomColor = ClayYellow,
+                    lipColor = ClayYellowLip,
+                    cornerRadius = 22.dp,
+                    lipHeight = 5.dp,
+                    onClick = onOpenShop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("open_shop_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .heightIn(min = 48.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.72f))
+                                    .border(1.dp, Color.White, RoundedCornerShape(14.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Storefront,
+                                    contentDescription = null,
+                                    tint = OnClayYellowContainer,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = stringResource(R.string.action_open_shop),
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 18.sp,
+                                    color = OnClayYellowContainer
+                                )
+                                Text(
+                                    text = stringResource(R.string.action_open_shop_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = OnClayYellowContainer.copy(alpha = 0.86f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = stringResource(R.string.action_open_shop),
+                            tint = OnClayYellowContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
         }
     }
