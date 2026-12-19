@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.engine.StarRatingEngine
+import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.ReadingPreferences
@@ -28,6 +29,15 @@ data class CampaignSolveOutcome(
     val starsInActiveBatch: Int
 )
 
+data class PurchaseStarsOutcome(
+    val success: Boolean,
+    val starsPurchased: Int,
+    val coinsRemaining: Int,
+    val unlockedNewBatch: Boolean,
+    val activeBatchStars: Int,
+    val unlockedBatchEndLevel: Int
+)
+
 class PreferencesRepository(private val context: Context) {
 
     private object Keys {
@@ -41,6 +51,8 @@ class PreferencesRepository(private val context: Context) {
         val CAMPAIGN_LEVEL_ATTEMPTS = stringSetPreferencesKey("campaign_level_attempts")
         val HUNT_ATTEMPT_COUNTS = stringSetPreferencesKey("hunt_attempt_counts")
         val UNLOCKED_CAMPAIGN_BATCHES = intPreferencesKey("unlocked_campaign_batches")
+        val COINS = intPreferencesKey("hunt_coins")
+        val BONUS_BATCH_STARS = stringSetPreferencesKey("bonus_batch_stars")
         val STREAK_DAYS = intPreferencesKey("streak_days")
         val LAST_PLAYED_DAY = longPreferencesKey("last_played_epoch_day")
         val TOTAL_SOLVED = intPreferencesKey("total_solved")
@@ -66,11 +78,14 @@ class PreferencesRepository(private val context: Context) {
             ?.toSet()
         val completedLevels = storedCompleted ?: if (journeyLevel > 1) (1 until journeyLevel).toSet() else emptySet()
         val levelStars = parseLevelStars(prefs[Keys.CAMPAIGN_LEVEL_STARS], completedLevels)
+        val bonusBatchStars = parseBonusBatchStars(prefs[Keys.BONUS_BATCH_STARS])
+        val coins = (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
         val levelAttempts = parseLevelAttempts(prefs[Keys.CAMPAIGN_LEVEL_ATTEMPTS])
         val minBatchesForJourney = ((journeyLevel - 1) / LevelSpec.BATCH_SIZE) + 1
         val unlockedBatches = computeEffectiveBatches(
             baseBatches = (prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] ?: minBatchesForJourney),
-            levelStars = levelStars
+            levelStars = levelStars,
+            bonusBatchStars = bonusBatchStars
         )
         val streakDays = (prefs[Keys.STREAK_DAYS] ?: 0).coerceAtLeast(0)
         val lastDay = prefs[Keys.LAST_PLAYED_DAY] ?: -1L
@@ -90,6 +105,8 @@ class PreferencesRepository(private val context: Context) {
             campaignLevelStars = levelStars,
             campaignLevelAttempts = levelAttempts,
             unlockedCampaignBatches = unlockedBatches,
+            coins = coins,
+            bonusBatchStars = bonusBatchStars,
             streakDays = streakDays,
             lastPlayedEpochDay = lastDay,
             totalSolved = totalSolved,
@@ -116,12 +133,80 @@ class PreferencesRepository(private val context: Context) {
         context.readingPrefsDataStore.edit { it[Keys.DISPLAY_MODE] = mode.name }
     }
 
-    suspend fun recordHuntSolved() {
+    suspend fun recordHuntSolved(coinsEarned: Int = 0) {
         val todayEpochDay = System.currentTimeMillis() / 86_400_000L
+        val safeCoins = coinsEarned.coerceAtLeast(0)
         context.readingPrefsDataStore.edit { prefs ->
             prefs[Keys.TOTAL_SOLVED] = (prefs[Keys.TOTAL_SOLVED] ?: 0) + 1
+            if (safeCoins > 0) {
+                prefs[Keys.COINS] = ((prefs[Keys.COINS] ?: 0).coerceAtLeast(0)) + safeCoins
+            }
             updateGeneralStreak(prefs, todayEpochDay)
         }
+    }
+
+    suspend fun purchaseBonusStars(starCount: Int): PurchaseStarsOutcome {
+        val safeCount = starCount.coerceAtLeast(1)
+        val cost = safeCount * HuntCoinEconomy.COINS_PER_STAR
+        var outcome = PurchaseStarsOutcome(
+            success = false,
+            starsPurchased = 0,
+            coinsRemaining = 0,
+            unlockedNewBatch = false,
+            activeBatchStars = 0,
+            unlockedBatchEndLevel = LevelSpec.BATCH_SIZE
+        )
+        context.readingPrefsDataStore.edit { prefs ->
+            val currentCoins = (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
+            val currentJourney = (prefs[Keys.JOURNEY_LEVEL] ?: 1).coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
+            val existingCompleted = prefs[Keys.COMPLETED_CAMPAIGN_LEVELS]
+                ?.mapNotNull { it.toIntOrNull() }
+                ?.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }
+                ?.toSet()
+                ?: if (currentJourney > 1) (1 until currentJourney).toSet() else emptySet()
+            val existingStars = parseLevelStars(prefs[Keys.CAMPAIGN_LEVEL_STARS], existingCompleted)
+            val bonusMap = parseBonusBatchStars(prefs[Keys.BONUS_BATCH_STARS]).toMutableMap()
+            val prevBatches = computeEffectiveBatches(
+                baseBatches = prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] ?: (((currentJourney - 1) / LevelSpec.BATCH_SIZE) + 1),
+                levelStars = existingStars,
+                bonusBatchStars = bonusMap
+            )
+            val prevEnd = (prevBatches * LevelSpec.BATCH_SIZE).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
+            if (prevBatches >= LevelSpec.MAX_CAMPAIGN_BATCHES || currentCoins < cost) {
+                val activeStart = (prevEnd - LevelSpec.BATCH_SIZE + 1).coerceAtLeast(1)
+                val activeStars = (activeStart..prevEnd).sumOf { existingStars[it] ?: 0 } + (bonusMap[prevBatches] ?: 0)
+                outcome = PurchaseStarsOutcome(
+                    success = false,
+                    starsPurchased = 0,
+                    coinsRemaining = currentCoins,
+                    unlockedNewBatch = false,
+                    activeBatchStars = activeStars,
+                    unlockedBatchEndLevel = prevEnd
+                )
+                return@edit
+            }
+
+            val remainingCoins = currentCoins - cost
+            bonusMap[prevBatches] = (bonusMap[prevBatches] ?: 0) + safeCount
+            val nextBatches = computeEffectiveBatches(prevBatches, existingStars, bonusMap)
+            val nextEnd = (nextBatches * LevelSpec.BATCH_SIZE).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
+            val activeStart = (nextEnd - LevelSpec.BATCH_SIZE + 1).coerceAtLeast(1)
+            val activeStars = (activeStart..nextEnd).sumOf { existingStars[it] ?: 0 } + (bonusMap[nextBatches] ?: 0)
+
+            prefs[Keys.COINS] = remainingCoins
+            prefs[Keys.BONUS_BATCH_STARS] = bonusMap.entries.map { "${it.key}:${it.value}" }.toSet()
+            prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] = nextBatches
+
+            outcome = PurchaseStarsOutcome(
+                success = true,
+                starsPurchased = safeCount,
+                coinsRemaining = remainingCoins,
+                unlockedNewBatch = nextBatches > prevBatches,
+                activeBatchStars = activeStars,
+                unlockedBatchEndLevel = nextEnd
+            )
+        }
+        return outcome
     }
 
     suspend fun recordCampaignSolved(
@@ -142,15 +227,17 @@ class PreferencesRepository(private val context: Context) {
                 ?: if (currentJourney > 1) (1 until currentJourney).toMutableSet() else mutableSetOf()
 
             val existingStars = parseLevelStars(prefs[Keys.CAMPAIGN_LEVEL_STARS], existingCompleted).toMutableMap()
+            val bonusMap = parseBonusBatchStars(prefs[Keys.BONUS_BATCH_STARS])
             val prevBatches = computeEffectiveBatches(
                 baseBatches = prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] ?: (((currentJourney - 1) / LevelSpec.BATCH_SIZE) + 1),
-                levelStars = existingStars
+                levelStars = existingStars,
+                bonusBatchStars = bonusMap
             )
 
             existingCompleted.add(safeLevel)
             existingStars[safeLevel] = maxOf(existingStars[safeLevel] ?: 0, safeStars)
 
-            val nextBatches = computeEffectiveBatches(prevBatches, existingStars)
+            val nextBatches = computeEffectiveBatches(prevBatches, existingStars, bonusMap)
             val visibleEnd = (nextBatches * LevelSpec.BATCH_SIZE).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
             val nextRecommended = (1..visibleEnd).firstOrNull { it !in existingCompleted } ?: visibleEnd
 
@@ -161,7 +248,7 @@ class PreferencesRepository(private val context: Context) {
             updateGeneralStreak(prefs, todayEpochDay)
 
             val activeStart = (visibleEnd - LevelSpec.BATCH_SIZE + 1).coerceAtLeast(1)
-            val activeStars = (activeStart..visibleEnd).sumOf { existingStars[it] ?: 0 }
+            val activeStars = (activeStart..visibleEnd).sumOf { existingStars[it] ?: 0 } + (bonusMap[nextBatches] ?: 0)
             outcome = CampaignSolveOutcome(
                 nextRecommendedLevel = nextRecommended,
                 unlockedNewBatch = nextBatches > prevBatches,
@@ -252,12 +339,31 @@ class PreferencesRepository(private val context: Context) {
         return map
     }
 
-    private fun computeEffectiveBatches(baseBatches: Int, levelStars: Map<Int, Int>): Int {
+    private fun parseBonusBatchStars(raw: Set<String>?): Map<Int, Int> {
+        val map = mutableMapOf<Int, Int>()
+        raw?.forEach { entry ->
+            val parts = entry.split(':')
+            if (parts.size == 2) {
+                val batch = parts[0].toIntOrNull()
+                val bonus = parts[1].toIntOrNull()
+                if (batch != null && batch in 1..LevelSpec.MAX_CAMPAIGN_BATCHES && bonus != null && bonus > 0) {
+                    map[batch] = bonus
+                }
+            }
+        }
+        return map
+    }
+
+    private fun computeEffectiveBatches(
+        baseBatches: Int,
+        levelStars: Map<Int, Int>,
+        bonusBatchStars: Map<Int, Int> = emptyMap()
+    ): Int {
         var batches = baseBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
         while (batches < LevelSpec.MAX_CAMPAIGN_BATCHES) {
             val batchEnd = batches * LevelSpec.BATCH_SIZE
             val batchStart = batchEnd - LevelSpec.BATCH_SIZE + 1
-            val starsInBatch = (batchStart..batchEnd).sumOf { levelStars[it] ?: 0 }
+            val starsInBatch = (batchStart..batchEnd).sumOf { levelStars[it] ?: 0 } + (bonusBatchStars[batches] ?: 0)
             if (starsInBatch >= LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD) {
                 batches++
             } else {

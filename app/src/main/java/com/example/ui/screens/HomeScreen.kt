@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Search
@@ -57,6 +58,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -71,6 +73,7 @@ import com.example.R
 import com.example.domain.engine.HuntNewsCatalog
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.TextCleaner
+import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageTheme
@@ -132,7 +135,8 @@ fun HomeScreen(
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenPasteText: () -> Unit,
-    onUpdateCustomLevel: (Int) -> Unit
+    onUpdateCustomLevel: (Int) -> Unit,
+    onBuyBonusStars: (Int) -> Unit
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
@@ -200,6 +204,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .clipToBounds()
             ) { tab ->
             when (tab) {
                 0 -> HuntTabContent(
@@ -217,7 +222,8 @@ fun HomeScreen(
                 1 -> LevelsTabContent(
                     sectionSubtitle = "Stage Challenge · Spot & Advance",
                     preferences = preferences,
-                    onPlayLevel = onPlayCampaignLevel
+                    onPlayLevel = onPlayCampaignLevel,
+                    onBuyBonusStars = onBuyBonusStars
                 )
                 else -> DailyTabContent(
                     sectionSubtitle = "Daily Edition · Streak & Dispatch",
@@ -406,6 +412,47 @@ private fun HuntTabContent(
                             accentColor = ClayBlue,
                             modifier = Modifier.testTag("custom_level_slider")
                         )
+
+                        val rewardCoins = HuntCoinEconomy.rewardForHuntDifficulty(customSpec.levelNumber)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ClayYellowContainer.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hunt_coin_wallet_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MonetizationOn,
+                                        contentDescription = "Coins balance",
+                                        tint = ClayYellowLip,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "${preferences.coins} Coins",
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 14.sp,
+                                        color = OnClayYellowContainer
+                                    )
+                                }
+                                Text(
+                                    text = "+$rewardCoins coins/win · 100 = 1 ★",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OnClayYellowContainer.copy(alpha = 0.85f)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -711,7 +758,8 @@ private fun HuntTabContent(
 private fun LevelsTabContent(
     sectionSubtitle: String,
     preferences: ReadingPreferences,
-    onPlayLevel: (Int) -> Unit
+    onPlayLevel: (Int) -> Unit,
+    onBuyBonusStars: (Int) -> Unit
 ) {
     val visibleLevelEnd = preferences.visibleCampaignLevelEnd
     val currentFocusLevel = preferences.nextRecommendedCampaignLevel
@@ -724,9 +772,12 @@ private fun LevelsTabContent(
         currentFocusLevel = currentFocusLevel,
         targetWordCount = focusSpec.targetWordCount,
         starsInBatch = starsInBatch,
+        bonusStarsInBatch = preferences.bonusStarsInActiveBatch,
+        coins = preferences.coins,
         completedLevels = preferences.completedCampaignLevels,
         levelStars = preferences.campaignLevelStars,
         onPlayLevel = onPlayLevel,
+        onBuyBonusStars = onBuyBonusStars,
         modifier = Modifier.fillMaxSize()
     )
 }

@@ -11,4 +11,6 @@
     <string name="action_start_puzzle">Start Puzzle</string>
     <string name="label_target_words">Find These Words</string>
     <string name="label_reading_settings">Reading Text Size</string>
+    <string name="open_data_credits_title">Open-Data Credits</string>
+    <string name="open_data_credits_summary">Includes open lexical, encyclopedia, literature, and news feeds from Wiktionary/Kaikki (CC BY-SA 4.0), Princeton WordNet, CMUdict, Project Gutenberg, Wikipedia (CC BY-SA 4.0), Free Dictionary API, and attributed RSS news sources (BBC, The Guardian, NPR, ScienceDaily, NASA, MIT News, Phys.org, Mongabay, Smithsonian, Ars Technica, UN News, Spaceflight News API).</string>
 </resources>

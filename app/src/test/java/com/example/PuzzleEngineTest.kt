@@ -233,8 +233,64 @@ class PuzzleEngineTest {
             com.example.domain.model.WordClueKind.DEFINITION
         )
         assertTrue(syn?.second?.contains("Fleeting") == true)
+        assertTrue(syn?.second?.contains("starts with E") == true)
+        assertFalse(syn?.second?.contains("(${"ephemeral".length})") == true)
         assertTrue(ant?.second?.contains("Sturdy") == true)
+        assertTrue(ant?.second?.contains("starts with F") == true)
+        assertFalse(ant?.second?.contains("(${"fragile".length})") == true)
         assertTrue(def?.second?.contains("clock", ignoreCase = true) == true)
+        assertTrue(def?.second?.contains("starts with C") == true)
+        assertFalse(def?.second?.contains("(${"chronometer".length})") == true)
+    }
+
+    @Test
+    fun offlineLexicon_accuracyPrefersDefinitionOverLooseTruthSynonymAndOmitsLength() {
+        val accuracyClue = com.example.domain.engine.OfflineLexicon.resolveOfflineClue(
+            "accuracy",
+            com.example.domain.model.WordClueKind.SYNONYM
+        )
+        assertEquals(com.example.domain.model.WordClueKind.DEFINITION, accuracyClue?.first)
+        val text = accuracyClue?.second.orEmpty()
+        assertFalse("Loose 'Truth' synonym should not override definition: $text", text.contains("Truth", ignoreCase = true))
+        assertTrue("Expected 'starts with A' hint: $text", text.contains("starts with A"))
+        assertFalse("Clue must not expose word length '(8)': $text", text.contains("(8)"))
+    }
+
+    @Test
+    fun wordClueEnricher_datamuseSynonymsShowTwoCloseMatchesWithStartsWithAndNoLength() = kotlinx.coroutines.runBlocking {
+        val mockClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url
+                val body = when {
+                    url.host == "api.datamuse.com" && url.queryParameter("rel_syn") == "clarivox" ->
+                        """[{"word":"exactness","score":950},{"word":"precision","score":840},{"word":"weakword","score":40}]"""
+                    else -> "[]"
+                }
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+        val enricher = com.example.data.remote.WordClueEnricher(client = mockClient)
+        val target = com.example.domain.model.TargetWord(
+            id = "t_clarivox",
+            word = "clarivox",
+            normalizedWord = "clarivox",
+            blankedDisplay = "c _ _ _ _ _ _ _",
+            jumbledDisplay = "XOVLRCAI",
+            contextClue = "Her ____ was never doubted.",
+            clueKind = com.example.domain.model.WordClueKind.SYNONYM,
+            clueDisplay = "Placeholder",
+            sentenceIndices = setOf(0),
+            found = false
+        )
+        val enriched = enricher.enrichTargets(listOf(target), emptyMap(), allowNetworkLookup = true).single()
+        assertEquals(com.example.domain.model.WordClueKind.SYNONYM, enriched.clueKind)
+        assertEquals("""Similar to "Exactness", "Precision" · starts with C""", enriched.clueDisplay)
     }
 
     @Test
@@ -252,6 +308,39 @@ class PuzzleEngineTest {
         assertEquals(4, partial.clearedInActiveBatch)
         assertEquals(17, partial.starsInActiveBatch)
         assertEquals(3, partial.nextRecommendedCampaignLevel)
+    }
+
+    @Test
+    fun huntCoinEconomy_scalesByDifficulty_excludesCustomPaste_andAddsBonusStarsToActiveBatch() {
+        val eco = com.example.domain.model.HuntCoinEconomy
+        assertEquals(100, eco.COINS_PER_STAR)
+        assertEquals(10, eco.rewardForHuntDifficulty(0))
+        assertEquals(30, eco.rewardForHuntDifficulty(4))
+        assertEquals(60, eco.rewardForHuntDifficulty(10))
+
+        // Eligible Hunt sources award difficulty-scaled coins
+        assertEquals(35, eco.rewardForCompletedSession(com.example.domain.model.GameMode.HUNT, PassageSource.CURATED, 5))
+        assertEquals(50, eco.rewardForCompletedSession(com.example.domain.model.GameMode.HUNT, PassageSource.NEWS, 8))
+        assertEquals(60, eco.rewardForCompletedSession(com.example.domain.model.GameMode.HUNT, PassageSource.WIKIPEDIA, 10))
+        // Custom pasted text, Levels, and Daily are strictly excluded
+        assertEquals(0, eco.rewardForCompletedSession(com.example.domain.model.GameMode.HUNT, PassageSource.CUSTOM, 10))
+        assertEquals(0, eco.rewardForCompletedSession(com.example.domain.model.GameMode.LEVELS, PassageSource.OFFLINE_LEVEL, 5))
+        assertEquals(0, eco.rewardForCompletedSession(com.example.domain.model.GameMode.DAILY, PassageSource.NEWS, 5))
+
+        val prefs = com.example.domain.model.ReadingPreferences(
+            unlockedCampaignBatches = 1,
+            campaignLevelStars = mapOf(1 to 5, 2 to 4),
+            coins = 250,
+            bonusBatchStars = mapOf(1 to 3, 2 to 7)
+        )
+        assertEquals(1, prefs.activeBatchNumber)
+        assertEquals(3, prefs.bonusStarsInActiveBatch)
+        assertEquals(12, prefs.starsInActiveBatch)
+
+        val batch2Prefs = prefs.copy(unlockedCampaignBatches = 2)
+        assertEquals(2, batch2Prefs.activeBatchNumber)
+        assertEquals(7, batch2Prefs.bonusStarsInActiveBatch)
+        assertEquals(7, batch2Prefs.starsInActiveBatch)
     }
 
     @Test

@@ -148,7 +148,7 @@ class CdnPackManager(
                     if (parsed.schemaVersion != SUPPORTED_SCHEMA_VERSION) {
                         return@use cachedManifest
                     }
-                    val newEtag = resp.header("ETag") ?: cachedEtag
+                    val newEtag = resp.header("ETag")
                     cdnStateStore.saveManifest(
                         manifestJson = bodyJson,
                         etag = newEtag,

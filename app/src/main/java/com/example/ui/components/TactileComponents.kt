@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,6 +89,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.domain.model.PassageTheme
 import com.example.ui.theme.CherryBombOneFontFamily
 import com.example.ui.theme.ClayBlue
@@ -419,51 +421,63 @@ fun NewspaperMasthead(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .zIndex(1f)
             .background(ClayCanvas)
-            .statusBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .statusBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Main App Heading in Cherry Bomb One with soft 3D clay extrusion shadow
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = "THE WORDHUNT",
-                fontFamily = CherryBombOneFontFamily,
-                fontSize = 33.sp,
-                letterSpacing = 0.8.sp,
-                color = ClayWhiteLip,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.offset(x = 0.dp, y = 3.dp)
-            )
-            Text(
-                text = "THE WORDHUNT",
-                fontFamily = CherryBombOneFontFamily,
-                fontSize = 33.sp,
-                letterSpacing = 0.8.sp,
-                color = ClayInk,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Surface(
-            shape = CircleShape,
-            color = accentContainerColor,
-            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = sectionSubtitle.uppercase(),
-                fontFamily = FredokaFontFamily,
-                fontSize = 13.sp,
-                letterSpacing = 0.4.sp,
-                color = onAccentContainerColor,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-            )
+            // Main App Heading in Cherry Bomb One with soft 3D clay extrusion shadow
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "THE WORDHUNT",
+                    fontFamily = CherryBombOneFontFamily,
+                    fontSize = 33.sp,
+                    letterSpacing = 0.8.sp,
+                    color = ClayWhiteLip,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.offset(x = 0.dp, y = 3.dp)
+                )
+                Text(
+                    text = "THE WORDHUNT",
+                    fontFamily = CherryBombOneFontFamily,
+                    fontSize = 33.sp,
+                    letterSpacing = 0.8.sp,
+                    color = ClayInk,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = accentContainerColor,
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f))
+            ) {
+                Text(
+                    text = sectionSubtitle.uppercase(),
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 13.sp,
+                    letterSpacing = 0.4.sp,
+                    color = onAccentContainerColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                )
+            }
         }
+
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = ClayBorder.copy(alpha = 0.9f)
+        )
     }
 }
 

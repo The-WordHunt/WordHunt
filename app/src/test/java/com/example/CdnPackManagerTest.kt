@@ -824,6 +824,143 @@ class CdnPackManagerTest {
         }
     }
 
+    @Test
+    fun rollingMain_manifestUpdate_redownloadsChangedNewsSha_keepsUnchangedDictAndLevelsCached_andClearsRemovedEtag() = runBlocking {
+        val tempDir = Files.createTempDirectory("cdn_step13_rollover_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+            var nowMs = 1_700_000_000_000L
+
+            val dictGz = gzipUtf8("""{"beacon":{"word":"Beacon","meanings":[{"partOfSpeech":"Noun","senses":[{"definition":"A guiding signal light."}]}]}}""")
+            val dictSha = sha256Hex(dictGz)
+            val levelGz = gzipUtf8("""{"batchIndex":0,"startLevel":1,"endLevel":100,"levels":[{"level":1,"title":"Harbor Lantern","theme":"HISTORY","wordCount":1000,"body":"Keepers tended the bright harbor lantern through stormy nights.","handcraftedClues":{}}]}""")
+            val levelSha = sha256Hex(levelGz)
+
+            val newsBodyV1 = (1..140).joinToString(" ") { "Day one maritime weather report $it tracks calm coastal currents." }
+            val newsBodyV2 = (1..140).joinToString(" ") { "Day two alpine astronomy dispatch $it tracks clear winter skies." }
+            val newsGzV1 = gzipUtf8("""{"categoryId":"daily_edition","updatedAtUtc":"2026-12-18T01:30:00Z","retentionDays":15,"articles":[{"id":"d1","title":"Day One Coast","subtitle":"BBC","sourceName":"BBC","publishedDate":"2026-12-18","theme":"WORLD","wordCount":140,"body":"$newsBodyV1"}]}""")
+            val newsGzV2 = gzipUtf8("""{"categoryId":"daily_edition","updatedAtUtc":"2026-12-19T01:30:00Z","retentionDays":15,"articles":[{"id":"d2","title":"Day Two Skies","subtitle":"NASA","sourceName":"NASA","publishedDate":"2026-12-19","theme":"SPACE","wordCount":140,"body":"$newsBodyV2"}]}""")
+            val newsShaV1 = sha256Hex(newsGzV1)
+            val newsShaV2 = sha256Hex(newsGzV2)
+
+            fun manifestJson(version: String, newsSha: String, newsBytes: Int, date: String) = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "$version",
+                  "generatedAtUtc": "${date}T01:30:00Z",
+                  "newsUpdatedAtUtc": "${date}T01:30:00Z",
+                  "newsRetentionDays": 15,
+                  "dictionaryPacks": [
+                    {"id":"dict_b","bucket":"b","path":"dict/dict_b.json.gz","sha256":"$dictSha","compressedBytes":${dictGz.size},"entryCount":1}
+                  ],
+                  "levelBatches": [
+                    {"id":"levels_0001_0100","batchIndex":0,"startLevel":1,"endLevel":100,"path":"levels/levels_0001_0100.json.gz","sha256":"$levelSha","compressedBytes":${levelGz.size},"levelCount":1}
+                  ],
+                  "newsPacks": [
+                    {"id":"daily_edition","categoryId":"daily_edition","path":"news/daily_edition.json.gz","sha256":"$newsSha","compressedBytes":$newsBytes,"articleCount":1,"latestPublishedDate":"$date"}
+                  ],
+                  "topicPacks": []
+                }
+            """.trimIndent()
+
+            var servingV2 = false
+            val dictHits = AtomicInteger(0)
+            val levelHits = AtomicInteger(0)
+            val newsHits = AtomicInteger(0)
+
+            val onlineClient = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    when {
+                        path.endsWith("/manifest.json") -> {
+                            val builder = Response.Builder()
+                                .request(chain.request())
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                            if (!servingV2) {
+                                builder.header("ETag", "\"manifest-v1\"")
+                                    .body(manifestJson("2026.12.18.1", newsShaV1, newsGzV1.size, "2026-12-18").toResponseBody("application/json".toMediaType()))
+                            } else {
+                                // Intentionally omit ETag to confirm stale ETag is cleared on 200 OK
+                                builder.body(manifestJson("2026.12.19.1", newsShaV2, newsGzV2.size, "2026-12-19").toResponseBody("application/json".toMediaType()))
+                            }
+                            builder.build()
+                        }
+                        path.endsWith("/dict/dict_b.json.gz") -> {
+                            dictHits.incrementAndGet()
+                            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                                .body(dictGz.toResponseBody("application/gzip".toMediaType())).build()
+                        }
+                        path.endsWith("/levels/levels_0001_0100.json.gz") -> {
+                            levelHits.incrementAndGet()
+                            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                                .body(levelGz.toResponseBody("application/gzip".toMediaType())).build()
+                        }
+                        path.endsWith("/news/daily_edition.json.gz") -> {
+                            newsHits.incrementAndGet()
+                            val bytes = if (servingV2) newsGzV2 else newsGzV1
+                            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                                .body(bytes.toResponseBody("application/gzip".toMediaType())).build()
+                        }
+                        else -> Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("Not Found")
+                            .body(ByteArray(0).toResponseBody(null)).build()
+                    }
+                }
+                .build()
+
+            val manager = CdnPackManager(
+                context = null,
+                client = onlineClient,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/abracadabluu/wordhunt-cdn-data@main" },
+                cacheRootDir = cacheDir,
+                clockMs = { nowMs }
+            )
+
+            // Initial sync downloads dict_b, levels_0001_0100, and daily_edition v1
+            assertEquals("Beacon", manager.getOrFetchDictPackEntry("beacon")!!.word)
+            assertEquals("Harbor Lantern", manager.getOrFetchCampaignLevel(1)!!.title)
+            assertEquals("Day One Coast", manager.getOrFetchDailyEdition("2026-12-18")!!.title)
+            assertEquals("\"manifest-v1\"", store.getManifestEtag())
+            assertEquals(1, dictHits.get())
+            assertEquals(1, levelHits.get())
+            assertEquals(1, newsHits.get())
+
+            // Next day rolling @main update: only daily_edition SHA changes; ETag omitted
+            servingV2 = true
+            nowMs += 20L * 60L * 1000L
+            assertEquals("Day Two Skies", manager.getOrFetchDailyEdition("2026-12-19")!!.title)
+            assertEquals("Beacon", manager.getOrFetchDictPackEntry("beacon")!!.word)
+            assertEquals("Harbor Lantern", manager.getOrFetchCampaignLevel(1)!!.title)
+
+            assertNull("Stale ETag must be cleared when 200 OK omits ETag", store.getManifestEtag())
+            assertEquals(1, dictHits.get())
+            assertEquals(1, levelHits.get())
+            assertEquals(2, newsHits.get())
+            assertEquals(newsShaV2, store.getInstalledPackSha("daily_edition"))
+
+            // Offline fallback serves latest verified cache for all three domains
+            val offlineClient = OkHttpClient.Builder()
+                .addInterceptor { throw IOException("Offline") }
+                .build()
+            val offlineManager = CdnPackManager(
+                context = null,
+                client = offlineClient,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/abracadabluu/wordhunt-cdn-data@main" },
+                cacheRootDir = cacheDir,
+                clockMs = { nowMs + 60L * 60L * 1000L }
+            )
+            assertEquals("Beacon", offlineManager.getOrFetchDictPackEntry("beacon")!!.word)
+            assertEquals("Harbor Lantern", offlineManager.getOrFetchCampaignLevel(1)!!.title)
+            assertEquals("Day Two Skies", offlineManager.getOrFetchDailyEdition("2026-12-19")!!.title)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
     private fun createStateStore(dir: File): CdnStateStore {
         val ds = PreferenceDataStoreFactory.create(
             produceFile = { File(dir, "wordhunt_cdn_prefs.preferences_pb") }

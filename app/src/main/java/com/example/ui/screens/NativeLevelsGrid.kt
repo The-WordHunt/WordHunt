@@ -16,6 +16,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.OvershootInterpolator
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -24,15 +25,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -63,6 +69,7 @@ import androidx.core.graphics.withTranslation
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.R
+import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
@@ -71,6 +78,7 @@ import com.example.ui.components.SectionKicker
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueLip
 import com.example.ui.theme.ClayBlueTop
+import com.example.ui.theme.ClayBorder
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
 import com.example.ui.theme.ClayGreenLip
@@ -78,10 +86,14 @@ import com.example.ui.theme.ClayGreenTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClayWhite
+import com.example.ui.theme.ClayYellow
+import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
+import com.example.ui.theme.ClayYellowTop
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.LexiHuntTheme
 import com.example.ui.theme.OnClayGreenContainer
+import com.example.ui.theme.OnClayYellowContainer
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -96,13 +108,18 @@ private const val GRID_SPAN_COUNT = 4
 internal data class LevelsHeaderUiState(
     val sectionSubtitle: String,
     val currentFocusLevel: Int,
-    val targetWordCount: Int
+    val targetWordCount: Int,
+    val coins: Int,
+    val starsInBatch: Int,
+    val bonusStarsInBatch: Int,
+    val showBuyStarBar: Boolean
 )
 
 @Immutable
 internal data class LevelsFooterUiState(
     val visibleLevelEnd: Int,
-    val starsInBatch: Int
+    val starsInBatch: Int,
+    val bonusStarsInBatch: Int
 )
 
 private enum class LevelCellVisualState {
@@ -118,15 +135,19 @@ internal fun NativeLevelsGrid(
     currentFocusLevel: Int,
     targetWordCount: Int,
     starsInBatch: Int,
+    bonusStarsInBatch: Int,
+    coins: Int,
     completedLevels: Set<Int>,
     levelStars: Map<Int, Int>,
     onPlayLevel: (Int) -> Unit,
+    onBuyBonusStars: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val navBottomPx = WindowInsets.navigationBars.getBottom(density)
     val latestOnPlayLevel by rememberUpdatedState(onPlayLevel)
+    val latestOnBuyBonusStars by rememberUpdatedState(onBuyBonusStars)
 
     val fredokaTypeface = remember(context) {
         runCatching { ResourcesCompat.getFont(context, R.font.fredoka) }.getOrNull()
@@ -137,7 +158,8 @@ internal fun NativeLevelsGrid(
         NativeLevelsGridController(
             context = context,
             fredokaTypeface = fredokaTypeface,
-            onPlayLevel = { level -> latestOnPlayLevel(level) }
+            onPlayLevel = { level -> latestOnPlayLevel(level) },
+            onBuyBonusStars = { count -> latestOnBuyBonusStars(count) }
         )
     }
 
@@ -145,29 +167,43 @@ internal fun NativeLevelsGrid(
         onDispose { controller.dispose() }
     }
 
-    val headerState = remember(sectionSubtitle, currentFocusLevel, targetWordCount) {
+    val showBuyStarBar = visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL
+    val headerState = remember(
+        sectionSubtitle,
+        currentFocusLevel,
+        targetWordCount,
+        coins,
+        starsInBatch,
+        bonusStarsInBatch,
+        showBuyStarBar
+    ) {
         LevelsHeaderUiState(
             sectionSubtitle = sectionSubtitle,
             currentFocusLevel = currentFocusLevel,
-            targetWordCount = targetWordCount
+            targetWordCount = targetWordCount,
+            coins = coins,
+            starsInBatch = starsInBatch,
+            bonusStarsInBatch = bonusStarsInBatch,
+            showBuyStarBar = showBuyStarBar
         )
     }
 
-    val footerState = remember(visibleLevelEnd, starsInBatch) {
+    val footerState = remember(visibleLevelEnd, starsInBatch, bonusStarsInBatch) {
         if (visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL) {
             LevelsFooterUiState(
                 visibleLevelEnd = visibleLevelEnd,
-                starsInBatch = starsInBatch
+                starsInBatch = starsInBatch,
+                bonusStarsInBatch = bonusStarsInBatch
             )
         } else {
             null
         }
     }
 
-    val bottomPadPx = navBottomPx + with(density) { 114.dp.roundToPx() }
+    val bottomPadPx = navBottomPx + with(density) { 136.dp.roundToPx() }
 
     AndroidView(
-        modifier = modifier,
+        modifier = modifier.clipToBounds(),
         factory = { viewContext ->
             PagerFriendlyGridRecyclerView(viewContext).apply {
                 layoutParams = ViewGroup.LayoutParams(
@@ -175,7 +211,7 @@ internal fun NativeLevelsGrid(
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 clipToPadding = false
-                clipChildren = false
+                clipChildren = true
                 itemAnimator = null
                 setHasFixedSize(false)
                 setItemViewCacheSize(24)
@@ -258,7 +294,8 @@ private class PagerFriendlyGridRecyclerView(context: Context) : RecyclerView(con
 private class NativeLevelsGridController(
     context: Context,
     fredokaTypeface: Typeface,
-    private val onPlayLevel: (Int) -> Unit
+    private val onPlayLevel: (Int) -> Unit,
+    private val onBuyBonusStars: (Int) -> Unit
 ) {
     private val metrics = context.resources.displayMetrics
     private val styleCache = LevelCellStyleCache(context, fredokaTypeface)
@@ -435,7 +472,8 @@ private class NativeLevelsGridController(
                                 LexiHuntTheme {
                                     LevelsHeaderBlock(
                                         state = state,
-                                        onPlayCurrent = { onPlayLevel(state.currentFocusLevel) }
+                                        onPlayCurrent = { onPlayLevel(state.currentFocusLevel) },
+                                        onBuyOneStar = { onBuyBonusStars(1) }
                                     )
                                 }
                             }
@@ -522,12 +560,13 @@ private class NativeLevelsGridController(
 @Composable
 private fun LevelsHeaderBlock(
     state: LevelsHeaderUiState,
-    onPlayCurrent: () -> Unit
+    onPlayCurrent: () -> Unit,
+    onBuyOneStar: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 2.dp, end = 2.dp, top = 8.dp, bottom = 10.dp),
+            .padding(start = 2.dp, end = 2.dp, top = 14.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ClayCard(
@@ -606,6 +645,67 @@ private fun LevelsHeaderBlock(
                             )
                         }
                     }
+
+                    if (state.showBuyStarBar) {
+                        HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.5f))
+                        val canAfford = state.coins >= HuntCoinEconomy.COINS_PER_STAR
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MonetizationOn,
+                                        contentDescription = "Coins",
+                                        tint = ClayYellowLip,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "${state.coins} Coins",
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 15.sp,
+                                        color = ClayInk
+                                    )
+                                }
+                                val bonusText = if (state.bonusStarsInBatch > 0) " (+${state.bonusStarsInBatch} bonus)" else ""
+                                Text(
+                                    text = "${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★ batch unlock$bonusText",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ClayMutedInk
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            ClayButton(
+                                onClick = onBuyOneStar,
+                                enabled = canAfford,
+                                topColor = ClayYellowTop,
+                                baseColor = ClayYellow,
+                                lipColor = ClayYellowLip,
+                                cornerRadius = 16.dp,
+                                lipHeight = 4.dp,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("buy_bonus_star_button")
+                            ) {
+                                Text(
+                                    text = "+1 ★ (${HuntCoinEconomy.COINS_PER_STAR})",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 14.sp,
+                                    color = if (canAfford) OnClayYellowContainer else ClayMutedInk
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -615,14 +715,15 @@ private fun LevelsHeaderBlock(
 
 @Composable
 private fun LevelsFooterNote(state: LevelsFooterUiState) {
+    val bonusSuffix = if (state.bonusStarsInBatch > 0) " · +${state.bonusStarsInBatch} bonus" else ""
     Text(
-        text = "Collect ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} stars in the current ${LevelSpec.BATCH_SIZE} levels to unlock the next ${LevelSpec.BATCH_SIZE} levels (${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★).",
+        text = "Collect ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} stars in the current ${LevelSpec.BATCH_SIZE} levels to unlock the next ${LevelSpec.BATCH_SIZE} levels (${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★$bonusSuffix).",
         style = MaterialTheme.typography.bodySmall,
         color = ClayMutedInk,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 18.dp)
+            .padding(horizontal = 8.dp, vertical = 20.dp)
             .testTag("levels_batch_unlock_note")
     )
 }

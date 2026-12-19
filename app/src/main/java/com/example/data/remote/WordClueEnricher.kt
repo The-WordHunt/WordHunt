@@ -674,90 +674,131 @@ class WordClueEnricher(
             return target.copy(clueKind = WordClueKind.DEFINITION, clueDisplay = handcrafted)
         }
 
-        OfflineLexicon.resolveOfflineClue(target.normalizedWord, kind)?.let { (resolvedKind, display) ->
+        OfflineLexicon.resolveOfflineClue(
+            normalizedWord = target.normalizedWord,
+            kind = kind,
+            allowLooseSynonym = !allowNetworkLookup
+        )?.let { (resolvedKind, display) ->
             return target.copy(clueKind = resolvedKind, clueDisplay = display)
         }
+
+        val startHint = OfflineLexicon.startsWithHint(target.normalizedWord)
 
         val resolved: Pair<WordClueKind, String>? = if (!allowNetworkLookup) {
             null
         } else {
             withTimeoutOrNull(2_800L) {
-            when (kind) {
-                WordClueKind.SYNONYM -> {
-                    fetchDatamuseWord(target.normalizedWord, "rel_syn")?.let {
-                        WordClueKind.SYNONYM to "Similar to \"${it.replaceFirstChar(Char::uppercaseChar)}\" (${target.normalizedWord.length})"
-                    } ?: fetchDictionaryDefinition(target.normalizedWord)?.let {
-                        WordClueKind.DEFINITION to it
+                when (kind) {
+                    WordClueKind.SYNONYM -> {
+                        val syns = fetchDatamuseWords(target.normalizedWord, "rel_syn", maxResults = 2, minScore = 100)
+                        when {
+                            syns.size >= 2 -> WordClueKind.SYNONYM to formatSynonymClue(syns, startHint)
+                            else -> fetchDictionaryDefinition(target.normalizedWord)?.let {
+                                WordClueKind.DEFINITION to it
+                            } ?: syns.firstOrNull()?.let {
+                                WordClueKind.SYNONYM to formatSynonymClue(listOf(it), startHint)
+                            }
+                        }
                     }
-                }
-                WordClueKind.ANTONYM -> {
-                    fetchDatamuseWord(target.normalizedWord, "rel_ant")?.let {
-                        WordClueKind.ANTONYM to "Opposite of \"${it.replaceFirstChar(Char::uppercaseChar)}\" (${target.normalizedWord.length})"
-                    } ?: fetchDatamuseWord(target.normalizedWord, "rel_syn")?.let {
-                        WordClueKind.SYNONYM to "Similar to \"${it.replaceFirstChar(Char::uppercaseChar)}\" (${target.normalizedWord.length})"
+                    WordClueKind.ANTONYM -> {
+                        fetchDatamuseWords(target.normalizedWord, "rel_ant", maxResults = 1, minScore = 0).firstOrNull()?.let {
+                            WordClueKind.ANTONYM to "Opposite of \"${it.replaceFirstChar(Char::uppercaseChar)}\" $startHint".trim()
+                        } ?: fetchDictionaryDefinition(target.normalizedWord)?.let {
+                            WordClueKind.DEFINITION to it
+                        } ?: fetchDatamuseWords(target.normalizedWord, "rel_syn", maxResults = 2, minScore = 100)
+                            .takeIf { it.isNotEmpty() }?.let {
+                                WordClueKind.SYNONYM to formatSynonymClue(it, startHint)
+                            }
                     }
-                }
-                WordClueKind.RHYME -> {
-                    fetchDatamuseWord(target.normalizedWord, "rel_rhy")?.let {
-                        WordClueKind.RHYME to "Rhymes with \"${it.replaceFirstChar(Char::uppercaseChar)}\" (${target.normalizedWord.length})"
-                    } ?: fetchDictionaryDefinition(target.normalizedWord)?.let {
-                        WordClueKind.DEFINITION to it
+                    WordClueKind.RHYME -> {
+                        fetchDatamuseWords(target.normalizedWord, "rel_rhy", maxResults = 1, minScore = 0).firstOrNull()?.let {
+                            WordClueKind.RHYME to "Rhymes with \"${it.replaceFirstChar(Char::uppercaseChar)}\" $startHint".trim()
+                        } ?: fetchDictionaryDefinition(target.normalizedWord)?.let {
+                            WordClueKind.DEFINITION to it
+                        }
                     }
+                    WordClueKind.DEFINITION -> {
+                        val def = handcrafted ?: fetchDictionaryDefinition(target.normalizedWord)
+                        def?.let { WordClueKind.DEFINITION to it }
+                    }
+                    else -> null
                 }
-                WordClueKind.DEFINITION -> {
-                    val def = handcrafted ?: fetchDictionaryDefinition(target.normalizedWord)
-                    def?.let { WordClueKind.DEFINITION to it }
-                }
-                else -> null
             }
-        }
         }
 
-        return if (resolved != null) {
-            target.copy(clueKind = resolved.first, clueDisplay = resolved.second)
-        } else if (handcrafted != null) {
-            target.copy(clueKind = WordClueKind.DEFINITION, clueDisplay = handcrafted)
-        } else {
-            // Deterministic hard fallback: Jumbled for longer words, Context for short words if available, else Blanks
-            val fallbackKind = when {
-                target.normalizedWord.length >= 6 -> WordClueKind.JUMBLED
-                target.contextClue.contains("____") -> WordClueKind.CONTEXT
-                else -> WordClueKind.BLANKS
-            }
-            val fallbackText = when (fallbackKind) {
-                WordClueKind.JUMBLED -> target.jumbledDisplay
-                WordClueKind.CONTEXT -> target.contextClue
-                else -> target.blankedDisplay
-            }
-            target.copy(clueKind = fallbackKind, clueDisplay = fallbackText)
+        if (resolved != null) {
+            return target.copy(clueKind = resolved.first, clueDisplay = resolved.second)
         }
+        if (handcrafted != null) {
+            return target.copy(clueKind = WordClueKind.DEFINITION, clueDisplay = handcrafted)
+        }
+        if (allowNetworkLookup) {
+            OfflineLexicon.resolveOfflineClue(
+                normalizedWord = target.normalizedWord,
+                kind = kind,
+                allowLooseSynonym = true
+            )?.let { (resolvedKind, display) ->
+                return target.copy(clueKind = resolvedKind, clueDisplay = display)
+            }
+        }
+        // Deterministic hard fallback: Jumbled for longer words, Context for short words if available, else Blanks
+        val fallbackKind = when {
+            target.normalizedWord.length >= 6 -> WordClueKind.JUMBLED
+            target.contextClue.contains("____") -> WordClueKind.CONTEXT
+            else -> WordClueKind.BLANKS
+        }
+        val fallbackText = when (fallbackKind) {
+            WordClueKind.JUMBLED -> target.jumbledDisplay
+            WordClueKind.CONTEXT -> target.contextClue
+            else -> target.blankedDisplay
+        }
+        return target.copy(clueKind = fallbackKind, clueDisplay = fallbackText)
     }
 
-    private suspend fun fetchDatamuseWord(word: String, relationParam: String): String? = withContext(Dispatchers.IO) {
+    private fun formatSynonymClue(synonyms: List<String>, startHint: String): String {
+        val quoted = synonyms.take(2).joinToString(", ") { raw ->
+            "\"${raw.replaceFirstChar(Char::uppercaseChar)}\""
+        }
+        return "Similar to $quoted $startHint".trim()
+    }
+
+    private suspend fun fetchDatamuseWords(
+        word: String,
+        relationParam: String,
+        maxResults: Int,
+        minScore: Int
+    ): List<String> = withContext(Dispatchers.IO) {
         runCatching {
             val url = "https://api.datamuse.com/words".toHttpUrl().newBuilder()
                 .addQueryParameter(relationParam, word)
-                .addQueryParameter("max", "8")
+                .addQueryParameter("max", "12")
                 .build()
             val req = Request.Builder().url(url).build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
-                val raw = resp.body?.string() ?: return@runCatching null
-                val arr = jsonListAdapter.fromJson(raw) ?: return@runCatching null
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val raw = resp.body?.string() ?: return@runCatching emptyList()
+                val arr = jsonListAdapter.fromJson(raw) ?: return@runCatching emptyList()
                 val targetRoot = PuzzleGenerator.canonicalRoot(word)
+                val out = ArrayList<String>(maxResults)
+                val seen = HashSet<String>()
                 for (rawObj in arr) {
                     val obj = rawObj as? Map<*, *> ?: continue
+                    val scoreNum = (obj["score"] as? Number)?.toDouble()
+                    if (minScore > 0 && scoreNum != null && scoreNum < minScore) continue
                     val candidate = (obj["word"] as? String).orEmpty().trim()
                     if (candidate.isBlank() || candidate.contains(" ")) continue
                     val normCand = candidate.lowercase(Locale.ROOT)
-                    if (normCand == word) continue
+                    if (normCand == word || !seen.add(normCand)) continue
                     // Anti-spoiler check: never leak the target root inside the clue
                     if (normCand.contains(targetRoot) || word.contains(normCand)) continue
-                    return@runCatching candidate
+                    val candRoot = PuzzleGenerator.canonicalRoot(normCand)
+                    if (targetRoot.length >= 4 && (normCand.contains(targetRoot) || word.contains(candRoot))) continue
+                    out.add(candidate)
+                    if (out.size >= maxResults) break
                 }
-                null
+                out
             }
-        }.getOrNull()
+        }.getOrDefault(emptyList())
     }
 
     private suspend fun fetchDictionaryDefinition(word: String): String? = withContext(Dispatchers.IO) {
@@ -769,6 +810,7 @@ class WordClueEnricher(
                 val raw = resp.body?.string() ?: return@runCatching null
                 val arr = jsonListAdapter.fromJson(raw) ?: return@runCatching null
                 val targetRoot = PuzzleGenerator.canonicalRoot(word)
+                val startHint = OfflineLexicon.startsWithHint(word)
                 val firstEntry = arr.firstOrNull() as? Map<*, *> ?: return@runCatching null
                 val meanings = firstEntry["meanings"] as? List<*> ?: return@runCatching null
                 for (rawMeaning in meanings) {
@@ -783,7 +825,7 @@ class WordClueEnricher(
                         // Anti-spoiler check: reject definitions that contain the target word or root
                         if (lowerDef.contains(word) || (targetRoot.length >= 4 && lowerDef.contains(targetRoot))) continue
                         val prefix = if (pos.isNotBlank()) "[${pos.take(4)}] " else ""
-                        return@runCatching "$prefix$rawDef (${word.length})"
+                        return@runCatching "$prefix$rawDef $startHint".trim()
                     }
                 }
                 null

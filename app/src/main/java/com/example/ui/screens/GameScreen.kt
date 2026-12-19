@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.UnfoldMore
@@ -99,6 +100,7 @@ import com.example.data.remote.WordMeaningState
 import com.example.domain.engine.StarRatingEngine
 import com.example.domain.model.GameMode
 import com.example.domain.model.LevelSpec
+import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.domain.model.ReadingPreferences
@@ -131,8 +133,10 @@ import com.example.ui.theme.ClayRedLip
 import com.example.ui.theme.ClaySoftTray
 import com.example.ui.theme.ClayWhite
 import com.example.ui.theme.ClayWhiteLip
+import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
+import com.example.ui.theme.OnClayYellowContainer
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.NunitoFontFamily
 import com.example.ui.theme.OnClayBlueContainer
@@ -1010,6 +1014,30 @@ private fun VictoryDialog(
                         style = MaterialTheme.typography.labelLarge,
                         color = ClayYellowLip
                     )
+                } else if (gameState.coinsEarned > 0) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ClayYellowContainer,
+                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.55f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MonetizationOn,
+                                contentDescription = "Coins earned",
+                                tint = ClayYellowLip,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "+${gameState.coinsEarned} Coins",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = OnClayYellowContainer
+                            )
+                        }
+                    }
                 }
                 Text(
                     text = when (session.gameMode) {
@@ -1033,6 +1061,8 @@ private fun VictoryDialog(
                             "Earned $starsEarned of 5 stars toward unlocking the next ${LevelSpec.BATCH_SIZE} levels. Replay anytime for 5★!"
                         isDaily ->
                             "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
+                        session.document.source == PassageSource.CUSTOM ->
+                            "All ${session.targetWords.size} words found in \"${session.document.title}\". Custom pasted text doesn't award coins."
                         else ->
                             "All ${session.targetWords.size} words found in \"${session.document.title}\"."
                     },
@@ -1041,6 +1071,9 @@ private fun VictoryDialog(
                 )
                 HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
                 StatLine("Score", "${gameState.score} pts", ClayBlue)
+                if (gameState.coinsEarned > 0) {
+                    StatLine("Coins Earned", "+${gameState.coinsEarned}", ClayYellowLip)
+                }
                 StatLine("Accuracy", "$accuracyPct%", ClayGreen)
                 StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
                 StatLine("Hints Used", "${gameState.hintsUsed}/${StarRatingEngine.MAX_LEVEL_HINTS}", ClayRed)

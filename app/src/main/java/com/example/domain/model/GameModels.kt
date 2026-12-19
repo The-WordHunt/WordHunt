@@ -260,6 +260,27 @@ data class PuzzleSession(
     val visibleWordCount: Int
 )
 
+object HuntCoinEconomy {
+    const val COINS_PER_STAR = 100
+    const val MIN_REWARD_COINS = 10
+    const val MAX_REWARD_COINS = 60
+
+    fun rewardForHuntDifficulty(customLevel: Int): Int {
+        val clamped = customLevel.coerceIn(0, 10)
+        return (MIN_REWARD_COINS + clamped * 5).coerceIn(MIN_REWARD_COINS, MAX_REWARD_COINS)
+    }
+
+    fun rewardForCompletedSession(
+        gameMode: GameMode,
+        source: PassageSource,
+        customLevel: Int
+    ): Int {
+        if (gameMode != GameMode.HUNT) return 0
+        if (source == PassageSource.CUSTOM) return 0
+        return rewardForHuntDifficulty(customLevel)
+    }
+}
+
 data class ReadingPreferences(
     val fontSizeSp: Float = 18f,
     val customLevel: Int = 4,
@@ -270,6 +291,8 @@ data class ReadingPreferences(
     val campaignLevelStars: Map<Int, Int> = emptyMap(),
     val campaignLevelAttempts: Map<Int, Int> = emptyMap(),
     val unlockedCampaignBatches: Int = 1,
+    val coins: Int = 0,
+    val bonusBatchStars: Map<Int, Int> = emptyMap(),
     val streakDays: Int = 0,
     val lastPlayedEpochDay: Long = -1L,
     val totalSolved: Int = 0,
@@ -289,11 +312,18 @@ data class ReadingPreferences(
             return start..end
         }
 
+    val activeBatchNumber: Int
+        get() = (((visibleCampaignLevelEnd - 1) / LevelSpec.BATCH_SIZE) + 1)
+            .coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
+
     val clearedInActiveBatch: Int
         get() = completedCampaignLevels.count { it in activeBatchRange }
 
+    val bonusStarsInActiveBatch: Int
+        get() = (bonusBatchStars[activeBatchNumber] ?: 0).coerceAtLeast(0)
+
     val starsInActiveBatch: Int
-        get() = activeBatchRange.sumOf { campaignLevelStars[it] ?: 0 }
+        get() = activeBatchRange.sumOf { campaignLevelStars[it] ?: 0 } + bonusStarsInActiveBatch
 
     val nextRecommendedCampaignLevel: Int
         get() {

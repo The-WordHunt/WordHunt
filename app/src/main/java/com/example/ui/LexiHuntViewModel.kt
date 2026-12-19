@@ -21,6 +21,7 @@ import com.example.domain.engine.SmartShrinkEngine
 import com.example.domain.engine.StarRatingEngine
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.GameMode
+import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageTheme
@@ -62,7 +63,8 @@ data class GameUiState(
     val earnedStars: Int = 0,
     val unlockedNextLevel: Boolean = false,
     val unlockedNewBatch: Boolean = false,
-    val completionAccuracyPct: Int = 100
+    val completionAccuracyPct: Int = 100,
+    val coinsEarned: Int = 0
 ) {
     val activeHintTokenIds: Set<String>
         get() = if (activeHintZones.isEmpty()) emptySet() else activeHintZones.values.flatten().toSet()
@@ -179,6 +181,18 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     fun setCustomLevel(level: Int) {
         viewModelScope.launch { prefsRepository.setCustomLevel(level) }
+    }
+
+    fun buyBonusStars(starCount: Int = 1) {
+        viewModelScope.launch {
+            val outcome = prefsRepository.purchaseBonusStars(starCount)
+            if (outcome.unlockedNewBatch && outcome.unlockedBatchEndLevel < LevelSpec.MAX_CAMPAIGN_LEVEL) {
+                val nextBatchStart = outcome.unlockedBatchEndLevel + 1
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { cdnPackManager.prewarmCampaignBatchFileOnly(nextBatchStart) }
+                }
+            }
+        }
     }
 
     fun setTheme(theme: PassageTheme) {
@@ -526,6 +540,15 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val nextHintZones = currentState.activeHintZones - matchedTarget.id
 
             val finalElapsedSeconds = _elapsedSeconds.value
+            val coinsAwarded = if (allDone) {
+                HuntCoinEconomy.rewardForCompletedSession(
+                    gameMode = session.gameMode,
+                    source = session.document.source,
+                    customLevel = session.levelSpec.levelNumber
+                )
+            } else {
+                0
+            }
             val updatedSession = session.copy(targetWords = updatedTargets)
             _gameState.update {
                 it.copy(
@@ -540,7 +563,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     wrongTokenId = null,
                     earnedStars = if (allDone) stars else it.earnedStars,
                     unlockedNextLevel = if (allDone) clearedCampaignLevel else it.unlockedNextLevel,
-                    completionAccuracyPct = accuracyPct
+                    completionAccuracyPct = accuracyPct,
+                    coinsEarned = if (allDone) coinsAwarded else 0
                 )
             }
             if (allDone) {
@@ -575,7 +599,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             )
                         }
                         GameMode.HUNT -> {
-                            prefsRepository.recordHuntSolved()
+                            prefsRepository.recordHuntSolved(coinsEarned = coinsAwarded)
                         }
                     }
                 }
