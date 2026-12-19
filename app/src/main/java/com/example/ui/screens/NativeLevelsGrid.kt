@@ -525,22 +525,12 @@ private fun LevelsHeaderBlock(
     onPlayCurrent: () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 2.dp, end = 2.dp, top = 8.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        NewspaperMasthead(
-            sectionSubtitle = state.sectionSubtitle,
-            accentColor = ClayGreen,
-            accentContainerColor = ClayGreenContainer,
-            onAccentContainerColor = OnClayGreenContainer
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            ClayCard(
+        ClayCard(
                 topColor = ClayWhite,
                 bottomColor = androidx.compose.ui.graphics.Color(0xFFEAF7EE),
                 lipColor = androidx.compose.ui.graphics.Color(0xFFB3DCBE),
@@ -619,8 +609,7 @@ private fun LevelsHeaderBlock(
                 }
             }
 
-            SectionKicker(text = "Levels", accentColor = ClayGreen)
-        }
+        SectionKicker(text = "Levels", accentColor = ClayGreen)
     }
 }
 

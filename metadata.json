@@ -1,5 +1,5 @@
 {
-  "name": "WordHunt",
+  "name": "The WordHunt",
   "description": "Discover hidden target words inside full-length passages across Astronomy, Biology, History, Literature, Technology, and more.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

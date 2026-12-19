@@ -163,16 +163,44 @@ fun HomeScreen(
         )
     }
 
+    val (activeSubtitle, activeAccent, activeContainerPair) = when (selectedTab) {
+        1 -> Triple(
+            "Stage Challenge · Spot & Advance",
+            ClayGreen,
+            ClayGreenContainer to OnClayGreenContainer
+        )
+        2 -> Triple(
+            "Daily Edition · Streak & Dispatch",
+            ClayRed,
+            ClayRedContainer to OnClayRedContainer
+        )
+        else -> Triple(
+            "Unlimited Word Hunt · Custom & Live",
+            ClayBlue,
+            ClayBlueContainer to OnClayBlueContainer
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ClayCanvas)
     ) {
-        HorizontalPager(
-            state = pagerState,
-            beyondViewportPageCount = 1,
-            modifier = Modifier.fillMaxSize()
-        ) { tab ->
+        Column(modifier = Modifier.fillMaxSize()) {
+            NewspaperMasthead(
+                sectionSubtitle = activeSubtitle,
+                accentColor = activeAccent,
+                accentContainerColor = activeContainerPair.first,
+                onAccentContainerColor = activeContainerPair.second
+            )
+
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) { tab ->
             when (tab) {
                 0 -> HuntTabContent(
                     sectionSubtitle = "Unlimited Word Hunt · Custom & Live",
@@ -197,6 +225,7 @@ fun HomeScreen(
                     todayDateKey = todayDateKey,
                     onPlayDaily = onPlayDailyChallenge
                 )
+                }
             }
         }
 
@@ -288,18 +317,9 @@ private fun HuntTabContent(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 720.dp),
-        contentPadding = PaddingValues(bottom = 114.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 114.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item(key = "hunt_masthead") {
-            NewspaperMasthead(
-                sectionSubtitle = sectionSubtitle,
-                accentColor = ClayBlue,
-                accentContainerColor = ClayBlueContainer,
-                onAccentContainerColor = OnClayBlueContainer
-            )
-        }
-
         // 1. Challenge Level Slider Card (above Your Own Paragraph)
         item(key = "hunt_challenge_slider") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
@@ -684,32 +704,6 @@ private fun HuntTabContent(
                         )
             }
         }
-
-        // Curated Passages
-        if (curatedPassages.isNotEmpty()) {
-            item(key = "hunt_archive_header") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    EditorialDoubleRule(modifier = Modifier.padding(top = 6.dp))
-                    SectionKicker(text = "Featured Archive · Tap to Play", accentColor = ClayGreen)
-                }
-            }
-            items(
-                items = curatedPassages.take(4),
-                key = { doc -> "archive_${doc.id}" }
-            ) { doc ->
-                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                    ClayArchiveRow(
-                        document = doc,
-                        onClick = { onPlaySpecificPassage(doc) }
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -750,17 +744,8 @@ private fun DailyTabContent(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 720.dp),
-        contentPadding = PaddingValues(bottom = 114.dp)
+        contentPadding = PaddingValues(top = 8.dp, bottom = 114.dp)
     ) {
-        item {
-            NewspaperMasthead(
-                sectionSubtitle = sectionSubtitle,
-                accentColor = ClayRed,
-                accentContainerColor = ClayRedContainer,
-                onAccentContainerColor = OnClayRedContainer
-            )
-        }
-
         item {
             Column(
                 modifier = Modifier

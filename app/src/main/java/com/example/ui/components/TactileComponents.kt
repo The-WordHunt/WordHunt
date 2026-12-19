@@ -459,6 +459,8 @@ fun NewspaperMasthead(
                 letterSpacing = 0.4.sp,
                 color = onAccentContainerColor,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
             )
         }

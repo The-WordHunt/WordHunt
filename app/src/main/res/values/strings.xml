@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">WordHunt</string>
+    <string name="app_name">The WordHunt</string>
     <string name="tagline">Read deeply. Spot the hidden words.</string>
     <string name="action_play">PLAY</string>
     <string name="action_paste_text">Paste Your Text</string>

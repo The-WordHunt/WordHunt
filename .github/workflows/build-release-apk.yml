@@ -14,7 +14,7 @@ on:
       release_name:
         description: 'GitHub Release title'
         required: true
-        default: 'WordHunt v1.0'
+        default: 'The WordHunt v1.0'
         type: string
       prerelease:
         description: 'Mark as pre-release'
