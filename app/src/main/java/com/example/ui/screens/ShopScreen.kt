@@ -26,11 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -96,7 +98,6 @@ import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
 
-private val StarPackCounts = listOf(1, 5, 10)
 private val DiamondPackCounts = listOf(1, 5)
 
 @Composable
@@ -105,7 +106,7 @@ fun ShopScreen(
     feedbackMessage: String?,
     onBack: () -> Unit,
     onClaimDailyCoins: () -> Unit,
-    onBuyStars: (Int) -> Unit,
+    onUnlockNextBatch: () -> Unit,
     onBuyDiamonds: (Int) -> Unit,
     onDismissFeedback: () -> Unit
 ) {
@@ -141,6 +142,14 @@ fun ShopScreen(
     val remainingHours = remainingTotalMinutes / 60L
     val remainingMinutes = remainingTotalMinutes % 60L
     val allBatchesUnlocked = preferences.visibleCampaignLevelEnd >= LevelSpec.MAX_CAMPAIGN_LEVEL
+    val nextCheckInDay = HuntCoinEconomy.nextCheckInDay(
+        previousStreakDay = preferences.checkInStreakDay,
+        lastClaimMs = preferences.lastDailyCoinsClaimMs,
+        nowMs = nowMs
+    )
+    val nextCheckInCoins = HuntCoinEconomy.checkInCoinsForDay(nextCheckInDay)
+    val nextCheckInDiamonds = HuntCoinEconomy.checkInDiamondsForDay(nextCheckInDay)
+    val completedCheckInDays = if (canClaimDaily && nextCheckInDay == 1) 0 else preferences.checkInStreakDay.coerceIn(0, 7)
 
     val numberFormat = remember { NumberFormat.getIntegerInstance(Locale.US) }
     val formatCount: (Int) -> String = remember(numberFormat) { { value -> numberFormat.format(value) } }
@@ -252,24 +261,6 @@ fun ShopScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             ShopBalanceTile(
-                                icon = Icons.Rounded.Star,
-                                label = stringResource(R.string.shop_balance_stars_label),
-                                value = "${preferences.starsInActiveBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★",
-                                subtitle = stringResource(
-                                    R.string.shop_balance_stars_range,
-                                    preferences.activeBatchRange.first,
-                                    preferences.activeBatchRange.last
-                                ),
-                                topColor = ClayGreenContainer,
-                                bottomColor = Color(0xFFD2EEDB),
-                                lipColor = Color(0xFFA4D8B4),
-                                accentColor = ClayGreenLip,
-                                textColor = OnClayGreenContainer,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("shop_balance_stars")
-                            )
-                            ShopBalanceTile(
                                 icon = Icons.Rounded.MonetizationOn,
                                 label = stringResource(R.string.shop_balance_coins_label),
                                 value = formatCount(preferences.coins),
@@ -297,11 +288,28 @@ fun ShopScreen(
                                     .weight(1f)
                                     .testTag("shop_balance_diamonds")
                             )
+                            ShopBalanceTile(
+                                icon = Icons.Rounded.WorkspacePremium,
+                                label = stringResource(R.string.shop_balance_pure_reads_label),
+                                value = formatCount(preferences.pureReadCount),
+                                subtitle = stringResource(
+                                    R.string.shop_balance_pure_reads_hint,
+                                    HuntCoinEconomy.PURE_READ_MILESTONE_INTERVAL
+                                ),
+                                topColor = ClayGreenContainer,
+                                bottomColor = Color(0xFFD2EEDB),
+                                lipColor = Color(0xFFA4D8B4),
+                                accentColor = ClayGreenLip,
+                                textColor = OnClayGreenContainer,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("shop_balance_pure_reads")
+                            )
                         }
                     }
                 }
 
-                // Section 2 — Daily Free Reward (HuntCoinEconomy.DAILY_FREE_COINS every 24h)
+                // Section 2 — 7-Day Check-In Streak
                 item(key = "shop_daily_reward") {
                     ClayCard(
                         topColor = ClayWhite,
@@ -334,7 +342,7 @@ fun ShopScreen(
                                     )
                                 ) {
                                     Text(
-                                        text = if (canClaimDaily) "READY" else "24H",
+                                        text = if (canClaimDaily) "DAY $nextCheckInDay/7" else "24H",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (canClaimDaily) OnClayGreenContainer else ClayMutedInk,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -369,13 +377,15 @@ fun ShopScreen(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
+                                    val rewardTitle = if (nextCheckInDiamonds > 0) {
+                                        "Day $nextCheckInDay: +${formatCount(nextCheckInCoins)}c +${nextCheckInDiamonds} 💎"
+                                    } else {
+                                        "Day $nextCheckInDay: +${formatCount(nextCheckInCoins)} Coins"
+                                    }
                                     Text(
-                                        text = stringResource(
-                                            R.string.shop_daily_title,
-                                            formatCount(HuntCoinEconomy.DAILY_FREE_COINS)
-                                        ),
+                                        text = rewardTitle,
                                         fontFamily = FredokaFontFamily,
-                                        fontSize = 20.sp,
+                                        fontSize = 19.sp,
                                         color = ClayInk
                                     )
                                     Text(
@@ -391,6 +401,68 @@ fun ShopScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = ClayMutedInk
                                     )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                HuntCoinEconomy.DAILY_CHECKIN_COINS.forEachIndexed { idx, coins ->
+                                    val dayNum = idx + 1
+                                    val isClaimed = dayNum <= completedCheckInDays
+                                    val isToday = canClaimDaily && dayNum == nextCheckInDay
+                                    val hasDiamond = dayNum == 7
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = when {
+                                            isClaimed -> ClayGreenContainer
+                                            isToday -> ClayYellowContainer
+                                            else -> ClaySoftTray
+                                        },
+                                        border = BorderStroke(
+                                            width = if (isToday) 1.5.dp else 1.dp,
+                                            color = when {
+                                                isClaimed -> ClayGreen.copy(alpha = 0.5f)
+                                                isToday -> ClayYellowLip
+                                                else -> ClayBorder
+                                            }
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = "D$dayNum",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 10.sp,
+                                                color = when {
+                                                    isClaimed -> OnClayGreenContainer
+                                                    isToday -> OnClayYellowContainer
+                                                    else -> ClayMutedInk
+                                                }
+                                            )
+                                            if (isClaimed) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = "Day $dayNum claimed",
+                                                    tint = ClayGreen,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = if (hasDiamond) "${coins}+💎" else "$coins",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontSize = if (hasDiamond) 8.5.sp else 10.sp,
+                                                    color = if (isToday) OnClayYellowContainer else ClayInk,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -416,22 +488,25 @@ fun ShopScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (canClaimDaily) {
-                                            stringResource(
-                                                R.string.shop_daily_claim_button,
-                                                formatCount(HuntCoinEconomy.DAILY_FREE_COINS)
-                                            )
-                                        } else {
+                                    val claimLabel = when {
+                                        canClaimDaily && nextCheckInDiamonds > 0 ->
+                                            "Claim Day $nextCheckInDay (+${formatCount(nextCheckInCoins)}c +${nextCheckInDiamonds} 💎)"
+                                        canClaimDaily ->
+                                            "Claim Day $nextCheckInDay (+${formatCount(nextCheckInCoins)} Coins)"
+                                        else ->
                                             stringResource(
                                                 R.string.shop_daily_claimed_button,
                                                 remainingHours,
                                                 remainingMinutes
                                             )
-                                        },
+                                    }
+                                    Text(
+                                        text = claimLabel,
                                         fontFamily = FredokaFontFamily,
-                                        fontSize = 16.sp,
-                                        color = if (canClaimDaily) Color.White else ClayMutedInk
+                                        fontSize = 15.5.sp,
+                                        color = if (canClaimDaily) Color.White else ClayMutedInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -439,8 +514,8 @@ fun ShopScreen(
                     }
                 }
 
-                // Section 3 — Buy with Coins (Stars & Diamonds)
-                item(key = "shop_buy_with_coins_stars") {
+                // Section 3 — Early Batch Unlock (2,500 Coins) & Diamonds
+                item(key = "shop_buy_with_coins_unlock") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionKicker(
                             text = stringResource(R.string.shop_buy_with_coins_kicker),
@@ -473,7 +548,7 @@ fun ShopScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Star,
+                                            imageVector = Icons.Rounded.LockOpen,
                                             contentDescription = null,
                                             tint = Color.White,
                                             modifier = Modifier.size(22.dp)
@@ -481,7 +556,7 @@ fun ShopScreen(
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = stringResource(R.string.shop_stars_section_title),
+                                            text = stringResource(R.string.shop_batch_unlock_title),
                                             fontFamily = FredokaFontFamily,
                                             fontSize = 18.sp,
                                             color = ClayInk
@@ -489,13 +564,15 @@ fun ShopScreen(
                                         Text(
                                             text = if (allBatchesUnlocked) {
                                                 stringResource(
-                                                    R.string.shop_stars_all_unlocked,
+                                                    R.string.shop_batch_all_unlocked,
                                                     formatCount(LevelSpec.MAX_CAMPAIGN_LEVEL)
                                                 )
                                             } else {
                                                 stringResource(
-                                                    R.string.shop_stars_rate,
-                                                    formatCount(HuntCoinEconomy.COINS_PER_STAR)
+                                                    R.string.shop_batch_unlock_desc,
+                                                    LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD,
+                                                    preferences.clearedInActiveBatch,
+                                                    formatCount(HuntCoinEconomy.BATCH_EARLY_UNLOCK_COINS)
                                                 )
                                             },
                                             style = MaterialTheme.typography.bodySmall,
@@ -504,27 +581,28 @@ fun ShopScreen(
                                     }
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    StarPackCounts.forEach { count ->
-                                        val cost = count * HuntCoinEconomy.COINS_PER_STAR
-                                        val enabled = !allBatchesUnlocked && preferences.coins >= cost
-                                        ShopPackButton(
-                                            packLabel = stringResource(R.string.shop_pack_stars_label, count),
-                                            priceLabel = stringResource(R.string.shop_pack_coins_price, formatCount(cost)),
-                                            enabled = enabled,
-                                            topColor = ClayGreenTop,
-                                            baseColor = ClayGreen,
-                                            lipColor = ClayGreenLip,
-                                            onClick = { onBuyStars(count) },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("shop_buy_star_$count")
-                                        )
-                                    }
-                                }
+                                val unlockCost = HuntCoinEconomy.BATCH_EARLY_UNLOCK_COINS
+                                val canUnlockEarly = !allBatchesUnlocked && preferences.coins >= unlockCost
+                                ShopPackButton(
+                                    packLabel = if (allBatchesUnlocked) {
+                                        "All Levels Open"
+                                    } else {
+                                        "Unlock Next ${LevelSpec.BATCH_SIZE} Levels"
+                                    },
+                                    priceLabel = if (allBatchesUnlocked) {
+                                        "Complete"
+                                    } else {
+                                        stringResource(R.string.shop_pack_coins_price, formatCount(unlockCost))
+                                    },
+                                    enabled = canUnlockEarly,
+                                    topColor = ClayGreenTop,
+                                    baseColor = ClayGreen,
+                                    lipColor = ClayGreenLip,
+                                    onClick = onUnlockNextBatch,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("shop_unlock_next_batch_button")
+                                )
                             }
                         }
                     }
@@ -686,11 +764,11 @@ fun ShopScreen(
                                     badgeText = stringResource(R.string.shop_coming_soon_badge)
                                 )
                                 StorePreviewRow(
-                                    icon = Icons.Rounded.Star,
+                                    icon = Icons.Rounded.LockOpen,
                                     iconTint = ClayGreenLip,
                                     iconBg = ClayGreenContainer,
-                                    title = stringResource(R.string.shop_store_stars_pack_title),
-                                    description = stringResource(R.string.shop_store_stars_pack_desc),
+                                    title = stringResource(R.string.shop_store_unlock_pack_title),
+                                    description = stringResource(R.string.shop_store_unlock_pack_desc),
                                     badgeText = stringResource(R.string.shop_coming_soon_badge)
                                 )
                                 StorePreviewRow(

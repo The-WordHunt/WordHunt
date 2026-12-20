@@ -121,13 +121,12 @@ data class LevelSpec(
     companion object {
         const val MAX_CAMPAIGN_LEVEL = 10_000
         const val BATCH_SIZE = 100
-        const val BATCH_UNLOCK_CLEAR_THRESHOLD = 90
-        const val BATCH_UNLOCK_STARS_THRESHOLD = 450
+        const val BATCH_UNLOCK_CLEAR_THRESHOLD = 80
         const val MAX_CAMPAIGN_BATCHES = MAX_CAMPAIGN_LEVEL / BATCH_SIZE
         const val MIN_PASSAGE_WORDS = 1_000
         const val MAX_PASSAGE_WORDS = 20_000
         const val MIN_UNLOCK_ACCURACY_PCT = 75
-        const val MAX_UNLOCK_HINTS = 3
+        const val PURE_READ_ACCURACY_THRESHOLD = 90
 
         /**
          * Smooth power curve (p = 3) from 1,000 words at Level 1 up to 20,000 words at Level 10,000.
@@ -261,36 +260,35 @@ data class PuzzleSession(
 )
 
 object HuntCoinEconomy {
-    const val COINS_PER_STAR = 100
+    const val WELCOME_BONUS_COINS = 100
     const val COINS_PER_DIAMOND = 1_000
-    const val DAILY_FREE_COINS = 200
+    const val BATCH_EARLY_UNLOCK_COINS = 2_500
+    const val EXACT_REVEAL_DIAMOND_COST = 1
+
     const val DAILY_CLAIM_COOLDOWN_MS = 24L * 60L * 60L * 1_000L
-    const val MIN_REWARD_COINS = 25
-    const val MAX_REWARD_COINS = 150
-    const val DAILY_EDITION_BASE_COINS = 80
-    const val PAID_HINT_BASE_COINS = 20
-    const val PAID_SHRINK_SMALL_BASE_COINS = 40   // < 2,500 words
-    const val PAID_SHRINK_MEDIUM_BASE_COINS = 70  // 2,500..7,499 words
-    const val PAID_SHRINK_LARGE_BASE_COINS = 120  // 7,500+ words
+    const val DAILY_STREAK_RESET_MS = 48L * 60L * 60L * 1_000L
 
+    /** 7-day check-in streak rewards (Day 7 also awards +1 Diamond). */
+    val DAILY_CHECKIN_COINS: List<Int> = listOf(50, 75, 100, 125, 150, 200, 200)
+    const val DAILY_CHECKIN_DAY7_DIAMONDS = 1
+
+    const val PURE_READ_MILESTONE_INTERVAL = 25
+    const val PURE_READ_MILESTONE_DIAMONDS = 2
+    const val FULL_BATCH_CLEAR_DIAMONDS = 5
+
+    const val PAID_HINT_BASE_COINS = 25
+    const val MIN_REWARD_COINS = 50
+    const val MAX_REWARD_COINS = 280
+    const val DAILY_EDITION_BASE_COINS = 120
+    const val DAILY_STREAK_BONUS_PER_DAY = 20
+    const val DAILY_STREAK_BONUS_CAP = 100
+
+    /**
+     * Direct Coins cost for each hint in a session (0 free hints):
+     * 1st -> 25, 2nd -> 50, 3rd -> 100, 4th -> 200, ... (uncapped, overflow-safe).
+     */
     fun nextHintCoinCost(hintsUsed: Int): Int {
-        val paidIndex = hintsUsed - com.example.domain.engine.StarRatingEngine.MAX_LEVEL_HINTS
-        if (paidIndex < 0) return 0
-        return doublingCost(PAID_HINT_BASE_COINS, paidIndex)
-    }
-
-    fun paidShrinkBaseCoins(fullWordCount: Int): Int {
-        return when {
-            fullWordCount >= 7_500 -> PAID_SHRINK_LARGE_BASE_COINS
-            fullWordCount >= 2_500 -> PAID_SHRINK_MEDIUM_BASE_COINS
-            else -> PAID_SHRINK_SMALL_BASE_COINS
-        }
-    }
-
-    fun nextShrinkCoinCost(shrinkCount: Int, fullWordCount: Int = 1_000): Int {
-        val paidIndex = shrinkCount - com.example.domain.engine.StarRatingEngine.MAX_LEVEL_SHRINKS
-        if (paidIndex < 0) return 0
-        return doublingCost(paidShrinkBaseCoins(fullWordCount), paidIndex)
+        return doublingCost(PAID_HINT_BASE_COINS, hintsUsed.coerceAtLeast(0))
     }
 
     private fun doublingCost(base: Int, exponent: Int): Int {
@@ -312,7 +310,27 @@ object HuntCoinEconomy {
     }
 
     /**
-     * Difficulty-based Hunt reward across LV 0..10: 25 -> 150 coins (smooth linear step of 12.5 coins/level).
+     * Returns the 1..7 day number for the next check-in claim.
+     * Wraps to Day 1 after Day 7 or if more than 48 hours elapsed since the last claim.
+     */
+    fun nextCheckInDay(previousStreakDay: Int, lastClaimMs: Long, nowMs: Long): Int {
+        if (lastClaimMs <= 0L) return 1
+        if (nowMs - lastClaimMs > DAILY_STREAK_RESET_MS) return 1
+        val next = previousStreakDay.coerceIn(0, 7) + 1
+        return if (next > 7) 1 else next
+    }
+
+    fun checkInCoinsForDay(dayNumber: Int): Int {
+        val idx = (dayNumber.coerceIn(1, 7)) - 1
+        return DAILY_CHECKIN_COINS[idx]
+    }
+
+    fun checkInDiamondsForDay(dayNumber: Int): Int {
+        return if (dayNumber == 7) DAILY_CHECKIN_DAY7_DIAMONDS else 0
+    }
+
+    /**
+     * Hunt difficulty base reward across LV 0..10: smooth 50 -> 280 coins.
      */
     fun rewardForHuntDifficulty(customLevel: Int): Int {
         val clamped = customLevel.coerceIn(0, 10)
@@ -321,24 +339,26 @@ object HuntCoinEconomy {
     }
 
     /**
-     * Smooth campaign level reward scaled by word count (1,000w -> 30, 5,000w -> 90, 20,000w -> 250).
+     * Campaign level base reward scaled smoothly by word count (1,000w -> 50, 5,000w -> 140, 20,000w -> 280).
      */
     fun rewardForCampaignWordCount(wordCount: Int): Int {
         val clamped = wordCount.coerceIn(1_000, LevelSpec.MAX_PASSAGE_WORDS)
         return if (clamped <= 5_000) {
-            30 + (((clamped - 1_000) * 60L) / 4_000L).toInt()
+            50 + (((clamped - 1_000) * 90L) / 4_000L).toInt()
         } else {
-            90 + (((clamped - 5_000) * 160L) / 15_000L).toInt()
+            140 + (((clamped - 5_000) * 140L) / 15_000L).toInt()
         }
     }
 
-    fun applyCleanBonus(baseCoins: Int, hintsUsed: Int, shrinkCount: Int): Int {
-        if (baseCoins <= 0) return 0
-        return if (hintsUsed == 0 && shrinkCount == 0) {
-            (baseCoins * 1.5).roundToInt()
-        } else {
-            baseCoins
-        }
+    fun isPureRead(hintsUsed: Int, accuracyPct: Int): Boolean {
+        return hintsUsed == 0 && accuracyPct >= LevelSpec.PURE_READ_ACCURACY_THRESHOLD
+    }
+
+    fun rewardMultiplier(accuracyPct: Int, hintsUsed: Int): Double {
+        var mult = 1.0
+        if (accuracyPct >= LevelSpec.PURE_READ_ACCURACY_THRESHOLD) mult *= 1.25
+        if (hintsUsed == 0) mult *= 1.5
+        return mult
     }
 
     fun rewardForCompletedSession(
@@ -347,15 +367,26 @@ object HuntCoinEconomy {
         customLevel: Int,
         fullWordCount: Int = 1_000,
         hintsUsed: Int = 0,
-        shrinkCount: Int = 0
+        accuracyPct: Int = 100,
+        dailyStreak: Int = 0,
+        isReplayOfClearedLevel: Boolean = false
     ): Int {
         if (source == PassageSource.CUSTOM) return 0
         val base = when (gameMode) {
             GameMode.HUNT -> rewardForHuntDifficulty(customLevel)
             GameMode.LEVELS -> rewardForCampaignWordCount(fullWordCount)
-            GameMode.DAILY -> DAILY_EDITION_BASE_COINS
+            GameMode.DAILY -> {
+                val streakBonus = (dailyStreak.coerceAtLeast(0) * DAILY_STREAK_BONUS_PER_DAY)
+                    .coerceAtMost(DAILY_STREAK_BONUS_CAP)
+                DAILY_EDITION_BASE_COINS + streakBonus
+            }
         }
-        return applyCleanBonus(base, hintsUsed, shrinkCount)
+        val multiplied = (base * rewardMultiplier(accuracyPct, hintsUsed)).roundToInt()
+        return if (gameMode == GameMode.LEVELS && isReplayOfClearedLevel) {
+            (multiplied * 0.25).roundToInt().coerceAtLeast(1)
+        } else {
+            multiplied
+        }
     }
 }
 
@@ -366,13 +397,14 @@ data class ReadingPreferences(
     val displayMode: TargetDisplayMode = TargetDisplayMode.MIXED,
     val journeyLevel: Int = 1,
     val completedCampaignLevels: Set<Int> = emptySet(),
-    val campaignLevelStars: Map<Int, Int> = emptyMap(),
+    val pureReadCampaignLevels: Set<Int> = emptySet(),
     val campaignLevelAttempts: Map<Int, Int> = emptyMap(),
     val unlockedCampaignBatches: Int = 1,
     val coins: Int = 0,
     val diamonds: Int = 0,
     val lastDailyCoinsClaimMs: Long = 0L,
-    val bonusBatchStars: Map<Int, Int> = emptyMap(),
+    val checkInStreakDay: Int = 0,
+    val pureReadCount: Int = 0,
     val streakDays: Int = 0,
     val lastPlayedEpochDay: Long = -1L,
     val totalSolved: Int = 0,
@@ -399,11 +431,8 @@ data class ReadingPreferences(
     val clearedInActiveBatch: Int
         get() = completedCampaignLevels.count { it in activeBatchRange }
 
-    val bonusStarsInActiveBatch: Int
-        get() = (bonusBatchStars[activeBatchNumber] ?: 0).coerceAtLeast(0)
-
-    val starsInActiveBatch: Int
-        get() = activeBatchRange.sumOf { campaignLevelStars[it] ?: 0 } + bonusStarsInActiveBatch
+    val pureReadsInActiveBatch: Int
+        get() = pureReadCampaignLevels.count { it in activeBatchRange }
 
     val nextRecommendedCampaignLevel: Int
         get() {

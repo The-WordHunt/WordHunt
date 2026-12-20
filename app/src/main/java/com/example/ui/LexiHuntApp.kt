@@ -180,7 +180,7 @@ fun LexiHuntApp(
                 onWordLongPressed = viewModel::onWordLongPressed,
                 onDismissWordMeaning = viewModel::dismissWordMeaning,
                 onUseHint = { onResult -> viewModel.onUseHint(onResult) },
-                onShrinkPassage = { onResult -> viewModel.onShrinkPassage(onResult) },
+                onExactReveal = { onResult -> viewModel.onExactReveal(onResult) },
                 onNextPassage = viewModel::loadNextPassage,
                 onReplayPassage = viewModel::replayCurrentPassage,
                 onDismissBanner = viewModel::dismissBanner,
@@ -215,7 +215,7 @@ fun LexiHuntApp(
                     navController.popBackStack()
                 },
                 onClaimDailyCoins = viewModel::claimDailyFreeCoins,
-                onBuyStars = viewModel::purchaseBonusStars,
+                onUnlockNextBatch = viewModel::purchaseEarlyBatchUnlock,
                 onBuyDiamonds = viewModel::purchaseDiamonds,
                 onDismissFeedback = viewModel::clearShopFeedback
             )
@@ -295,7 +295,7 @@ fun LexiHuntApp(
             },
             text = {
                 Text(
-                    text = "Found ${summary.foundCount}/${summary.totalCount} words · $formattedTime elapsed · ${summary.hintsUsed} hints · ${summary.shrinkCount} shrinks.\n\nRestarting gives new words and resets progress.",
+                    text = "Found ${summary.foundCount}/${summary.totalCount} words · $formattedTime elapsed · ${summary.hintsUsed} hints.\n\nRestarting gives new words and resets progress.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClayMutedInk
                 )

@@ -3,7 +3,6 @@ package com.example
 import com.example.data.local.CuratedPassages
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
-import com.example.domain.engine.StarRatingEngine
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
@@ -198,8 +197,8 @@ class PuzzleEngineTest {
         assertEquals(5, lv5000Spec.minWordLength)
         assertEquals(5, lv10000Spec.minWordLength)
         assertEquals(75, LevelSpec.MIN_UNLOCK_ACCURACY_PCT)
-        assertEquals(3, LevelSpec.MAX_UNLOCK_HINTS)
-        assertEquals(450, LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD)
+        assertEquals(80, LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD)
+        assertEquals(90, LevelSpec.PURE_READ_ACCURACY_THRESHOLD)
         assertFalse(
             "Level 10 and Level 20 should not use identical clue/factor config",
             lv10.allowedClueKinds == lv20.allowedClueKinds &&
@@ -303,85 +302,83 @@ class PuzzleEngineTest {
 
         val partial = initial.copy(
             completedCampaignLevels = setOf(1, 2, 15, 99),
-            campaignLevelStars = mapOf(1 to 5, 2 to 4, 15 to 3, 99 to 5)
+            pureReadCampaignLevels = setOf(1, 15)
         )
         assertEquals(4, partial.clearedInActiveBatch)
-        assertEquals(17, partial.starsInActiveBatch)
+        assertEquals(2, partial.pureReadsInActiveBatch)
         assertEquals(3, partial.nextRecommendedCampaignLevel)
     }
 
     @Test
-    fun huntCoinEconomy_scalesByDifficulty_excludesCustomPaste_andAddsBonusStarsToActiveBatch() {
+    fun huntCoinEconomy_scalesByDifficulty_appliesPureMultipliersAndReplayPenalty() {
         val eco = com.example.domain.model.HuntCoinEconomy
-        assertEquals(100, eco.COINS_PER_STAR)
-        assertEquals(25, eco.rewardForHuntDifficulty(0))
-        assertEquals(75, eco.rewardForHuntDifficulty(4))
-        assertEquals(150, eco.rewardForHuntDifficulty(10))
-        assertEquals(30, eco.rewardForCampaignWordCount(1_000))
-        assertEquals(90, eco.rewardForCampaignWordCount(5_000))
-        assertEquals(250, eco.rewardForCampaignWordCount(20_000))
+        assertEquals(100, eco.WELCOME_BONUS_COINS)
+        assertEquals(2_500, eco.BATCH_EARLY_UNLOCK_COINS)
+        assertEquals(1, eco.EXACT_REVEAL_DIAMOND_COST)
+        assertEquals(50, eco.rewardForHuntDifficulty(0))
+        assertEquals(142, eco.rewardForHuntDifficulty(4))
+        assertEquals(280, eco.rewardForHuntDifficulty(10))
+        assertEquals(50, eco.rewardForCampaignWordCount(1_000))
+        assertEquals(140, eco.rewardForCampaignWordCount(5_000))
+        assertEquals(280, eco.rewardForCampaignWordCount(20_000))
 
-        // Clean finish (0 hints, 0 shrink) gets +50% bonus; using help keeps base reward.
+        // 0 hints + >=90% accuracy => 1.5 * 1.25 = 1.875x
         assertEquals(
-            131,
+            309,
             eco.rewardForCompletedSession(
                 com.example.domain.model.GameMode.HUNT,
                 PassageSource.CURATED,
                 customLevel = 5,
                 hintsUsed = 0,
-                shrinkCount = 0
+                accuracyPct = 95
             )
         )
+        // Using 1 hint removes x1.5, >=90% keeps x1.25
         assertEquals(
-            87,
+            206,
             eco.rewardForCompletedSession(
                 com.example.domain.model.GameMode.HUNT,
                 PassageSource.CURATED,
                 customLevel = 5,
                 hintsUsed = 1,
-                shrinkCount = 0
+                accuracyPct = 92
             )
         )
+        // Campaign 20,000w with hint & <90% accuracy => base 280
         assertEquals(
-            225,
-            eco.rewardForCompletedSession(
-                com.example.domain.model.GameMode.HUNT,
-                PassageSource.WIKIPEDIA,
-                customLevel = 10,
-                hintsUsed = 0,
-                shrinkCount = 0
-            )
-        )
-        assertEquals(
-            45,
-            eco.rewardForCompletedSession(
-                com.example.domain.model.GameMode.LEVELS,
-                PassageSource.OFFLINE_LEVEL,
-                customLevel = 1,
-                fullWordCount = 1_000,
-                hintsUsed = 0,
-                shrinkCount = 0
-            )
-        )
-        assertEquals(
-            250,
+            280,
             eco.rewardForCompletedSession(
                 com.example.domain.model.GameMode.LEVELS,
                 PassageSource.OFFLINE_LEVEL,
                 customLevel = 10_000,
                 fullWordCount = 20_000,
                 hintsUsed = 1,
-                shrinkCount = 0
+                accuracyPct = 80
             )
         )
+        // Anti-farm replay rule: 25% coins on already-cleared campaign level
         assertEquals(
-            120,
+            70,
+            eco.rewardForCompletedSession(
+                com.example.domain.model.GameMode.LEVELS,
+                PassageSource.OFFLINE_LEVEL,
+                customLevel = 10_000,
+                fullWordCount = 20_000,
+                hintsUsed = 1,
+                accuracyPct = 80,
+                isReplayOfClearedLevel = true
+            )
+        )
+        // Daily Edition: 120 base + 20 * streak (capped +100)
+        assertEquals(
+            220,
             eco.rewardForCompletedSession(
                 com.example.domain.model.GameMode.DAILY,
                 PassageSource.NEWS,
                 customLevel = 5,
-                hintsUsed = 0,
-                shrinkCount = 0
+                hintsUsed = 1,
+                accuracyPct = 80,
+                dailyStreak = 9
             )
         )
         // Custom pasted text stays strictly excluded
@@ -392,32 +389,45 @@ class PuzzleEngineTest {
                 PassageSource.CUSTOM,
                 customLevel = 10,
                 hintsUsed = 0,
-                shrinkCount = 0
+                accuracyPct = 100
             )
         )
 
         val prefs = com.example.domain.model.ReadingPreferences(
             unlockedCampaignBatches = 1,
-            campaignLevelStars = mapOf(1 to 5, 2 to 4),
-            coins = 250,
-            bonusBatchStars = mapOf(1 to 3, 2 to 7)
+            completedCampaignLevels = setOf(1, 2, 3),
+            pureReadCampaignLevels = setOf(1, 3),
+            coins = 250
         )
         assertEquals(1, prefs.activeBatchNumber)
-        assertEquals(3, prefs.bonusStarsInActiveBatch)
-        assertEquals(12, prefs.starsInActiveBatch)
+        assertEquals(3, prefs.clearedInActiveBatch)
+        assertEquals(2, prefs.pureReadsInActiveBatch)
 
         val batch2Prefs = prefs.copy(unlockedCampaignBatches = 2)
         assertEquals(2, batch2Prefs.activeBatchNumber)
-        assertEquals(7, batch2Prefs.bonusStarsInActiveBatch)
-        assertEquals(7, batch2Prefs.starsInActiveBatch)
+        assertEquals(0, batch2Prefs.clearedInActiveBatch)
+        assertEquals(0, batch2Prefs.pureReadsInActiveBatch)
     }
 
     @Test
-    fun huntCoinEconomy_diamondsAndDailyClaimCooldownBoundaries() {
+    fun huntCoinEconomy_diamondsAndSevenDayCheckInStreakBoundaries() {
         val eco = com.example.domain.model.HuntCoinEconomy
         assertEquals(1_000, eco.COINS_PER_DIAMOND)
-        assertEquals(200, eco.DAILY_FREE_COINS)
+        assertEquals(listOf(50, 75, 100, 125, 150, 200, 200), eco.DAILY_CHECKIN_COINS)
+        assertEquals(1, eco.DAILY_CHECKIN_DAY7_DIAMONDS)
         assertEquals(86_400_000L, eco.DAILY_CLAIM_COOLDOWN_MS)
+
+        // Check-in streak progression, wrap after Day 7, and reset after >48h gap
+        val base = 1_700_000_000_000L
+        assertEquals(1, eco.nextCheckInDay(0, 0L, base))
+        assertEquals(2, eco.nextCheckInDay(1, base, base + eco.DAILY_CLAIM_COOLDOWN_MS))
+        assertEquals(7, eco.nextCheckInDay(6, base, base + eco.DAILY_CLAIM_COOLDOWN_MS))
+        assertEquals(1, eco.nextCheckInDay(7, base, base + eco.DAILY_CLAIM_COOLDOWN_MS))
+        assertEquals(1, eco.nextCheckInDay(4, base, base + eco.DAILY_STREAK_RESET_MS + 1L))
+        assertEquals(50, eco.checkInCoinsForDay(1))
+        assertEquals(200, eco.checkInCoinsForDay(7))
+        assertEquals(0, eco.checkInDiamondsForDay(6))
+        assertEquals(1, eco.checkInDiamondsForDay(7))
 
         val defaults = com.example.domain.model.ReadingPreferences()
         assertEquals(0, defaults.diamonds)
@@ -479,57 +489,22 @@ class PuzzleEngineTest {
     }
 
     @Test
-    fun starRatingEngine_appliesWeightsOptionBCapsAndPerLevelCurve() {
-        // 100% + 0 hints + 0 shrink => 5 stars at every difficulty
-        assertEquals(5, StarRatingEngine.computeStars(100, 0, 0, 0, levelDifficultyScore = 0))
-        assertEquals(5, StarRatingEngine.computeStars(100, 0, 0, 0, levelDifficultyScore = 100))
-
-        // 100% + 1 free hint OR 1 free shrink => max 4 stars
-        assertEquals(4, StarRatingEngine.computeStars(100, 1, 0, 0, levelDifficultyScore = 100))
-        assertEquals(4, StarRatingEngine.computeStars(100, 0, 1, 20, levelDifficultyScore = 100))
-
-        // Both free uses (1 hint + 1 shrink) => max 3 stars
-        assertEquals(3, StarRatingEngine.computeStars(100, 1, 1, 20, levelDifficultyScore = 100))
-
-        // 1st paid use softens sunk-cost cliff => max 2 stars
-        assertEquals(2, StarRatingEngine.computeStars(100, 2, 0, 0, levelDifficultyScore = 100))
-        assertEquals(2, StarRatingEngine.computeStars(100, 1, 2, 28, levelDifficultyScore = 100))
-
-        // 2+ paid uses or <35% accuracy => hard 1 star cap
-        assertEquals(1, StarRatingEngine.computeStars(34, 0, 0, 0, levelDifficultyScore = 100))
-        assertEquals(1, StarRatingEngine.computeStars(100, 3, 0, 0, levelDifficultyScore = 100))
-        assertEquals(1, StarRatingEngine.computeStars(100, 2, 2, 30, levelDifficultyScore = 100))
-
-        // Per-level curve grace: 95% accuracy + 0 hints + 0 shrink => 46+25+10+15 = 96
-        assertEquals(4, StarRatingEngine.computeStars(95, 0, 0, 0, levelDifficultyScore = 0))
-        assertEquals(5, StarRatingEngine.computeStars(95, 0, 0, 0, levelDifficultyScore = 100))
-    }
-
-    @Test
-    fun huntCoinEconomy_paidHintAndSizeScaledShrinkDoubleWithout1280Cap() {
+    fun huntCoinEconomy_pureReadBadgeAndDirectDoublingHints() {
         val eco = com.example.domain.model.HuntCoinEconomy
-        // 1 free hint, then 20 -> 40 -> 80 -> ... (uncapped)
-        assertEquals(0, eco.nextHintCoinCost(0))
-        assertEquals(20, eco.nextHintCoinCost(1))
-        assertEquals(40, eco.nextHintCoinCost(2))
-        assertEquals(80, eco.nextHintCoinCost(3))
-        assertEquals(160, eco.nextHintCoinCost(4))
-        assertEquals(1280, eco.nextHintCoinCost(7))
-        assertEquals(2560, eco.nextHintCoinCost(8))
+        assertTrue(eco.isPureRead(hintsUsed = 0, accuracyPct = 90))
+        assertTrue(eco.isPureRead(hintsUsed = 0, accuracyPct = 100))
+        assertFalse(eco.isPureRead(hintsUsed = 0, accuracyPct = 89))
+        assertFalse(eco.isPureRead(hintsUsed = 1, accuracyPct = 100))
 
-        // 1 free shrink, then size-scaled base doubling without 1280 cap
-        assertEquals(0, eco.nextShrinkCoinCost(0, fullWordCount = 1_000))
-        assertEquals(40, eco.nextShrinkCoinCost(1, fullWordCount = 1_000))
-        assertEquals(80, eco.nextShrinkCoinCost(2, fullWordCount = 1_000))
-        assertEquals(2560, eco.nextShrinkCoinCost(7, fullWordCount = 1_000))
-
-        assertEquals(0, eco.nextShrinkCoinCost(0, fullWordCount = 5_000))
-        assertEquals(70, eco.nextShrinkCoinCost(1, fullWordCount = 5_000))
-        assertEquals(140, eco.nextShrinkCoinCost(2, fullWordCount = 5_000))
-
-        assertEquals(0, eco.nextShrinkCoinCost(0, fullWordCount = 12_000))
-        assertEquals(120, eco.nextShrinkCoinCost(1, fullWordCount = 12_000))
-        assertEquals(240, eco.nextShrinkCoinCost(2, fullWordCount = 12_000))
+        // 0 free hints: 25 -> 50 -> 100 -> 200 -> 400 -> 800 -> 1600 -> 3200 (uncapped)
+        assertEquals(25, eco.nextHintCoinCost(0))
+        assertEquals(50, eco.nextHintCoinCost(1))
+        assertEquals(100, eco.nextHintCoinCost(2))
+        assertEquals(200, eco.nextHintCoinCost(3))
+        assertEquals(400, eco.nextHintCoinCost(4))
+        assertEquals(800, eco.nextHintCoinCost(5))
+        assertEquals(1600, eco.nextHintCoinCost(6))
+        assertEquals(3200, eco.nextHintCoinCost(7))
 
         // Adaptive hint window clamped cleanly to 75..150 words
         assertEquals(75, SmartShrinkEngine.hintWindowWordsForPassage(1_000))

@@ -49,7 +49,7 @@ object SmartShrinkEngine {
     ): PuzzleSession {
         if (!canShrinkMore(session)) return session
 
-        val remainFraction = if (shrinkCountUsed < StarRatingEngine.MAX_LEVEL_SHRINKS) {
+        val remainFraction = if (shrinkCountUsed < 1) {
             FREE_SHRINK_REMAIN_FRACTION
         } else {
             PAID_SHRINK_REMAIN_FRACTION

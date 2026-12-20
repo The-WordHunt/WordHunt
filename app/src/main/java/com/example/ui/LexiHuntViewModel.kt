@@ -21,7 +21,6 @@ import com.example.domain.engine.HuntTopic
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
-import com.example.domain.engine.StarRatingEngine
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.GameMode
 import com.example.domain.model.HuntCoinEconomy
@@ -63,7 +62,9 @@ data class GameUiState(
     val elapsedSeconds: Int = 0,
     val isCompleted: Boolean = false,
     val statusBanner: String? = null,
-    val earnedStars: Int = 0,
+    val isPureRead: Boolean = false,
+    val diamondsEarned: Int = 0,
+    val isReplayReward: Boolean = false,
     val unlockedNextLevel: Boolean = false,
     val unlockedNewBatch: Boolean = false,
     val completionAccuracyPct: Int = 100,
@@ -149,6 +150,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private var activeHuntAttemptKey: String? = null
 
     init {
+        viewModelScope.launch {
+            runCatching { prefsRepository.ensureWelcomeCoinsInitialized() }
+        }
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             // 1. Let initial UI frames settle smoothly before loading assets
             delay(350L)
@@ -234,33 +238,25 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepository.setCustomLevel(level) }
     }
 
-    fun buyBonusStars(starCount: Int = 1) {
-        purchaseBonusStars(starCount)
-    }
-
     fun clearShopFeedback() {
         _shopFeedbackMessage.value = null
     }
 
-    fun purchaseBonusStars(starCount: Int) {
+    fun purchaseEarlyBatchUnlock() {
         viewModelScope.launch {
-            val outcome = prefsRepository.purchaseBonusStars(starCount)
+            val outcome = prefsRepository.purchaseEarlyBatchUnlock()
             if (outcome.success) {
-                if (outcome.unlockedNewBatch) {
-                    if (outcome.unlockedBatchEndLevel < LevelSpec.MAX_CAMPAIGN_LEVEL) {
-                        val nextBatchStart = outcome.unlockedBatchEndLevel + 1
-                        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { cdnPackManager.prewarmCampaignBatchFileOnly(nextBatchStart) }
-                        }
+                if (outcome.unlockedBatchEndLevel < LevelSpec.MAX_CAMPAIGN_LEVEL) {
+                    val nextBatchStart = outcome.unlockedBatchEndLevel + 1
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { cdnPackManager.prewarmCampaignBatchFileOnly(nextBatchStart) }
                     }
-                    _shopFeedbackMessage.value =
-                        "Bought +${outcome.starsPurchased} ★! Unlocked Levels up to ${outcome.unlockedBatchEndLevel}."
-                } else {
-                    _shopFeedbackMessage.value =
-                        "Bought +${outcome.starsPurchased} ★! Batch progress: ${outcome.activeBatchStars}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★."
                 }
+                _shopFeedbackMessage.value =
+                    "Unlocked next batch! Levels up to ${outcome.unlockedBatchEndLevel} are now open."
             } else {
-                _shopFeedbackMessage.value = "Not enough Coins or all levels are already unlocked."
+                _shopFeedbackMessage.value =
+                    "Need ${HuntCoinEconomy.BATCH_EARLY_UNLOCK_COINS} Coins, or all levels are already unlocked."
             }
         }
     }
@@ -280,12 +276,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val outcome = prefsRepository.claimDailyFreeCoins()
             _shopFeedbackMessage.value = if (outcome.success) {
-                "Claimed +${outcome.coinsAwarded} Coins! Come back in 24 hours."
+                val diamondSuffix = if (outcome.diamondsAwarded > 0) {
+                    " +${outcome.diamondsAwarded} 💎"
+                } else {
+                    ""
+                }
+                "Day ${outcome.streakDay}/7 claimed: +${outcome.coinsAwarded} Coins$diamondSuffix!"
             } else {
                 val totalMinutes = ((outcome.remainingCooldownMs + 59_999L) / 60_000L).coerceAtLeast(1L)
                 val hours = totalMinutes / 60L
                 val mins = totalMinutes % 60L
-                "Already claimed. Next free Coins in ${hours}h ${mins}m."
+                "Already claimed. Next check-in in ${hours}h ${mins}m."
             }
         }
     }
@@ -791,14 +792,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
             val totalTaps = (updatedTargets.size + currentState.mistakes).coerceAtLeast(1)
             val accuracyPct = ((updatedTargets.size.toFloat() / totalTaps.toFloat()) * 100f).toInt().coerceIn(0, 100)
-            val stars = StarRatingEngine.computeStars(
-                accuracyPct = accuracyPct,
+            val isPureRead = HuntCoinEconomy.isPureRead(
                 hintsUsed = currentState.hintsUsed,
-                shrinkCount = currentState.shrinkCount,
-                peakShrinkPct = currentState.peakShrinkPct,
-                levelDifficultyScore = session.levelSpec.difficultyProfile.difficultyScore
+                accuracyPct = accuracyPct
             )
             val clearedCampaignLevel = session.gameMode == GameMode.LEVELS
+            val isReplayOfCleared = clearedCampaignLevel &&
+                session.levelSpec.levelNumber in readingPreferences.value.completedCampaignLevels
             val nextHintZones = currentState.activeHintZones - matchedTarget.id
 
             val finalElapsedSeconds = _elapsedSeconds.value
@@ -809,7 +809,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     customLevel = session.levelSpec.levelNumber,
                     fullWordCount = session.fullWordCount,
                     hintsUsed = currentState.hintsUsed,
-                    shrinkCount = currentState.shrinkCount
+                    accuracyPct = accuracyPct,
+                    dailyStreak = readingPreferences.value.dailyStreak,
+                    isReplayOfClearedLevel = isReplayOfCleared
                 )
             } else {
                 0
@@ -826,7 +828,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     elapsedSeconds = if (allDone) finalElapsedSeconds else it.elapsedSeconds,
                     isCompleted = allDone,
                     wrongTokenId = null,
-                    earnedStars = if (allDone) stars else it.earnedStars,
+                    isPureRead = if (allDone) isPureRead else it.isPureRead,
+                    diamondsEarned = if (allDone) 0 else it.diamondsEarned,
+                    isReplayReward = if (allDone) isReplayOfCleared else it.isReplayReward,
                     unlockedNextLevel = if (allDone) clearedCampaignLevel else it.unlockedNextLevel,
                     completionAccuracyPct = accuracyPct,
                     coinsEarned = if (allDone) coinsAwarded else 0
@@ -843,11 +847,14 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             unfinishedLevelStore.clear(playedLevel)
                             val outcome = prefsRepository.recordCampaignSolved(
                                 playedLevel = playedLevel,
-                                earnedStars = stars,
+                                isPureRead = isPureRead,
                                 coinsEarned = coinsAwarded
                             )
-                            if (outcome.unlockedNewBatch) {
-                                _gameState.update { it.copy(unlockedNewBatch = true) }
+                            _gameState.update {
+                                it.copy(
+                                    unlockedNewBatch = it.unlockedNewBatch || outcome.unlockedNewBatch,
+                                    diamondsEarned = outcome.diamondsAwarded
+                                )
                             }
                             val posInBatch = (playedLevel - 1) % LevelSpec.BATCH_SIZE
                             val nextBatchStart = (((playedLevel - 1) / LevelSpec.BATCH_SIZE) + 1) * LevelSpec.BATCH_SIZE + 1
@@ -860,16 +867,26 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             }
                         }
                         GameMode.DAILY -> {
-                            prefsRepository.recordDailySolved(
+                            val outcome = prefsRepository.recordDailySolved(
                                 dateKey = todayDateKey(),
                                 yesterdayKey = yesterdayDateKey(),
                                 accuracyPct = accuracyPct,
                                 elapsedSeconds = finalElapsedSeconds,
-                                coinsEarned = coinsAwarded
+                                coinsEarned = coinsAwarded,
+                                isPureRead = isPureRead
                             )
+                            if (outcome.diamondsAwarded > 0) {
+                                _gameState.update { it.copy(diamondsEarned = outcome.diamondsAwarded) }
+                            }
                         }
                         GameMode.HUNT -> {
-                            prefsRepository.recordHuntSolved(coinsEarned = coinsAwarded)
+                            val outcome = prefsRepository.recordHuntSolved(
+                                coinsEarned = coinsAwarded,
+                                isPureRead = isPureRead
+                            )
+                            if (outcome.diamondsAwarded > 0) {
+                                _gameState.update { it.copy(diamondsEarned = outcome.diamondsAwarded) }
+                            }
                         }
                     }
                 }
@@ -984,99 +1001,61 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun onShrinkPassage(onResult: (Boolean) -> Unit = {}) {
+    fun onExactReveal(onResult: (Boolean) -> Unit = {}) {
         val currentState = _gameState.value
         val session = currentState.session ?: run {
             onResult(false)
             return
         }
-        if (currentState.isCompleted || isProcessingPaidAction || !SmartShrinkEngine.canShrinkMore(session)) {
+        if (currentState.isCompleted || isProcessingPaidAction) {
             onResult(false)
             return
         }
 
-        val previewShrunk = SmartShrinkEngine.applyNextShrink(session, currentState.shrinkCount)
-        if (previewShrunk.visibleSentences.size >= session.visibleSentences.size) {
-            onResult(false)
-            return
-        }
-        val cost = HuntCoinEconomy.nextShrinkCoinCost(currentState.shrinkCount, session.fullWordCount)
-
-        val applyShrink: () -> Unit = {
-            val latest = _gameState.value
-            val latestSession = latest.session
-            if (latestSession != null && !latest.isCompleted && SmartShrinkEngine.canShrinkMore(latestSession)) {
-                val shrunkSession = SmartShrinkEngine.applyNextShrink(latestSession, latest.shrinkCount)
-                if (shrunkSession.visibleSentences.size < latestSession.visibleSentences.size) {
-                    val removedPct = if (shrunkSession.fullWordCount > 0) {
-                        (((shrunkSession.fullWordCount - shrunkSession.visibleWordCount).toFloat() /
-                            shrunkSession.fullWordCount.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
-                    } else {
-                        0
-                    }
-                    val visibleTokenIds = shrunkSession.visibleSentences
-                        .flatMap { it.tokens }
-                        .mapTo(HashSet()) { it.id }
-                    val updatedHintZones = latest.activeHintZones.mapValues { (targetId, tokenIds) ->
-                        if (tokenIds.all { it in visibleTokenIds }) {
-                            tokenIds
-                        } else {
-                            val target = shrunkSession.targetWords.firstOrNull { it.id == targetId }
-                            if (target != null) {
-                                SmartShrinkEngine.buildHintWindowTokenIds(
-                                    visibleSentences = shrunkSession.visibleSentences,
-                                    targetNormalizedWord = target.normalizedWord,
-                                    windowWordCount = SmartShrinkEngine.hintWindowWordsForPassage(shrunkSession.fullWordCount),
-                                    seedKey = "${shrunkSession.document.id}_${shrunkSession.levelSpec.levelNumber}_${target.id}_${latest.hintsUsed}_${latest.shrinkCount + 1}"
-                                )
-                            } else {
-                                emptySet()
-                            }
-                        }
-                    }.filterValues { it.isNotEmpty() }
-
-                    val cutPct = if (latest.shrinkCount < StarRatingEngine.MAX_LEVEL_SHRINKS) 20 else 10
-                    _gameState.update {
-                        it.copy(
-                            session = shrunkSession,
-                            activeHintZones = updatedHintZones,
-                            shrinkCount = it.shrinkCount + 1,
-                            peakShrinkPct = maxOf(it.peakShrinkPct, removedPct),
-                            statusBanner = if (cost > 0) {
-                                "Shrunk ~$cutPct% (-$cost coins) to ${shrunkSession.visibleWordCount} words."
-                            } else {
-                                "Shrunk ~$cutPct% to ${shrunkSession.visibleWordCount} words — all remaining targets preserved."
-                            }
-                        )
-                    }
-                    saveActiveUnfinishedLevelIfNeeded()
-                    onResult(true)
-                } else {
-                    onResult(false)
-                }
-            } else {
+        val activeTargetId = currentState.activeHintZones.keys.firstOrNull()
+        val targetToReveal = session.targetWords.firstOrNull { !it.found && it.id == activeTargetId }
+            ?: session.targetWords.firstOrNull { !it.found }
+            ?: run {
                 onResult(false)
+                return
             }
-        }
 
-        if (cost <= 0) {
-            applyShrink()
-            return
-        }
+        val exactToken = session.visibleSentences
+            .asSequence()
+            .flatMap { it.tokens.asSequence() }
+            .firstOrNull { it.isWord && PuzzleGenerator.matchesTarget(targetToReveal.normalizedWord, it.normalizedWord) }
+            ?: run {
+                onResult(false)
+                return
+            }
 
+        val cost = HuntCoinEconomy.EXACT_REVEAL_DIAMOND_COST
         isProcessingPaidAction = true
         viewModelScope.launch {
             try {
-                val outcome = prefsRepository.spendCoins(cost)
+                val outcome = prefsRepository.spendDiamonds(cost)
                 if (!outcome.success) {
                     _gameState.update {
                         it.copy(
-                            statusBanner = "Need $cost coins to shrink (you have ${outcome.coinsRemaining})."
+                            statusBanner = "Need $cost 💎 for Exact Reveal (you have ${outcome.diamondsRemaining})."
                         )
                     }
                     onResult(false)
                 } else {
-                    applyShrink()
+                    val latest = _gameState.value
+                    if (latest.session != null && !latest.isCompleted) {
+                        _gameState.update {
+                            it.copy(
+                                activeHintZones = mapOf(targetToReveal.id to setOf(exactToken.id)),
+                                hintsUsed = it.hintsUsed + 1,
+                                statusBanner = "Exact word revealed (-$cost 💎). Tap it to collect!"
+                            )
+                        }
+                        saveActiveUnfinishedLevelIfNeeded()
+                        onResult(true)
+                    } else {
+                        onResult(false)
+                    }
                 }
             } finally {
                 isProcessingPaidAction = false

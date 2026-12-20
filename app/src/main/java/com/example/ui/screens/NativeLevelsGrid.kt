@@ -107,21 +107,22 @@ internal data class LevelsHeaderUiState(
     val sectionSubtitle: String,
     val currentFocusLevel: Int,
     val targetWordCount: Int,
-    val starsInBatch: Int,
-    val bonusStarsInBatch: Int,
+    val clearedInBatch: Int,
+    val pureReadsInBatch: Int,
     val showBatchProgress: Boolean
 )
 
 @Immutable
 internal data class LevelsFooterUiState(
     val visibleLevelEnd: Int,
-    val starsInBatch: Int,
-    val bonusStarsInBatch: Int
+    val clearedInBatch: Int,
+    val pureReadsInBatch: Int
 )
 
 private enum class LevelCellVisualState {
     DEFAULT,
     CLEARED,
+    PURE,
     CURRENT
 }
 
@@ -131,10 +132,10 @@ internal fun NativeLevelsGrid(
     visibleLevelEnd: Int,
     currentFocusLevel: Int,
     targetWordCount: Int,
-    starsInBatch: Int,
-    bonusStarsInBatch: Int,
+    clearedInBatch: Int,
+    pureReadsInBatch: Int,
     completedLevels: Set<Int>,
-    levelStars: Map<Int, Int>,
+    pureReadLevels: Set<Int>,
     onPlayLevel: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -165,26 +166,26 @@ internal fun NativeLevelsGrid(
         sectionSubtitle,
         currentFocusLevel,
         targetWordCount,
-        starsInBatch,
-        bonusStarsInBatch,
+        clearedInBatch,
+        pureReadsInBatch,
         showBatchProgress
     ) {
         LevelsHeaderUiState(
             sectionSubtitle = sectionSubtitle,
             currentFocusLevel = currentFocusLevel,
             targetWordCount = targetWordCount,
-            starsInBatch = starsInBatch,
-            bonusStarsInBatch = bonusStarsInBatch,
+            clearedInBatch = clearedInBatch,
+            pureReadsInBatch = pureReadsInBatch,
             showBatchProgress = showBatchProgress
         )
     }
 
-    val footerState = remember(visibleLevelEnd, starsInBatch, bonusStarsInBatch) {
+    val footerState = remember(visibleLevelEnd, clearedInBatch, pureReadsInBatch) {
         if (visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL) {
             LevelsFooterUiState(
                 visibleLevelEnd = visibleLevelEnd,
-                starsInBatch = starsInBatch,
-                bonusStarsInBatch = bonusStarsInBatch
+                clearedInBatch = clearedInBatch,
+                pureReadsInBatch = pureReadsInBatch
             )
         } else {
             null
@@ -238,7 +239,7 @@ internal fun NativeLevelsGrid(
                 visibleLevelEnd = visibleLevelEnd,
                 currentFocusLevel = currentFocusLevel,
                 completedLevels = completedLevels,
-                levelStars = levelStars
+                pureReadLevels = pureReadLevels
             )
         }
     )
@@ -306,7 +307,7 @@ private class NativeLevelsGridController(
     private var visibleLevelEnd: Int = 0
     private var currentFocusLevel: Int = 1
     private var completedLevels: Set<Int> = emptySet()
-    private var levelStars: Map<Int, Int> = emptyMap()
+    private var pureReadLevels: Set<Int> = emptySet()
 
     val adapter = LevelsGridAdapter()
 
@@ -365,7 +366,7 @@ private class NativeLevelsGridController(
         visibleLevelEnd: Int,
         currentFocusLevel: Int,
         completedLevels: Set<Int>,
-        levelStars: Map<Int, Int>
+        pureReadLevels: Set<Int>
     ) {
         val hadFooter = this.footerState != null
         val hasFooter = footerState != null
@@ -374,14 +375,14 @@ private class NativeLevelsGridController(
 
         val prevFocus = this.currentFocusLevel
         val prevCompleted = this.completedLevels
-        val prevStars = this.levelStars
+        val prevPure = this.pureReadLevels
 
         this.headerState = headerState
         this.footerState = footerState
         this.visibleLevelEnd = visibleLevelEnd
         this.currentFocusLevel = currentFocusLevel
         this.completedLevels = completedLevels
-        this.levelStars = levelStars
+        this.pureReadLevels = pureReadLevels
 
         if (structureChanged) {
             adapter.notifyDataSetChanged()
@@ -406,10 +407,10 @@ private class NativeLevelsGridController(
             }
         }
 
-        if (prevStars != levelStars) {
-            val allKeys = prevStars.keys + levelStars.keys
-            allKeys.forEach { lvl ->
-                if (prevStars[lvl] != levelStars[lvl] && lvl in 1..visibleLevelEnd) {
+        if (prevPure != pureReadLevels) {
+            val changed = (prevPure - pureReadLevels) + (pureReadLevels - prevPure)
+            changed.forEach { lvl ->
+                if (lvl in 1..visibleLevelEnd) {
                     adapter.notifyItemChanged(lvl)
                 }
             }
@@ -505,8 +506,8 @@ private class NativeLevelsGridController(
                 holder.bind(
                     level = lvl,
                     isCleared = lvl in completedLevels,
-                    isCurrent = lvl == currentFocusLevel,
-                    earnedStars = levelStars[lvl] ?: 0
+                    isPureRead = lvl in pureReadLevels,
+                    isCurrent = lvl == currentFocusLevel
                 )
             }
         }
@@ -532,15 +533,15 @@ private class NativeLevelsGridController(
         fun bind(
             level: Int,
             isCleared: Boolean,
-            isCurrent: Boolean,
-            earnedStars: Int
+            isPureRead: Boolean,
+            isCurrent: Boolean
         ) {
             boundLevel = level
             cellView.bind(
                 level = level,
                 isCleared = isCleared,
-                isCurrent = isCurrent,
-                earnedStars = earnedStars
+                isPureRead = isPureRead,
+                isCurrent = isCurrent
             )
         }
     }
@@ -636,12 +637,12 @@ private fun LevelsHeaderBlock(
 
                     if (state.showBatchProgress) {
                         HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.5f))
-                        val bonusText = if (state.bonusStarsInBatch > 0) " (+${state.bonusStarsInBatch} bonus)" else ""
+                        val pureText = if (state.pureReadsInBatch > 0) " · ${state.pureReadsInBatch} Pure Reads" else ""
                         Text(
-                            text = "${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★ batch unlock$bonusText",
+                            text = "Cleared ${state.clearedInBatch}/${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} to unlock next ${LevelSpec.BATCH_SIZE}$pureText",
                             style = MaterialTheme.typography.bodySmall,
                             color = ClayMutedInk,
-                            modifier = Modifier.testTag("levels_batch_star_progress")
+                            modifier = Modifier.testTag("levels_batch_progress")
                         )
                     }
                 }
@@ -653,9 +654,8 @@ private fun LevelsHeaderBlock(
 
 @Composable
 private fun LevelsFooterNote(state: LevelsFooterUiState) {
-    val bonusSuffix = if (state.bonusStarsInBatch > 0) " · +${state.bonusStarsInBatch} bonus" else ""
     Text(
-        text = "Collect ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} stars in the current ${LevelSpec.BATCH_SIZE} levels to unlock the next ${LevelSpec.BATCH_SIZE} levels (${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} ★$bonusSuffix).",
+        text = "Clear ${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} of ${LevelSpec.BATCH_SIZE} levels to unlock the next batch (${state.clearedInBatch}/${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD}), or unlock early in Shop for 2,500 Coins.",
         style = MaterialTheme.typography.bodySmall,
         color = ClayMutedInk,
         textAlign = TextAlign.Center,
@@ -685,24 +685,50 @@ private class LevelCellStyleCache(
     val cellTotalHeightPx: Int = (76f * density).roundToInt()
     val pressTranslatePx: Float = 2.2f * density
 
-    val starRadiusPx: Float = 6.5f * density
-    val starTextGapPx: Float = 3f * density
-    val rowGapPx: Float = 1f * density
+    val badgeRadiusPx: Float = 6.2f * density
+    val rowGapPx: Float = 2f * density
 
-    val starPath: Path = createRoundedStarPath(starRadiusPx, starRadiusPx * 0.48f)
+    val pureDiamondPath: Path = Path().apply {
+        moveTo(0f, -badgeRadiusPx)
+        lineTo(badgeRadiusPx * 1.1f, 0f)
+        lineTo(0f, badgeRadiusPx)
+        lineTo(-badgeRadiusPx * 1.1f, 0f)
+        close()
+    }
+    val checkPath: Path = Path().apply {
+        moveTo(-5.2f * density, 0.4f * density)
+        lineTo(-1.6f * density, 4.0f * density)
+        lineTo(5.6f * density, -3.6f * density)
+    }
 
-    val starGoldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val pureGoldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ClayYellowLip.toArgb()
         style = Paint.Style.FILL
     }
-    val starWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val pureHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        style = Paint.Style.FILL
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
-
-    val starCountPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val checkGreenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ClayGreen.toArgb()
+        style = Paint.Style.STROKE
+        strokeWidth = 2.4f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    val checkWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 2.4f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    val badgeLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create(fredokaTypeface, Typeface.BOLD)
-        textSize = 12.5f * scaledDensity
+        textSize = 10.5f * scaledDensity
         textAlign = Paint.Align.LEFT
     }
     val levelNumberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -713,6 +739,7 @@ private class LevelCellStyleCache(
 
     val inkDefaultColor = ClayInk.toArgb()
     val inkClearedColor = OnClayGreenContainer.toArgb()
+    val inkPureColor = OnClayYellowContainer.toArgb()
     val inkCurrentColor = Color.WHITE
 
     private data class CellDrawStyle(
@@ -822,6 +849,15 @@ private class LevelCellStyleCache(
                 bottomShadeAlpha = 0.65f
                 topHighlightAlpha = 0.48f
             }
+            LevelCellVisualState.PURE -> {
+                topFillColor = withAlpha(ClayYellowContainer.toArgb(), 0.98f)
+                bottomFillColor = withAlpha(Color.rgb(0xFF, 0xE6, 0x99), 0.98f)
+                outerGlowColor = ClayYellowLip.toArgb()
+                outerGlowAlpha = 0.42f
+                bottomShadeColor = ClayYellowLip.toArgb()
+                bottomShadeAlpha = 0.48f
+                topHighlightAlpha = 0.92f
+            }
             LevelCellVisualState.CLEARED -> {
                 topFillColor = withAlpha(ClayGreenContainer.toArgb(), 0.96f)
                 bottomFillColor = withAlpha(Color.rgb(0xCE, 0xEC, 0xD7), 0.96f)
@@ -889,22 +925,6 @@ private class LevelCellStyleCache(
         val alphaByte = (alphaFraction.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
         return (argb and 0x00FFFFFF) or (alphaByte shl 24)
     }
-
-    private fun createRoundedStarPath(outerR: Float, innerR: Float): Path {
-        val path = Path()
-        val points = 5
-        val angleStep = Math.PI / points
-        var angle = -Math.PI / 2.0
-        for (i in 0 until points * 2) {
-            val radius = if (i % 2 == 0) outerR else innerR
-            val x = (cos(angle) * radius).toFloat()
-            val y = (sin(angle) * radius).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            angle += angleStep
-        }
-        path.close()
-        return path
-    }
 }
 
 @SuppressLint("ViewConstructor")
@@ -915,12 +935,11 @@ private class ClayLevelCellView(
 
     private var level: Int = 1
     private var isCleared: Boolean = false
+    private var isPureRead: Boolean = false
     private var isCurrent: Boolean = false
-    private var earnedStars: Int = 0
     private var visualState: LevelCellVisualState = LevelCellVisualState.DEFAULT
     private var levelText: String = "1"
-    private var starText: String = ""
-    private var showStarsRow: Boolean = false
+    private var showBadgeRow: Boolean = false
 
     private val bounceOutInterpolator = OvershootInterpolator(1.5f)
 
@@ -932,8 +951,8 @@ private class ClayLevelCellView(
     fun bind(
         level: Int,
         isCleared: Boolean,
-        isCurrent: Boolean,
-        earnedStars: Int
+        isPureRead: Boolean,
+        isCurrent: Boolean
     ) {
         animate().cancel()
         scaleX = 1f
@@ -942,21 +961,20 @@ private class ClayLevelCellView(
 
         this.level = level
         this.isCleared = isCleared
+        this.isPureRead = isPureRead
         this.isCurrent = isCurrent
-        this.earnedStars = earnedStars
         this.levelText = level.toString()
-        this.showStarsRow = isCleared || earnedStars > 0
-        val displayStars = earnedStars.coerceIn(1, 5)
-        this.starText = if (showStarsRow) displayStars.toString() else ""
+        this.showBadgeRow = isCleared || isPureRead
         this.visualState = when {
             isCurrent -> LevelCellVisualState.CURRENT
+            isPureRead -> LevelCellVisualState.PURE
             isCleared -> LevelCellVisualState.CLEARED
             else -> LevelCellVisualState.DEFAULT
         }
-        contentDescription = if (showStarsRow) {
-            "Level $level, $displayStars stars"
-        } else {
-            "Level $level"
+        contentDescription = when {
+            isPureRead -> "Level $level, Pure Read"
+            isCleared -> "Level $level, Cleared"
+            else -> "Level $level"
         }
 
         invalidate()
@@ -1007,6 +1025,7 @@ private class ClayLevelCellView(
 
         val textColor = when (visualState) {
             LevelCellVisualState.CURRENT -> styleCache.inkCurrentColor
+            LevelCellVisualState.PURE -> styleCache.inkPureColor
             LevelCellVisualState.CLEARED -> styleCache.inkClearedColor
             LevelCellVisualState.DEFAULT -> styleCache.inkDefaultColor
         }
@@ -1016,45 +1035,48 @@ private class ClayLevelCellView(
         val numFm = numPaint.fontMetrics
         val numHeight = numFm.descent - numFm.ascent
 
-        if (!showStarsRow) {
+        if (!showBadgeRow) {
             val baseline = pillCenterY - (numFm.ascent + numFm.descent) * 0.5f
             canvas.drawText(levelText, centerX, baseline, numPaint)
             return
         }
 
-        val sPaint = styleCache.starCountPaint
-        sPaint.color = textColor
-        val sFm = sPaint.fontMetrics
-        val starRowHeight = maxOf(styleCache.starRadiusPx * 2f, sFm.descent - sFm.ascent)
-        val totalBlockH = starRowHeight + styleCache.rowGapPx + numHeight
+        val badgeRowHeight = styleCache.badgeRadiusPx * 2f
+        val totalBlockH = badgeRowHeight + styleCache.rowGapPx + numHeight
         val blockTop = pillCenterY - totalBlockH * 0.5f
+        val badgeCenterY = blockTop + badgeRowHeight * 0.5f
 
-        // Top row: [★] + star count centered horizontally
-        val starWidth = styleCache.starRadiusPx * 2f
-        val starNumWidth = sPaint.measureText(starText)
-        val rowWidth = starWidth + styleCache.starTextGapPx + starNumWidth
-        val rowLeft = centerX - rowWidth * 0.5f
-        val starCenterX = rowLeft + styleCache.starRadiusPx
-        val starCenterY = blockTop + starRowHeight * 0.5f
-
-        val starFill = if (visualState == LevelCellVisualState.CURRENT) {
-            styleCache.starWhitePaint
+        if (isPureRead) {
+            val fillPaint = if (visualState == LevelCellVisualState.CURRENT) {
+                styleCache.pureHighlightPaint
+            } else {
+                styleCache.pureGoldPaint
+            }
+            val labelPaint = styleCache.badgeLabelPaint
+            labelPaint.color = textColor
+            val label = "PURE"
+            val diamondW = styleCache.badgeRadiusPx * 2.1f
+            val gap = styleCache.rowGapPx * 2f
+            val rowW = diamondW + gap + labelPaint.measureText(label)
+            val rowLeft = centerX - rowW * 0.5f
+            canvas.withTranslation(rowLeft + diamondW * 0.5f, badgeCenterY) {
+                drawPath(styleCache.pureDiamondPath, fillPaint)
+            }
+            val lFm = labelPaint.fontMetrics
+            val lBaseline = badgeCenterY - (lFm.ascent + lFm.descent) * 0.5f
+            canvas.drawText(label, rowLeft + diamondW + gap, lBaseline, labelPaint)
         } else {
-            styleCache.starGoldPaint
+            val strokePaint = if (visualState == LevelCellVisualState.CURRENT) {
+                styleCache.checkWhitePaint
+            } else {
+                styleCache.checkGreenPaint
+            }
+            canvas.withTranslation(centerX, badgeCenterY) {
+                drawPath(styleCache.checkPath, strokePaint)
+            }
         }
-        canvas.withTranslation(starCenterX, starCenterY) {
-            drawPath(styleCache.starPath, starFill)
-        }
-        val starBaseline = starCenterY - (sFm.ascent + sFm.descent) * 0.5f
-        canvas.drawText(
-            starText,
-            rowLeft + starWidth + styleCache.starTextGapPx,
-            starBaseline,
-            sPaint
-        )
 
-        // Bottom row: level number
-        val numTop = blockTop + starRowHeight + styleCache.rowGapPx
+        val numTop = blockTop + badgeRowHeight + styleCache.rowGapPx
         val numBaseline = numTop - numFm.ascent
         canvas.drawText(levelText, centerX, numBaseline, numPaint)
     }

@@ -50,11 +50,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -102,8 +103,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.remote.WordMeaningState
-import com.example.domain.engine.SmartShrinkEngine
-import com.example.domain.engine.StarRatingEngine
 import com.example.domain.model.GameMode
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
@@ -175,7 +174,7 @@ fun GameScreen(
     onWordLongPressed: (PassageToken) -> Unit,
     onDismissWordMeaning: () -> Unit,
     onUseHint: ((Boolean) -> Unit) -> Unit,
-    onShrinkPassage: ((Boolean) -> Unit) -> Unit,
+    onExactReveal: ((Boolean) -> Unit) -> Unit,
     onNextPassage: () -> Unit,
     onReplayPassage: () -> Unit,
     onDismissBanner: () -> Unit,
@@ -430,8 +429,8 @@ fun GameScreen(
                     if (succeeded) showSettingsPopup = false
                 }
             },
-            onShrinkPassage = {
-                onShrinkPassage { succeeded ->
+            onExactReveal = {
+                onExactReveal { succeeded ->
                     if (succeeded) showSettingsPopup = false
                 }
             },
@@ -680,7 +679,7 @@ private fun GameSettingsGearDialog(
     preferences: ReadingPreferences,
     onDismiss: () -> Unit,
     onUseHint: () -> Unit,
-    onShrinkPassage: () -> Unit,
+    onExactReveal: () -> Unit,
     onNextPassage: () -> Unit,
     onFontSizeChange: (Float) -> Unit
 ) {
@@ -689,7 +688,7 @@ private fun GameSettingsGearDialog(
     var sliderFontSize by remember {
         mutableFloatStateOf(preferences.fontSizeSp)
     }
-    var pendingPaidShrinkCost by remember { mutableStateOf<Int?>(null) }
+    var showConfirmExactReveal by remember { mutableStateOf(false) }
 
     val commitFontSizeIfNeeded = { targetSize: Float ->
         if (abs(targetSize - preferences.fontSizeSp) > 0.05f) {
@@ -783,28 +782,57 @@ private fun GameSettingsGearDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = ClayRed
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = ClayYellowContainer.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.55f)),
-                        modifier = Modifier.testTag("game_settings_coins_pill")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            shape = CircleShape,
+                            color = ClayYellowContainer.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.55f)),
+                            modifier = Modifier.testTag("game_settings_coins_pill")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MonetizationOn,
-                                contentDescription = "Coins balance",
-                                tint = ClayYellowLip,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "${preferences.coins}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OnClayYellowContainer
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MonetizationOn,
+                                    contentDescription = "Coins balance",
+                                    tint = ClayYellowLip,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "${preferences.coins}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OnClayYellowContainer
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = ClayBlueContainer.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.45f)),
+                            modifier = Modifier.testTag("game_settings_diamonds_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Diamond,
+                                    contentDescription = "Diamonds balance",
+                                    tint = ClayBlue,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "${preferences.diamonds}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OnClayBlueContainer
+                                )
+                            }
                         }
                     }
                 }
@@ -815,25 +843,19 @@ private fun GameSettingsGearDialog(
                 val hintLabel = when {
                     !hasUnfoundTarget -> "All Found"
                     gameState.hasActiveHint -> "Find Hint"
-                    nextHintCost <= 0 -> "Hint (${gameState.hintsUsed}/${StarRatingEngine.MAX_LEVEL_HINTS})"
                     else -> "Hint ($nextHintCost c)"
                 }
 
-                val canShrinkMore = SmartShrinkEngine.canShrinkMore(session)
-                val nextShrinkCost = HuntCoinEconomy.nextShrinkCoinCost(gameState.shrinkCount, session.fullWordCount)
-                val shrinkEnabled = !gameState.isCompleted && canShrinkMore
-                val shrinkLabel = when {
-                    !canShrinkMore -> "Min Text"
-                    nextShrinkCost <= 0 -> "Shrink (${gameState.shrinkCount}/${StarRatingEngine.MAX_LEVEL_SHRINKS})"
-                    else -> "Shrink ($nextShrinkCost c)"
-                }
+                val revealCost = HuntCoinEconomy.EXACT_REVEAL_DIAMOND_COST
+                val canExactReveal = !gameState.isCompleted && hasUnfoundTarget
+                val revealLabel = if (hasUnfoundTarget) "Reveal ($revealCost 💎)" else "All Found"
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     PopupClayActionTile(
-                        icon = if (nextHintCost > 0 && canUseHint) Icons.Rounded.MonetizationOn else Icons.Rounded.Lightbulb,
+                        icon = if (canUseHint) Icons.Rounded.MonetizationOn else Icons.Rounded.Lightbulb,
                         label = hintLabel,
                         topColor = ClayYellowContainer,
                         bottomColor = Color(0xFFFFEEBD),
@@ -847,39 +869,30 @@ private fun GameSettingsGearDialog(
                     )
 
                     PopupClayActionTile(
-                        icon = if (nextShrinkCost > 0 && shrinkEnabled) Icons.Rounded.MonetizationOn else Icons.Rounded.Compress,
-                        label = shrinkLabel,
-                        topColor = ClayRedContainer,
-                        bottomColor = Color(0xFFF9D7D4),
-                        lipColor = Color(0xFFE5AAA5),
-                        contentTint = OnClayRedContainer,
-                        enabled = shrinkEnabled,
-                        onClick = {
-                            if (nextShrinkCost > 0) {
-                                pendingPaidShrinkCost = nextShrinkCost
-                            } else {
-                                onShrinkPassage()
-                            }
-                        },
+                        icon = Icons.Rounded.Diamond,
+                        label = revealLabel,
+                        topColor = ClayBlueContainer,
+                        bottomColor = Color(0xFFD5E5FE),
+                        lipColor = Color(0xFFA7C5F5),
+                        contentTint = OnClayBlueContainer,
+                        enabled = canExactReveal,
+                        onClick = { showConfirmExactReveal = true },
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("shrink_button")
+                            .testTag("exact_reveal_button")
                     )
                 }
 
                 val helperNote = when {
                     gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
-                    gameState.hasActiveHint -> "Find the highlighted word to unlock the next hint."
-                    !canShrinkMore -> "Only target-word sentences remain."
-                    else -> null
+                    gameState.hasActiveHint -> "Find the highlighted word to unlock the next hint (or use Reveal)."
+                    else -> "Hints use Coins (25, 50, 100…). Pure Read = 0 hints & ≥90% accuracy."
                 }
-                if (helperNote != null) {
-                    Text(
-                        text = helperNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (helperNote.startsWith("Need ")) ClayRed else ClayMutedInk
-                    )
-                }
+                Text(
+                    text = helperNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (helperNote.startsWith("Need ")) ClayRed else ClayMutedInk
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -930,28 +943,29 @@ private fun GameSettingsGearDialog(
         }
     }
 
-    pendingPaidShrinkCost?.let { confirmCost ->
+    if (showConfirmExactReveal) {
+        val revealCost = HuntCoinEconomy.EXACT_REVEAL_DIAMOND_COST
         AlertDialog(
-            onDismissRequest = { pendingPaidShrinkCost = null },
+            onDismissRequest = { showConfirmExactReveal = false },
             containerColor = ClayWhite,
             title = {
                 Text(
-                    text = "Confirm Paid Shrink",
+                    text = "Exact Word Reveal",
                     style = MaterialTheme.typography.titleLarge,
                     color = ClayInk
                 )
             },
             text = {
                 Text(
-                    text = "Cut ~10% of the remaining passage for $confirmCost coins? This cannot be restored during this attempt.",
+                    text = "Spend $revealCost 💎 to highlight the exact location of the next hidden word? This counts as using a hint.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClayMutedInk
                 )
             },
             dismissButton = {
                 TextButton(
-                    onClick = { pendingPaidShrinkCost = null },
-                    modifier = Modifier.testTag("confirm_paid_shrink_cancel")
+                    onClick = { showConfirmExactReveal = false },
+                    modifier = Modifier.testTag("confirm_exact_reveal_cancel")
                 ) {
                     Text(
                         text = "Cancel",
@@ -963,19 +977,19 @@ private fun GameSettingsGearDialog(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        pendingPaidShrinkCost = null
-                        onShrinkPassage()
+                        showConfirmExactReveal = false
+                        onExactReveal()
                     },
-                    modifier = Modifier.testTag("confirm_paid_shrink_accept")
+                    modifier = Modifier.testTag("confirm_exact_reveal_accept")
                 ) {
                     Text(
-                        text = "Shrink (-$confirmCost c)",
+                        text = "Reveal (-$revealCost 💎)",
                         style = MaterialTheme.typography.labelLarge,
-                        color = ClayRed
+                        color = ClayBlue
                     )
                 }
             },
-            modifier = Modifier.testTag("confirm_paid_shrink_dialog")
+            modifier = Modifier.testTag("confirm_exact_reveal_dialog")
         )
     }
 }
@@ -1099,12 +1113,9 @@ private fun VictoryDialog(
     val accuracyPct = ((session.targetWords.size.toFloat() / totalTaps.toFloat()) * 100).toInt()
     val isLevels = session.gameMode == GameMode.LEVELS
     val isDaily = session.gameMode == GameMode.DAILY
-    val starsEarned = gameState.earnedStars.coerceIn(0, StarRatingEngine.MAX_STARS_PER_LEVEL)
-    val starsText = if (starsEarned > 0) {
-        "${"★".repeat(starsEarned)}${"☆".repeat(StarRatingEngine.MAX_STARS_PER_LEVEL - starsEarned)}  ($starsEarned/5)"
-    } else {
-        "No Stars Yet"
-    }
+    val isPureRead = gameState.isPureRead
+    val hasAccBonus = accuracyPct >= LevelSpec.PURE_READ_ACCURACY_THRESHOLD
+    val hasNoHintBonus = gameState.hintsUsed == 0
 
     AlertDialog(
         onDismissRequest = {},
@@ -1114,7 +1125,7 @@ private fun VictoryDialog(
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_clay_victory_trophy_1796890320756),
@@ -1124,35 +1135,30 @@ private fun VictoryDialog(
                         .size(84.dp)
                         .clip(RoundedCornerShape(20.dp))
                 )
-                if (isLevels) {
-                    Text(
-                        text = starsText,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ClayYellowLip
+                Surface(
+                    shape = CircleShape,
+                    color = if (isPureRead) ClayYellowContainer else ClayGreenContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPureRead) ClayYellow.copy(alpha = 0.7f) else ClayGreen.copy(alpha = 0.45f)
                     )
-                } else if (gameState.coinsEarned > 0) {
-                    Surface(
-                        shape = CircleShape,
-                        color = ClayYellowContainer,
-                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MonetizationOn,
-                                contentDescription = "Coins earned",
-                                tint = ClayYellowLip,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "+${gameState.coinsEarned} Coins",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = OnClayYellowContainer
-                            )
-                        }
+                        Icon(
+                            imageVector = if (isPureRead) Icons.Rounded.WorkspacePremium else Icons.Rounded.Check,
+                            contentDescription = if (isPureRead) "Pure Read badge" else "Cleared badge",
+                            tint = if (isPureRead) ClayYellowLip else ClayGreen,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (isPureRead) "PURE READ" else "CLEARED",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isPureRead) OnClayYellowContainer else OnClayGreenContainer
+                        )
                     }
                 }
                 Text(
@@ -1172,9 +1178,11 @@ private fun VictoryDialog(
                 Text(
                     text = when {
                         isLevels && gameState.unlockedNewBatch ->
-                            "${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD} stars collected! The next ${LevelSpec.BATCH_SIZE} levels are now open."
+                            "${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} levels cleared! The next ${LevelSpec.BATCH_SIZE} levels are now open."
+                        isLevels && gameState.isReplayReward ->
+                            "Replayed level cleared! Replay runs award 25% Coins while keeping your Pure Read status."
                         isLevels ->
-                            "Earned $starsEarned of 5 stars toward unlocking the next ${LevelSpec.BATCH_SIZE} levels. Replay anytime for 5★!"
+                            "Clear ${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD}/${LevelSpec.BATCH_SIZE} levels to unlock the next batch (or unlock early in Shop)."
                         isDaily ->
                             "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
                         session.document.source == PassageSource.CUSTOM ->
@@ -1188,26 +1196,24 @@ private fun VictoryDialog(
                 HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
                 StatLine("Score", "${gameState.score} pts", ClayBlue)
                 if (gameState.coinsEarned > 0) {
-                    val isClean = gameState.hintsUsed == 0 && gameState.shrinkCount == 0
-                    val coinsLabel = if (isClean) "+${gameState.coinsEarned} (clean +50%)" else "+${gameState.coinsEarned}"
+                    val tags = buildList {
+                        if (hasNoHintBonus) add("no hint ×1.5")
+                        if (hasAccBonus) add("acc ×1.25")
+                        if (gameState.isReplayReward) add("replay 25%")
+                    }
+                    val coinsLabel = if (tags.isEmpty()) {
+                        "+${gameState.coinsEarned}"
+                    } else {
+                        "+${gameState.coinsEarned} (${tags.joinToString(", ")})"
+                    }
                     StatLine("Coins Earned", coinsLabel, ClayYellowLip)
+                }
+                if (gameState.diamondsEarned > 0) {
+                    StatLine("Diamonds Earned", "+${gameState.diamondsEarned} 💎", ClayBlue)
                 }
                 StatLine("Accuracy", "$accuracyPct%", ClayGreen)
                 StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
-                val paidHints = (gameState.hintsUsed - StarRatingEngine.MAX_LEVEL_HINTS).coerceAtLeast(0)
-                val hintsLabel = if (paidHints > 0) {
-                    "${gameState.hintsUsed} ($paidHints paid)"
-                } else {
-                    "${gameState.hintsUsed}/${StarRatingEngine.MAX_LEVEL_HINTS}"
-                }
-                val paidShrinks = (gameState.shrinkCount - StarRatingEngine.MAX_LEVEL_SHRINKS).coerceAtLeast(0)
-                val shrinksLabel = if (paidShrinks > 0) {
-                    "${gameState.shrinkCount} ($paidShrinks paid)"
-                } else {
-                    "${gameState.shrinkCount}/${StarRatingEngine.MAX_LEVEL_SHRINKS}"
-                }
-                StatLine("Hints Used", hintsLabel, ClayRed)
-                StatLine("Shrinks Used", shrinksLabel, ClayInk)
+                StatLine("Hints Used", "${gameState.hintsUsed}", ClayRed)
             }
         },
         confirmButton = {

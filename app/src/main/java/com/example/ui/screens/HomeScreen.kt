@@ -828,7 +828,8 @@ private fun LevelsTabContent(
 ) {
     val visibleLevelEnd = preferences.visibleCampaignLevelEnd
     val currentFocusLevel = preferences.nextRecommendedCampaignLevel
-    val starsInBatch = preferences.starsInActiveBatch
+    val clearedInBatch = preferences.clearedInActiveBatch
+    val pureReadsInBatch = preferences.pureReadsInActiveBatch
     val focusSpec = remember(currentFocusLevel) { LevelSpec.forCampaignLevel(currentFocusLevel) }
 
     NativeLevelsGrid(
@@ -836,10 +837,10 @@ private fun LevelsTabContent(
         visibleLevelEnd = visibleLevelEnd,
         currentFocusLevel = currentFocusLevel,
         targetWordCount = focusSpec.targetWordCount,
-        starsInBatch = starsInBatch,
-        bonusStarsInBatch = preferences.bonusStarsInActiveBatch,
+        clearedInBatch = clearedInBatch,
+        pureReadsInBatch = pureReadsInBatch,
         completedLevels = preferences.completedCampaignLevels,
-        levelStars = preferences.campaignLevelStars,
+        pureReadLevels = preferences.pureReadCampaignLevels,
         onPlayLevel = onPlayLevel,
         modifier = Modifier.fillMaxSize()
     )
