@@ -436,7 +436,8 @@ private class NativeReaderController(
     val paraTopPadPx: Int = dpToPx(14f)
     val lastBottomPadPx: Int = dpToPx(26f)
     val titleBottomGapPx: Int = dpToPx(12f)
-    val tapTolerancePx: Float = dpToPxF(12f)
+    val tapToleranceXPx: Float = dpToPxF(3.5f)
+    val tapToleranceYPx: Float = 0f
 
     val highlightPadXPx: Float = dpToPxF(2.5f)
     val highlightPadYPx: Float = dpToPxF(1.5f)
@@ -715,7 +716,8 @@ private class NativeReaderController(
             tapX = bodyX,
             tapY = bodyY,
             tokenSpans = chunk.tokenSpans,
-            maxTolerancePx = tapTolerancePx
+            maxTolerancePx = tapToleranceXPx,
+            verticalTolerancePx = tapToleranceYPx
         ) ?: return
         val token = tokenLookup[tokenId] ?: return
         if (isLongPress) {

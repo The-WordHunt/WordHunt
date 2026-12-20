@@ -743,7 +743,7 @@ class CdnPackManager(
         expectedSha256: String
     ): Boolean {
         val parent = targetFile.parentFile ?: return false
-        if (!parent.exists() && !parent.mkdirs()) return false
+        if (!parent.exists() && !parent.mkdirs() && !parent.isDirectory) return false
         val tmpFile = File(parent, "${targetFile.name}.tmp")
         if (tmpFile.exists()) {
             tmpFile.delete()

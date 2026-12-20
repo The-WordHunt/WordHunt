@@ -395,6 +395,11 @@ class PuzzleEngineTest {
         assertEquals("tok_hello", com.example.ui.screens.resolveTappedTokenId(106f, 20f, boxes, maxTolerancePx = 24f))
         // Tap in wide empty area past end of line returns null
         assertEquals(null, com.example.ui.screens.resolveTappedTokenId(360f, 20f, boxes, maxTolerancePx = 24f))
+        // With verticalTolerancePx = 0f, taps in line spacing (above or below ink box) must return null
+        assertEquals(null, com.example.ui.screens.resolveTappedTokenId(50f, 44f, boxes, maxTolerancePx = 10f, verticalTolerancePx = 0f))
+        assertEquals(null, com.example.ui.screens.resolveTappedTokenId(50f, -2f, boxes, maxTolerancePx = 10f, verticalTolerancePx = 0f))
+        // Small horizontal edge tap on the same line still resolves to the word
+        assertEquals("tok_hello", com.example.ui.screens.resolveTappedTokenId(105f, 20f, boxes, maxTolerancePx = 10f, verticalTolerancePx = 0f))
     }
 
     @Test

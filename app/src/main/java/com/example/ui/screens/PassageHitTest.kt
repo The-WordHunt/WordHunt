@@ -88,7 +88,8 @@ internal fun resolveTappedTokenId(
     tapX: Float,
     tapY: Float,
     hitBoxes: List<WordHitBox>,
-    maxTolerancePx: Float
+    maxTolerancePx: Float,
+    verticalTolerancePx: Float = maxTolerancePx
 ): String? {
     if (hitBoxes.isEmpty()) return null
 
@@ -123,7 +124,7 @@ internal fun resolveTappedTokenId(
             tapY > box.bottom -> tapY - box.bottom
             else -> 0f
         }
-        if (dx > maxTolerancePx || dy > maxTolerancePx) continue
+        if (dx > maxTolerancePx || dy > verticalTolerancePx) continue
 
         val dist = hypot(dx, dy)
         if (dist > maxTolerancePx) continue
@@ -147,7 +148,8 @@ internal fun resolveTappedTokenIdFromLayout(
     tapX: Float,
     tapY: Float,
     tokenSpans: List<TokenCharSpan>,
-    maxTolerancePx: Float
+    maxTolerancePx: Float,
+    verticalTolerancePx: Float = maxTolerancePx
 ): String? {
     if (tokenSpans.isEmpty()) return null
     val textLength = layout.layoutInput.text.length
@@ -155,13 +157,13 @@ internal fun resolveTappedTokenIdFromLayout(
 
     val layoutHeight = layout.size.height.toFloat()
     if (layoutHeight <= 0f) return null
-    if (tapY < -maxTolerancePx || tapY > layoutHeight + maxTolerancePx) return null
+    if (tapY < -verticalTolerancePx || tapY > layoutHeight + verticalTolerancePx) return null
 
     val clampedY = tapY.coerceIn(0f, (layoutHeight - 1f).coerceAtLeast(0f))
     val line = layout.getLineForVerticalPosition(clampedY)
     val lineTop = layout.getLineTop(line)
     val lineBottom = layout.getLineBottom(line)
-    if (tapY < lineTop - maxTolerancePx || tapY > lineBottom + maxTolerancePx) return null
+    if (tapY < lineTop - verticalTolerancePx || tapY > lineBottom + verticalTolerancePx) return null
 
     val lineLeft = layout.getLineLeft(line)
     val lineRight = layout.getLineRight(line)
@@ -234,7 +236,7 @@ internal fun resolveTappedTokenIdFromLayout(
         if (dx == 0f && dy == 0f) {
             return span.tokenId
         }
-        if (dx > maxTolerancePx || dy > maxTolerancePx) continue
+        if (dx > maxTolerancePx || dy > verticalTolerancePx) continue
 
         val dist = hypot(dx, dy)
         if (dist > maxTolerancePx) continue
@@ -258,7 +260,8 @@ internal fun resolveTappedTokenIdFromStaticLayout(
     tapX: Float,
     tapY: Float,
     tokenSpans: List<TokenCharSpan>,
-    maxTolerancePx: Float
+    maxTolerancePx: Float,
+    verticalTolerancePx: Float = maxTolerancePx
 ): String? {
     if (tokenSpans.isEmpty() || layout.lineCount == 0) return null
     val textLength = layout.text.length
@@ -266,7 +269,7 @@ internal fun resolveTappedTokenIdFromStaticLayout(
 
     val layoutHeight = layout.height.toFloat()
     if (layoutHeight <= 0f) return null
-    if (tapY < -maxTolerancePx || tapY > layoutHeight + maxTolerancePx) return null
+    if (tapY < -verticalTolerancePx || tapY > layoutHeight + verticalTolerancePx) return null
 
     val clampedY = tapY.coerceIn(0f, (layoutHeight - 1f).coerceAtLeast(0f))
     val primaryLine = layout.getLineForVertical(clampedY.toInt()).coerceIn(0, layout.lineCount - 1)
@@ -290,7 +293,7 @@ internal fun resolveTappedTokenIdFromStaticLayout(
     val lineBase = layout.getLineBaseline(line).toFloat()
     val lineTop = lineBase + layout.getLineAscent(line)
     val lineBottom = lineBase + layout.getLineDescent(line)
-    if (tapY < lineTop - maxTolerancePx || tapY > lineBottom + maxTolerancePx) return null
+    if (tapY < lineTop - verticalTolerancePx || tapY > lineBottom + verticalTolerancePx) return null
 
     val lineLeft = layout.getLineLeft(line)
     val lineRight = layout.getLineRight(line)
@@ -357,7 +360,7 @@ internal fun resolveTappedTokenIdFromStaticLayout(
         if (dx == 0f && dy == 0f) {
             return span.tokenId
         }
-        if (dx > maxTolerancePx || dy > maxTolerancePx) continue
+        if (dx > maxTolerancePx || dy > verticalTolerancePx) continue
 
         val dist = hypot(dx, dy)
         if (dist > maxTolerancePx) continue
