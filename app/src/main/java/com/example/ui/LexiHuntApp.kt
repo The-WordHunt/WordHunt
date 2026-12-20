@@ -34,6 +34,11 @@ const val ROUTE_TOPICS = "topics"
 const val ROUTE_NEWS_TOPICS = "news_topics"
 const val ROUTE_SHOP = "shop"
 
+private data class OfflineGateDialogState(
+    val featureLabel: String,
+    val allowOpenPreviousNews: Boolean = false
+)
+
 @Composable
 fun LexiHuntApp(
     viewModel: LexiHuntViewModel = viewModel()
@@ -44,7 +49,8 @@ fun LexiHuntApp(
     val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
     val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
     val shopFeedbackMessage by viewModel.shopFeedbackMessage.collectAsStateWithLifecycle()
-    var offlineRequiredFeatureLabel by remember { mutableStateOf<String?>(null) }
+    val isSyncingNewsPacks by viewModel.isSyncingNewsPacks.collectAsStateWithLifecycle()
+    var offlineGateState by remember { mutableStateOf<OfflineGateDialogState?>(null) }
 
     NavHost(
         navController = navController,
@@ -62,18 +68,18 @@ fun LexiHuntApp(
                     }
                 },
                 onOpenTopics = {
-                    if (viewModel.isOnline()) {
-                        navController.navigate(ROUTE_TOPICS)
-                    } else {
-                        offlineRequiredFeatureLabel = "Topics"
-                    }
+                    navController.navigate(ROUTE_TOPICS)
                 },
                 onOpenNewsTopics = {
-                    if (viewModel.isOnline()) {
-                        navController.navigate(ROUTE_NEWS_TOPICS)
-                    } else {
-                        offlineRequiredFeatureLabel = "Daily News"
-                    }
+                    viewModel.openNewsTopics(
+                        onOpen = { navController.navigate(ROUTE_NEWS_TOPICS) },
+                        onNeedsInternetToday = { hasPrevious ->
+                            offlineGateState = OfflineGateDialogState(
+                                featureLabel = "Daily News",
+                                allowOpenPreviousNews = hasPrevious
+                            )
+                        }
+                    )
                 },
                 onPlayCampaignLevel = { level ->
                     viewModel.playCampaignLevel(level) {
@@ -116,12 +122,11 @@ fun LexiHuntApp(
                 loadingState = loadingState,
                 onBack = { navController.popBackStack() },
                 onSelectTopic = { topic ->
-                    if (viewModel.isOnline()) {
-                        viewModel.playHuntTopic(topic) {
-                            navController.navigate(ROUTE_GAME)
-                        }
-                    } else {
-                        offlineRequiredFeatureLabel = "Topics"
+                    viewModel.playHuntTopic(
+                        topic = topic,
+                        onOfflineUnavailable = { offlineGateState = OfflineGateDialogState(it) }
+                    ) {
+                        navController.navigate(ROUTE_GAME)
                     }
                 }
             )
@@ -131,23 +136,21 @@ fun LexiHuntApp(
             NewsTopicsScreen(
                 customLevel = preferences.customLevel,
                 loadingState = loadingState,
+                isSyncingNewsPacks = isSyncingNewsPacks,
                 onBack = { navController.popBackStack() },
                 onSelectDeepRead = {
-                    if (viewModel.isOnline()) {
-                        viewModel.playDailyDeepRead {
-                            navController.navigate(ROUTE_GAME)
-                        }
-                    } else {
-                        offlineRequiredFeatureLabel = "Today's Deep Read"
+                    viewModel.playDailyDeepRead(
+                        onOfflineUnavailable = { offlineGateState = OfflineGateDialogState(it) }
+                    ) {
+                        navController.navigate(ROUTE_GAME)
                     }
                 },
                 onSelectNewsTopic = { newsTopic ->
-                    if (viewModel.isOnline()) {
-                        viewModel.playNewsTopic(newsTopic) {
-                            navController.navigate(ROUTE_GAME)
-                        }
-                    } else {
-                        offlineRequiredFeatureLabel = "Daily News"
+                    viewModel.playNewsTopic(
+                        newsTopic = newsTopic,
+                        onOfflineUnavailable = { offlineGateState = OfflineGateDialogState(it) }
+                    ) {
+                        navController.navigate(ROUTE_GAME)
                     }
                 }
             )
@@ -208,9 +211,9 @@ fun LexiHuntApp(
         }
     }
 
-    offlineRequiredFeatureLabel?.let { featureLabel ->
+    offlineGateState?.let { gateState ->
         AlertDialog(
-            onDismissRequest = { offlineRequiredFeatureLabel = null },
+            onDismissRequest = { offlineGateState = null },
             containerColor = ClayWhite,
             title = {
                 Text(
@@ -221,14 +224,37 @@ fun LexiHuntApp(
             },
             text = {
                 Text(
-                    text = "$featureLabel fetches live articles online. Please connect to the internet to open $featureLabel.\n\nMeaningful Words, Lorem Ipsum, Gibberish, Paste Your Own Text, and Levels remain playable offline.",
+                    text = if (gateState.allowOpenPreviousNews) {
+                        "You haven't connected to the internet today to load today's news. Connect once today to refresh all news beats offline — or read your previous cached news."
+                    } else {
+                        "${gateState.featureLabel} isn't cached on this device yet. Connect to the internet once to download it — after that it will also play offline.\n\nAlready-cached Topics & News, Meaningful Words, Lorem Ipsum, Gibberish, Paste Your Own Text, and Levels remain playable offline."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClayMutedInk
                 )
             },
+            dismissButton = if (gateState.allowOpenPreviousNews) {
+                {
+                    TextButton(
+                        onClick = {
+                            offlineGateState = null
+                            navController.navigate(ROUTE_NEWS_TOPICS)
+                        },
+                        modifier = Modifier.testTag("offline_read_previous_news_button")
+                    ) {
+                        Text(
+                            text = "Read Previous",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ClayBlue
+                        )
+                    }
+                }
+            } else {
+                null
+            },
             confirmButton = {
                 TextButton(
-                    onClick = { offlineRequiredFeatureLabel = null },
+                    onClick = { offlineGateState = null },
                     modifier = Modifier.testTag("offline_online_mode_ok_button")
                 ) {
                     Text(

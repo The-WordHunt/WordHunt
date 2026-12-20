@@ -32,6 +32,7 @@ class CdnStateStore(
         val MANIFEST_ETAG = stringPreferencesKey("manifest_etag")
         val MANIFEST_LAST_CHECKED_MS = longPreferencesKey("manifest_last_checked_ms")
         val OVERRIDE_BASE_URL = stringPreferencesKey("override_base_url")
+        val LAST_NEWS_SYNC_DATE = stringPreferencesKey("last_news_sync_date")
 
         fun packShaKey(packId: String): Preferences.Key<String> =
             stringPreferencesKey("pack_sha_$packId")
@@ -108,6 +109,17 @@ class CdnStateStore(
             } else {
                 prefs.remove(Keys.OVERRIDE_BASE_URL)
             }
+        }
+    }
+
+    suspend fun getLastNewsSyncDate(): String? =
+        dataStore.data.first()[Keys.LAST_NEWS_SYNC_DATE]?.trim()?.takeIf { it.isNotEmpty() }
+
+    suspend fun setLastNewsSyncDate(dateKey: String) {
+        val clean = dateKey.trim()
+        if (clean.isEmpty()) return
+        dataStore.edit { prefs ->
+            prefs[Keys.LAST_NEWS_SYNC_DATE] = clean
         }
     }
 

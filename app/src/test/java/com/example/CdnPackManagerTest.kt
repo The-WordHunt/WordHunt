@@ -1268,6 +1268,181 @@ class CdnPackManagerTest {
         }
     }
 
+    @Test
+    fun cachedPacks_workOfflineWithZeroNetworkCalls() = runBlocking {
+        val tempDir = Files.createTempDirectory("cdn_offline_cached_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+            val bodyText = (1..140).joinToString(" ") { "word$it" }
+            val topicJson = """{"articles":[{"id":"t1","title":"Cached Genetics","body":"$bodyText","wordCount":140,"source":"WIKIPEDIA"}]}"""
+            val newsJson = """{"articles":[{"id":"n1","title":"Cached World News","body":"$bodyText","wordCount":140,"source":"NEWS"}]}"""
+            val deepJson = """{"articles":[{"id":"d1","title":"Cached Deep Read","body":"$bodyText","wordCount":140,"source":"WIKIPEDIA"}]}"""
+            val topicGz = gzipUtf8(topicJson)
+            val newsGz = gzipUtf8(newsJson)
+            val deepGz = gzipUtf8(deepJson)
+            val topicSha = sha256Hex(topicGz)
+            val newsSha = sha256Hex(newsGz)
+            val deepSha = sha256Hex(deepGz)
+
+            val manifest = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.19.1",
+                  "generatedAtUtc": "2026-12-19T05:00:00Z",
+                  "dictionaryPacks": [],
+                  "levelBatches": [],
+                  "newsPacks": [
+                    {"id":"news_world","categoryId":"world","path":"news/news_world.json.gz","sha256":"$newsSha","compressedBytes":${newsGz.size},"entryCount":1},
+                    {"id":"daily_deep_read","categoryId":"daily_deep_read","path":"news/daily_deep_read.json.gz","sha256":"$deepSha","compressedBytes":${deepGz.size},"entryCount":1}
+                  ],
+                  "topicPacks": [
+                    {"id":"topic_biology_genetics","categoryId":"biology_genetics","path":"topics/topic_biology_genetics.json.gz","sha256":"$topicSha","compressedBytes":${topicGz.size},"entryCount":1}
+                  ]
+                }
+            """.trimIndent()
+
+            val networkCalls = AtomicInteger(0)
+            var allowHttp = true
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    networkCalls.incrementAndGet()
+                    if (!allowHttp) {
+                        throw IOException("Offline")
+                    }
+                    val path = chain.request().url.encodedPath
+                    val (code, bytes, ct) = when {
+                        path.endsWith("/manifest.json") -> Triple(200, manifest.toByteArray(Charsets.UTF_8), "application/json")
+                        path.endsWith("/topics/topic_biology_genetics.json.gz") -> Triple(200, topicGz, "application/gzip")
+                        path.endsWith("/news/news_world.json.gz") -> Triple(200, newsGz, "application/gzip")
+                        path.endsWith("/news/daily_deep_read.json.gz") -> Triple(200, deepGz, "application/gzip")
+                        else -> Triple(404, ByteArray(0), "text/plain")
+                    }
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(code)
+                        .message("OK")
+                        .body(bytes.toResponseBody(ct.toMediaType()))
+                        .build()
+                }
+                .build()
+
+            val manager = CdnPackManager(
+                context = null,
+                client = client,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.example.invalid" },
+                cacheRootDir = cacheDir
+            )
+
+            assertFalse(manager.hasCachedTopicPack("biology_genetics"))
+            assertFalse(manager.hasCachedNewsPack("world"))
+            assertFalse(manager.hasCachedDailyDeepRead())
+
+            // Populate cache while online
+            assertNotNull(manager.getOrFetchTopicPassage("biology_genetics", allowNetwork = true))
+            assertNotNull(manager.getOrFetchNewsPassage("world", allowNetwork = true))
+            assertNotNull(manager.getOrFetchDailyDeepRead(allowNetwork = true))
+
+            assertTrue(manager.hasCachedTopicPack("biology_genetics"))
+            assertTrue(manager.hasCachedNewsPack("world"))
+            assertTrue(manager.hasCachedDailyDeepRead())
+
+            // Go completely offline and verify zero network attempts
+            allowHttp = false
+            val callsBeforeOffline = networkCalls.get()
+
+            assertEquals("cdn_topic_biology_genetics_t1", manager.getOrFetchTopicPassage("biology_genetics", allowNetwork = false)?.id)
+            assertEquals("cdn_news_world_n1", manager.getOrFetchNewsPassage("world", allowNetwork = false)?.id)
+            assertEquals("cdn_deep_read_d1", manager.getOrFetchDailyDeepRead(allowNetwork = false)?.id)
+            assertFalse(manager.hasCachedNewsPack("uncached_beat"))
+            assertNull(manager.getOrFetchNewsPassage("uncached_beat", allowNetwork = false))
+            assertEquals(callsBeforeOffline, networkCalls.get())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun prewarmAllNewsPacksFileOnly_marksTodaySyncedAndSkipsSecondDownload() = runBlocking {
+        val tempDir = Files.createTempDirectory("cdn_news_prewarm_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+            val bodyText = (1..140).joinToString(" ") { "story$it" }
+            val worldGz = gzipUtf8("""{"articles":[{"id":"w1","title":"World","body":"$bodyText","wordCount":140,"source":"NEWS"}]}""")
+            val techGz = gzipUtf8("""{"articles":[{"id":"t1","title":"Tech","body":"$bodyText","wordCount":140,"source":"NEWS"}]}""")
+            val worldSha = sha256Hex(worldGz)
+            val techSha = sha256Hex(techGz)
+
+            val manifest = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "2026.12.19.1",
+                  "generatedAtUtc": "2026-12-19T05:00:00Z",
+                  "dictionaryPacks": [],
+                  "levelBatches": [],
+                  "newsPacks": [
+                    {"id":"news_world","categoryId":"world","path":"news/news_world.json.gz","sha256":"$worldSha","compressedBytes":${worldGz.size},"entryCount":1},
+                    {"id":"news_tech","categoryId":"tech","path":"news/news_tech.json.gz","sha256":"$techSha","compressedBytes":${techGz.size},"entryCount":1}
+                  ],
+                  "topicPacks": []
+                }
+            """.trimIndent()
+
+            val packDownloads = AtomicInteger(0)
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val path = chain.request().url.encodedPath
+                    val (code, bytes, ct) = when {
+                        path.endsWith("/manifest.json") -> Triple(200, manifest.toByteArray(Charsets.UTF_8), "application/json")
+                        path.endsWith("/news/news_world.json.gz") -> {
+                            packDownloads.incrementAndGet()
+                            Triple(200, worldGz, "application/gzip")
+                        }
+                        path.endsWith("/news/news_tech.json.gz") -> {
+                            packDownloads.incrementAndGet()
+                            Triple(200, techGz, "application/gzip")
+                        }
+                        else -> Triple(404, ByteArray(0), "text/plain")
+                    }
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(code)
+                        .message("OK")
+                        .body(bytes.toResponseBody(ct.toMediaType()))
+                        .build()
+                }
+                .build()
+
+            val manager = CdnPackManager(
+                context = null,
+                client = client,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.example.invalid" },
+                cacheRootDir = cacheDir
+            )
+
+            assertFalse(manager.hasAnyCachedNewsPack())
+            assertFalse(manager.hasSyncedNewsToday("2026-12-19"))
+
+            // First prewarm downloads both news packs and records today's sync date
+            assertTrue(manager.prewarmAllNewsPacksFileOnly(todayDateKey = "2026-12-19", maxConcurrency = 2))
+            assertEquals(2, packDownloads.get())
+            assertTrue(manager.hasAnyCachedNewsPack())
+            assertTrue(manager.hasSyncedNewsToday("2026-12-19"))
+            assertFalse(manager.hasSyncedNewsToday("2026-12-20"))
+
+            // Second prewarm with unchanged SHA skips all pack downloads
+            assertTrue(manager.prewarmAllNewsPacksFileOnly(todayDateKey = "2026-12-19", maxConcurrency = 2))
+            assertEquals(2, packDownloads.get())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
     private fun createStateStore(dir: File): CdnStateStore {
         val ds = PreferenceDataStoreFactory.create(
             produceFile = { File(dir, "wordhunt_cdn_prefs.preferences_pb") }

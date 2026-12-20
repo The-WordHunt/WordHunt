@@ -15,8 +15,13 @@ import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -273,21 +278,26 @@ class CdnPackManager(
         }
     }
 
-    suspend fun getOrFetchTopicPassage(
+    private suspend fun readCachedManifest(): CdnManifest? =
+        runCatching { cdnStateStore.getCachedManifestJson() }.getOrNull()?.let(::parseManifestJson)
+
+    private suspend fun hasVerifiedDiskPack(packId: String, localFile: File): Boolean {
+        val installedSha = runCatching { cdnStateStore.getInstalledPackSha(packId) }.getOrNull()
+        return localFile.isFile && !installedSha.isNullOrBlank()
+    }
+
+    private suspend fun resolveTopicPackInfo(
         topicId: String,
-        attemptIndex: Int = 0,
-        maxWords: Int = 1_400,
-        excludeDocumentId: String? = null,
-        excludeDocumentIds: Set<String> = emptySet()
-    ): PassageDocument? {
+        allowNetwork: Boolean
+    ): Triple<String, File, FeedPackDescriptor?>? {
         val cleanId = topicId.trim()
         if (cleanId.isBlank() || cleanId == "surprise_mix") return null
 
         val baseUrl = resolveBaseUrl()
-        val manifest = if (baseUrl.isNotBlank()) {
+        val manifest = if (allowNetwork && baseUrl.isNotBlank()) {
             refreshManifest(force = false)
         } else {
-            runCatching { cdnStateStore.getCachedManifestJson() }.getOrNull()?.let(::parseManifestJson)
+            readCachedManifest()
         }
 
         val defaultPackId = if (cleanId.startsWith("topic_")) cleanId else "topic_$cleanId"
@@ -299,13 +309,158 @@ class CdnPackManager(
         val packId = descriptor?.id ?: defaultPackId
         val relativePath = sanitizeRelativePath(descriptor?.path ?: "topics/$packId.json.gz")
         val localFile = File(cacheRootDir, relativePath)
+        return Triple(packId, localFile, descriptor)
+    }
+
+    private suspend fun resolveNewsPackInfo(
+        beatId: String,
+        allowNetwork: Boolean
+    ): Triple<String, File, FeedPackDescriptor?>? {
+        val cleanId = beatId.trim()
+        if (cleanId.isBlank()) return null
+
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (allowNetwork && baseUrl.isNotBlank()) {
+            refreshManifestForNews(force = false)
+        } else {
+            readCachedManifest()
+        }
+
+        val defaultPackId = if (cleanId.startsWith("news_")) cleanId else "news_$cleanId"
+        val descriptor = manifest?.newsPacks?.firstOrNull {
+            it.id.equals(cleanId, ignoreCase = true) ||
+                it.categoryId.equals(cleanId, ignoreCase = true) ||
+                it.id.equals(defaultPackId, ignoreCase = true)
+        }
+        val packId = descriptor?.id ?: defaultPackId
+        val relativePath = sanitizeRelativePath(descriptor?.path ?: "news/$packId.json.gz")
+        val localFile = File(cacheRootDir, relativePath)
+        return Triple(packId, localFile, descriptor)
+    }
+
+    private suspend fun resolveDailyDeepReadPackInfo(
+        allowNetwork: Boolean
+    ): Triple<String, File, FeedPackDescriptor?> {
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (allowNetwork && baseUrl.isNotBlank()) {
+            refreshManifestForNews(force = false)
+        } else {
+            readCachedManifest()
+        }
+
+        val descriptor = manifest?.newsPacks?.firstOrNull {
+            it.id.equals("daily_deep_read", ignoreCase = true) ||
+                it.categoryId.equals("daily_deep_read", ignoreCase = true) ||
+                it.path.equals("news/daily_deep_read.json.gz", ignoreCase = true)
+        }
+        val packId = descriptor?.id ?: "daily_deep_read"
+        val relativePath = sanitizeRelativePath(descriptor?.path ?: "news/daily_deep_read.json.gz")
+        val localFile = File(cacheRootDir, relativePath)
+        return Triple(packId, localFile, descriptor)
+    }
+
+    suspend fun hasCachedTopicPack(topicId: String): Boolean {
+        val (packId, localFile, _) = resolveTopicPackInfo(topicId, allowNetwork = false) ?: return false
+        return hasVerifiedDiskPack(packId, localFile)
+    }
+
+    suspend fun hasCachedNewsPack(beatId: String): Boolean {
+        val (packId, localFile, _) = resolveNewsPackInfo(beatId, allowNetwork = false) ?: return false
+        return hasVerifiedDiskPack(packId, localFile)
+    }
+
+    suspend fun hasCachedDailyDeepRead(): Boolean {
+        val (packId, localFile, _) = resolveDailyDeepReadPackInfo(allowNetwork = false)
+        return hasVerifiedDiskPack(packId, localFile)
+    }
+
+    suspend fun hasAnyCachedNewsPack(): Boolean {
+        val manifest = readCachedManifest()
+        if (manifest != null && manifest.newsPacks.isNotEmpty()) {
+            val anyFromManifest = manifest.newsPacks.any { descriptor ->
+                val relativePath = sanitizeRelativePath(descriptor.path)
+                hasVerifiedDiskPack(descriptor.id, File(cacheRootDir, relativePath))
+            }
+            if (anyFromManifest) return true
+        }
+        return hasCachedDailyDeepRead()
+    }
+
+    suspend fun hasSyncedNewsToday(todayDateKey: String): Boolean {
+        val cleanDate = todayDateKey.trim()
+        if (cleanDate.isEmpty()) return false
+        val lastSync = runCatching { cdnStateStore.getLastNewsSyncDate() }.getOrNull()
+        return lastSync == cleanDate && hasAnyCachedNewsPack()
+    }
+
+    /**
+     * Downloads all manifest news packs (including Daily Deep Read) to disk only
+     * with bounded concurrency so reopening Daily News offline serves every beat
+     * without upfront RAM JSON parsing.
+     */
+    suspend fun prewarmAllNewsPacksFileOnly(
+        todayDateKey: String,
+        maxConcurrency: Int = 4
+    ): Boolean {
+        val baseUrl = resolveBaseUrl()
+        if (baseUrl.isBlank()) return false
+        val manifest = refreshManifestForNews(force = false) ?: return false
+        val packs = manifest.newsPacks
+        if (packs.isEmpty()) return false
+
+        val semaphore = Semaphore(maxConcurrency.coerceIn(1, 6))
+        val results = coroutineScope {
+            packs.map { descriptor ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val relativePath = runCatching { sanitizeRelativePath(descriptor.path) }
+                            .getOrNull() ?: return@withPermit false
+                        val localFile = File(cacheRootDir, relativePath)
+                        mutexForPack(descriptor.id).withLock {
+                            ensureLocalPackFile(
+                                packId = descriptor.id,
+                                localFile = localFile,
+                                baseUrl = baseUrl,
+                                remotePath = descriptor.path,
+                                expectedSha256 = descriptor.sha256,
+                                allowNetwork = true,
+                                onUpdated = {
+                                    synchronized(cacheLock) { parsedFeedPackCache.remove(descriptor.id) }
+                                }
+                            )
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+
+        val allSucceeded = results.isNotEmpty() && results.all { it }
+        if (allSucceeded && todayDateKey.isNotBlank()) {
+            cdnStateStore.setLastNewsSyncDate(todayDateKey.trim())
+        }
+        return allSucceeded
+    }
+
+    suspend fun getOrFetchTopicPassage(
+        topicId: String,
+        attemptIndex: Int = 0,
+        maxWords: Int = 1_400,
+        excludeDocumentId: String? = null,
+        excludeDocumentIds: Set<String> = emptySet(),
+        allowNetwork: Boolean = true
+    ): PassageDocument? {
+        val cleanId = topicId.trim()
+        val baseUrl = resolveBaseUrl()
+        val (packId, localFile, descriptor) = resolveTopicPackInfo(cleanId, allowNetwork = allowNetwork)
+            ?: return null
 
         val payload = ensureAndReadFeedPack(
             packId = packId,
             localFile = localFile,
             baseUrl = baseUrl,
             remotePath = descriptor?.path,
-            expectedSha256 = descriptor?.sha256
+            expectedSha256 = descriptor?.sha256,
+            allowNetwork = allowNetwork
         ) ?: return null
 
         return selectFeedArticleDocument(
@@ -325,34 +480,21 @@ class CdnPackManager(
         attemptIndex: Int = 0,
         maxWords: Int = 1_400,
         excludeDocumentId: String? = null,
-        excludeDocumentIds: Set<String> = emptySet()
+        excludeDocumentIds: Set<String> = emptySet(),
+        allowNetwork: Boolean = true
     ): PassageDocument? {
         val cleanId = beatId.trim()
-        if (cleanId.isBlank()) return null
-
         val baseUrl = resolveBaseUrl()
-        val manifest = if (baseUrl.isNotBlank()) {
-            refreshManifestForNews(force = false)
-        } else {
-            runCatching { cdnStateStore.getCachedManifestJson() }.getOrNull()?.let(::parseManifestJson)
-        }
-
-        val defaultPackId = if (cleanId.startsWith("news_")) cleanId else "news_$cleanId"
-        val descriptor = manifest?.newsPacks?.firstOrNull {
-            it.id.equals(cleanId, ignoreCase = true) ||
-                it.categoryId.equals(cleanId, ignoreCase = true) ||
-                it.id.equals(defaultPackId, ignoreCase = true)
-        }
-        val packId = descriptor?.id ?: defaultPackId
-        val relativePath = sanitizeRelativePath(descriptor?.path ?: "news/$packId.json.gz")
-        val localFile = File(cacheRootDir, relativePath)
+        val (packId, localFile, descriptor) = resolveNewsPackInfo(cleanId, allowNetwork = allowNetwork)
+            ?: return null
 
         val payload = ensureAndReadFeedPack(
             packId = packId,
             localFile = localFile,
             baseUrl = baseUrl,
             remotePath = descriptor?.path,
-            expectedSha256 = descriptor?.sha256
+            expectedSha256 = descriptor?.sha256,
+            allowNetwork = allowNetwork
         ) ?: return null
 
         return selectFeedArticleDocument(
@@ -371,30 +513,19 @@ class CdnPackManager(
         attemptIndex: Int = 0,
         maxWords: Int = 5_000,
         excludeDocumentId: String? = null,
-        excludeDocumentIds: Set<String> = emptySet()
+        excludeDocumentIds: Set<String> = emptySet(),
+        allowNetwork: Boolean = true
     ): PassageDocument? {
         val baseUrl = resolveBaseUrl()
-        val manifest = if (baseUrl.isNotBlank()) {
-            refreshManifestForNews(force = false)
-        } else {
-            runCatching { cdnStateStore.getCachedManifestJson() }.getOrNull()?.let(::parseManifestJson)
-        }
-
-        val descriptor = manifest?.newsPacks?.firstOrNull {
-            it.id.equals("daily_deep_read", ignoreCase = true) ||
-                it.categoryId.equals("daily_deep_read", ignoreCase = true) ||
-                it.path.equals("news/daily_deep_read.json.gz", ignoreCase = true)
-        }
-        val packId = descriptor?.id ?: "daily_deep_read"
-        val relativePath = sanitizeRelativePath(descriptor?.path ?: "news/daily_deep_read.json.gz")
-        val localFile = File(cacheRootDir, relativePath)
+        val (packId, localFile, descriptor) = resolveDailyDeepReadPackInfo(allowNetwork = allowNetwork)
 
         val payload = ensureAndReadFeedPack(
             packId = packId,
             localFile = localFile,
             baseUrl = baseUrl,
             remotePath = descriptor?.path,
-            expectedSha256 = descriptor?.sha256
+            expectedSha256 = descriptor?.sha256,
+            allowNetwork = allowNetwork
         ) ?: return null
 
         return selectFeedArticleDocument(
@@ -536,7 +667,8 @@ class CdnPackManager(
         localFile: File,
         baseUrl: String,
         remotePath: String?,
-        expectedSha256: String?
+        expectedSha256: String?,
+        allowNetwork: Boolean = true
     ): CdnFeedPackPayload? = mutexForPack(packId).withLock {
         val synced = ensureLocalPackFile(
             packId = packId,
@@ -544,6 +676,7 @@ class CdnPackManager(
             baseUrl = baseUrl,
             remotePath = remotePath,
             expectedSha256 = expectedSha256,
+            allowNetwork = allowNetwork,
             onUpdated = {
                 synchronized(cacheLock) { parsedFeedPackCache.remove(packId) }
             }
@@ -571,6 +704,7 @@ class CdnPackManager(
         baseUrl: String,
         remotePath: String?,
         expectedSha256: String?,
+        allowNetwork: Boolean = true,
         onUpdated: () -> Unit
     ): Boolean {
         val installedSha = runCatching { cdnStateStore.getInstalledPackSha(packId) }.getOrNull()
@@ -582,7 +716,7 @@ class CdnPackManager(
             return true
         }
 
-        if (baseUrl.isBlank() || remotePath.isNullOrBlank() || expectedSha256.isNullOrBlank()) {
+        if (!allowNetwork || baseUrl.isBlank() || remotePath.isNullOrBlank() || expectedSha256.isNullOrBlank()) {
             return hasVerifiedDiskFile
         }
 

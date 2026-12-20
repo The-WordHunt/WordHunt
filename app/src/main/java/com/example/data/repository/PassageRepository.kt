@@ -279,16 +279,50 @@ class PassageRepository(
         )
     }
 
+    suspend fun hasCachedTopicPack(topicId: String): Boolean {
+        val manager = cdnPackManager ?: return false
+        if (topicId == "surprise_mix") {
+            return HuntTopicsCatalog.all.any { candidate ->
+                candidate.id != "surprise_mix" &&
+                    runCatching { manager.hasCachedTopicPack(candidate.id) }.getOrDefault(false)
+            }
+        }
+        return runCatching { manager.hasCachedTopicPack(topicId) }.getOrDefault(false)
+    }
+
+    suspend fun hasCachedNewsPack(beatId: String): Boolean {
+        val manager = cdnPackManager ?: return false
+        return runCatching { manager.hasCachedNewsPack(beatId) }.getOrDefault(false)
+    }
+
+    suspend fun hasCachedDailyDeepRead(): Boolean {
+        val manager = cdnPackManager ?: return false
+        return runCatching { manager.hasCachedDailyDeepRead() }.getOrDefault(false)
+    }
+
     suspend fun fetchForHuntTopic(
         topic: HuntTopic,
         levelSpec: LevelSpec,
         excludeDocumentId: String? = null,
         attemptIndex: Int = 0,
-        excludeDocumentIds: Set<String> = emptySet()
+        excludeDocumentIds: Set<String> = emptySet(),
+        allowNetwork: Boolean = true
     ): FetchResult {
         val activeTopic = if (topic.id == "surprise_mix") {
             val pool = HuntTopicsCatalog.all.filter { it.id != "surprise_mix" }
-            pool[attemptIndex.coerceAtLeast(0) % pool.size]
+            val manager = cdnPackManager
+            if (!allowNetwork && manager != null) {
+                val cachedPool = pool.filter { candidate ->
+                    runCatching { manager.hasCachedTopicPack(candidate.id) }.getOrDefault(false)
+                }
+                if (cachedPool.isNotEmpty()) {
+                    cachedPool[attemptIndex.coerceAtLeast(0) % cachedPool.size]
+                } else {
+                    pool[attemptIndex.coerceAtLeast(0) % pool.size]
+                }
+            } else {
+                pool[attemptIndex.coerceAtLeast(0) % pool.size]
+            }
         } else {
             topic
         }
@@ -308,7 +342,8 @@ class PassageRepository(
                     attemptIndex = attemptIndex,
                     maxWords = wordCap,
                     excludeDocumentId = excludeDocumentId,
-                    excludeDocumentIds = combinedExcludes
+                    excludeDocumentIds = combinedExcludes,
+                    allowNetwork = allowNetwork
                 )
             }.getOrNull()
         }
@@ -320,9 +355,18 @@ class PassageRepository(
                 else -> activeTopic.title
             }
             return FetchResult(
-                cdnTopicDoc.copy(
+                document = cdnTopicDoc.copy(
                     subtitle = "${activeTopic.title} · $sourceTag · ${cdnTopicDoc.wordCount} words"
-                )
+                ),
+                statusNote = if (!allowNetwork) "Offline mode — playing cached ${activeTopic.title}." else null
+            )
+        }
+
+        if (!allowNetwork) {
+            return loadLocalFallback(
+                theme = theme,
+                topicLabel = activeTopic.title,
+                excludeDocumentId = excludeDocumentId
             )
         }
 
@@ -362,7 +406,8 @@ class PassageRepository(
         levelSpec: LevelSpec,
         excludeDocumentId: String? = null,
         attemptIndex: Int = 0,
-        excludeDocumentIds: Set<String> = emptySet()
+        excludeDocumentIds: Set<String> = emptySet(),
+        allowNetwork: Boolean = true
     ): FetchResult {
         val wordCap = levelSpec.maxPassageWords
         val combinedExcludes = buildSet {
@@ -372,13 +417,16 @@ class PassageRepository(
 
         val cdnNewsDoc = cdnPackManager?.let { manager ->
             runCatching {
-                manager.refreshManifestForNews(force = false)
+                if (allowNetwork) {
+                    manager.refreshManifestForNews(force = false)
+                }
                 manager.getOrFetchNewsPassage(
                     beatId = newsTopic.id,
                     attemptIndex = attemptIndex,
                     maxWords = wordCap,
                     excludeDocumentId = excludeDocumentId,
-                    excludeDocumentIds = combinedExcludes
+                    excludeDocumentIds = combinedExcludes,
+                    allowNetwork = allowNetwork
                 )
             }.getOrNull()
         }
@@ -386,9 +434,18 @@ class PassageRepository(
             val digestTag = Regex("""Digest \(\d+ stories\)""").find(cdnNewsDoc.subtitle)?.value
             val modeLabel = if (digestTag != null) "Live News · $digestTag" else "Live News"
             return FetchResult(
-                cdnNewsDoc.copy(
+                document = cdnNewsDoc.copy(
                     subtitle = "${newsTopic.title} · $modeLabel · ${cdnNewsDoc.wordCount} words"
-                )
+                ),
+                statusNote = if (!allowNetwork) "Offline mode — playing cached ${newsTopic.title}." else null
+            )
+        }
+
+        if (!allowNetwork) {
+            return loadLocalFallback(
+                theme = newsTopic.fallbackTheme,
+                topicLabel = newsTopic.title,
+                excludeDocumentId = excludeDocumentId
             )
         }
 
@@ -442,7 +499,8 @@ class PassageRepository(
         levelSpec: LevelSpec,
         excludeDocumentId: String? = null,
         attemptIndex: Int = 0,
-        excludeDocumentIds: Set<String> = emptySet()
+        excludeDocumentIds: Set<String> = emptySet(),
+        allowNetwork: Boolean = true
     ): FetchResult {
         val wordCap = levelSpec.maxPassageWords
         val combinedExcludes = buildSet {
@@ -452,20 +510,32 @@ class PassageRepository(
 
         val cdnDoc = cdnPackManager?.let { manager ->
             runCatching {
-                manager.refreshManifestForNews(force = false)
+                if (allowNetwork) {
+                    manager.refreshManifestForNews(force = false)
+                }
                 manager.getOrFetchDailyDeepRead(
                     attemptIndex = attemptIndex,
                     maxWords = wordCap,
                     excludeDocumentId = excludeDocumentId,
-                    excludeDocumentIds = combinedExcludes
+                    excludeDocumentIds = combinedExcludes,
+                    allowNetwork = allowNetwork
                 )
             }.getOrNull()
         }
         if (cdnDoc != null && cdnDoc.wordCount >= 110 && cdnDoc.cleanedBody.isNotBlank()) {
             return FetchResult(
-                cdnDoc.copy(
+                document = cdnDoc.copy(
                     subtitle = "Today's Deep Read · ${cdnDoc.wordCount} words"
-                )
+                ),
+                statusNote = if (!allowNetwork) "Offline mode — playing cached Today's Deep Read." else null
+            )
+        }
+
+        if (!allowNetwork) {
+            return loadLocalFallback(
+                theme = PassageTheme.MIXED,
+                topicLabel = "Today's Deep Read",
+                excludeDocumentId = excludeDocumentId
             )
         }
 
@@ -609,7 +679,8 @@ class PassageRepository(
         levelSpec: LevelSpec,
         isJourneyMode: Boolean,
         gameMode: GameMode = if (isJourneyMode) GameMode.LEVELS else GameMode.HUNT,
-        attemptIndex: Int = 0
+        attemptIndex: Int = 0,
+        allowNetworkLookup: Boolean = gameMode != GameMode.LEVELS
     ): PuzzleSession {
         OfflineLexicon.ensureLoaded(appContext)
         val baseSession = withContext(Dispatchers.Default) {
@@ -624,7 +695,7 @@ class PassageRepository(
         val enrichedTargets = clueEnricher.enrichTargets(
             targets = baseSession.targetWords,
             handcraftedClues = document.handcraftedClues,
-            allowNetworkLookup = gameMode != GameMode.LEVELS
+            allowNetworkLookup = allowNetworkLookup
         )
         return baseSession.copy(targetWords = enrichedTargets)
     }

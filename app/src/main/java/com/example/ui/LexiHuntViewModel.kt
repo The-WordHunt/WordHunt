@@ -123,11 +123,15 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _shopFeedbackMessage = MutableStateFlow<String?>(null)
     val shopFeedbackMessage: StateFlow<String?> = _shopFeedbackMessage.asStateFlow()
 
+    private val _isSyncingNewsPacks = MutableStateFlow(false)
+    val isSyncingNewsPacks: StateFlow<Boolean> = _isSyncingNewsPacks.asStateFlow()
+
     private enum class PlayKind { LEVELS, HUNT, TOPIC, NEWS_TOPIC, DEEP_READ, LOREM, DAILY }
 
     private var timerJob: Job? = null
     private var wrongFlashJob: Job? = null
     private var meaningLookupJob: Job? = null
+    private var newsPrewarmJob: Job? = null
     private var lastPlayKind: PlayKind = PlayKind.HUNT
     private var lastSelectedTopic: HuntTopic = HuntTopicsCatalog.all.first()
     private var lastSelectedNewsTopic: HuntNewsTopic = HuntNewsCatalog.all.first()
@@ -171,6 +175,41 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     fun todayDateKey(): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         return sdf.format(Date())
+    }
+
+    fun openNewsTopics(
+        onOpen: () -> Unit,
+        onNeedsInternetToday: (hasPreviousCache: Boolean) -> Unit
+    ) {
+        if (isOnline()) {
+            onOpen()
+            syncDailyNewsIfNeeded()
+            return
+        }
+        viewModelScope.launch {
+            val syncedToday = cdnPackManager.hasSyncedNewsToday(todayDateKey())
+            if (syncedToday) {
+                onOpen()
+            } else {
+                val hasPreviousCache = cdnPackManager.hasAnyCachedNewsPack()
+                onNeedsInternetToday(hasPreviousCache)
+            }
+        }
+    }
+
+    fun syncDailyNewsIfNeeded() {
+        if (!isOnline()) return
+        if (newsPrewarmJob?.isActive == true) return
+        newsPrewarmJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _isSyncingNewsPacks.value = true
+            try {
+                runCatching {
+                    cdnPackManager.prewarmAllNewsPacksFileOnly(todayDateKey())
+                }
+            } finally {
+                _isSyncingNewsPacks.value = false
+            }
+        }
     }
 
     private fun yesterdayDateKey(): String {
@@ -356,8 +395,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun playHuntTopic(topic: HuntTopic, onReady: () -> Unit) {
+    fun playHuntTopic(
+        topic: HuntTopic,
+        onOfflineUnavailable: (String) -> Unit = {},
+        onReady: () -> Unit
+    ) {
         viewModelScope.launch {
+            val online = isOnline()
+            if (!online && !passageRepository.hasCachedTopicPack(topic.id)) {
+                onOfflineUnavailable(topic.title)
+                return@launch
+            }
             lastSelectedTopic = topic
             lastPlayKind = PlayKind.TOPIC
             val prefs = readingPreferences.value
@@ -369,7 +417,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             )
             _loadingState.value = LoadingUiState(
                 isLoading = true,
-                statusText = "Fetching ${topic.title}..."
+                statusText = if (online) "Fetching ${topic.title}..." else "Opening cached ${topic.title}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
             val attemptKey = "topic_${topic.id}"
@@ -381,7 +429,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 levelSpec = levelSpec,
                 excludeDocumentId = currentDocId,
                 attemptIndex = topicAttempt,
-                excludeDocumentIds = recentTopicIds
+                excludeDocumentIds = recentTopicIds,
+                allowNetwork = online
             )
             prefsRepository.recordRecentTopicArticle(topic.id, fetched.document.id)
             val session = passageRepository.buildEnrichedSession(
@@ -389,7 +438,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 levelSpec = levelSpec,
                 isJourneyMode = false,
                 gameMode = GameMode.HUNT,
-                attemptIndex = topicAttempt
+                attemptIndex = topicAttempt,
+                allowNetworkLookup = online
             )
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, fetched.statusNote)
@@ -397,8 +447,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun playNewsTopic(newsTopic: HuntNewsTopic, onReady: () -> Unit) {
+    fun playNewsTopic(
+        newsTopic: HuntNewsTopic,
+        onOfflineUnavailable: (String) -> Unit = {},
+        onReady: () -> Unit
+    ) {
         viewModelScope.launch {
+            val online = isOnline()
+            if (!online && !passageRepository.hasCachedNewsPack(newsTopic.id)) {
+                onOfflineUnavailable(newsTopic.title)
+                return@launch
+            }
             lastSelectedNewsTopic = newsTopic
             lastPlayKind = PlayKind.NEWS_TOPIC
             val prefs = readingPreferences.value
@@ -410,7 +469,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             )
             _loadingState.value = LoadingUiState(
                 isLoading = true,
-                statusText = "Fetching ${newsTopic.title}..."
+                statusText = if (online) "Fetching ${newsTopic.title}..." else "Opening cached ${newsTopic.title}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
             val attemptKey = "news_${newsTopic.id}"
@@ -422,7 +481,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 levelSpec = levelSpec,
                 excludeDocumentId = currentDocId,
                 attemptIndex = newsAttempt,
-                excludeDocumentIds = recentNewsIds
+                excludeDocumentIds = recentNewsIds,
+                allowNetwork = online
             )
             prefsRepository.recordRecentNewsArticle(newsTopic.id, fetched.document.id)
             val session = passageRepository.buildEnrichedSession(
@@ -430,7 +490,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 levelSpec = levelSpec,
                 isJourneyMode = false,
                 gameMode = GameMode.HUNT,
-                attemptIndex = newsAttempt
+                attemptIndex = newsAttempt,
+                allowNetworkLookup = online
             )
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, fetched.statusNote)
@@ -438,8 +499,16 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun playDailyDeepRead(onReady: () -> Unit) {
+    fun playDailyDeepRead(
+        onOfflineUnavailable: (String) -> Unit = {},
+        onReady: () -> Unit
+    ) {
         viewModelScope.launch {
+            val online = isOnline()
+            if (!online && !passageRepository.hasCachedDailyDeepRead()) {
+                onOfflineUnavailable("Today's Deep Read")
+                return@launch
+            }
             lastPlayKind = PlayKind.DEEP_READ
             val prefs = readingPreferences.value
             val levelSpec = LevelSpec.forCustomDifficulty(
@@ -450,7 +519,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             )
             _loadingState.value = LoadingUiState(
                 isLoading = true,
-                statusText = "Fetching Today's Deep Read..."
+                statusText = if (online) "Fetching Today's Deep Read..." else "Opening cached Deep Read..."
             )
             val currentDocId = _gameState.value.session?.document?.id
             val attemptKey = "news_daily_deep_read"
@@ -461,7 +530,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 levelSpec = levelSpec,
                 excludeDocumentId = currentDocId,
                 attemptIndex = attemptIndex,
-                excludeDocumentIds = recentIds
+                excludeDocumentIds = recentIds,
+                allowNetwork = online
             )
             prefsRepository.recordRecentNewsArticle("daily_deep_read", fetched.document.id)
             val session = passageRepository.buildEnrichedSession(
@@ -469,7 +539,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 levelSpec = levelSpec,
                 isJourneyMode = false,
                 gameMode = GameMode.HUNT,
-                attemptIndex = attemptIndex
+                attemptIndex = attemptIndex,
+                allowNetworkLookup = online
             )
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, fetched.statusNote)

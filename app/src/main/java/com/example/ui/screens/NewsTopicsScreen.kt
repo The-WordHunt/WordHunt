@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -100,6 +103,7 @@ import com.example.ui.theme.OnClayYellowContainer
 fun NewsTopicsScreen(
     customLevel: Int,
     loadingState: LoadingUiState,
+    isSyncingNewsPacks: Boolean = false,
     onBack: () -> Unit,
     onSelectDeepRead: () -> Unit = {},
     onSelectNewsTopic: (HuntNewsTopic) -> Unit
@@ -182,18 +186,44 @@ fun NewsTopicsScreen(
                                 color = ClayInk
                             )
                         }
-                        Surface(
-                            shape = CircleShape,
-                            color = ClayRedContainer,
-                            border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.45f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "LV $customLevel",
-                                fontFamily = FredokaFontFamily,
-                                fontSize = 13.sp,
-                                color = OnClayRedContainer,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
-                            )
+                            AnimatedVisibility(
+                                visible = isSyncingNewsPacks,
+                                enter = fadeIn(),
+                                exit = fadeOut()
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(ClayRedContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = ClayRed,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .testTag("news_sync_loader")
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = ClayRedContainer,
+                                border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = "LV $customLevel",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 13.sp,
+                                    color = OnClayRedContainer,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
 
