@@ -4,40 +4,79 @@ import com.example.domain.model.PuzzleSession
 import com.example.domain.model.SentenceChunk
 import com.example.domain.model.ShrinkLevel
 import com.example.domain.model.TargetWord
+import java.util.Random
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 object SmartShrinkEngine {
 
-    private const val SHRINK_1_REMAIN_FRACTION = 7.0 / 9.0 // ~77.78% remaining (~22.22% cut)
-    private const val SHRINK_2_REMAIN_FRACTION = 0.70      // 70.00% remaining (10% of 77.78% cut)
+    const val HINT_WINDOW_WORDS = 75
+    const val FREE_SHRINK_REMAIN_FRACTION = 0.80 // 20% cut per free shrink
+    const val PAID_SHRINK_REMAIN_FRACTION = 0.90 // 10% cut per paid shrink
 
     /**
-     * Progressively trims the passage while guaranteeing that every remaining
-     * unfound target word stays inside the visible sentences:
-     * - Shrink 1 (CONDENSED): ~77.78% of total words remain
-     * - Shrink 2 (FOCUSED): 70.0% of total words remain (10% off the remaining 77.78%)
+     * Returns true when [session.visibleSentences] still contains at least one
+     * non-essential sentence (no unfound target word) that can safely be trimmed.
      */
-    fun applyNextShrink(session: PuzzleSession): PuzzleSession {
-        val nextLevel = when (session.shrinkLevel) {
-            ShrinkLevel.FULL -> ShrinkLevel.CONDENSED
-            ShrinkLevel.CONDENSED -> ShrinkLevel.FOCUSED
-            ShrinkLevel.FOCUSED -> ShrinkLevel.FOCUSED
+    fun canShrinkMore(session: PuzzleSession): Boolean {
+        val visible = session.visibleSentences
+        if (visible.size <= 1) return false
+        val activeTargetSet = activeTargetWords(session.targetWords)
+        if (activeTargetSet.isEmpty()) return false
+        val essentialCount = visible.count { it.containsAnyWord(activeTargetSet) }
+        return essentialCount > 0 && visible.size > essentialCount
+    }
+
+    /**
+     * Progressively trims sentences from the CURRENT visible passage while guaranteeing
+     * every remaining unfound target word stays visible:
+     * - Free shrinks (1st & 2nd): cut 20% of current visible words (0.80 remaining each)
+     * - Paid shrinks (3rd+): cut 10% of current visible words (0.90 remaining each)
+     */
+    fun applyNextShrink(
+        session: PuzzleSession,
+        shrinkCountUsed: Int = 0
+    ): PuzzleSession {
+        if (!canShrinkMore(session)) return session
+
+        val remainFraction = if (shrinkCountUsed < StarRatingEngine.MAX_LEVEL_SHRINKS) {
+            FREE_SHRINK_REMAIN_FRACTION
+        } else {
+            PAID_SHRINK_REMAIN_FRACTION
         }
-        return applyShrinkLevel(session, nextLevel)
+        val nextLevel = if (shrinkCountUsed <= 0) ShrinkLevel.CONDENSED else ShrinkLevel.FOCUSED
+        val shrunk = buildShrunkSentences(
+            sourceSentences = session.visibleSentences,
+            targetWords = session.targetWords,
+            remainFraction = remainFraction
+        )
+        if (shrunk.size >= session.visibleSentences.size) {
+            return session
+        }
+        return session.copy(
+            visibleSentences = shrunk,
+            shrinkLevel = nextLevel,
+            visibleWordCount = shrunk.sumOf { it.wordCount }
+        )
     }
 
     fun applyShrinkLevel(session: PuzzleSession, targetLevel: ShrinkLevel): PuzzleSession {
+        if (targetLevel == ShrinkLevel.FULL) {
+            return session.copy(
+                visibleSentences = session.allSentences,
+                shrinkLevel = ShrinkLevel.FULL,
+                visibleWordCount = session.allSentences.sumOf { it.wordCount }
+            )
+        }
         val visible = buildVisibleSentences(
             allSentences = session.allSentences,
             targetWords = session.targetWords,
             shrinkLevel = targetLevel
         )
-        val visibleWords = visible.sumOf { it.wordCount }
         return session.copy(
             visibleSentences = visible,
             shrinkLevel = targetLevel,
-            visibleWordCount = visibleWords
+            visibleWordCount = visible.sumOf { it.wordCount }
         )
     }
 
@@ -46,49 +85,64 @@ object SmartShrinkEngine {
         targetWords: List<TargetWord>,
         shrinkLevel: ShrinkLevel
     ): List<SentenceChunk> {
-        if (shrinkLevel == ShrinkLevel.FULL || allSentences.size <= 2) {
-            return allSentences
+        return when (shrinkLevel) {
+            ShrinkLevel.FULL -> allSentences
+            ShrinkLevel.CONDENSED -> buildShrunkSentences(allSentences, targetWords, FREE_SHRINK_REMAIN_FRACTION)
+            ShrinkLevel.FOCUSED -> {
+                val afterFirst = buildShrunkSentences(allSentences, targetWords, FREE_SHRINK_REMAIN_FRACTION)
+                buildShrunkSentences(afterFirst, targetWords, FREE_SHRINK_REMAIN_FRACTION)
+            }
         }
+    }
 
+    private fun activeTargetWords(targetWords: List<TargetWord>): Set<String> {
         val remainingTargets = targetWords.filter { !it.found }
-        val activeTargetSet = if (remainingTargets.isNotEmpty()) {
+        return if (remainingTargets.isNotEmpty()) {
             remainingTargets.map { it.normalizedWord }.toSet()
         } else {
-            targetWords.map { it.normalizedWord }.toSet()
+            emptySet()
         }
+    }
+
+    private fun buildShrunkSentences(
+        sourceSentences: List<SentenceChunk>,
+        targetWords: List<TargetWord>,
+        remainFraction: Double
+    ): List<SentenceChunk> {
+        if (sourceSentences.size <= 1) return sourceSentences
+
+        val activeTargetSet = activeTargetWords(targetWords)
+        if (activeTargetSet.isEmpty()) return sourceSentences
 
         val essentialIndices = mutableSetOf<Int>()
-        for (sentence in allSentences) {
+        for (sentence in sourceSentences) {
             if (sentence.containsAnyWord(activeTargetSet)) {
                 essentialIndices.add(sentence.index)
             }
         }
-        if (essentialIndices.isEmpty()) return allSentences
-
-        val totalWords = allSentences.sumOf { it.wordCount }.coerceAtLeast(1)
-        val targetFraction = when (shrinkLevel) {
-            ShrinkLevel.FULL -> 1.0
-            ShrinkLevel.CONDENSED -> SHRINK_1_REMAIN_FRACTION
-            ShrinkLevel.FOCUSED -> SHRINK_2_REMAIN_FRACTION
+        if (essentialIndices.isEmpty() || essentialIndices.size >= sourceSentences.size) {
+            return sourceSentences
         }
-        val targetKeepWords = (totalWords * targetFraction).roundToInt().coerceAtLeast(1)
+
+        val totalWords = sourceSentences.sumOf { it.wordCount }.coerceAtLeast(1)
+        val targetKeepWords = (totalWords * remainFraction).roundToInt().coerceAtLeast(1)
 
         val retainedIndices = essentialIndices.toMutableSet()
-        var keptWords = allSentences
+        var keptWords = sourceSentences
             .filter { it.index in retainedIndices }
             .sumOf { it.wordCount }
 
-        if (keptWords < targetKeepWords) {
-            val firstIdx = allSentences.first().index
-            val nonEssentialSorted = allSentences
-                .filter { it.index !in retainedIndices }
-                .sortedWith(
-                    compareBy<SentenceChunk> { sentence ->
-                        if (sentence.index == firstIdx) -1
-                        else essentialIndices.minOf { abs(it - sentence.index) }
-                    }.thenBy { it.index }
-                )
+        val firstIdx = sourceSentences.first().index
+        val nonEssentialSorted = sourceSentences
+            .filter { it.index !in retainedIndices }
+            .sortedWith(
+                compareBy<SentenceChunk> { sentence ->
+                    if (sentence.index == firstIdx) -1
+                    else essentialIndices.minOf { abs(it - sentence.index) }
+                }.thenBy { it.index }
+            )
 
+        if (keptWords < targetKeepWords) {
             for (candidate in nonEssentialSorted) {
                 if (keptWords >= targetKeepWords) break
                 val nextWords = keptWords + candidate.wordCount
@@ -102,22 +156,33 @@ object SmartShrinkEngine {
             }
         }
 
-        val filtered = allSentences.filter { it.index in retainedIndices }
+        // Guarantee forward progress when rounding would otherwise drop 0 non-essential sentences.
+        if (retainedIndices.size >= sourceSentences.size && nonEssentialSorted.isNotEmpty()) {
+            retainedIndices.remove(nonEssentialSorted.last().index)
+        }
+
+        val filtered = sourceSentences.filter { it.index in retainedIndices }
         val allRemainingPreserved = activeTargetSet.all { word ->
             filtered.any { it.containsAnyWord(setOf(word)) }
         }
-        return if (allRemainingPreserved && filtered.isNotEmpty()) filtered else allSentences
+        return if (allRemainingPreserved && filtered.isNotEmpty() && filtered.size < sourceSentences.size) {
+            filtered
+        } else {
+            sourceSentences
+        }
     }
 
     /**
-     * Collects a continuous highlight window of [windowWordCount] words (e.g., 50 / 100 / 150)
-     * centered around the first visible occurrence of [targetNormalizedWord].
+     * Collects a continuous highlight window of [windowWordCount] words (default 75)
+     * containing the first visible occurrence of [targetNormalizedWord], placed at a
+     * deterministic off-center position so the prey word does not predictably sit in the middle.
      * Includes punctuation/space tokens spanning between the boundary words for smooth highlighting.
      */
     fun buildHintWindowTokenIds(
         visibleSentences: List<SentenceChunk>,
         targetNormalizedWord: String,
-        windowWordCount: Int
+        windowWordCount: Int = HINT_WINDOW_WORDS,
+        seedKey: String = targetNormalizedWord
     ): Set<String> {
         if (visibleSentences.isEmpty() || windowWordCount <= 0) return emptySet()
         val allTokens = visibleSentences.flatMap { it.tokens }
@@ -136,12 +201,27 @@ object SmartShrinkEngine {
         if (targetWordListIdx == -1) targetWordListIdx = 0
 
         val clampedWindow = windowWordCount.coerceAtMost(wordIndices.size)
-        val halfBefore = (clampedWindow - 1) / 2
-        var startWordPos = (targetWordListIdx - halfBefore).coerceAtLeast(0)
-        val maxStart = (wordIndices.size - clampedWindow).coerceAtLeast(0)
-        if (startWordPos > maxStart) startWordPos = maxStart
-        val endWordPos = (startWordPos + clampedWindow - 1).coerceAtMost(wordIndices.lastIndex)
+        val maxWindowStart = (wordIndices.size - clampedWindow).coerceAtLeast(0)
+        val minStart = (targetWordListIdx - clampedWindow + 1).coerceIn(0, maxWindowStart)
+        val maxStart = targetWordListIdx.coerceIn(minStart, maxWindowStart)
 
+        val startWordPos = if (minStart == maxStart) {
+            minStart
+        } else {
+            val centerStart = (targetWordListIdx - (clampedWindow - 1) / 2).coerceIn(minStart, maxStart)
+            val deadBandHalf = (clampedWindow * 0.18).roundToInt().coerceAtLeast(2)
+            val offCenterCandidates = (minStart..maxStart).filter { candidate ->
+                abs(candidate - centerStart) > deadBandHalf
+            }
+            val pool = when {
+                offCenterCandidates.isNotEmpty() -> offCenterCandidates
+                else -> (minStart..maxStart).filter { it != centerStart }.ifEmpty { listOf(minStart) }
+            }
+            val rng = Random(seedKey.hashCode().toLong() * 31L + targetWordListIdx.toLong() + clampedWindow.toLong())
+            pool[rng.nextInt(pool.size)]
+        }
+
+        val endWordPos = (startWordPos + clampedWindow - 1).coerceAtMost(wordIndices.lastIndex)
         val firstTokenIdx = wordIndices[startWordPos]
         val lastTokenIdx = wordIndices[endWordPos]
         val highlighted = HashSet<String>(lastTokenIdx - firstTokenIdx + 1)

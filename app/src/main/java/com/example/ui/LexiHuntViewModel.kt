@@ -68,6 +68,9 @@ data class GameUiState(
 ) {
     val activeHintTokenIds: Set<String>
         get() = if (activeHintZones.isEmpty()) emptySet() else activeHintZones.values.flatten().toSet()
+
+    val hasActiveHint: Boolean
+        get() = activeHintZones.isNotEmpty()
 }
 
 data class LoadingUiState(
@@ -125,6 +128,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     private val _isSyncingNewsPacks = MutableStateFlow(false)
     val isSyncingNewsPacks: StateFlow<Boolean> = _isSyncingNewsPacks.asStateFlow()
+
+    private var isProcessingPaidAction = false
 
     private enum class PlayKind { LEVELS, HUNT, TOPIC, NEWS_TOPIC, DEEP_READ, LOREM, DAILY }
 
@@ -792,72 +797,186 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun onUseHint() {
+    fun onUseHint(onResult: (Boolean) -> Unit = {}) {
         val currentState = _gameState.value
-        val session = currentState.session ?: return
-        if (currentState.isCompleted) return
-        if (currentState.hintsUsed >= StarRatingEngine.MAX_LEVEL_HINTS) return
-
-        val nextTarget = session.targetWords.firstOrNull {
-            !it.found && it.id !in currentState.activeHintZones
-        } ?: session.targetWords.firstOrNull { !it.found } ?: return
-
-        val windowWords = when (currentState.hintsUsed) {
-            0 -> 50
-            1 -> 100
-            else -> 150
+        val session = currentState.session ?: run {
+            onResult(false)
+            return
         }
-        val zoneTokenIds = SmartShrinkEngine.buildHintWindowTokenIds(
-            visibleSentences = session.visibleSentences,
-            targetNormalizedWord = nextTarget.normalizedWord,
-            windowWordCount = windowWords
-        )
+        if (currentState.isCompleted || isProcessingPaidAction) {
+            onResult(false)
+            return
+        }
+        if (currentState.activeHintZones.isNotEmpty()) {
+            _gameState.update {
+                it.copy(statusBanner = "Find the highlighted word first before using another hint.")
+            }
+            onResult(false)
+            return
+        }
 
-        _gameState.update {
-            it.copy(
-                activeHintZones = it.activeHintZones + (nextTarget.id to zoneTokenIds),
-                hintsUsed = it.hintsUsed + 1,
-                score = (it.score - 20).coerceAtLeast(0)
-            )
+        val nextTarget = session.targetWords.firstOrNull { !it.found } ?: run {
+            onResult(false)
+            return
+        }
+        val cost = HuntCoinEconomy.nextHintCoinCost(currentState.hintsUsed)
+        val seedKey = "${session.document.id}_${session.levelSpec.levelNumber}_${nextTarget.id}_${currentState.hintsUsed}"
+
+        val applyHint: () -> Unit = {
+            val latest = _gameState.value
+            val latestSession = latest.session
+            if (latestSession != null && !latest.isCompleted && latest.activeHintZones.isEmpty()) {
+                val targetToHint = latestSession.targetWords.firstOrNull { it.id == nextTarget.id && !it.found }
+                    ?: latestSession.targetWords.firstOrNull { !it.found }
+                if (targetToHint != null) {
+                    val zoneTokenIds = SmartShrinkEngine.buildHintWindowTokenIds(
+                        visibleSentences = latestSession.visibleSentences,
+                        targetNormalizedWord = targetToHint.normalizedWord,
+                        windowWordCount = SmartShrinkEngine.HINT_WINDOW_WORDS,
+                        seedKey = seedKey
+                    )
+                    _gameState.update {
+                        it.copy(
+                            activeHintZones = mapOf(targetToHint.id to zoneTokenIds),
+                            hintsUsed = it.hintsUsed + 1,
+                            score = (it.score - 20).coerceAtLeast(0),
+                            statusBanner = if (cost > 0) {
+                                "Hint active (-$cost coins). Find the highlighted word to unlock the next hint."
+                            } else {
+                                "Hint active — find the highlighted word to unlock the next hint."
+                            }
+                        )
+                    }
+                    onResult(true)
+                } else {
+                    onResult(false)
+                }
+            } else {
+                onResult(false)
+            }
+        }
+
+        if (cost <= 0) {
+            applyHint()
+            return
+        }
+
+        isProcessingPaidAction = true
+        viewModelScope.launch {
+            try {
+                val outcome = prefsRepository.spendCoins(cost)
+                if (!outcome.success) {
+                    _gameState.update {
+                        it.copy(
+                            statusBanner = "Need $cost coins for the next hint (you have ${outcome.coinsRemaining})."
+                        )
+                    }
+                    onResult(false)
+                } else {
+                    applyHint()
+                }
+            } finally {
+                isProcessingPaidAction = false
+            }
         }
     }
 
-    fun onShrinkPassage() {
+    fun onShrinkPassage(onResult: (Boolean) -> Unit = {}) {
         val currentState = _gameState.value
-        val session = currentState.session ?: return
-        if (currentState.isCompleted ||
-            currentState.shrinkCount >= StarRatingEngine.MAX_LEVEL_SHRINKS ||
-            session.shrinkLevel == ShrinkLevel.FOCUSED
-        ) return
-
-        val shrunkSession = SmartShrinkEngine.applyNextShrink(session)
-        val removedPct = if (shrunkSession.fullWordCount > 0) {
-            (((shrunkSession.fullWordCount - shrunkSession.visibleWordCount).toFloat() /
-                shrunkSession.fullWordCount.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
-        } else {
-            0
+        val session = currentState.session ?: run {
+            onResult(false)
+            return
         }
-        _gameState.update {
-            it.copy(
-                session = shrunkSession,
-                shrinkCount = it.shrinkCount + 1,
-                peakShrinkPct = maxOf(it.peakShrinkPct, removedPct),
-                statusBanner = "Condensed to ${shrunkSession.visibleWordCount} words — all remaining targets preserved."
-            )
+        if (currentState.isCompleted || isProcessingPaidAction || !SmartShrinkEngine.canShrinkMore(session)) {
+            onResult(false)
+            return
         }
-    }
 
-    fun onRestoreFullText() {
-        val currentState = _gameState.value
-        val session = currentState.session ?: return
-        if (session.shrinkLevel == ShrinkLevel.FULL) return
+        val previewShrunk = SmartShrinkEngine.applyNextShrink(session, currentState.shrinkCount)
+        if (previewShrunk.visibleSentences.size >= session.visibleSentences.size) {
+            onResult(false)
+            return
+        }
+        val cost = HuntCoinEconomy.nextShrinkCoinCost(currentState.shrinkCount)
 
-        val restored = SmartShrinkEngine.applyShrinkLevel(session, ShrinkLevel.FULL)
-        _gameState.update {
-            it.copy(
-                session = restored,
-                statusBanner = "Restored full ${restored.fullWordCount}-word passage."
-            )
+        val applyShrink: () -> Unit = {
+            val latest = _gameState.value
+            val latestSession = latest.session
+            if (latestSession != null && !latest.isCompleted && SmartShrinkEngine.canShrinkMore(latestSession)) {
+                val shrunkSession = SmartShrinkEngine.applyNextShrink(latestSession, latest.shrinkCount)
+                if (shrunkSession.visibleSentences.size < latestSession.visibleSentences.size) {
+                    val removedPct = if (shrunkSession.fullWordCount > 0) {
+                        (((shrunkSession.fullWordCount - shrunkSession.visibleWordCount).toFloat() /
+                            shrunkSession.fullWordCount.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+                    } else {
+                        0
+                    }
+                    val visibleTokenIds = shrunkSession.visibleSentences
+                        .flatMap { it.tokens }
+                        .mapTo(HashSet()) { it.id }
+                    val updatedHintZones = latest.activeHintZones.mapValues { (targetId, tokenIds) ->
+                        if (tokenIds.all { it in visibleTokenIds }) {
+                            tokenIds
+                        } else {
+                            val target = shrunkSession.targetWords.firstOrNull { it.id == targetId }
+                            if (target != null) {
+                                SmartShrinkEngine.buildHintWindowTokenIds(
+                                    visibleSentences = shrunkSession.visibleSentences,
+                                    targetNormalizedWord = target.normalizedWord,
+                                    windowWordCount = SmartShrinkEngine.HINT_WINDOW_WORDS,
+                                    seedKey = "${shrunkSession.document.id}_${shrunkSession.levelSpec.levelNumber}_${target.id}_${latest.hintsUsed}_${latest.shrinkCount + 1}"
+                                )
+                            } else {
+                                emptySet()
+                            }
+                        }
+                    }.filterValues { it.isNotEmpty() }
+
+                    val cutPct = if (latest.shrinkCount < StarRatingEngine.MAX_LEVEL_SHRINKS) 20 else 10
+                    _gameState.update {
+                        it.copy(
+                            session = shrunkSession,
+                            activeHintZones = updatedHintZones,
+                            shrinkCount = it.shrinkCount + 1,
+                            peakShrinkPct = maxOf(it.peakShrinkPct, removedPct),
+                            statusBanner = if (cost > 0) {
+                                "Shrunk ~$cutPct% (-$cost coins) to ${shrunkSession.visibleWordCount} words."
+                            } else {
+                                "Shrunk ~$cutPct% to ${shrunkSession.visibleWordCount} words — all remaining targets preserved."
+                            }
+                        )
+                    }
+                    onResult(true)
+                } else {
+                    onResult(false)
+                }
+            } else {
+                onResult(false)
+            }
+        }
+
+        if (cost <= 0) {
+            applyShrink()
+            return
+        }
+
+        isProcessingPaidAction = true
+        viewModelScope.launch {
+            try {
+                val outcome = prefsRepository.spendCoins(cost)
+                if (!outcome.success) {
+                    _gameState.update {
+                        it.copy(
+                            statusBanner = "Need $cost coins to shrink (you have ${outcome.coinsRemaining})."
+                        )
+                    }
+                    onResult(false)
+                } else {
+                    applyShrink()
+                }
+            } finally {
+                isProcessingPaidAction = false
+            }
         }
     }
 

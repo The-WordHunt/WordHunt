@@ -267,6 +267,29 @@ object HuntCoinEconomy {
     const val DAILY_CLAIM_COOLDOWN_MS = 24L * 60L * 60L * 1_000L
     const val MIN_REWARD_COINS = 10
     const val MAX_REWARD_COINS = 60
+    const val PAID_HINT_BASE_COINS = 20
+    const val PAID_SHRINK_BASE_COINS = 40
+
+    fun nextHintCoinCost(hintsUsed: Int): Int {
+        val paidIndex = hintsUsed - com.example.domain.engine.StarRatingEngine.MAX_LEVEL_HINTS
+        if (paidIndex < 0) return 0
+        return doublingCost(PAID_HINT_BASE_COINS, paidIndex)
+    }
+
+    fun nextShrinkCoinCost(shrinkCount: Int): Int {
+        val paidIndex = shrinkCount - com.example.domain.engine.StarRatingEngine.MAX_LEVEL_SHRINKS
+        if (paidIndex < 0) return 0
+        return doublingCost(PAID_SHRINK_BASE_COINS, paidIndex)
+    }
+
+    private fun doublingCost(base: Int, exponent: Int): Int {
+        var value = base.toLong()
+        repeat(exponent.coerceAtLeast(0)) {
+            if (value > Int.MAX_VALUE / 2L) return Int.MAX_VALUE
+            value *= 2L
+        }
+        return value.toInt()
+    }
 
     fun remainingDailyClaimCooldownMs(lastClaimMs: Long, nowMs: Long): Long {
         if (lastClaimMs <= 0L) return 0L

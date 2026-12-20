@@ -55,7 +55,6 @@ import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -103,22 +102,22 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.remote.WordMeaningState
+import com.example.domain.engine.SmartShrinkEngine
 import com.example.domain.engine.StarRatingEngine
 import com.example.domain.model.GameMode
+import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.SentenceChunk
-import com.example.domain.model.ShrinkLevel
 import com.example.domain.model.TargetWord
 import com.example.domain.model.WordClueKind
 import com.example.ui.GameUiState
 import com.example.ui.LoadingUiState
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
-import com.example.ui.components.GoogleClayBeads
 import com.example.ui.components.MinimalPxSlider
 import com.example.ui.components.puffyInnerClayShading
 import com.example.ui.components.puffyOuterShadow
@@ -174,9 +173,8 @@ fun GameScreen(
     onWordTapped: (PassageToken) -> Unit,
     onWordLongPressed: (PassageToken) -> Unit,
     onDismissWordMeaning: () -> Unit,
-    onUseHint: () -> Unit,
-    onShrinkPassage: () -> Unit,
-    onRestoreFullText: () -> Unit,
+    onUseHint: ((Boolean) -> Unit) -> Unit,
+    onShrinkPassage: ((Boolean) -> Unit) -> Unit,
     onNextPassage: () -> Unit,
     onReplayPassage: () -> Unit,
     onDismissBanner: () -> Unit,
@@ -423,16 +421,14 @@ fun GameScreen(
             preferences = preferences,
             onDismiss = { showSettingsPopup = false },
             onUseHint = {
-                onUseHint()
-                showSettingsPopup = false
+                onUseHint { succeeded ->
+                    if (succeeded) showSettingsPopup = false
+                }
             },
             onShrinkPassage = {
-                onShrinkPassage()
-                showSettingsPopup = false
-            },
-            onRestoreFullText = {
-                onRestoreFullText()
-                showSettingsPopup = false
+                onShrinkPassage { succeeded ->
+                    if (succeeded) showSettingsPopup = false
+                }
             },
             onNextPassage = {
                 showSettingsPopup = false
@@ -627,7 +623,6 @@ private fun TargetWordsIntroDialog(
                             color = ClayInk
                         )
                     }
-                    GoogleClayBeads()
                 }
 
                 Text(
@@ -681,7 +676,6 @@ private fun GameSettingsGearDialog(
     onDismiss: () -> Unit,
     onUseHint: () -> Unit,
     onShrinkPassage: () -> Unit,
-    onRestoreFullText: () -> Unit,
     onNextPassage: () -> Unit,
     onFontSizeChange: (Float) -> Unit
 ) {
@@ -773,79 +767,112 @@ private fun GameSettingsGearDialog(
 
                 HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
 
-                Text(
-                    text = "CLAY TOOLS & ACTIONS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ClayRed
-                )
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    PopupClayActionTile(
-                        icon = Icons.Rounded.Lightbulb,
-                        label = "Hint (${gameState.hintsUsed}/${StarRatingEngine.MAX_LEVEL_HINTS})",
-                        topColor = ClayYellowContainer,
-                        bottomColor = Color(0xFFFFEEBD),
-                        lipColor = Color(0xFFE7CA74),
-                        contentTint = OnClayYellowContainer,
-                        enabled = !gameState.isCompleted && gameState.hintsUsed < StarRatingEngine.MAX_LEVEL_HINTS,
-                        onClick = onUseHint,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("hint_button")
+                    Text(
+                        text = "CLAY TOOLS & ACTIONS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayRed
                     )
-
-                    if (session.shrinkLevel != ShrinkLevel.FOCUSED && gameState.shrinkCount < StarRatingEngine.MAX_LEVEL_SHRINKS) {
-                        PopupClayActionTile(
-                            icon = Icons.Rounded.Compress,
-                            label = "Shrink (${gameState.shrinkCount}/${StarRatingEngine.MAX_LEVEL_SHRINKS})",
-                            topColor = ClayRedContainer,
-                            bottomColor = Color(0xFFF9D7D4),
-                            lipColor = Color(0xFFE5AAA5),
-                            contentTint = OnClayRedContainer,
-                            enabled = !gameState.isCompleted,
-                            onClick = onShrinkPassage,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("shrink_button")
-                        )
-                    } else {
-                        PopupClayActionTile(
-                            icon = Icons.Rounded.UnfoldMore,
-                            label = "Full Text",
-                            topColor = ClayRedContainer,
-                            bottomColor = Color(0xFFF9D7D4),
-                            lipColor = Color(0xFFE5AAA5),
-                            contentTint = OnClayRedContainer,
-                            onClick = onRestoreFullText,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("restore_full_button")
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = ClayYellowContainer.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.55f)),
+                        modifier = Modifier.testTag("game_settings_coins_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MonetizationOn,
+                                contentDescription = "Coins balance",
+                                tint = ClayYellowLip,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${preferences.coins}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OnClayYellowContainer
+                            )
+                        }
                     }
+                }
+
+                val hasUnfoundTarget = session.targetWords.any { !it.found }
+                val nextHintCost = HuntCoinEconomy.nextHintCoinCost(gameState.hintsUsed)
+                val canUseHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint
+                val hintLabel = when {
+                    !hasUnfoundTarget -> "All Found"
+                    gameState.hasActiveHint -> "Find Hint"
+                    nextHintCost <= 0 -> "Hint (${gameState.hintsUsed}/${StarRatingEngine.MAX_LEVEL_HINTS})"
+                    else -> "Hint ($nextHintCost c)"
+                }
+
+                val canShrinkMore = SmartShrinkEngine.canShrinkMore(session)
+                val nextShrinkCost = HuntCoinEconomy.nextShrinkCoinCost(gameState.shrinkCount)
+                val shrinkEnabled = !gameState.isCompleted && canShrinkMore
+                val shrinkLabel = when {
+                    !canShrinkMore -> "Min Text"
+                    nextShrinkCost <= 0 -> "Shrink (${gameState.shrinkCount}/${StarRatingEngine.MAX_LEVEL_SHRINKS})"
+                    else -> "Shrink ($nextShrinkCost c)"
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (session.shrinkLevel == ShrinkLevel.CONDENSED) {
-                        PopupClayActionTile(
-                            icon = Icons.Rounded.UnfoldMore,
-                            label = "Restore Full",
-                            topColor = ClayRedContainer,
-                            bottomColor = Color(0xFFF9D7D4),
-                            lipColor = Color(0xFFE5AAA5),
-                            contentTint = OnClayRedContainer,
-                            onClick = onRestoreFullText,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("restore_full_button")
-                        )
-                    }
+                    PopupClayActionTile(
+                        icon = if (nextHintCost > 0 && canUseHint) Icons.Rounded.MonetizationOn else Icons.Rounded.Lightbulb,
+                        label = hintLabel,
+                        topColor = ClayYellowContainer,
+                        bottomColor = Color(0xFFFFEEBD),
+                        lipColor = Color(0xFFE7CA74),
+                        contentTint = OnClayYellowContainer,
+                        enabled = canUseHint,
+                        onClick = onUseHint,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("hint_button")
+                    )
 
+                    PopupClayActionTile(
+                        icon = if (nextShrinkCost > 0 && shrinkEnabled) Icons.Rounded.MonetizationOn else Icons.Rounded.Compress,
+                        label = shrinkLabel,
+                        topColor = ClayRedContainer,
+                        bottomColor = Color(0xFFF9D7D4),
+                        lipColor = Color(0xFFE5AAA5),
+                        contentTint = OnClayRedContainer,
+                        enabled = shrinkEnabled,
+                        onClick = onShrinkPassage,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("shrink_button")
+                    )
+                }
+
+                val helperNote = when {
+                    gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
+                    gameState.hasActiveHint -> "Find the highlighted word to unlock the next hint."
+                    !canShrinkMore -> "Only target-word sentences remain."
+                    else -> null
+                }
+                if (helperNote != null) {
+                    Text(
+                        text = helperNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (helperNote.startsWith("Need ")) ClayRed else ClayMutedInk
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     if (sliderFontSize.roundToInt() != 18) {
                         PopupClayActionTile(
                             icon = Icons.Rounded.RestartAlt,
@@ -1104,8 +1131,20 @@ private fun VictoryDialog(
                 }
                 StatLine("Accuracy", "$accuracyPct%", ClayGreen)
                 StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
-                StatLine("Hints Used", "${gameState.hintsUsed}/${StarRatingEngine.MAX_LEVEL_HINTS}", ClayRed)
-                StatLine("Shrinks Used", "${gameState.shrinkCount}/${StarRatingEngine.MAX_LEVEL_SHRINKS}", ClayInk)
+                val paidHints = (gameState.hintsUsed - StarRatingEngine.MAX_LEVEL_HINTS).coerceAtLeast(0)
+                val hintsLabel = if (paidHints > 0) {
+                    "${gameState.hintsUsed} ($paidHints paid)"
+                } else {
+                    "${gameState.hintsUsed}/${StarRatingEngine.MAX_LEVEL_HINTS}"
+                }
+                val paidShrinks = (gameState.shrinkCount - StarRatingEngine.MAX_LEVEL_SHRINKS).coerceAtLeast(0)
+                val shrinksLabel = if (paidShrinks > 0) {
+                    "${gameState.shrinkCount} ($paidShrinks paid)"
+                } else {
+                    "${gameState.shrinkCount}/${StarRatingEngine.MAX_LEVEL_SHRINKS}"
+                }
+                StatLine("Hints Used", hintsLabel, ClayRed)
+                StatLine("Shrinks Used", shrinksLabel, ClayInk)
             }
         },
         confirmButton = {

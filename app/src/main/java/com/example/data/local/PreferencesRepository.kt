@@ -53,6 +53,12 @@ data class DailyCoinsClaimOutcome(
     val remainingCooldownMs: Long
 )
 
+data class SpendCoinsOutcome(
+    val success: Boolean,
+    val coinsSpent: Int,
+    val coinsRemaining: Int
+)
+
 class PreferencesRepository(private val context: Context) {
 
     private object Keys {
@@ -270,6 +276,42 @@ class PreferencesRepository(private val context: Context) {
                 diamondsPurchased = diamondCount,
                 coinsRemaining = remainingCoins,
                 totalDiamonds = updatedDiamonds
+            )
+        }
+        return outcome
+    }
+
+    suspend fun spendCoins(amount: Int): SpendCoinsOutcome {
+        val safeAmount = amount.coerceAtLeast(0)
+        var outcome = SpendCoinsOutcome(
+            success = false,
+            coinsSpent = 0,
+            coinsRemaining = 0
+        )
+        context.readingPrefsDataStore.edit { prefs ->
+            val currentCoins = (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
+            if (safeAmount == 0) {
+                outcome = SpendCoinsOutcome(
+                    success = true,
+                    coinsSpent = 0,
+                    coinsRemaining = currentCoins
+                )
+                return@edit
+            }
+            if (currentCoins < safeAmount) {
+                outcome = SpendCoinsOutcome(
+                    success = false,
+                    coinsSpent = 0,
+                    coinsRemaining = currentCoins
+                )
+                return@edit
+            }
+            val remainingCoins = currentCoins - safeAmount
+            prefs[Keys.COINS] = remainingCoins
+            outcome = SpendCoinsOutcome(
+                success = true,
+                coinsSpent = safeAmount,
+                coinsRemaining = remainingCoins
             )
         }
         return outcome

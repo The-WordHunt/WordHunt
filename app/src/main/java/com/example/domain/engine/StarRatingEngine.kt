@@ -24,8 +24,9 @@ object StarRatingEngine {
         val safeShrinks = shrinkCount.coerceAtLeast(0)
         val safeShrinkPct = peakShrinkPct.coerceIn(0, 100)
 
-        // Option B fairness caps: random spam-tapping or full heavy shortcuts cap at 1 star
+        // Option B fairness caps: random spam-tapping, heavy shortcuts, or any paid extra hint/shrink cap at 1 star
         if (safeAcc < 35) return 1
+        if (safeHints > MAX_LEVEL_HINTS || safeShrinks > MAX_LEVEL_SHRINKS) return 1
         if (safeHints >= MAX_LEVEL_HINTS && safeShrinks >= MAX_LEVEL_SHRINKS) return 1
 
         val accuracyPoints = computeAccuracyPoints(safeAcc)

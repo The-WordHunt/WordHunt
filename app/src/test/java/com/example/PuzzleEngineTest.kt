@@ -436,11 +436,35 @@ class PuzzleEngineTest {
 
         // Any hint or shrink can NEVER reach 5 stars even at Lv 10,000 (diff=100)
         assertTrue(StarRatingEngine.computeStars(100, 1, 0, 0, levelDifficultyScore = 100) <= 4)
-        assertTrue(StarRatingEngine.computeStars(100, 0, 1, 22, levelDifficultyScore = 100) <= 4)
+        assertTrue(StarRatingEngine.computeStars(100, 0, 1, 20, levelDifficultyScore = 100) <= 4)
+        // Any paid hint (>3) or paid shrink (>2) strictly caps rating at 1 star even with 100% accuracy.
+        assertEquals(1, StarRatingEngine.computeStars(100, 4, 0, 0, levelDifficultyScore = 100))
+        assertEquals(1, StarRatingEngine.computeStars(100, 0, 3, 42, levelDifficultyScore = 100))
     }
 
     @Test
-    fun smartShrink_targets77And70PercentAndBuilds50_100_150HintWindows() {
+    fun huntCoinEconomy_paidHintAndShrinkDoubleWithout1280Cap() {
+        assertEquals(0, com.example.domain.model.HuntCoinEconomy.nextHintCoinCost(0))
+        assertEquals(0, com.example.domain.model.HuntCoinEconomy.nextHintCoinCost(1))
+        assertEquals(0, com.example.domain.model.HuntCoinEconomy.nextHintCoinCost(2))
+        assertEquals(20, com.example.domain.model.HuntCoinEconomy.nextHintCoinCost(3))
+        assertEquals(40, com.example.domain.model.HuntCoinEconomy.nextHintCoinCost(4))
+        assertEquals(80, com.example.domain.model.HuntCoinEconomy.nextHintCoinCost(5))
+        assertEquals(160, com.example.domain.model.HuntCoinEconomy.nextHintCoinCost(6))
+        assertEquals(1280, com.example.domain.model.HuntCoinEconomy.nextHintCoinCost(9))
+        assertEquals(2560, com.example.domain.model.HuntCoinEconomy.nextHintCoinCost(10))
+
+        assertEquals(0, com.example.domain.model.HuntCoinEconomy.nextShrinkCoinCost(0))
+        assertEquals(0, com.example.domain.model.HuntCoinEconomy.nextShrinkCoinCost(1))
+        assertEquals(40, com.example.domain.model.HuntCoinEconomy.nextShrinkCoinCost(2))
+        assertEquals(80, com.example.domain.model.HuntCoinEconomy.nextShrinkCoinCost(3))
+        assertEquals(160, com.example.domain.model.HuntCoinEconomy.nextShrinkCoinCost(4))
+        assertEquals(1280, com.example.domain.model.HuntCoinEconomy.nextShrinkCoinCost(7))
+        assertEquals(2560, com.example.domain.model.HuntCoinEconomy.nextShrinkCoinCost(8))
+    }
+
+    @Test
+    fun smartShrink_compounding20Free10PaidStopsAtEssentialFloorAndOffCenter75WordHint() {
         val doc = com.example.domain.engine.OfflineLevelsSource.generateDummyOfflinePassage(1, 1_000)
         val session = PuzzleGenerator.buildSession(
             document = doc,
@@ -448,35 +472,61 @@ class PuzzleEngineTest {
             isJourneyMode = true
         )
 
-        val shrink1 = SmartShrinkEngine.applyNextShrink(session)
-        val shrink2 = SmartShrinkEngine.applyNextShrink(shrink1)
+        val shrink1 = SmartShrinkEngine.applyNextShrink(session, shrinkCountUsed = 0)
+        val shrink2 = SmartShrinkEngine.applyNextShrink(shrink1, shrinkCountUsed = 1)
+        val shrink3 = SmartShrinkEngine.applyNextShrink(shrink2, shrinkCountUsed = 2)
 
         val ratio1 = shrink1.visibleWordCount.toDouble() / session.fullWordCount.toDouble()
-        val ratio2 = shrink2.visibleWordCount.toDouble() / session.fullWordCount.toDouble()
+        val ratio2 = shrink2.visibleWordCount.toDouble() / shrink1.visibleWordCount.toDouble()
+        val ratio3 = shrink3.visibleWordCount.toDouble() / shrink2.visibleWordCount.toDouble()
 
         assertEquals(ShrinkLevel.CONDENSED, shrink1.shrinkLevel)
         assertEquals(ShrinkLevel.FOCUSED, shrink2.shrinkLevel)
-        assertTrue("Expected Shrink 1 around ~78%, got $ratio1", ratio1 in 0.72..0.85)
-        assertTrue("Expected Shrink 2 around ~70%, got $ratio2", ratio2 in 0.65..0.78)
-        assertTrue(shrink2.visibleWordCount <= shrink1.visibleWordCount)
+        assertTrue("Expected free shrink 1 around 80% remaining, got $ratio1", ratio1 in 0.72..0.88)
+        assertTrue("Expected free shrink 2 around 80% of remaining, got $ratio2", ratio2 in 0.72..0.88)
+        assertTrue("Expected paid shrink 1 around 90% of remaining, got $ratio3", ratio3 in 0.82..0.97)
+        assertTrue(shrink2.visibleWordCount < shrink1.visibleWordCount)
+        assertTrue(shrink3.visibleWordCount < shrink2.visibleWordCount)
 
+        // Repeatedly shrinking stops cleanly once only target-containing sentences remain.
+        var current = shrink3
+        var used = 3
+        var guard = 0
+        while (SmartShrinkEngine.canShrinkMore(current) && guard < 100) {
+            val next = SmartShrinkEngine.applyNextShrink(current, shrinkCountUsed = used)
+            assertTrue(next.visibleSentences.size < current.visibleSentences.size)
+            current = next
+            used++
+            guard++
+        }
+        assertFalse(SmartShrinkEngine.canShrinkMore(current))
+        val targetWordsSet = session.targetWords.map { it.normalizedWord }.toSet()
+        assertTrue(current.visibleSentences.all { it.containsAnyWord(targetWordsSet) })
+        assertTrue(targetWordsSet.all { word -> current.visibleSentences.any { it.containsAnyWord(setOf(word)) } })
+
+        // Verify 75-word hint window contains the target word and avoids dead center.
+        val allWordTokens = session.visibleSentences.flatMap { it.tokens }.filter { it.isWord }
+        val wordTokensById = allWordTokens.associateBy { it.id }
         val target = session.targetWords.first()
-        val w50 = SmartShrinkEngine.buildHintWindowTokenIds(session.visibleSentences, target.normalizedWord, 50)
-        val w100 = SmartShrinkEngine.buildHintWindowTokenIds(session.visibleSentences, target.normalizedWord, 100)
-        val w150 = SmartShrinkEngine.buildHintWindowTokenIds(session.visibleSentences, target.normalizedWord, 150)
-
-        val wordTokensById = session.visibleSentences
-            .flatMap { it.tokens }
-            .filter { it.isWord }
-            .associateBy { it.id }
-
-        assertEquals(50, w50.count { it in wordTokensById })
-        assertEquals(100, w100.count { it in wordTokensById })
-        assertEquals(150, w150.count { it in wordTokensById })
-        assertTrue(
-            "Expected 50-word hint window to contain target '${target.normalizedWord}'",
-            w50.any { id -> wordTokensById[id]?.let { PuzzleGenerator.matchesTarget(target.normalizedWord, it.normalizedWord) } == true }
+        val hintIds = SmartShrinkEngine.buildHintWindowTokenIds(
+            visibleSentences = session.visibleSentences,
+            targetNormalizedWord = target.normalizedWord,
+            windowWordCount = SmartShrinkEngine.HINT_WINDOW_WORDS,
+            seedKey = "test_seed_${target.id}"
         )
+        val hintWordIndices = allWordTokens.mapIndexedNotNull { idx, tok -> if (tok.id in hintIds) idx else null }
+        assertEquals(SmartShrinkEngine.HINT_WINDOW_WORDS, hintWordIndices.size)
+        val targetPosInWindow = hintWordIndices.indexOfFirst { idx ->
+            PuzzleGenerator.matchesTarget(target.normalizedWord, allWordTokens[idx].normalizedWord)
+        }
+        assertTrue("Target word '${target.normalizedWord}' must be inside hint window", targetPosInWindow >= 0)
+        val centerPos = (SmartShrinkEngine.HINT_WINDOW_WORDS - 1) / 2
+        if (hintWordIndices.first() > 15 && hintWordIndices.last() < allWordTokens.lastIndex - 15) {
+            assertTrue(
+                "Expected off-center placement, got position $targetPosInWindow (center=$centerPos)",
+                kotlin.math.abs(targetPosInWindow - centerPos) > 5
+            )
+        }
     }
 
     @Test
