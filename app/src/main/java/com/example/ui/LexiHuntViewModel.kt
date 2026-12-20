@@ -9,6 +9,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.CdnStateStore
 import com.example.data.local.LexiHuntDatabase
 import com.example.data.local.PreferencesRepository
+import com.example.data.local.SavedLevelSnapshot
+import com.example.data.local.SavedLevelSummary
+import com.example.data.local.UnfinishedLevelStore
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.cdn.CdnPackManager
 import com.example.data.repository.PassageRepository
@@ -93,6 +96,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         cdnPackManager = cdnPackManager
     )
     private val prefsRepository = PreferencesRepository(application)
+    private val unfinishedLevelStore = UnfinishedLevelStore(application)
 
     val readingPreferences: StateFlow<ReadingPreferences> = prefsRepository.preferences
         .stateIn(
@@ -292,6 +296,95 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     fun setDisplayMode(mode: TargetDisplayMode) {
         viewModelScope.launch { prefsRepository.setDisplayMode(mode) }
+    }
+
+    fun openCampaignLevel(
+        level: Int = readingPreferences.value.nextRecommendedCampaignLevel,
+        onHasSavedProgress: (SavedLevelSummary) -> Unit,
+        onReady: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
+            val savedSummary = unfinishedLevelStore.loadSummary(safeLevel)
+            if (savedSummary != null && savedSummary.totalCount > 0 && savedSummary.foundCount < savedSummary.totalCount) {
+                onHasSavedProgress(savedSummary)
+            } else {
+                playCampaignLevel(safeLevel, onReady)
+            }
+        }
+    }
+
+    fun resumeCampaignLevel(level: Int, onReady: () -> Unit) {
+        viewModelScope.launch {
+            val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
+            _loadingState.value = LoadingUiState(
+                isLoading = true,
+                statusText = "Resuming Level $safeLevel..."
+            )
+            val snapshot = unfinishedLevelStore.load(safeLevel)
+            if (snapshot == null) {
+                playCampaignLevel(safeLevel, onReady)
+                return@launch
+            }
+            activeCampaignLevel = safeLevel
+            lastPlayKind = PlayKind.LEVELS
+            meaningLookupJob?.cancel()
+            _wordMeaningState.value = null
+            _elapsedSeconds.value = snapshot.elapsedSeconds
+            _gameState.value = GameUiState(
+                session = snapshot.session,
+                score = snapshot.score,
+                streak = snapshot.streak,
+                bestStreak = snapshot.bestStreak,
+                mistakes = snapshot.mistakes,
+                hintsUsed = snapshot.hintsUsed,
+                shrinkCount = snapshot.shrinkCount,
+                peakShrinkPct = snapshot.peakShrinkPct,
+                activeHintZones = snapshot.activeHintZones,
+                elapsedSeconds = snapshot.elapsedSeconds,
+                statusBanner = "Resumed Level $safeLevel."
+            )
+            _loadingState.value = LoadingUiState(isLoading = false)
+            startTimer()
+            onReady()
+        }
+    }
+
+    fun restartCampaignLevel(level: Int, onReady: () -> Unit) {
+        viewModelScope.launch {
+            val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
+            unfinishedLevelStore.clear(safeLevel)
+            playCampaignLevel(safeLevel, onReady)
+        }
+    }
+
+    fun saveActiveUnfinishedLevelIfNeeded() {
+        val state = _gameState.value
+        val session = state.session ?: return
+        if (state.isCompleted || session.gameMode != GameMode.LEVELS) return
+        val hasProgress = session.targetWords.any { it.found } ||
+            state.hintsUsed > 0 ||
+            state.shrinkCount > 0 ||
+            state.mistakes > 0 ||
+            _elapsedSeconds.value >= 5
+        if (!hasProgress) return
+
+        val snapshot = SavedLevelSnapshot(
+            levelNumber = session.levelSpec.levelNumber,
+            session = session,
+            score = state.score,
+            streak = state.streak,
+            bestStreak = state.bestStreak,
+            mistakes = state.mistakes,
+            hintsUsed = state.hintsUsed,
+            shrinkCount = state.shrinkCount,
+            peakShrinkPct = state.peakShrinkPct,
+            activeHintZones = state.activeHintZones,
+            elapsedSeconds = _elapsedSeconds.value
+        )
+        viewModelScope.launch {
+            unfinishedLevelStore.save(snapshot)
+        }
     }
 
     fun playCampaignLevel(level: Int = readingPreferences.value.nextRecommendedCampaignLevel, onReady: () -> Unit) {
@@ -713,7 +806,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 HuntCoinEconomy.rewardForCompletedSession(
                     gameMode = session.gameMode,
                     source = session.document.source,
-                    customLevel = session.levelSpec.levelNumber
+                    customLevel = session.levelSpec.levelNumber,
+                    fullWordCount = session.fullWordCount,
+                    hintsUsed = currentState.hintsUsed,
+                    shrinkCount = currentState.shrinkCount
                 )
             } else {
                 0
@@ -736,15 +832,19 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     coinsEarned = if (allDone) coinsAwarded else 0
                 )
             }
-            if (allDone) {
+            if (!allDone) {
+                saveActiveUnfinishedLevelIfNeeded()
+            } else {
                 timerJob?.cancel()
                 viewModelScope.launch {
                     when (session.gameMode) {
                         GameMode.LEVELS -> {
                             val playedLevel = session.levelSpec.levelNumber
+                            unfinishedLevelStore.clear(playedLevel)
                             val outcome = prefsRepository.recordCampaignSolved(
                                 playedLevel = playedLevel,
-                                earnedStars = stars
+                                earnedStars = stars,
+                                coinsEarned = coinsAwarded
                             )
                             if (outcome.unlockedNewBatch) {
                                 _gameState.update { it.copy(unlockedNewBatch = true) }
@@ -764,7 +864,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                                 dateKey = todayDateKey(),
                                 yesterdayKey = yesterdayDateKey(),
                                 accuracyPct = accuracyPct,
-                                elapsedSeconds = finalElapsedSeconds
+                                elapsedSeconds = finalElapsedSeconds,
+                                coinsEarned = coinsAwarded
                             )
                         }
                         GameMode.HUNT -> {
@@ -829,10 +930,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 val targetToHint = latestSession.targetWords.firstOrNull { it.id == nextTarget.id && !it.found }
                     ?: latestSession.targetWords.firstOrNull { !it.found }
                 if (targetToHint != null) {
+                    val hintWindowWords = SmartShrinkEngine.hintWindowWordsForPassage(latestSession.fullWordCount)
                     val zoneTokenIds = SmartShrinkEngine.buildHintWindowTokenIds(
                         visibleSentences = latestSession.visibleSentences,
                         targetNormalizedWord = targetToHint.normalizedWord,
-                        windowWordCount = SmartShrinkEngine.HINT_WINDOW_WORDS,
+                        windowWordCount = hintWindowWords,
                         seedKey = seedKey
                     )
                     _gameState.update {
@@ -847,6 +949,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             }
                         )
                     }
+                    saveActiveUnfinishedLevelIfNeeded()
                     onResult(true)
                 } else {
                     onResult(false)
@@ -897,7 +1000,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             onResult(false)
             return
         }
-        val cost = HuntCoinEconomy.nextShrinkCoinCost(currentState.shrinkCount)
+        val cost = HuntCoinEconomy.nextShrinkCoinCost(currentState.shrinkCount, session.fullWordCount)
 
         val applyShrink: () -> Unit = {
             val latest = _gameState.value
@@ -923,7 +1026,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                                 SmartShrinkEngine.buildHintWindowTokenIds(
                                     visibleSentences = shrunkSession.visibleSentences,
                                     targetNormalizedWord = target.normalizedWord,
-                                    windowWordCount = SmartShrinkEngine.HINT_WINDOW_WORDS,
+                                    windowWordCount = SmartShrinkEngine.hintWindowWordsForPassage(shrunkSession.fullWordCount),
                                     seedKey = "${shrunkSession.document.id}_${shrunkSession.levelSpec.levelNumber}_${target.id}_${latest.hintsUsed}_${latest.shrinkCount + 1}"
                                 )
                             } else {
@@ -946,6 +1049,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             }
                         )
                     }
+                    saveActiveUnfinishedLevelIfNeeded()
                     onResult(true)
                 } else {
                     onResult(false)

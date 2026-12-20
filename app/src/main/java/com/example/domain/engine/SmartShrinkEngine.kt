@@ -11,8 +11,18 @@ import kotlin.math.roundToInt
 object SmartShrinkEngine {
 
     const val HINT_WINDOW_WORDS = 75
-    const val FREE_SHRINK_REMAIN_FRACTION = 0.80 // 20% cut per free shrink
+    const val HINT_WINDOW_MAX_WORDS = 150
+    const val FREE_SHRINK_REMAIN_FRACTION = 0.80 // 20% cut on free shrink
     const val PAID_SHRINK_REMAIN_FRACTION = 0.90 // 10% cut per paid shrink
+
+    /**
+     * Scales hint highlight window gently with passage size (~6%), clamped to 75..150 words
+     * so short levels stay challenging and very long levels stay readable.
+     */
+    fun hintWindowWordsForPassage(fullWordCount: Int): Int {
+        return (fullWordCount.coerceAtLeast(0) * 0.06).roundToInt()
+            .coerceIn(HINT_WINDOW_WORDS, HINT_WINDOW_MAX_WORDS)
+    }
 
     /**
      * Returns true when [session.visibleSentences] still contains at least one
@@ -30,8 +40,8 @@ object SmartShrinkEngine {
     /**
      * Progressively trims sentences from the CURRENT visible passage while guaranteeing
      * every remaining unfound target word stays visible:
-     * - Free shrinks (1st & 2nd): cut 20% of current visible words (0.80 remaining each)
-     * - Paid shrinks (3rd+): cut 10% of current visible words (0.90 remaining each)
+     * - Free shrink (1st): cut 20% of current visible words (0.80 remaining)
+     * - Paid shrinks (2nd+): cut 10% of current visible words (0.90 remaining each)
      */
     fun applyNextShrink(
         session: PuzzleSession,

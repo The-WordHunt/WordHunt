@@ -354,14 +354,19 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun recordCampaignSolved(
         playedLevel: Int,
-        earnedStars: Int
+        earnedStars: Int,
+        coinsEarned: Int = 0
     ): CampaignSolveOutcome {
         val todayEpochDay = System.currentTimeMillis() / 86_400_000L
         val safeLevel = playedLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
         val safeStars = earnedStars.coerceIn(1, StarRatingEngine.MAX_STARS_PER_LEVEL)
+        val safeCoins = coinsEarned.coerceAtLeast(0)
         var outcome = CampaignSolveOutcome(safeLevel, false, 0)
         context.readingPrefsDataStore.edit { prefs ->
             prefs[Keys.TOTAL_SOLVED] = (prefs[Keys.TOTAL_SOLVED] ?: 0) + 1
+            if (safeCoins > 0) {
+                prefs[Keys.COINS] = ((prefs[Keys.COINS] ?: 0).coerceAtLeast(0)) + safeCoins
+            }
             val currentJourney = (prefs[Keys.JOURNEY_LEVEL] ?: 1).coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
             val existingCompleted = prefs[Keys.COMPLETED_CAMPAIGN_LEVELS]
                 ?.mapNotNull { it.toIntOrNull() }
@@ -598,11 +603,16 @@ class PreferencesRepository(private val context: Context) {
         dateKey: String,
         yesterdayKey: String,
         accuracyPct: Int,
-        elapsedSeconds: Int
+        elapsedSeconds: Int,
+        coinsEarned: Int = 0
     ) {
         val todayEpochDay = System.currentTimeMillis() / 86_400_000L
+        val safeCoins = coinsEarned.coerceAtLeast(0)
         context.readingPrefsDataStore.edit { prefs ->
             prefs[Keys.TOTAL_SOLVED] = (prefs[Keys.TOTAL_SOLVED] ?: 0) + 1
+            if (safeCoins > 0) {
+                prefs[Keys.COINS] = ((prefs[Keys.COINS] ?: 0).coerceAtLeast(0)) + safeCoins
+            }
             val prevDate = prefs[Keys.DAILY_SOLVED_DATE] ?: ""
             val prevStreak = prefs[Keys.DAILY_STREAK] ?: 0
             val nextDailyStreak = when (prevDate) {

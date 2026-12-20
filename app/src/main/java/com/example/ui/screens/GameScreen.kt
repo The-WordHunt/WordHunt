@@ -170,6 +170,7 @@ fun GameScreen(
     preferences: ReadingPreferences,
     wordMeaningState: WordMeaningState?,
     onBack: () -> Unit,
+    onSaveProgress: () -> Unit = {},
     onWordTapped: (PassageToken) -> Unit,
     onWordLongPressed: (PassageToken) -> Unit,
     onDismissWordMeaning: () -> Unit,
@@ -203,6 +204,10 @@ fun GameScreen(
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
         }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onSaveProgress() }
     }
 
     val sessionSignature = remember(session?.document?.id, session?.targetWords?.firstOrNull()?.id) {
@@ -684,6 +689,7 @@ private fun GameSettingsGearDialog(
     var sliderFontSize by remember {
         mutableFloatStateOf(preferences.fontSizeSp)
     }
+    var pendingPaidShrinkCost by remember { mutableStateOf<Int?>(null) }
 
     val commitFontSizeIfNeeded = { targetSize: Float ->
         if (abs(targetSize - preferences.fontSizeSp) > 0.05f) {
@@ -814,7 +820,7 @@ private fun GameSettingsGearDialog(
                 }
 
                 val canShrinkMore = SmartShrinkEngine.canShrinkMore(session)
-                val nextShrinkCost = HuntCoinEconomy.nextShrinkCoinCost(gameState.shrinkCount)
+                val nextShrinkCost = HuntCoinEconomy.nextShrinkCoinCost(gameState.shrinkCount, session.fullWordCount)
                 val shrinkEnabled = !gameState.isCompleted && canShrinkMore
                 val shrinkLabel = when {
                     !canShrinkMore -> "Min Text"
@@ -848,7 +854,13 @@ private fun GameSettingsGearDialog(
                         lipColor = Color(0xFFE5AAA5),
                         contentTint = OnClayRedContainer,
                         enabled = shrinkEnabled,
-                        onClick = onShrinkPassage,
+                        onClick = {
+                            if (nextShrinkCost > 0) {
+                                pendingPaidShrinkCost = nextShrinkCost
+                            } else {
+                                onShrinkPassage()
+                            }
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("shrink_button")
@@ -916,6 +928,55 @@ private fun GameSettingsGearDialog(
                 )
             }
         }
+    }
+
+    pendingPaidShrinkCost?.let { confirmCost ->
+        AlertDialog(
+            onDismissRequest = { pendingPaidShrinkCost = null },
+            containerColor = ClayWhite,
+            title = {
+                Text(
+                    text = "Confirm Paid Shrink",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ClayInk
+                )
+            },
+            text = {
+                Text(
+                    text = "Cut ~10% of the remaining passage for $confirmCost coins? This cannot be restored during this attempt.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayMutedInk
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingPaidShrinkCost = null },
+                    modifier = Modifier.testTag("confirm_paid_shrink_cancel")
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ClayMutedInk
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingPaidShrinkCost = null
+                        onShrinkPassage()
+                    },
+                    modifier = Modifier.testTag("confirm_paid_shrink_accept")
+                ) {
+                    Text(
+                        text = "Shrink (-$confirmCost c)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ClayRed
+                    )
+                }
+            },
+            modifier = Modifier.testTag("confirm_paid_shrink_dialog")
+        )
     }
 }
 
@@ -1127,7 +1188,9 @@ private fun VictoryDialog(
                 HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
                 StatLine("Score", "${gameState.score} pts", ClayBlue)
                 if (gameState.coinsEarned > 0) {
-                    StatLine("Coins Earned", "+${gameState.coinsEarned}", ClayYellowLip)
+                    val isClean = gameState.hintsUsed == 0 && gameState.shrinkCount == 0
+                    val coinsLabel = if (isClean) "+${gameState.coinsEarned} (clean +50%)" else "+${gameState.coinsEarned}"
+                    StatLine("Coins Earned", coinsLabel, ClayYellowLip)
                 }
                 StatLine("Accuracy", "$accuracyPct%", ClayGreen)
                 StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)

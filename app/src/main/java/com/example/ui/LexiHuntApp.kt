@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.data.local.SavedLevelSummary
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NewsTopicsScreen
@@ -51,6 +52,7 @@ fun LexiHuntApp(
     val shopFeedbackMessage by viewModel.shopFeedbackMessage.collectAsStateWithLifecycle()
     val isSyncingNewsPacks by viewModel.isSyncingNewsPacks.collectAsStateWithLifecycle()
     var offlineGateState by remember { mutableStateOf<OfflineGateDialogState?>(null) }
+    var pendingResumeLevel by remember { mutableStateOf<SavedLevelSummary?>(null) }
 
     NavHost(
         navController = navController,
@@ -82,9 +84,15 @@ fun LexiHuntApp(
                     )
                 },
                 onPlayCampaignLevel = { level ->
-                    viewModel.playCampaignLevel(level) {
-                        navController.navigate(ROUTE_GAME)
-                    }
+                    viewModel.openCampaignLevel(
+                        level = level,
+                        onHasSavedProgress = { summary ->
+                            pendingResumeLevel = summary
+                        },
+                        onReady = {
+                            navController.navigate(ROUTE_GAME)
+                        }
+                    )
                 },
                 onPlayDailyChallenge = {
                     viewModel.playDailyChallenge {
@@ -163,7 +171,11 @@ fun LexiHuntApp(
                 loadingState = loadingState,
                 preferences = preferences,
                 wordMeaningState = wordMeaningState,
-                onBack = { navController.popBackStack() },
+                onBack = {
+                    viewModel.saveActiveUnfinishedLevelIfNeeded()
+                    navController.popBackStack()
+                },
+                onSaveProgress = viewModel::saveActiveUnfinishedLevelIfNeeded,
                 onWordTapped = viewModel::onWordTapped,
                 onWordLongPressed = viewModel::onWordLongPressed,
                 onDismissWordMeaning = viewModel::dismissWordMeaning,
@@ -264,6 +276,67 @@ fun LexiHuntApp(
                 }
             },
             modifier = Modifier.testTag("offline_online_mode_dialog")
+        )
+    }
+
+    pendingResumeLevel?.let { summary ->
+        val mins = summary.elapsedSeconds / 60
+        val secs = summary.elapsedSeconds % 60
+        val formattedTime = String.format(java.util.Locale.US, "%d:%02d", mins, secs)
+        AlertDialog(
+            onDismissRequest = { pendingResumeLevel = null },
+            containerColor = ClayWhite,
+            title = {
+                Text(
+                    text = "Unfinished Level ${summary.levelNumber}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ClayInk
+                )
+            },
+            text = {
+                Text(
+                    text = "Found ${summary.foundCount}/${summary.totalCount} words · $formattedTime elapsed · ${summary.hintsUsed} hints · ${summary.shrinkCount} shrinks.\n\nRestarting gives new words and resets progress.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayMutedInk
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val level = summary.levelNumber
+                        pendingResumeLevel = null
+                        viewModel.restartCampaignLevel(level) {
+                            navController.navigate(ROUTE_GAME)
+                        }
+                    },
+                    modifier = Modifier.testTag("resume_dialog_restart_button")
+                ) {
+                    Text(
+                        text = "Restart",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = com.example.ui.theme.ClayRed
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val level = summary.levelNumber
+                        pendingResumeLevel = null
+                        viewModel.resumeCampaignLevel(level) {
+                            navController.navigate(ROUTE_GAME)
+                        }
+                    },
+                    modifier = Modifier.testTag("resume_dialog_resume_button")
+                ) {
+                    Text(
+                        text = "Resume",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ClayBlue
+                    )
+                }
+            },
+            modifier = Modifier.testTag("resume_or_restart_dialog")
         )
     }
 }

@@ -263,12 +263,15 @@ data class PuzzleSession(
 object HuntCoinEconomy {
     const val COINS_PER_STAR = 100
     const val COINS_PER_DIAMOND = 1_000
-    const val DAILY_FREE_COINS = 500
+    const val DAILY_FREE_COINS = 200
     const val DAILY_CLAIM_COOLDOWN_MS = 24L * 60L * 60L * 1_000L
-    const val MIN_REWARD_COINS = 10
-    const val MAX_REWARD_COINS = 60
+    const val MIN_REWARD_COINS = 25
+    const val MAX_REWARD_COINS = 150
+    const val DAILY_EDITION_BASE_COINS = 80
     const val PAID_HINT_BASE_COINS = 20
-    const val PAID_SHRINK_BASE_COINS = 40
+    const val PAID_SHRINK_SMALL_BASE_COINS = 40   // < 2,500 words
+    const val PAID_SHRINK_MEDIUM_BASE_COINS = 70  // 2,500..7,499 words
+    const val PAID_SHRINK_LARGE_BASE_COINS = 120  // 7,500+ words
 
     fun nextHintCoinCost(hintsUsed: Int): Int {
         val paidIndex = hintsUsed - com.example.domain.engine.StarRatingEngine.MAX_LEVEL_HINTS
@@ -276,10 +279,18 @@ object HuntCoinEconomy {
         return doublingCost(PAID_HINT_BASE_COINS, paidIndex)
     }
 
-    fun nextShrinkCoinCost(shrinkCount: Int): Int {
+    fun paidShrinkBaseCoins(fullWordCount: Int): Int {
+        return when {
+            fullWordCount >= 7_500 -> PAID_SHRINK_LARGE_BASE_COINS
+            fullWordCount >= 2_500 -> PAID_SHRINK_MEDIUM_BASE_COINS
+            else -> PAID_SHRINK_SMALL_BASE_COINS
+        }
+    }
+
+    fun nextShrinkCoinCost(shrinkCount: Int, fullWordCount: Int = 1_000): Int {
         val paidIndex = shrinkCount - com.example.domain.engine.StarRatingEngine.MAX_LEVEL_SHRINKS
         if (paidIndex < 0) return 0
-        return doublingCost(PAID_SHRINK_BASE_COINS, paidIndex)
+        return doublingCost(paidShrinkBaseCoins(fullWordCount), paidIndex)
     }
 
     private fun doublingCost(base: Int, exponent: Int): Int {
@@ -300,19 +311,51 @@ object HuntCoinEconomy {
         return remainingDailyClaimCooldownMs(lastClaimMs, nowMs) == 0L
     }
 
+    /**
+     * Difficulty-based Hunt reward across LV 0..10: 25 -> 150 coins (smooth linear step of 12.5 coins/level).
+     */
     fun rewardForHuntDifficulty(customLevel: Int): Int {
         val clamped = customLevel.coerceIn(0, 10)
-        return (MIN_REWARD_COINS + clamped * 5).coerceIn(MIN_REWARD_COINS, MAX_REWARD_COINS)
+        return (MIN_REWARD_COINS + ((MAX_REWARD_COINS - MIN_REWARD_COINS) * clamped) / 10)
+            .coerceIn(MIN_REWARD_COINS, MAX_REWARD_COINS)
+    }
+
+    /**
+     * Smooth campaign level reward scaled by word count (1,000w -> 30, 5,000w -> 90, 20,000w -> 250).
+     */
+    fun rewardForCampaignWordCount(wordCount: Int): Int {
+        val clamped = wordCount.coerceIn(1_000, LevelSpec.MAX_PASSAGE_WORDS)
+        return if (clamped <= 5_000) {
+            30 + (((clamped - 1_000) * 60L) / 4_000L).toInt()
+        } else {
+            90 + (((clamped - 5_000) * 160L) / 15_000L).toInt()
+        }
+    }
+
+    fun applyCleanBonus(baseCoins: Int, hintsUsed: Int, shrinkCount: Int): Int {
+        if (baseCoins <= 0) return 0
+        return if (hintsUsed == 0 && shrinkCount == 0) {
+            (baseCoins * 1.5).roundToInt()
+        } else {
+            baseCoins
+        }
     }
 
     fun rewardForCompletedSession(
         gameMode: GameMode,
         source: PassageSource,
-        customLevel: Int
+        customLevel: Int,
+        fullWordCount: Int = 1_000,
+        hintsUsed: Int = 0,
+        shrinkCount: Int = 0
     ): Int {
-        if (gameMode != GameMode.HUNT) return 0
         if (source == PassageSource.CUSTOM) return 0
-        return rewardForHuntDifficulty(customLevel)
+        val base = when (gameMode) {
+            GameMode.HUNT -> rewardForHuntDifficulty(customLevel)
+            GameMode.LEVELS -> rewardForCampaignWordCount(fullWordCount)
+            GameMode.DAILY -> DAILY_EDITION_BASE_COINS
+        }
+        return applyCleanBonus(base, hintsUsed, shrinkCount)
     }
 }
 

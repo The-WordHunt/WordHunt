@@ -301,7 +301,7 @@ fun ShopScreen(
                     }
                 }
 
-                // Section 2 — Daily Free Reward (+500 Coins every 24h)
+                // Section 2 — Daily Free Reward (HuntCoinEconomy.DAILY_FREE_COINS every 24h)
                 item(key = "shop_daily_reward") {
                     ClayCard(
                         topColor = ClayWhite,
