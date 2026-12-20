@@ -343,30 +343,9 @@ private fun HuntTabContent(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SectionKicker(text = "Unlimited Hunt · Difficulty", accentColor = ClayBlue)
-                            Surface(
-                                shape = CircleShape,
-                                color = ClayYellowContainer,
-                                border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.5f))
-                            ) {
-                                Text(
-                                    text = "LV ${customSpec.levelNumber} · ${difficultyLabel.uppercase()}",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 12.sp,
-                                    color = OnClayYellowContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -374,13 +353,26 @@ private fun HuntTabContent(
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ClayYellowContainer,
+                                    border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.5f))
+                                ) {
+                                    Text(
+                                        text = "LV ${customSpec.levelNumber} · ${difficultyLabel.uppercase()}",
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 11.5.sp,
+                                        color = OnClayYellowContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                    )
+                                }
                                 Text(
                                     text = "Set your challenge level, then pick a hunt mode below",
                                     fontFamily = FredokaFontFamily,
-                                    fontSize = 19.sp,
-                                    lineHeight = 25.sp,
+                                    fontSize = 18.sp,
+                                    lineHeight = 23.sp,
                                     color = ClayInk
                                 )
                                 Text(
@@ -395,7 +387,7 @@ private fun HuntTabContent(
                                 contentDescription = "WordHunt 3D clay magnifying glass",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(82.dp)
+                                    .size(76.dp)
                                     .clip(RoundedCornerShape(18.dp))
                                     .border(1.5.dp, Color.White, RoundedCornerShape(18.dp))
                             )
@@ -410,8 +402,8 @@ private fun HuntTabContent(
                                     onUpdateCustomLevel(committed)
                                 }
                             },
-                            label = "CHALLENGE LEVEL (0–10)",
-                            valueText = "Lv ${customSpec.levelNumber} · $difficultyLabel",
+                            label = "",
+                            valueText = "",
                             valueRange = 0f..10f,
                             accentColor = ClayBlue,
                             modifier = Modifier.testTag("custom_level_slider")
@@ -429,7 +421,7 @@ private fun HuntTabContent(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -451,7 +443,7 @@ private fun HuntTabContent(
                                     )
                                 }
                                 Text(
-                                    text = "+$rewardCoins coins/win · 100 = 1 ★",
+                                    text = "+$rewardCoins coins/win",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = OnClayYellowContainer.copy(alpha = 0.85f)
                                 )

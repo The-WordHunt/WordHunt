@@ -540,23 +540,25 @@ fun MinimalHairlineSlider(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                fontFamily = FredokaFontFamily,
-                fontSize = 15.sp,
-                color = ClayMutedInk
-            )
-            Text(
-                text = valueText,
-                fontFamily = FredokaFontFamily,
-                fontSize = 15.5.sp,
-                color = accentColor
-            )
+        if (label.isNotEmpty() || valueText.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 15.sp,
+                    color = ClayMutedInk
+                )
+                Text(
+                    text = valueText,
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 15.5.sp,
+                    color = accentColor
+                )
+            }
         }
 
         BoxWithConstraints(
