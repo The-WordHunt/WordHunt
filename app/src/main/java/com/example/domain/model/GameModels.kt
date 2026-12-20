@@ -411,7 +411,13 @@ data class ReadingPreferences(
     val dailySolvedDate: String = "",
     val dailyStreak: Int = 0,
     val dailyBestAccuracyPct: Int = 0,
-    val dailyBestSeconds: Int = 0
+    val dailyBestSeconds: Int = 0,
+    val upgradeShards: Int = 0,
+    val knockoutTickets: Int = 0,
+    val knockoutTicketPieces: Int = 0,
+    val gadgetCharges: Map<String, Int> = emptyMap(),
+    val weeklyDiamondConversionsUsed: Int = 0,
+    val diamondConversionWeekKey: String = ""
 ) {
     val visibleCampaignLevelEnd: Int
         get() = (unlockedCampaignBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES) * LevelSpec.BATCH_SIZE)
@@ -440,4 +446,23 @@ data class ReadingPreferences(
             return (1..end).firstOrNull { it !in completedCampaignLevels }
                 ?: journeyLevel.coerceIn(1, end)
         }
+
+    val economyStage: EconomyStage
+        get() = EconomyGuardrails.stageFor(
+            totalSolved = totalSolved,
+            unlockedBatches = unlockedCampaignBatches
+        )
+
+    val totalGadgetChargesCollected: Int
+        get() = gadgetCharges.values.sum()
+
+    fun weeklyDiamondConversionsRemaining(nowMs: Long = System.currentTimeMillis()): Int {
+        val currentWeek = EconomyGuardrails.isoWeekKey(nowMs)
+        val usedThisWeek = if (diamondConversionWeekKey == currentWeek) {
+            weeklyDiamondConversionsUsed.coerceAtLeast(0)
+        } else {
+            0
+        }
+        return (EconomyGuardrails.MAX_WEEKLY_DIAMOND_CONVERSIONS - usedThisWeek).coerceAtLeast(0)
+    }
 }

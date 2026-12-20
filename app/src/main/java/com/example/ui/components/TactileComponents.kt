@@ -36,10 +36,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -416,6 +419,7 @@ fun NewspaperMasthead(
     accentColor: Color = ClayBlue,
     accentContainerColor: Color = ClayBlueContainer,
     onAccentContainerColor: Color = OnClayBlueContainer,
+    onOpenShop: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -429,28 +433,90 @@ fun NewspaperMasthead(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Main App Heading in Cherry Bomb One with soft 3D clay extrusion shadow
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = "THE WORDHUNT",
-                    fontFamily = CherryBombOneFontFamily,
-                    fontSize = 33.sp,
-                    letterSpacing = 0.8.sp,
-                    color = ClayWhiteLip,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.offset(x = 0.dp, y = 3.dp)
-                )
-                Text(
-                    text = "THE WORDHUNT",
-                    fontFamily = CherryBombOneFontFamily,
-                    fontSize = 33.sp,
-                    letterSpacing = 0.8.sp,
-                    color = ClayInk,
-                    textAlign = TextAlign.Center
-                )
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                val hasShopButton = onOpenShop != null
+                val titleFontSize = when {
+                    hasShopButton && maxWidth < 360.dp -> 23.sp
+                    hasShopButton && maxWidth < 410.dp -> 26.sp
+                    hasShopButton -> 30.sp
+                    else -> 33.sp
+                }
+                val sideClearance = if (hasShopButton) 58.dp else 0.dp
+
+                if (onOpenShop != null) {
+                    Surface(
+                        onClick = onOpenShop,
+                        shape = RoundedCornerShape(16.dp),
+                        color = ClayYellow,
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .widthIn(min = 48.dp)
+                            .testTag("open_shop_button")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .background(
+                                    Brush.verticalGradient(listOf(ClayYellowTop, ClayYellow))
+                                )
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Storefront,
+                                contentDescription = "Open Shop",
+                                tint = OnClayYellowContainer,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                text = "SHOP",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 9.5.sp,
+                                lineHeight = 10.sp,
+                                color = OnClayYellowContainer,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // Main App Heading in Cherry Bomb One with soft 3D clay extrusion shadow
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = sideClearance)
+                ) {
+                    Text(
+                        text = "THE WORDHUNT",
+                        fontFamily = CherryBombOneFontFamily,
+                        fontSize = titleFontSize,
+                        letterSpacing = 0.6.sp,
+                        color = ClayWhiteLip,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.offset(x = 0.dp, y = 3.dp)
+                    )
+                    Text(
+                        text = "THE WORDHUNT",
+                        fontFamily = CherryBombOneFontFamily,
+                        fontSize = titleFontSize,
+                        letterSpacing = 0.6.sp,
+                        color = ClayInk,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))

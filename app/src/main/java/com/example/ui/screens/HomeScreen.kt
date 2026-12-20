@@ -198,7 +198,8 @@ fun HomeScreen(
                 sectionSubtitle = activeSubtitle,
                 accentColor = activeAccent,
                 accentContainerColor = activeContainerPair.first,
-                onAccentContainerColor = activeContainerPair.second
+                onAccentContainerColor = activeContainerPair.second,
+                onOpenShop = onOpenShop
             )
 
             HorizontalPager(
@@ -220,7 +221,6 @@ fun HomeScreen(
                     onPlaySpecificPassage = onPlaySpecificPassage,
                     onStartInlineCustomText = onStartInlineCustomText,
                     onOpenFullPasteScreen = onOpenPasteText,
-                    onOpenShop = onOpenShop,
                     onUpdateCustomLevel = onUpdateCustomLevel
                 )
                 1 -> LevelsTabContent(
@@ -302,7 +302,6 @@ private fun HuntTabContent(
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenFullPasteScreen: () -> Unit,
-    onOpenShop: () -> Unit,
     onUpdateCustomLevel: (Int) -> Unit
 ) {
     var sliderLevel by remember { mutableFloatStateOf(preferences.customLevel.toFloat().coerceIn(0f, 10f)) }
@@ -745,76 +744,6 @@ private fun HuntTabContent(
                                 .weight(1f)
                                 .testTag("hunt_mode_topics")
                         )
-            }
-        }
-
-        // 5. Full-Width Tactile Clay Shop Button below Hunt Mode Cards
-        item(key = "hunt_open_shop") {
-            Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) {
-                ClayCard(
-                    topColor = ClayYellowTop,
-                    bottomColor = ClayYellow,
-                    lipColor = ClayYellowLip,
-                    cornerRadius = 22.dp,
-                    lipHeight = 5.dp,
-                    onClick = onOpenShop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .testTag("open_shop_button")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                            .heightIn(min = 48.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.White.copy(alpha = 0.72f))
-                                    .border(1.dp, Color.White, RoundedCornerShape(14.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Storefront,
-                                    contentDescription = null,
-                                    tint = OnClayYellowContainer,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    text = stringResource(R.string.action_open_shop),
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 18.sp,
-                                    color = OnClayYellowContainer
-                                )
-                                Text(
-                                    text = stringResource(R.string.action_open_shop_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = OnClayYellowContainer.copy(alpha = 0.86f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = stringResource(R.string.action_open_shop),
-                            tint = OnClayYellowContainer,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
             }
         }
     }

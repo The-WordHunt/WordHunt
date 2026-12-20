@@ -37,8 +37,36 @@
     <string name="shop_batch_all_unlocked">All %1$s campaign levels are already unlocked.</string>
     <string name="shop_pack_coins_price">%1$s Coins</string>
     <string name="shop_diamonds_section_title">Diamonds</string>
-    <string name="shop_diamonds_rate">%1$s Coins = 1 💎 · for Exact Reveal &amp; upcoming Multiplayer</string>
+    <string name="shop_diamonds_rate">%1$s Coins = 1 💎 · Max %2$d/week (anti-dumping cap)</string>
     <string name="shop_pack_diamonds_label">+%1$d 💎</string>
+    <string name="shop_pack_diamonds_used_week">Weekly Limit Used</string>
+    <string name="shop_pack_diamonds_resets">Resets every Monday (UTC)</string>
+    <string name="shop_stage_kicker">Economy Stage</string>
+    <string name="shop_stage_next_hint">Next: %1$s (%2$s) · %3$d passages solved so far.</string>
+    <string name="shop_stage_max_hint">All economy tiers unlocked. Keep collecting for Multiplayer!</string>
+    <string name="shop_vault_resources_kicker">Collectible Vault (MP Ready)</string>
+    <string name="shop_resource_shards_label">Shards</string>
+    <string name="shop_resource_shards_hint">From Levels</string>
+    <string name="shop_resource_tickets_label">Tickets</string>
+    <string name="shop_resource_ticket_pieces_hint">%1$d/%2$d Daily pieces</string>
+    <string name="shop_resource_gadgets_label">Charges</string>
+    <string name="shop_resource_gadgets_hint">Cap %1$d each</string>
+    <string name="shop_gadget_vault_kicker">15 Zero-Sabotage Gadgets</string>
+    <string name="shop_mp_only_badge">MP ONLY</string>
+    <string name="shop_gadget_vault_note">Collect-only for upcoming Multiplayer — powers are inactive in solo reading. Max %1$d/gadget; overflow auto-recycles to +%2$dc &amp; +%3$d Shard.</string>
+    <string name="shop_rules_title">Multiplayer Fair-Play Rules</string>
+    <string name="shop_rules_subtitle">Designed for skill, anti-cheat &amp; calm reading</string>
+    <string name="shop_rule_close_loss">Close-Loss Safeguard: Losing with ≥%2$d%% accuracy refunds %1$d%% of your Coins stake.</string>
+    <string name="shop_rule_anti_cheat">Anti-Cheat: Private Rooms have 0 stake &amp; 0 RP; 1v1 stakes never pay Diamonds.</string>
+    <string name="shop_rule_queues">Lean Queues: %1$s stakes · %2$s teams · Knockout Cups run on %3$s.</string>
+    <string name="shop_rule_rake">Table Fee (Sink): 50c (%1$d%%) · 200c (%2$d%%) · 500c (%3$d%%) · 1,000c (%4$d%%).</string>
+    <string name="shop_season_kicker">%1$d-Week Season Rotation</string>
+    <string name="shop_season_days_left">%1$dd left</string>
+    <string name="shop_season_subtitle">Purely cosmetic themes &amp; fair pass perks — zero pay-to-win power.</string>
+    <string name="shop_season_cosmetics_title">Seasonal Cosmetics Vault</string>
+    <string name="shop_season_cosmetics_desc">Rotating paper themes, ink trails &amp; league frames</string>
+    <string name="shop_season_pass_title">Fair Reading Pass</string>
+    <string name="shop_season_pass_desc">Cosmetics, bonus Ticket pieces, streak grace &amp; Shards</string>
     <string name="shop_real_money_kicker">Store · Play Billing</string>
     <string name="shop_real_money_title">Real-Money Packs</string>
     <string name="shop_real_money_subtitle">In-app purchases will open here in a future update. Preview upcoming bundles below.</string>

@@ -22,10 +22,12 @@ import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
 import com.example.domain.engine.TextCleaner
+import com.example.domain.model.CollectibleDropOutcome
 import com.example.domain.model.GameMode
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.PassageDocument
+import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
@@ -68,7 +70,8 @@ data class GameUiState(
     val unlockedNextLevel: Boolean = false,
     val unlockedNewBatch: Boolean = false,
     val completionAccuracyPct: Int = 100,
-    val coinsEarned: Int = 0
+    val coinsEarned: Int = 0,
+    val dropSummary: CollectibleDropOutcome = CollectibleDropOutcome()
 ) {
     val activeHintTokenIds: Set<String>
         get() = if (activeHintZones.isEmpty()) emptySet() else activeHintZones.values.flatten().toSet()
@@ -264,10 +267,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     fun purchaseDiamonds(diamondCount: Int) {
         viewModelScope.launch {
             val outcome = prefsRepository.purchaseDiamonds(diamondCount)
-            _shopFeedbackMessage.value = if (outcome.success) {
-                "Bought +${outcome.diamondsPurchased} 💎! Total Diamonds: ${outcome.totalDiamonds}."
-            } else {
-                "Not enough Coins to buy Diamonds."
+            _shopFeedbackMessage.value = when {
+                outcome.success ->
+                    "Bought +${outcome.diamondsPurchased} 💎! Weekly exchange used (resets next week)."
+                outcome.weeklyLimitReached ->
+                    "Weekly limit reached (max 1 💎/week). Earn more via Pure Reads & Check-In!"
+                else ->
+                    "Not enough Coins to buy Diamonds."
             }
         }
     }
@@ -848,12 +854,14 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             val outcome = prefsRepository.recordCampaignSolved(
                                 playedLevel = playedLevel,
                                 isPureRead = isPureRead,
-                                coinsEarned = coinsAwarded
+                                coinsEarned = coinsAwarded,
+                                wordCount = session.fullWordCount
                             )
                             _gameState.update {
                                 it.copy(
                                     unlockedNewBatch = it.unlockedNewBatch || outcome.unlockedNewBatch,
-                                    diamondsEarned = outcome.diamondsAwarded
+                                    diamondsEarned = outcome.diamondsAwarded,
+                                    dropSummary = outcome.drop
                                 )
                             }
                             val posInBatch = (playedLevel - 1) % LevelSpec.BATCH_SIZE
@@ -875,17 +883,25 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                                 coinsEarned = coinsAwarded,
                                 isPureRead = isPureRead
                             )
-                            if (outcome.diamondsAwarded > 0) {
-                                _gameState.update { it.copy(diamondsEarned = outcome.diamondsAwarded) }
+                            _gameState.update {
+                                it.copy(
+                                    diamondsEarned = outcome.diamondsAwarded,
+                                    dropSummary = outcome.drop
+                                )
                             }
                         }
                         GameMode.HUNT -> {
                             val outcome = prefsRepository.recordHuntSolved(
                                 coinsEarned = coinsAwarded,
-                                isPureRead = isPureRead
+                                isPureRead = isPureRead,
+                                theme = session.document.theme,
+                                source = session.document.source
                             )
-                            if (outcome.diamondsAwarded > 0) {
-                                _gameState.update { it.copy(diamondsEarned = outcome.diamondsAwarded) }
+                            _gameState.update {
+                                it.copy(
+                                    diamondsEarned = outcome.diamondsAwarded,
+                                    dropSummary = outcome.drop
+                                )
                             }
                         }
                     }

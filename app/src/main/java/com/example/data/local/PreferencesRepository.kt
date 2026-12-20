@@ -11,8 +11,12 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.model.CollectibleDropOutcome
+import com.example.domain.model.EconomyGuardrails
+import com.example.domain.model.GadgetCatalog
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
+import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.TargetDisplayMode
@@ -28,11 +32,13 @@ data class CampaignSolveOutcome(
     val nextRecommendedLevel: Int,
     val unlockedNewBatch: Boolean,
     val clearedInActiveBatch: Int,
-    val diamondsAwarded: Int = 0
+    val diamondsAwarded: Int = 0,
+    val drop: CollectibleDropOutcome = CollectibleDropOutcome()
 )
 
 data class HuntOrDailySolveOutcome(
-    val diamondsAwarded: Int = 0
+    val diamondsAwarded: Int = 0,
+    val drop: CollectibleDropOutcome = CollectibleDropOutcome()
 )
 
 data class EarlyBatchUnlockOutcome(
@@ -45,7 +51,8 @@ data class PurchaseDiamondsOutcome(
     val success: Boolean,
     val diamondsPurchased: Int,
     val coinsRemaining: Int,
-    val totalDiamonds: Int
+    val totalDiamonds: Int,
+    val weeklyLimitReached: Boolean = false
 )
 
 data class DailyCoinsClaimOutcome(
@@ -99,6 +106,12 @@ class PreferencesRepository(private val context: Context) {
         val DAILY_STREAK = intPreferencesKey("daily_streak")
         val DAILY_BEST_ACCURACY = intPreferencesKey("daily_best_accuracy")
         val DAILY_BEST_SECONDS = intPreferencesKey("daily_best_seconds")
+        val UPGRADE_SHARDS = intPreferencesKey("upgrade_shards")
+        val KNOCKOUT_TICKETS = intPreferencesKey("knockout_tickets")
+        val KNOCKOUT_TICKET_PIECES = intPreferencesKey("knockout_ticket_pieces")
+        val GADGET_CHARGES = stringSetPreferencesKey("gadget_charges")
+        val WEEKLY_DIAMOND_CONVERSIONS_USED = intPreferencesKey("weekly_diamond_conversions_used")
+        val DIAMOND_CONVERSION_WEEK_KEY = stringPreferencesKey("diamond_conversion_week_key")
     }
 
     val preferences: Flow<ReadingPreferences> = context.readingPrefsDataStore.data.map { prefs ->
@@ -143,6 +156,13 @@ class PreferencesRepository(private val context: Context) {
         val dailyStreak = (prefs[Keys.DAILY_STREAK] ?: 0).coerceAtLeast(0)
         val dailyBestAccuracy = (prefs[Keys.DAILY_BEST_ACCURACY] ?: 0).coerceIn(0, 100)
         val dailyBestSeconds = (prefs[Keys.DAILY_BEST_SECONDS] ?: 0).coerceAtLeast(0)
+        val upgradeShards = (prefs[Keys.UPGRADE_SHARDS] ?: 0).coerceAtLeast(0)
+        val knockoutTickets = (prefs[Keys.KNOCKOUT_TICKETS] ?: 0).coerceAtLeast(0)
+        val knockoutTicketPieces = (prefs[Keys.KNOCKOUT_TICKET_PIECES] ?: 0)
+            .coerceIn(0, EconomyGuardrails.TICKET_PIECES_PER_TICKET - 1)
+        val gadgetCharges = parseGadgetCharges(prefs[Keys.GADGET_CHARGES])
+        val weeklyDiamondUsed = (prefs[Keys.WEEKLY_DIAMOND_CONVERSIONS_USED] ?: 0).coerceAtLeast(0)
+        val diamondWeekKey = prefs[Keys.DIAMOND_CONVERSION_WEEK_KEY] ?: ""
 
         ReadingPreferences(
             fontSizeSp = fontSize,
@@ -165,7 +185,13 @@ class PreferencesRepository(private val context: Context) {
             dailySolvedDate = dailySolvedDate,
             dailyStreak = dailyStreak,
             dailyBestAccuracyPct = dailyBestAccuracy,
-            dailyBestSeconds = dailyBestSeconds
+            dailyBestSeconds = dailyBestSeconds,
+            upgradeShards = upgradeShards,
+            knockoutTickets = knockoutTickets,
+            knockoutTicketPieces = knockoutTicketPieces,
+            gadgetCharges = gadgetCharges,
+            weeklyDiamondConversionsUsed = weeklyDiamondUsed,
+            diamondConversionWeekKey = diamondWeekKey
         )
     }
 
@@ -198,19 +224,52 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun recordHuntSolved(
         coinsEarned: Int = 0,
-        isPureRead: Boolean = false
+        isPureRead: Boolean = false,
+        theme: PassageTheme = PassageTheme.MIXED,
+        source: PassageSource = PassageSource.CURATED
     ): HuntOrDailySolveOutcome {
         val todayEpochDay = System.currentTimeMillis() / 86_400_000L
         val safeCoins = coinsEarned.coerceAtLeast(0)
         var outcome = HuntOrDailySolveOutcome()
         context.readingPrefsDataStore.edit { prefs ->
-            prefs[Keys.TOTAL_SOLVED] = (prefs[Keys.TOTAL_SOLVED] ?: 0) + 1
+            val nextSolved = (prefs[Keys.TOTAL_SOLVED] ?: 0) + 1
+            prefs[Keys.TOTAL_SOLVED] = nextSolved
             if (safeCoins > 0) {
                 addCoins(prefs, safeCoins)
             }
+            val drop = if (source != PassageSource.CUSTOM) {
+                val droppedGadget = EconomyGuardrails.gadgetDropForHunt(
+                    theme = theme,
+                    source = source,
+                    seed = nextSolved + theme.ordinal * 7 + source.ordinal * 13
+                )
+                val charges = parseGadgetCharges(prefs[Keys.GADGET_CHARGES]).toMutableMap()
+                val applyResult = EconomyGuardrails.applyChargeWithCap(
+                    current = charges[droppedGadget.id] ?: 0,
+                    delta = 1
+                )
+                charges[droppedGadget.id] = applyResult.newCount
+                writeGadgetCharges(prefs, charges)
+                if (applyResult.recycledCoins > 0) {
+                    addCoins(prefs, applyResult.recycledCoins)
+                }
+                if (applyResult.recycledShards > 0) {
+                    addUpgradeShards(prefs, applyResult.recycledShards)
+                }
+                CollectibleDropOutcome(
+                    gadgetId = droppedGadget.id,
+                    gadgetName = droppedGadget.name,
+                    chargesAdded = applyResult.addedCount,
+                    overflowRecycled = applyResult.overflowCount,
+                    recycledCoins = applyResult.recycledCoins,
+                    recycledShards = applyResult.recycledShards
+                )
+            } else {
+                CollectibleDropOutcome()
+            }
             val diamondsAwarded = incrementPureReadAndAwardMilestone(prefs, isPureRead)
             updateGeneralStreak(prefs, todayEpochDay)
-            outcome = HuntOrDailySolveOutcome(diamondsAwarded = diamondsAwarded)
+            outcome = HuntOrDailySolveOutcome(diamondsAwarded = diamondsAwarded, drop = drop)
         }
         return outcome
     }
@@ -258,17 +317,20 @@ class PreferencesRepository(private val context: Context) {
         return outcome
     }
 
-    suspend fun purchaseDiamonds(diamondCount: Int): PurchaseDiamondsOutcome {
+    suspend fun purchaseDiamonds(
+        diamondCount: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ): PurchaseDiamondsOutcome {
         if (diamondCount <= 0) {
             val prefs = context.readingPrefsDataStore.data.first()
             return PurchaseDiamondsOutcome(
                 success = false,
                 diamondsPurchased = 0,
-                coinsRemaining = (prefs[Keys.COINS] ?: 0).coerceAtLeast(0),
+                coinsRemaining = currentCoinsOf(prefs),
                 totalDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
             )
         }
-        val costLong = diamondCount.toLong() * HuntCoinEconomy.COINS_PER_DIAMOND.toLong()
+        val currentWeek = EconomyGuardrails.isoWeekKey(nowMs)
         var outcome = PurchaseDiamondsOutcome(
             success = false,
             diamondsPurchased = 0,
@@ -276,8 +338,27 @@ class PreferencesRepository(private val context: Context) {
             totalDiamonds = 0
         )
         context.readingPrefsDataStore.edit { prefs ->
-            val currentCoins = (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
+            val currentCoins = currentCoinsOf(prefs)
             val currentDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+            val storedWeek = prefs[Keys.DIAMOND_CONVERSION_WEEK_KEY] ?: ""
+            val usedThisWeek = if (storedWeek == currentWeek) {
+                (prefs[Keys.WEEKLY_DIAMOND_CONVERSIONS_USED] ?: 0).coerceAtLeast(0)
+            } else {
+                0
+            }
+            val remainingWeekly = (EconomyGuardrails.MAX_WEEKLY_DIAMOND_CONVERSIONS - usedThisWeek)
+                .coerceAtLeast(0)
+            if (diamondCount > remainingWeekly) {
+                outcome = PurchaseDiamondsOutcome(
+                    success = false,
+                    diamondsPurchased = 0,
+                    coinsRemaining = currentCoins,
+                    totalDiamonds = currentDiamonds,
+                    weeklyLimitReached = true
+                )
+                return@edit
+            }
+            val costLong = diamondCount.toLong() * HuntCoinEconomy.COINS_PER_DIAMOND.toLong()
             if (costLong <= 0L || currentCoins.toLong() < costLong) {
                 outcome = PurchaseDiamondsOutcome(
                     success = false,
@@ -288,9 +369,14 @@ class PreferencesRepository(private val context: Context) {
                 return@edit
             }
             val remainingCoins = (currentCoins.toLong() - costLong).toInt()
-            val updatedDiamonds = (currentDiamonds.toLong() + diamondCount.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val updatedDiamonds = (currentDiamonds.toLong() + diamondCount.toLong())
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
             prefs[Keys.COINS] = remainingCoins
+            prefs[Keys.COINS_INITIALIZED] = true
             prefs[Keys.DIAMONDS] = updatedDiamonds
+            prefs[Keys.DIAMOND_CONVERSION_WEEK_KEY] = currentWeek
+            prefs[Keys.WEEKLY_DIAMOND_CONVERSIONS_USED] = usedThisWeek + diamondCount
             outcome = PurchaseDiamondsOutcome(
                 success = true,
                 diamondsPurchased = diamondCount,
@@ -421,7 +507,8 @@ class PreferencesRepository(private val context: Context) {
     suspend fun recordCampaignSolved(
         playedLevel: Int,
         isPureRead: Boolean = false,
-        coinsEarned: Int = 0
+        coinsEarned: Int = 0,
+        wordCount: Int = 1_000
     ): CampaignSolveOutcome {
         val todayEpochDay = System.currentTimeMillis() / 86_400_000L
         val safeLevel = playedLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
@@ -453,11 +540,20 @@ class PreferencesRepository(private val context: Context) {
                 completedLevels = existingCompleted
             )
 
+            val wasAlreadyCleared = safeLevel in existingCompleted
             existingCompleted.add(safeLevel)
             var diamondsAwarded = incrementPureReadAndAwardMilestone(prefs, isPureRead)
             if (isPureRead) {
                 existingPure.add(safeLevel)
             }
+
+            val shardsEarned = if (wasAlreadyCleared) {
+                1
+            } else {
+                EconomyGuardrails.shardsForCampaignWordCount(wordCount)
+            }
+            addUpgradeShards(prefs, shardsEarned)
+            var ticketsEarned = 0
 
             val playedBatch = ((safeLevel - 1) / LevelSpec.BATCH_SIZE) + 1
             val batchStart = (playedBatch - 1) * LevelSpec.BATCH_SIZE + 1
@@ -466,6 +562,8 @@ class PreferencesRepository(private val context: Context) {
                 rewardedFullBatches.add(playedBatch)
                 diamondsAwarded += HuntCoinEconomy.FULL_BATCH_CLEAR_DIAMONDS
                 addDiamonds(prefs, HuntCoinEconomy.FULL_BATCH_CLEAR_DIAMONDS)
+                ticketsEarned += 1
+                addKnockoutTickets(prefs, 1)
             }
 
             val nextBatches = computeEffectiveBatches(prevBatches, existingCompleted)
@@ -485,7 +583,11 @@ class PreferencesRepository(private val context: Context) {
                 nextRecommendedLevel = nextRecommended,
                 unlockedNewBatch = nextBatches > prevBatches,
                 clearedInActiveBatch = clearedInActive,
-                diamondsAwarded = diamondsAwarded
+                diamondsAwarded = diamondsAwarded,
+                drop = CollectibleDropOutcome(
+                    shardsAdded = shardsEarned,
+                    ticketsCompleted = ticketsEarned
+                )
             )
         }
         return outcome
@@ -654,6 +756,47 @@ class PreferencesRepository(private val context: Context) {
         prefs[Keys.DIAMONDS] = updated
     }
 
+    private fun addUpgradeShards(prefs: androidx.datastore.preferences.core.MutablePreferences, amount: Int) {
+        if (amount <= 0) return
+        val updated = ((prefs[Keys.UPGRADE_SHARDS] ?: 0).coerceAtLeast(0).toLong() + amount.toLong())
+            .coerceAtMost(Int.MAX_VALUE.toLong())
+            .toInt()
+        prefs[Keys.UPGRADE_SHARDS] = updated
+    }
+
+    private fun addKnockoutTickets(prefs: androidx.datastore.preferences.core.MutablePreferences, amount: Int) {
+        if (amount <= 0) return
+        val updated = ((prefs[Keys.KNOCKOUT_TICKETS] ?: 0).coerceAtLeast(0).toLong() + amount.toLong())
+            .coerceAtMost(Int.MAX_VALUE.toLong())
+            .toInt()
+        prefs[Keys.KNOCKOUT_TICKETS] = updated
+    }
+
+    private fun parseGadgetCharges(raw: Set<String>?): Map<String, Int> {
+        val map = mutableMapOf<String, Int>()
+        raw?.forEach { entry ->
+            val parts = entry.split(':')
+            if (parts.size == 2) {
+                val id = parts[0]
+                val count = parts[1].toIntOrNull()
+                if (id in GadgetCatalog.byId && count != null && count > 0) {
+                    map[id] = count.coerceIn(0, EconomyGuardrails.MAX_GADGET_CHARGES)
+                }
+            }
+        }
+        return map
+    }
+
+    private fun writeGadgetCharges(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        charges: Map<String, Int>
+    ) {
+        prefs[Keys.GADGET_CHARGES] = charges.entries
+            .filter { it.key in GadgetCatalog.byId && it.value > 0 }
+            .map { "${it.key}:${it.value.coerceIn(0, EconomyGuardrails.MAX_GADGET_CHARGES)}" }
+            .toSet()
+    }
+
     private fun incrementPureReadAndAwardMilestone(
         prefs: androidx.datastore.preferences.core.MutablePreferences,
         isPureRead: Boolean
@@ -722,9 +865,24 @@ class PreferencesRepository(private val context: Context) {
                 if (accuracyPct > prevAcc) prefs[Keys.DAILY_BEST_ACCURACY] = accuracyPct
                 if (elapsedSeconds < prevSec) prefs[Keys.DAILY_BEST_SECONDS] = elapsedSeconds
             }
+            val drop = if (prevDate != dateKey) {
+                val ticketResult = EconomyGuardrails.applyTicketPieces(
+                    currentTickets = prefs[Keys.KNOCKOUT_TICKETS] ?: 0,
+                    currentPieces = prefs[Keys.KNOCKOUT_TICKET_PIECES] ?: 0,
+                    addedPieces = 1
+                )
+                prefs[Keys.KNOCKOUT_TICKETS] = ticketResult.totalTickets
+                prefs[Keys.KNOCKOUT_TICKET_PIECES] = ticketResult.remainingPieces
+                CollectibleDropOutcome(
+                    ticketPiecesAdded = 1,
+                    ticketsCompleted = ticketResult.ticketsCompleted
+                )
+            } else {
+                CollectibleDropOutcome()
+            }
             val diamondsAwarded = incrementPureReadAndAwardMilestone(prefs, isPureRead)
             updateGeneralStreak(prefs, todayEpochDay)
-            outcome = HuntOrDailySolveOutcome(diamondsAwarded = diamondsAwarded)
+            outcome = HuntOrDailySolveOutcome(diamondsAwarded = diamondsAwarded, drop = drop)
         }
         return outcome
     }

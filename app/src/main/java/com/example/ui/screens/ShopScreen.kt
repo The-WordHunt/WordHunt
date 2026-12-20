@@ -62,13 +62,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.domain.model.EconomyGuardrails
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.ReadingPreferences
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
+import com.example.ui.components.CollectibleGadgetVaultCard
+import com.example.ui.components.CollectibleResourcesRow
+import com.example.ui.components.EconomyStageBannerCard
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.HeaderBackButton
+import com.example.ui.components.MultiplayerFairPlayRulesCard
+import com.example.ui.components.SeasonalEditionVaultCard
 import com.example.ui.components.SectionKicker
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
@@ -98,7 +104,7 @@ import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
 
-private val DiamondPackCounts = listOf(1, 5)
+private val DiamondPackCounts = listOf(1)
 
 @Composable
 fun ShopScreen(
@@ -651,7 +657,8 @@ fun ShopScreen(
                                     Text(
                                         text = stringResource(
                                             R.string.shop_diamonds_rate,
-                                            formatCount(HuntCoinEconomy.COINS_PER_DIAMOND)
+                                            formatCount(HuntCoinEconomy.COINS_PER_DIAMOND),
+                                            EconomyGuardrails.MAX_WEEKLY_DIAMOND_CONVERSIONS
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = ClayMutedInk
@@ -659,16 +666,26 @@ fun ShopScreen(
                                 }
                             }
 
+                            val weeklyRemaining = preferences.weeklyDiamondConversionsRemaining(nowMs)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 DiamondPackCounts.forEach { count ->
                                     val cost = count * HuntCoinEconomy.COINS_PER_DIAMOND
-                                    val enabled = preferences.coins >= cost
+                                    val canBuyThisWeek = weeklyRemaining >= count
+                                    val enabled = canBuyThisWeek && preferences.coins >= cost
                                     ShopPackButton(
-                                        packLabel = stringResource(R.string.shop_pack_diamonds_label, count),
-                                        priceLabel = stringResource(R.string.shop_pack_coins_price, formatCount(cost)),
+                                        packLabel = if (canBuyThisWeek) {
+                                            stringResource(R.string.shop_pack_diamonds_label, count)
+                                        } else {
+                                            stringResource(R.string.shop_pack_diamonds_used_week)
+                                        },
+                                        priceLabel = if (canBuyThisWeek) {
+                                            stringResource(R.string.shop_pack_coins_price, formatCount(cost))
+                                        } else {
+                                            stringResource(R.string.shop_pack_diamonds_resets)
+                                        },
                                         enabled = enabled,
                                         topColor = ClayBlueTop,
                                         baseColor = ClayBlue,
@@ -682,6 +699,28 @@ fun ShopScreen(
                             }
                         }
                     }
+                }
+
+                // Section 3B — Progressive Economy Stage, Collectible Vault & Fair-Play Guardrails
+                item(key = "shop_economy_stage") {
+                    EconomyStageBannerCard(preferences = preferences)
+                }
+
+                item(key = "shop_collectible_resources") {
+                    CollectibleResourcesRow(preferences = preferences)
+                }
+
+                item(key = "shop_gadget_vault") {
+                    CollectibleGadgetVaultCard(preferences = preferences)
+                }
+
+                item(key = "shop_fair_play_rules") {
+                    MultiplayerFairPlayRulesCard()
+                }
+
+                item(key = "shop_seasonal_edition_vault") {
+                    val seasonInfo = remember(nowMs) { EconomyGuardrails.currentSeasonInfo(nowMs) }
+                    SeasonalEditionVaultCard(seasonInfo = seasonInfo)
                 }
 
                 // Section 4 — Real-Money Store Placeholder (Future Play Billing)
