@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Override via repo variable WORDHUNT_TOOLS_REPO if forked
-      APP_TOOLS_REPO: ${{ vars.WORDHUNT_TOOLS_REPO || 'chaptain-chamerica/WordHunt' }}
+      APP_TOOLS_REPO: ${{ vars.WORDHUNT_TOOLS_REPO || 'The-WordHunt/WordHunt' }}
       PER_TOPIC: ${{ github.event.inputs.per_topic || '150' }}
       MAX_ADD_PER_TOPIC: ${{ github.event.inputs.max_add_per_topic || '25' }}
 

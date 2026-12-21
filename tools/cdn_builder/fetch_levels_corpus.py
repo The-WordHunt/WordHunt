@@ -43,7 +43,7 @@ if str(BUILDER_DIR) not in sys.path:
 
 import build_cdn_packs as cdn_base
 
-USER_AGENT = "WordHuntCdnBuilder/1.0 (https://github.com/chaptain-chamerica/WordHunt)"
+USER_AGENT = "WordHuntCdnBuilder/1.0 (https://github.com/The-WordHunt/WordHunt)"
 MAX_BATCHES = 100
 BATCH_SIZE = 100
 

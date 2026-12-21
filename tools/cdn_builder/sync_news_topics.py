@@ -52,7 +52,7 @@ TOPIC_PACK_MAX_BYTES = 2 * 1024 * 1024  # 2 MiB practical mobile-friendly cap pe
 DEFAULT_RETENTION_DAYS = 15
 DEFAULT_PER_TOPIC = 150
 DEFAULT_MAX_ADD_PER_TOPIC = 25
-USER_AGENT = "WordHuntCdnBuilder/1.0 (https://github.com/chaptain-chamerica/WordHunt)"
+USER_AGENT = "WordHuntCdnBuilder/1.0 (https://github.com/The-WordHunt/WordHunt)"
 
 WHITESPACE_RE = re.compile(r"\s+")
 HTML_SCRIPT_STYLE_RE = re.compile(r"<(script|style|figure|figcaption)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)

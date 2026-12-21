@@ -23,7 +23,7 @@ For Android phone / Google Colab users updating **only `dict/*.json.gz`** on an 
 Run these two flat lines in a Colab cell (no Python indentation needed; store `GITHUB_TOKEN` in Colab **Secrets** or enter when prompted):
 
 ```bash
-!git clone --depth 1 https://github.com/chaptain-chamerica/WordHunt.git /content/WordHunt
+!git clone --depth 1 https://github.com/The-WordHunt/WordHunt.git /content/WordHunt
 !python3 /content/WordHunt/tools/cdn_builder/colab_publish_dict.py --github-user <YOUR_GITHUB_USER>
 ```
 
@@ -41,7 +41,7 @@ What `colab_publish_dict.py` automatically handles:
 To build all **50 Knowledge Topics (`topics/topic_*.json.gz`)** plus initial **15-day Rolling News (`news/*.json.gz`)** on an Android phone in Google Colab while keeping existing `dict/` and `levels/` intact via `--preserve-manifest`:
 
 ```bash
-!git clone --depth 1 https://github.com/chaptain-chamerica/WordHunt.git /content/WordHunt
+!git clone --depth 1 https://github.com/The-WordHunt/WordHunt.git /content/WordHunt
 !python3 /content/WordHunt/tools/cdn_builder/colab_publish_topics.py --github-user <YOUR_GITHUB_USER>
 ```
 
@@ -71,7 +71,7 @@ Keep `wordhunt-cdn-data` updated every day automatically (with **15-day rolling 
 Builds and pushes **2D Reading-Maturity** campaign batches (`levels/levels_0001_0100.json.gz` … `levels/levels_9901_10000.json.gz`, cycling across 20 reading domains and sorted from simplest → richest inside *every* batch) while preserving existing `dict/`, `news/`, and `topics/` via `--preserve-manifest`:
 
 ```bash
-!git clone --depth 1 https://github.com/chaptain-chamerica/WordHunt.git /content/WordHunt
+!git clone --depth 1 https://github.com/The-WordHunt/WordHunt.git /content/WordHunt
 !python3 /content/WordHunt/tools/cdn_builder/colab_publish_levels.py --github-user <YOUR_GITHUB_USER> --batch-start 1 --batch-end 25
 ```
 

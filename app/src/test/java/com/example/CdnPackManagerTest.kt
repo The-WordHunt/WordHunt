@@ -914,7 +914,7 @@ class CdnPackManagerTest {
                 context = null,
                 client = onlineClient,
                 cdnStateStore = store,
-                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/abracadabluu/wordhunt-cdn-data@main" },
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/The-WordHunt/wordhunt-cdn-data@main" },
                 cacheRootDir = cacheDir,
                 clockMs = { nowMs }
             )
@@ -949,7 +949,7 @@ class CdnPackManagerTest {
                 context = null,
                 client = offlineClient,
                 cdnStateStore = store,
-                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/abracadabluu/wordhunt-cdn-data@main" },
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/The-WordHunt/wordhunt-cdn-data@main" },
                 cacheRootDir = cacheDir,
                 clockMs = { nowMs + 60L * 60L * 1000L }
             )

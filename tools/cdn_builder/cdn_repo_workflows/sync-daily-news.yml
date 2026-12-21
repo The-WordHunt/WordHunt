@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Override via repo variable WORDHUNT_TOOLS_REPO if forked
-      APP_TOOLS_REPO: ${{ vars.WORDHUNT_TOOLS_REPO || 'chaptain-chamerica/WordHunt' }}
+      APP_TOOLS_REPO: ${{ vars.WORDHUNT_TOOLS_REPO || 'The-WordHunt/WordHunt' }}
       RETENTION_DAYS: ${{ github.event.inputs.retention_days || '15' }}
 
     steps:

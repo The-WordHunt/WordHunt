@@ -250,7 +250,7 @@ def open_text_stream(source: str) -> io.TextIOBase:
     if is_url:
         req = urllib.request.Request(
             source,
-            headers={"User-Agent": "WordHunt-CdnBuilder/1.0 (+https://github.com/chaptain-chamerica/WordHunt)"},
+            headers={"User-Agent": "WordHunt-CdnBuilder/1.0 (+https://github.com/The-WordHunt/WordHunt)"},
         )
         raw_stream = urllib.request.urlopen(req, timeout=60)
     else:
@@ -295,7 +295,7 @@ def download_kaikki_dump(
     tmp_path = dest_path.with_suffix(dest_path.suffix + ".part")
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "WordHunt-CdnBuilder/1.0 (+https://github.com/chaptain-chamerica/WordHunt)"},
+        headers={"User-Agent": "WordHunt-CdnBuilder/1.0 (+https://github.com/The-WordHunt/WordHunt)"},
     )
     downloaded = 0
     with urllib.request.urlopen(req, timeout=120) as resp, open(tmp_path, "wb") as out_fh:

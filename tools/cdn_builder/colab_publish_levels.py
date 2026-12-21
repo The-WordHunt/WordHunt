@@ -5,7 +5,7 @@ WordHunt Zero-Indentation Colab 10,000-Level Corpus Publisher
 
 Designed for mobile/Android Google Colab execution with two flat lines:
 
-  !git clone --depth 1 https://github.com/chaptain-chamerica/WordHunt.git /content/WordHunt
+  !git clone --depth 1 https://github.com/The-WordHunt/WordHunt.git /content/WordHunt
   !python3 /content/WordHunt/tools/cdn_builder/colab_publish_levels.py --github-user <YOUR_GITHUB_USER>
 
 Supports chunked runs (e.g., --batch-start 1 --batch-end 25, then 26..50, etc.)

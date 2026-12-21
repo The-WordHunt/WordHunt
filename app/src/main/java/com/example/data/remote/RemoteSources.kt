@@ -27,7 +27,7 @@ object NetworkClient {
             .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
-                    .header("User-Agent", "WordHuntAndroid/1.0 (https://github.com/chaptain-chamerica/WordHunt)")
+                    .header("User-Agent", "WordHuntAndroid/1.0 (https://github.com/The-WordHunt/WordHunt)")
                     .header("Accept", "application/json, text/plain, application/xml, text/xml")
                     .build()
                 chain.proceed(req)

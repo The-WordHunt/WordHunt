@@ -5,7 +5,7 @@ WordHunt Zero-Indentation Colab Dictionary Publisher
 
 Designed for mobile/Android Google Colab execution with a single flat command:
 
-  !git clone --depth 1 https://github.com/chaptain-chamerica/WordHunt.git /content/WordHunt
+  !git clone --depth 1 https://github.com/The-WordHunt/WordHunt.git /content/WordHunt
   !python3 /content/WordHunt/tools/cdn_builder/colab_publish_dict.py --github-user <YOUR_GITHUB_USER>
 
 What it does automatically:
