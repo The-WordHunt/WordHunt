@@ -1,4 +1,4 @@
-# The WordHunt — Economy & Multiplayer Design Discussion
+# The WordHunt — Economy & Multiplayer Design Discussion with studio.
 
 > **Status:** Draft / Design Discussion (Not yet implemented in code)
 > **Scope:** Complete redesign of solo-to-multiplayer economy, zero-sabotage gadget system, currency architecture, and multi-format competitive modes.
