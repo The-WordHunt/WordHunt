@@ -34,3 +34,65 @@
    - Removing Daily News Desk.
    - Any gameplay gadgets, buffs, or sabotage mechanics.
    - Real-money Play Billing checkout.
+
+---
+
+## 2. Locked `Hunt` Tab Design (Adaptive Progression, Performance Coins & Saved Games)
+
+1. **No Raw `0–10` Slider — Hidden Adaptive Tier (`0..11`) + 3 Mood Pills:**
+   - Default mode is **`Auto`**: each topic stores only `currentTier (0..11)`, `playCount`, and a small `recentArticleIds` anti-repeat queue (`O(1)` memory & parsing forever; freezes at `tier 11` with bounded passage length and seeded rotation).
+   - **Adaptive adjustment on completed run / intentional Give Up** *(never on accidental OS kill or phone call)*:
+     - `≥ 95%` accuracy & `0` assists → **`tier + 2`** (fast-track for pro readers, capped at `11`)
+     - `≥ 85%` accuracy (low/0 assists) → **`tier + 1`** (capped at `11`)
+     - `55–84%` accuracy (or heavy assists) → **same `tier`**
+     - `< 50%` accuracy or intentional Give Up → **`tier - 1`** (floored at `0`)
+   - **Player control without breaking the climb:** Compact 3-pill selector — **`Relax`** (easy range, lower Coins), **`Auto`** (hidden `0..11` climb — default), **`Intense`** (direct `tier 8..11`, higher Coins).
+   - Level numbers stay hidden from players (use subtle Bronze/Silver/Gold mastery tint/badge instead).
+
+2. **Resume vs Replay & Mid-Run `Saved Games`:**
+   - **Between runs:** Saved hidden `tier` always persists (`Resume` difficulty) and serves a **fresh passage** every new play.
+   - **Mid-run Exit Dialog:** Pressing Back/Exit during a `Hunt` run asks:
+     - **`Save & Exit`** → saves run snapshot locally (passage ref/body, targets, found words, wrong taps, assists used, elapsed time, `tier`) and lists it in a **`Saved Games`** section at the **bottom of the `Hunt` tab** with **`Resume`** & **`Delete`** actions (recommend Room/file-backed storage, max `5` saved runs — do not bloat DataStore).
+     - **`Discard & Exit`** → does not save; next play on that topic starts fresh.
+     - **`Keep Playing`** → closes dialog and stays in run.
+
+3. **Performance-Based Coins & Guardrails:**
+   - Coins scale by **hidden `tier` + accuracy + assist discipline** (not flat payout).
+   - **`3` Free Miss-Tap Slips** per run; from the **`4th` wrong tap**, deduct `-D` Coins (`D < E` strictly; wallet/pot floor `0`).
+   - Optional **`Hot Streak Combo` (`×1 → ×1.5 → ×2 → ×3`)** on consecutive accurate hits (resets on wrong tap after slips).
+   - **`LV 0–3`:** pure warm-up (`0` free assists). **`LV 4+`:** limited free assists (`Highlighter`, `Clue Helper`, optional rare `Revealer` at top tier); extra assists via capped voluntary **Rewarded Ads**.
+   - `Custom Pasted Text` stays **`0c`** (anti-farm).
+
+---
+
+## 3. Locked `Levels` Tab Design (`400★` Gate, `100w → 1,000w` Curve & Mastery `💎`)
+1. **Batch Unlock Gate:** **`400★`** per 100-level batch (out of `500★` max — non-buyable; players replay earlier levels to improve Stars).
+2. **Assist Curve Across Batches (`1..100`):**
+   - **`Highlighter`:** Gradual curve from **Batch 1 = `100` words** → **Batch 100 = `1,000` words**.
+   - **`Clue Helper`** & **`Revealer`** stay constant across all batches (`max 1 Revealer/level` anti-skip guardrail).
+3. **Relaxed `5★` Rating Criteria (No Timer Penalty in `Levels`):**
+   - Start at **`5★`**, minimum floor **`1★`**.
+   - **Accuracy:** `≥ 85%` → `0` cut · `70–84%` → `-1★` · `< 70%` → `-2★`.
+   - **`Highlighter` / `Clue Helper`:** `0–1` used → `0` cut *(relaxed!)* · `2` used → `-1★` · `3+` used → `-2★`.
+   - **`Revealer` used:** Capped at **`2★`** (prevents skipping reading for the `400★` batch unlock).
+4. **Over-Performance Bonus (`5★` + `1–2 💎` for Multiplayer):**
+   - **`0` assists + `≥ 95%` accuracy** → **`5★` + `+1 💎`** *(short/mid passages `< 10,000w`)*.
+   - **`0` assists + `100%` accuracy** *(or `≥ 95%` on long `≥ 10,000w` passages)* → **`5★` + `+2 💎`**.
+   - **Anti-Farm Guardrail:** Award each level's over-performance `💎` bonus **first time only** (tracked per level via compact bitset alongside completed/pure bitsets in DataStore + Firestore sync) so players cannot farm infinite Diamonds on `Level 1`.
+5. **Non-Spendable `Stars` in Multiplayer:** Cumulative `Stars` are never spent — used strictly for batch unlocks, lobby mastery badge (`@username · ★`), and future prestige perks.
+
+---
+
+## 4. Additional Locked Cross-Tab Decisions (Pending Final Polish)
+- **Daily 3-Tab Circuit Bonus:** **`1 Level + 1 Hunt + 1 Online = +100c`** *(confirmed — KEEP)*.
+- **Day-1 Access:** All match lengths (`2k–30k`) and `2v2` Coin-Stake rooms open from Day 1 (no Level gate).
+- **Online Tab Additions (Planned):**
+  - Move **Daily Edition** into `Online` as **Daily Pure Challenge** (`0` assists, big reward).
+  - Expand **Check-In** to **30-Day Streak** (mixed rewards: Coins, Reveals, Clue Helpers, Diamonds + big Day-30 gift) with **capped Rewarded Ad recovery** for missed days (e.g., `2–3` days/month).
+- **Remaining Open Tuning Items:** Exact `LV 4–11` free assist cap in `Hunt` (`2H/1C/1R` vs `3H/2C/1R`), exact `1→2→4→8` doubling base cost if/when spendable assist tokens are finalized, and real **AdMob Rewarded Ad** phase scheduling.
+
+---
+
+## 5. Parked Ideas (Phase 2 — Do NOT Build Yet)
+- **`Clue-Locked Cascade` / `Falling Prose`:** Newspaper letterpress/word-block falling puzzle inspired by `SpellTower`/`Bookworm` with live Crossword clues & shared-seed duels. Parked so core Cloud Sync, `Hunt` upgrades, `Levels`, and `Online` Multiplayer ship cleanly first.
+

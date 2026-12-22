@@ -36,9 +36,9 @@
    - Highest **Points** wins!
    - Points follow the **Levels scoring spirit** (word count/difficulty base + accuracy + hint discipline), upgraded to a **smooth tie-free formula** with a **completion-time tie-breaker** (so `99%` beats `91%` instead of tying at a flat `≥90%` step).
 8. **3-Tab Structure & Offline Rules:**
-   - **Hunt:** Requires internet **once** to load/sync CDN packs (then cached locally). Keep **Daily Edition** accessible inside Hunt (hero card or top card) so **no feature is lost**. Keep **Daily News Desk** as-is (do NOT remove News in this plan).
-   - **Levels:** **100% offline** (zero network required; syncs to cloud when back online).
-   - **Online:** **Always online** (Google Sign-In, `@username`, Invites, `1v1` Free Duel, `2v2` Coin-Stake TvT, Match History).
+   - **Hunt:** Requires internet **once** to load/sync CDN packs (then cached locally). Uses hidden adaptive **`tier (0..11)`** per topic + **`Relax / Auto / Intense`** 3-pill selector (replacing raw `0–10` slider), performance-based Coins (`3` free miss-tap slips before `-D` deduction with `D < E`, floor `0`), and mid-run **`Save & Exit` / `Saved Games`** list at bottom of `Hunt` tab. Keep **Daily News Desk** as-is (do NOT remove News in this plan). *(Note: **Daily 3-Tab Circuit** `1 Level + 1 Hunt + 1 Online = +100c` confirmed; **Day-1 full unlock** confirmed for `2k–30k` & `2v2` stakes.)*
+   - **Levels:** **100% offline** (zero network required; syncs to cloud when back online). Uses **non-buyable `5★` rating** (`400★` per 100-level batch unlock), **`100w → 1,000w` Highlighter curve** across Batches `1 → 100`, relaxed `5★` criteria (`Revealer` caps at `2★`), and **first-time-only `+1 / +2 💎` over-performance bonus** (`0` assists + `≥95%` / `100%` or long `≥10k` mastery).
+   - **Online:** **Always online** (Google Sign-In, `@username`, Invites, `1v1` Free Duel, `2v2` Coin-Stake TvT, Match History; planned follow-up: Daily Pure Challenge `0`-assist & 30-Day Streak).
 9. **Explicitly OUT OF SCOPE (Do NOT Build Here):**
    - Ranked ladder / RP / Leagues / Seasonal pass / Knockout Cups (deferred).
    - Removing Daily News Desk (deferred).
@@ -230,6 +230,27 @@ data class MultiplayerPassageSpec(
   - Confirm `LevelSpec.MAX_PASSAGE_WORDS` (`20_000`) and `offlineCampaignWordCount(1..10_000)` remain untouched.
   - Confirm `TextCleaner.cleanLevelPassage(raw, maxWords = 30_000)` accepts `30_000` cleanly and add a pure JVM test checking `30,000`-word trimming.
 
+- [ ] **Step 2B — Upgrade `Hunt` Tab: Hidden Adaptive Tier (`0..11`), Performance Coins & `Saved Games`**
+  - Replace the raw `LV 0–10` slider with compact 3-pill mood selector (**`Relax`** / **`Auto`** default / **`Intense`**).
+  - Track per-topic state (`currentTier` clamped `0..11`, `playCount`, small `recentArticleIds` anti-repeat queue) with `O(1)` memory & bounded max length forever (`tier 11` freezes difficulty, serves fresh seeded passages every run). Hide raw tier numbers from UI (show subtle Bronze/Silver/Gold tint/badge instead).
+  - Apply adaptive tier rules on run completion / intentional Give Up *(never on OS kill or phone call)*: `≥95%` & `0` assists → `+2`, `≥85%` → `+1`, `55–84%` → same, `<50%` or Give Up → `-1` (clamped `0..11`).
+  - Switch `Hunt` payout to **performance-based Coins** scaled by hidden `tier`, accuracy, and assist discipline; enforce **`3` free miss-tap slips**, then `-D` Coins per wrong tap from tap 4 (`D < E` strictly, floor `0`). Keep `Custom Pasted Text` at `0c`.
+  - Add mid-run **Exit Confirmation Dialog** in `Hunt`: **`Save & Exit`** | **`Discard & Exit`** | **`Keep Playing`**.
+  - Persist up to `5` saved `Hunt` checkpoints in Room/local file cache (do NOT bloat DataStore) and render a **`Saved Games`** section at the bottom of `HuntTabContent` with **`Resume`** & **`Delete`** actions (plus cloud-sync topic `tier` map in Step 5).
+  - Add pure JVM unit tests for adaptive tier transitions, `3` free slips + `D < E` floor `0`, and `Saved Games` cap (`5`).
+
+- [ ] **Step 2C — Upgrade `Levels` Tab: `5★` Rating, `400★` Batch Gate, `100w → 1,000w` Curve & Mastery `💎`**
+  - Add pure-math `LevelStarRating` helper (no timer penalty in `Levels`):
+    - Start `5★`, floor `1★`; Accuracy (`≥85%`: `0`, `70–84%`: `-1`, `<70%`: `-2`); `Highlighter`/`Clue Helper` (`0–1`: `0`, `2`: `-1`, `3+`: `-2`); `Revealer` used → cap `2★`.
+  - Add **over-performance Diamond bonus** (for Multiplayer):
+    - `0` assists + `≥95%` accuracy → **`5★` + `+1 💎`** (`< 10,000w`)
+    - `0` assists + (`100%` accuracy OR `≥95%` on `≥ 10,000w`) → **`5★` + `+2 💎`**
+    - **First-time only per level:** Track `masteryDiamondLevels` (store locally + compact Base64 bitset in Firestore Step 5) to prevent Level-1 Diamond farming.
+  - Scale `Highlighter` highlight window smoothly by campaign batch: **`Batch 1 = 100w` → `Batch 100 = 1,000w`** (keep `Clue Helper` & `Revealer` constant across batches; `max 1 Revealer/level`).
+  - Gate next 100-level batch unlock at **`400★`** (out of `500★` max, non-buyable; show clear Star progress + `"Replay to improve ★"` hint on Levels cards).
+  - Sync per-level best Stars (`0..5`, compact encoded string/map) and `masteryDiamondLevels` bitset inside Step 5 cloud restore.
+  - Add pure JVM unit tests for `LevelStarRating`, `400★` gate math, `100w → 1,000w` Highlighter curve, and first-time-only `+1/+2 💎` payouts.
+
 - [ ] **Step 3 — Implement Tie-Free Levels-Style Scoring Engine**
   - Create `app/src/main/java/com/example/domain/engine/MultiplayerScoring.kt` with:
     - `calculatePlayerPoints(targetWordCount, difficultyLevel, foundWords, totalTargetWords, accuracyPct, hintsUsed)`
@@ -313,3 +334,5 @@ grep -rnIE "GadgetCatalog|CollectibleGadget|upgradeShards|knockoutTicket|gadgetC
 ## Progress Log
 - **2026-12-21:** Created detailed `plan.md` locking user decisions: remove all 15 gadgets/shards/tickets, `2k–30k` multiplayer word range, `1v1` Free Duel + `2v2` Coin-Stake TvT, Google Sign-In (Credential Manager) + Firestore for reinstall restore (`Level 700`) and `@username` invite rooms, synchronized CDN passages & identical clues, tie-free Levels-style scoring, and keeping Daily News Desk untouched.
 - **2026-12-21 (Step 1):** Removed all gadgets, Upgrade Shards, Knockout Tickets/pieces, economy stage banner, fair-play rules card, and seasonal vault (`MultiplayerEconomyModels.kt` and `ShopVaultSections.kt` deleted). Moved `MAX_WEEKLY_DIAMOND_CONVERSIONS` and `isoWeekKey()` into `HuntCoinEconomy`. Cleaned `GameModels.kt`, `PreferencesRepository.kt` (ignoring legacy DataStore keys), `LexiHuntViewModel.kt`, `GameScreen.kt`, `ShopScreen.kt`, `strings.xml`, `PuzzleEngineTest.kt`, and `discussion.md`. Next: **Step 2**.
+- **2026-12-22 (`Hunt` Spec Update):** Locked `Hunt` tab design in `discussion.md` & `plan.md` (**Step 2B**): hidden adaptive `tier (0..11)` + `Relax / Auto / Intense` pills (no raw slider), `O(1)` capped parsing with `recentArticleIds` anti-repeat, performance-based Coins with `3` free miss-tap slips (`D < E`, floor `0`), and mid-run **`Save & Exit` → `Saved Games`** section at bottom of `Hunt` (max `5` local checkpoints). Also recorded confirmed `+100c` Daily 3-Tab Circuit & Day-1 full unlock. Next: **Step 2**.
+- **2026-12-22 (`Levels` Spec Update):** Locked `Levels` tab rules in `discussion.md` & `plan.md` (**Step 2C**): **`400★`** non-buyable batch unlock gate, **`100w → 1,000w`** Highlighter curve (Batches `1 → 100`), relaxed **`5★`** rating (`≥85%` + `0–1` assist = `5★`; `Revealer` caps at `2★`; no timer), and **first-time-only `+1 / +2 💎`** over-performance bonus for Multiplayer (`0` assists + `≥95%` / `100%` or long `≥10k`). Next: **Step 2**.
