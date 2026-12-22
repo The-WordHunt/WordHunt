@@ -2470,96 +2470,42 @@ class PuzzleEngineTest {
     }
 
     @Test
-    fun economyGuardrails_gadgetCatalogChargeCapRecycleAndRules() {
-        val guard = com.example.domain.model.EconomyGuardrails
-        val catalog = com.example.domain.model.GadgetCatalog
+    fun pureEconomy_weeklyDiamondCapAndCoreRules() {
+        val econ = com.example.domain.model.HuntCoinEconomy
 
-        // 15 unique zero-sabotage gadgets, all capped at 10
-        assertEquals(15, catalog.all.size)
-        assertEquals(15, catalog.byId.size)
-        assertTrue(catalog.all.all { it.maxCharges == guard.MAX_GADGET_CHARGES })
-        assertEquals(10, guard.MAX_GADGET_CHARGES)
+        // Weekly Diamond exchange cap & ISO week reset
+        assertEquals(1, econ.MAX_WEEKLY_DIAMOND_CONVERSIONS)
+        assertEquals(1_000, econ.COINS_PER_DIAMOND)
+        assertEquals(1, econ.EXACT_REVEAL_DIAMOND_COST)
 
-        // Charge cap + overflow auto-recycle
-        val normal = guard.applyChargeWithCap(current = 4, delta = 2)
-        assertEquals(6, normal.newCount)
-        assertEquals(2, normal.addedCount)
-        assertEquals(0, normal.overflowCount)
-        assertEquals(0, normal.recycledCoins)
-        assertEquals(0, normal.recycledShards)
-
-        val overflow = guard.applyChargeWithCap(current = 10, delta = 2)
-        assertEquals(10, overflow.newCount)
-        assertEquals(0, overflow.addedCount)
-        assertEquals(2, overflow.overflowCount)
-        assertEquals(50, overflow.recycledCoins)
-        assertEquals(2, overflow.recycledShards)
-
-        // Loss-aversion close-loss rebate
-        assertEquals(0, guard.closeLossCoinRebate(stakeCoins = 200, accuracyPct = 89))
-        assertEquals(40, guard.closeLossCoinRebate(stakeCoins = 200, accuracyPct = 90))
-        assertEquals(10, guard.closeLossCoinRebate(stakeCoins = 50, accuracyPct = 95))
-
-        // Anti-cheat & queue consolidation invariants
-        assertFalse(guard.PRIVATE_ROOM_STAKE_ALLOWED)
-        assertFalse(guard.PRIVATE_ROOM_AWARDS_RP)
-        assertFalse(guard.DIAMONDS_FROM_1V1_STAKES)
-        assertEquals(1, guard.MAX_WEEKLY_DIAMOND_CONVERSIONS)
-        assertEquals(listOf(50, 200), guard.LAUNCH_STAKE_TIERS_COINS)
-        assertEquals("2v2", guard.LAUNCH_TEAM_FORMAT)
-        assertEquals(0, guard.stakeFeePercent(50))
-        assertEquals(5, guard.stakeFeePercent(200))
-        assertEquals(8, guard.stakeFeePercent(500))
-        assertEquals(10, guard.stakeFeePercent(1_000))
-
-        // Ticket piece rollover (2 pieces = 1 Ticket)
-        val t1 = guard.applyTicketPieces(currentTickets = 0, currentPieces = 0, addedPieces = 1)
-        assertEquals(0, t1.totalTickets)
-        assertEquals(1, t1.remainingPieces)
-        assertEquals(0, t1.ticketsCompleted)
-        val t2 = guard.applyTicketPieces(currentTickets = 0, currentPieces = 1, addedPieces = 1)
-        assertEquals(1, t2.totalTickets)
-        assertEquals(0, t2.remainingPieces)
-        assertEquals(1, t2.ticketsCompleted)
-
-        // Theme-linked Hunt drops
-        assertTrue(
-            guard.gadgetDropForHunt(PassageTheme.WORD_SWARM, PassageSource.CURATED, 0).id in
-                setOf("radar_pulse", "flow_surge")
-        )
-        assertTrue(
-            guard.gadgetDropForHunt(PassageTheme.GIBBERISH, PassageSource.CURATED, 1).id in
-                setOf("focus_ruler", "precision_lock")
-        )
-        assertTrue(
-            guard.gadgetDropForHunt(PassageTheme.MIXED, PassageSource.NEWS, 2).id in
-                setOf("topic_pick", "topic_veto", "clue_decoder")
-        )
-
-        // Progressive Economy Stage boundaries
-        assertEquals(com.example.domain.model.EconomyStage.STARTER, guard.stageFor(0, 1))
-        assertEquals(com.example.domain.model.EconomyStage.COMPETITOR, guard.stageFor(5, 1))
-        assertEquals(com.example.domain.model.EconomyStage.TACTICIAN, guard.stageFor(15, 1))
-        assertEquals(com.example.domain.model.EconomyStage.CHAMPION, guard.stageFor(25, 1))
-        assertEquals(com.example.domain.model.EconomyStage.CHAMPION, guard.stageFor(2, 2))
-
-        // Weekly Diamond cap & ISO week reset
         val mondayMs = 1_767_571_200_000L // 2026-01-05T00:00:00Z (ISO week 2)
+        val sundayMs = mondayMs + 6L * 86_400_000L + 3_600_000L
         val nextMondayMs = mondayMs + 7L * 86_400_000L
-        val wk1 = guard.isoWeekKey(mondayMs)
-        val wk2 = guard.isoWeekKey(nextMondayMs)
+        val wk1 = econ.isoWeekKey(mondayMs)
+        val wk1End = econ.isoWeekKey(sundayMs)
+        val wk2 = econ.isoWeekKey(nextMondayMs)
+        assertEquals(wk1, wk1End)
         assertTrue(wk1 != wk2)
+
         val prefsUsed = com.example.domain.model.ReadingPreferences(
             weeklyDiamondConversionsUsed = 1,
             diamondConversionWeekKey = wk1
         )
         assertEquals(0, prefsUsed.weeklyDiamondConversionsRemaining(mondayMs))
+        assertEquals(0, prefsUsed.weeklyDiamondConversionsRemaining(sundayMs))
         assertEquals(1, prefsUsed.weeklyDiamondConversionsRemaining(nextMondayMs))
 
-        // 6-week seasonal rotation
-        val season = guard.currentSeasonInfo(mondayMs)
-        assertEquals(6, season.durationWeeks)
-        assertTrue(season.daysRemaining in 1..42)
-        assertTrue(season.title.startsWith("Season "))
+        val prefsFresh = com.example.domain.model.ReadingPreferences()
+        assertEquals(1, prefsFresh.weeklyDiamondConversionsRemaining(mondayMs))
+
+        // Core pure-economy invariants
+        assertEquals(100, econ.WELCOME_BONUS_COINS)
+        assertEquals(25, econ.PURE_READ_MILESTONE_INTERVAL)
+        assertEquals(2, econ.PURE_READ_MILESTONE_DIAMONDS)
+        assertEquals(5, econ.FULL_BATCH_CLEAR_DIAMONDS)
+        assertEquals(2_500, econ.BATCH_EARLY_UNLOCK_COINS)
+        assertEquals(listOf(50, 75, 100, 125, 150, 200, 200), econ.DAILY_CHECKIN_COINS)
+        assertEquals(1, econ.checkInDiamondsForDay(7))
+        assertEquals(0, econ.checkInDiamondsForDay(1))
     }
 }

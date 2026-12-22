@@ -1,5 +1,8 @@
 package com.example.domain.model
 
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -275,6 +278,7 @@ object HuntCoinEconomy {
     const val PURE_READ_MILESTONE_INTERVAL = 25
     const val PURE_READ_MILESTONE_DIAMONDS = 2
     const val FULL_BATCH_CLEAR_DIAMONDS = 5
+    const val MAX_WEEKLY_DIAMOND_CONVERSIONS = 1
 
     const val PAID_HINT_BASE_COINS = 25
     const val MIN_REWARD_COINS = 50
@@ -388,6 +392,23 @@ object HuntCoinEconomy {
             multiplied
         }
     }
+
+    fun isoWeekKey(nowMs: Long): String {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.US).apply {
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = 4
+            timeInMillis = nowMs
+        }
+        val week = cal.get(Calendar.WEEK_OF_YEAR)
+        var year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH)
+        if (month == Calendar.JANUARY && week >= 52) {
+            year -= 1
+        } else if (month == Calendar.DECEMBER && week == 1) {
+            year += 1
+        }
+        return String.format(Locale.US, "%04d-W%02d", year, week)
+    }
 }
 
 data class ReadingPreferences(
@@ -412,10 +433,6 @@ data class ReadingPreferences(
     val dailyStreak: Int = 0,
     val dailyBestAccuracyPct: Int = 0,
     val dailyBestSeconds: Int = 0,
-    val upgradeShards: Int = 0,
-    val knockoutTickets: Int = 0,
-    val knockoutTicketPieces: Int = 0,
-    val gadgetCharges: Map<String, Int> = emptyMap(),
     val weeklyDiamondConversionsUsed: Int = 0,
     val diamondConversionWeekKey: String = ""
 ) {
@@ -447,22 +464,13 @@ data class ReadingPreferences(
                 ?: journeyLevel.coerceIn(1, end)
         }
 
-    val economyStage: EconomyStage
-        get() = EconomyGuardrails.stageFor(
-            totalSolved = totalSolved,
-            unlockedBatches = unlockedCampaignBatches
-        )
-
-    val totalGadgetChargesCollected: Int
-        get() = gadgetCharges.values.sum()
-
     fun weeklyDiamondConversionsRemaining(nowMs: Long = System.currentTimeMillis()): Int {
-        val currentWeek = EconomyGuardrails.isoWeekKey(nowMs)
+        val currentWeek = HuntCoinEconomy.isoWeekKey(nowMs)
         val usedThisWeek = if (diamondConversionWeekKey == currentWeek) {
             weeklyDiamondConversionsUsed.coerceAtLeast(0)
         } else {
             0
         }
-        return (EconomyGuardrails.MAX_WEEKLY_DIAMOND_CONVERSIONS - usedThisWeek).coerceAtLeast(0)
+        return (HuntCoinEconomy.MAX_WEEKLY_DIAMOND_CONVERSIONS - usedThisWeek).coerceAtLeast(0)
     }
 }

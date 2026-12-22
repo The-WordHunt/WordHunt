@@ -1211,25 +1211,6 @@ private fun VictoryDialog(
                 if (gameState.diamondsEarned > 0) {
                     StatLine("Diamonds Earned", "+${gameState.diamondsEarned} 💎", ClayBlue)
                 }
-                val drop = gameState.dropSummary
-                if (drop.shardsAdded > 0) {
-                    StatLine("Upgrade Shards", "+${drop.shardsAdded} (For MP)", ClayBlue)
-                }
-                if (drop.ticketsCompleted > 0) {
-                    StatLine("Knockout Ticket", "+${drop.ticketsCompleted} Ticket (For MP)", ClayGreen)
-                } else if (drop.ticketPiecesAdded > 0) {
-                    StatLine("Ticket Piece", "+${drop.ticketPiecesAdded} Piece (2 = 1 Cup)", ClayGreen)
-                }
-                if (drop.chargesAdded > 0 && drop.gadgetName != null) {
-                    StatLine("Collected (MP)", "+${drop.chargesAdded} ${drop.gadgetName}", ClayYellowLip)
-                }
-                if (drop.overflowRecycled > 0) {
-                    StatLine(
-                        "Cap Recycled",
-                        "+${drop.recycledCoins}c & +${drop.recycledShards} Shard",
-                        ClayYellowLip
-                    )
-                }
                 StatLine("Accuracy", "$accuracyPct%", ClayGreen)
                 StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
                 StatLine("Hints Used", "${gameState.hintsUsed}", ClayRed)

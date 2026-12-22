@@ -22,7 +22,6 @@ import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
 import com.example.domain.engine.TextCleaner
-import com.example.domain.model.CollectibleDropOutcome
 import com.example.domain.model.GameMode
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
@@ -70,8 +69,7 @@ data class GameUiState(
     val unlockedNextLevel: Boolean = false,
     val unlockedNewBatch: Boolean = false,
     val completionAccuracyPct: Int = 100,
-    val coinsEarned: Int = 0,
-    val dropSummary: CollectibleDropOutcome = CollectibleDropOutcome()
+    val coinsEarned: Int = 0
 ) {
     val activeHintTokenIds: Set<String>
         get() = if (activeHintZones.isEmpty()) emptySet() else activeHintZones.values.flatten().toSet()
@@ -854,14 +852,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             val outcome = prefsRepository.recordCampaignSolved(
                                 playedLevel = playedLevel,
                                 isPureRead = isPureRead,
-                                coinsEarned = coinsAwarded,
-                                wordCount = session.fullWordCount
+                                coinsEarned = coinsAwarded
                             )
                             _gameState.update {
                                 it.copy(
                                     unlockedNewBatch = it.unlockedNewBatch || outcome.unlockedNewBatch,
-                                    diamondsEarned = outcome.diamondsAwarded,
-                                    dropSummary = outcome.drop
+                                    diamondsEarned = outcome.diamondsAwarded
                                 )
                             }
                             val posInBatch = (playedLevel - 1) % LevelSpec.BATCH_SIZE
@@ -884,24 +880,16 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                                 isPureRead = isPureRead
                             )
                             _gameState.update {
-                                it.copy(
-                                    diamondsEarned = outcome.diamondsAwarded,
-                                    dropSummary = outcome.drop
-                                )
+                                it.copy(diamondsEarned = outcome.diamondsAwarded)
                             }
                         }
                         GameMode.HUNT -> {
                             val outcome = prefsRepository.recordHuntSolved(
                                 coinsEarned = coinsAwarded,
-                                isPureRead = isPureRead,
-                                theme = session.document.theme,
-                                source = session.document.source
+                                isPureRead = isPureRead
                             )
                             _gameState.update {
-                                it.copy(
-                                    diamondsEarned = outcome.diamondsAwarded,
-                                    dropSummary = outcome.drop
-                                )
+                                it.copy(diamondsEarned = outcome.diamondsAwarded)
                             }
                         }
                     }

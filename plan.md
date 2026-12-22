@@ -1,7 +1,7 @@
 # Plan — Pure Economy, Cloud Sync & Friend Multiplayer (1v1 Free Duel + 2v2 Coin-Stake TvT)
 
 > **Purpose:** Complete, self-contained implementation blueprint for **The WordHunt** so any AI Studio workspace/engineer can execute this cleanly step by step.
-> **Status:** Planning complete — **NO steps executed yet**. Start from **Step 1**.
+> **Status:** In progress — **Step 1 completed**. Next: **Step 2**.
 
 ---
 
@@ -216,7 +216,7 @@ data class MultiplayerPassageSpec(
 
 ## 5. Step-by-Step Execution Checklist
 
-- [ ] **Step 1 — Remove Gadgets, Upgrade Shards & Knockout Tickets (Pure Economy Cleanup)**
+- [x] **Step 1 — Remove Gadgets, Upgrade Shards & Knockout Tickets (Pure Economy Cleanup)**
   - Move `isoWeekKey(nowMs: Long)` (if keeping the `1,000c → 1 💎/week` Shop cap) into `HuntCoinEconomy` in `GameModels.kt`.
   - Delete `app/src/main/java/com/example/domain/model/MultiplayerEconomyModels.kt`.
   - Delete `app/src/main/java/com/example/ui/components/ShopVaultSections.kt`.
@@ -311,4 +311,5 @@ grep -rnIE "GadgetCatalog|CollectibleGadget|upgradeShards|knockoutTicket|gadgetC
 ---
 
 ## Progress Log
-- **2026-12-21:** Created detailed `plan.md` locking user decisions: remove all 15 gadgets/shards/tickets, `2k–30k` multiplayer word range, `1v1` Free Duel + `2v2` Coin-Stake TvT, Google Sign-In (Credential Manager) + Firestore for reinstall restore (`Level 700`) and `@username` invite rooms, synchronized CDN passages & identical clues, tie-free Levels-style scoring, and keeping Daily News Desk untouched. Pending **Step 1**.
+- **2026-12-21:** Created detailed `plan.md` locking user decisions: remove all 15 gadgets/shards/tickets, `2k–30k` multiplayer word range, `1v1` Free Duel + `2v2` Coin-Stake TvT, Google Sign-In (Credential Manager) + Firestore for reinstall restore (`Level 700`) and `@username` invite rooms, synchronized CDN passages & identical clues, tie-free Levels-style scoring, and keeping Daily News Desk untouched.
+- **2026-12-21 (Step 1):** Removed all gadgets, Upgrade Shards, Knockout Tickets/pieces, economy stage banner, fair-play rules card, and seasonal vault (`MultiplayerEconomyModels.kt` and `ShopVaultSections.kt` deleted). Moved `MAX_WEEKLY_DIAMOND_CONVERSIONS` and `isoWeekKey()` into `HuntCoinEconomy`. Cleaned `GameModels.kt`, `PreferencesRepository.kt` (ignoring legacy DataStore keys), `LexiHuntViewModel.kt`, `GameScreen.kt`, `ShopScreen.kt`, `strings.xml`, `PuzzleEngineTest.kt`, and `discussion.md`. Next: **Step 2**.
