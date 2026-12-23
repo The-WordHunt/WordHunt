@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "250436442408",
+    "project_id": "gen-lang-client-0530616075",
+    "storage_bucket": "gen-lang-client-0530616075.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:250436442408:android:9b56fc13c233824b67581d",
+        "android_client_info": {
+          "package_name": "com.english.thewordhunt"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "250436442408-e0uu5sc11ckckk231ckfc6lhlr5g7v8e.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.english.thewordhunt",
+            "certificate_hash": "27bf4242e0f6f76ba192b6f47adec4aa11b9c7dd"
+          }
+        },
+        {
+          "client_id": "250436442408-os7id4t5tgb91g0gl8sd1akqgifv35vc.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBpzAyLQg4pP5CGsV4tT8d5N3gkqM9_Z3Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "250436442408-os7id4t5tgb91g0gl8sd1akqgifv35vc.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
