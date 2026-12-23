@@ -277,11 +277,42 @@ fun OnlineTabContent(
                     text = stringResource(id = R.string.online_multiplayer_kicker),
                     accentColor = ClayRed
                 )
+                if (mpErrorMessage != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ClayRedContainer,
+                        border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("online_mp_error_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = mpErrorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnClayRedContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = onClearMpError) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Dismiss multiplayer error",
+                                    tint = OnClayRedContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 LivePvpDuelCard(
                     signedIn = authUser != null,
                     hasUsername = activeUsername.isNotBlank(),
                     isBusy = mpIsBusy,
-                    errorMessage = mpErrorMessage,
+                    errorMessage = null,
                     onCreateDuel = onCreate1v1Duel,
                     onJoinByCode = onJoinRoomByCode,
                     onClearError = onClearMpError

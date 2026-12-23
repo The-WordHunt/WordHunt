@@ -866,6 +866,31 @@ class MultiplayerRepository(
         }
     }
 
+    suspend fun markPlayerStakeSettled(
+        roomId: String,
+        uid: String
+    ): Result<Unit> {
+        val path = "$COLLECTION_ROOMS/$roomId/$SUBCOLLECTION_PLAYERS/$uid"
+        return try {
+            val signedInUid = requireUid()
+            check(signedInUid == uid) { "Cannot settle another player's stake status." }
+            db.collection(COLLECTION_ROOMS).document(roomId)
+                .collection(SUBCOLLECTION_PLAYERS).document(uid)
+                .update(
+                    mapOf(
+                        "stakeSettled" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun settleRoom(
         roomId: String,
         roomCode: String,

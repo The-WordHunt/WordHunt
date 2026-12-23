@@ -97,6 +97,7 @@ class MultiplayerCoordinator(
     private var rewardedRoomIds = mutableSetOf<String>()
     private var lockedStakeRoomIds = mutableSetOf<String>()
     private var settledStakeRoomIds = mutableSetOf<String>()
+    private var settlingStakeRoomIds = mutableSetOf<String>()
     private var lastOpponentForRematch: UsernameSearchResult? = null
     private var lastMyScore: Int = 0
     private var lastMyFound: Int = 0
@@ -338,10 +339,16 @@ class MultiplayerCoordinator(
 
     private suspend fun ensureStakeLockedForRoom(room: MultiplayerRoomDoc): Boolean {
         if (!room.isTvT || room.stakeCoins <= 0) return true
-        if (room.roomId in lockedStakeRoomIds) return true
-        val coins = prefsRepository.preferences.first().coins
-        if (coins < room.stakeCoins) {
-            _errorMessage.value = "Need ${room.stakeCoins} Coins to lock your 2v2 stake (you have $coins)."
+        val uid = currentUid ?: return false
+        val meDoc = _activeRoomPlayers.value.firstOrNull { it.uid == uid }
+        if (room.roomId in lockedStakeRoomIds || meDoc?.stakeLocked == true) {
+            lockedStakeRoomIds.add(room.roomId)
+            return true
+        }
+        // Deduct locally FIRST so Firestore's append-only LOCK ledger can never record a lock without Coins spent.
+        val spend = prefsRepository.spendCoins(room.stakeCoins)
+        if (!spend.success) {
+            _errorMessage.value = "Need ${room.stakeCoins} Coins to lock your 2v2 stake (you have ${spend.coinsRemaining})."
             return false
         }
         val ledgerRes = repository.recordStakeLedgerIdempotent(
@@ -352,18 +359,18 @@ class MultiplayerCoordinator(
         )
         return ledgerRes.fold(
             onSuccess = { createdNew ->
-                if (createdNew) {
-                    val spend = prefsRepository.spendCoins(room.stakeCoins)
-                    if (!spend.success) {
-                        _errorMessage.value = "Insufficient Coins to lock ${room.stakeCoins}c stake."
-                        return@fold false
-                    }
+                if (!createdNew) {
+                    // Already locked on a prior session/attempt; restore the duplicate local deduction.
+                    prefsRepository.creditCoins(room.stakeCoins)
+                } else {
                     onCloudSyncNeeded()
                 }
                 lockedStakeRoomIds.add(room.roomId)
                 true
             },
             onFailure = { err ->
+                // Firestore LOCK write failed; restore local Coins immediately.
+                prefsRepository.creditCoins(room.stakeCoins)
                 _errorMessage.value = err.localizedMessage ?: "Couldn't lock ${room.stakeCoins}c stake."
                 false
             }
@@ -372,19 +379,29 @@ class MultiplayerCoordinator(
 
     private suspend fun refundLockedStakeIfNeeded(room: MultiplayerRoomDoc) {
         if (!room.isTvT || room.stakeCoins <= 0) return
-        if (room.roomId !in lockedStakeRoomIds || room.roomId in settledStakeRoomIds) return
-        val res = repository.recordStakeLedgerIdempotent(
-            roomId = room.roomId,
-            txType = "REFUND",
-            amountCoins = room.stakeCoins,
-            markPlayerSettled = true
-        )
-        res.onSuccess { createdNew ->
-            settledStakeRoomIds.add(room.roomId)
-            if (createdNew) {
-                prefsRepository.creditCoins(room.stakeCoins)
-                onCloudSyncNeeded()
+        val uid = currentUid ?: return
+        val meDoc = _activeRoomPlayers.value.firstOrNull { it.uid == uid }
+        val isLocked = room.roomId in lockedStakeRoomIds || meDoc?.stakeLocked == true
+        val isAlreadySettled = room.roomId in settledStakeRoomIds || meDoc?.stakeSettled == true
+        if (!isLocked || isAlreadySettled) return
+        if (!settlingStakeRoomIds.add(room.roomId)) return
+        try {
+            val res = repository.recordStakeLedgerIdempotent(
+                roomId = room.roomId,
+                txType = "REFUND",
+                amountCoins = room.stakeCoins,
+                markPlayerSettled = true
+            )
+            res.onSuccess { createdNew ->
+                lockedStakeRoomIds.add(room.roomId)
+                settledStakeRoomIds.add(room.roomId)
+                if (createdNew) {
+                    prefsRepository.creditCoins(room.stakeCoins)
+                    onCloudSyncNeeded()
+                }
             }
+        } finally {
+            settlingStakeRoomIds.remove(room.roomId)
         }
     }
 
@@ -411,11 +428,6 @@ class MultiplayerCoordinator(
         _loadingMessage.value = "Preparing ${cfg.targetWordCount / 1000}k-word CDN passage…"
 
         scope.launch {
-            if (!ensureStakeLockedForRoom(room)) {
-                _isBusy.value = false
-                _loadingMessage.value = null
-                return@launch
-            }
             val seed = Random.nextLong(1_000L, Long.MAX_VALUE / 2L)
             val builtResult = cdnPackManager.hostPrepareMultiplayerPassage(
                 sourceType = cfg.selectedPack.sourceType,
@@ -428,6 +440,11 @@ class MultiplayerCoordinator(
                 requireFullWordCount = true
             )
             builtResult.onSuccess { built ->
+                if (!ensureStakeLockedForRoom(room)) {
+                    _isBusy.value = false
+                    _loadingMessage.value = null
+                    return@onSuccess
+                }
                 builtPassage = built
                 loadedPassageHash = built.passageHash
                 val published = repository.publishPassageAndStartLoading(
@@ -450,8 +467,13 @@ class MultiplayerCoordinator(
                     }
                 } else {
                     _loadingMessage.value = null
-                    _errorMessage.value = published.exceptionOrNull()?.localizedMessage
+                    val baseErr = published.exceptionOrNull()?.localizedMessage
                         ?: "Couldn't publish match passage."
+                    _errorMessage.value = if (room.isTvT) {
+                        "$baseErr Tap Start to retry (stake won't be charged twice), or Leave to refund."
+                    } else {
+                        baseErr
+                    }
                 }
                 _isBusy.value = false
             }.onFailure { err ->
@@ -694,8 +716,10 @@ class MultiplayerCoordinator(
                 _countdownSeconds.value = null
                 _loadingMessage.value = null
                 scope.launch { refundLockedStakeIfNeeded(room) }
+                val meLocked = room.roomId in lockedStakeRoomIds ||
+                    players.firstOrNull { it.uid == uid }?.stakeLocked == true
                 if (launchedMatchRoomId == null && _resultSummary.value == null) {
-                    _errorMessage.value = if (room.isTvT && room.roomId in lockedStakeRoomIds) {
+                    _errorMessage.value = if (room.isTvT && meLocked) {
                         "Match cancelled — your ${room.stakeCoins} Coins stake has been refunded."
                     } else {
                         "This room was cancelled."
@@ -717,6 +741,9 @@ class MultiplayerCoordinator(
         }
         if (room.status == MultiplayerRoomStatus.LOADING) {
             maybeHostStartCountdown(room, players)
+        }
+        if (room.status == MultiplayerRoomStatus.CANCELLED) {
+            scope.launch { refundLockedStakeIfNeeded(room) }
         }
         if (room.status == MultiplayerRoomStatus.IN_PROGRESS || room.status == MultiplayerRoomStatus.COMPLETED) {
             refreshLiveHud(room, players)
@@ -800,7 +827,8 @@ class MultiplayerCoordinator(
                 refreshLiveHud(currentRoom, players)
 
                 // Check enemy disconnect grace timeout (90s)
-                val enemies = players.filter { room.teamOf(it.uid) != room.teamOf(uid) }
+                val myTeam = currentRoom.teamOf(uid)
+                val enemies = players.filter { currentRoom.teamOf(it.uid) != myTeam }
                 val allEnemiesAbandoned = enemies.isNotEmpty() && enemies.all { opp ->
                     opp.forfeited || (
                         !opp.finished &&
@@ -812,18 +840,31 @@ class MultiplayerCoordinator(
                 }
                 if (allEnemiesAbandoned) {
                     if (currentRoom.roomId !in settledRoomIds) {
-                        settledRoomIds.add(currentRoom.roomId)
-                        val myTeam = currentRoom.teamOf(uid)
-                        repository.settleRoom(
+                        val settled = repository.settleRoom(
                             roomId = currentRoom.roomId,
                             roomCode = currentRoom.roomCode,
                             isHost = currentRoom.hostUid == uid,
                             winnerTeam = myTeam
                         )
-                        onMatchFinishedCleanup()
-                        _navigationEvent.value = ROUTE_MP_RESULT
+                        if (settled.isSuccess) {
+                            settledRoomIds.add(currentRoom.roomId)
+                            val completedRoom = currentRoom.copy(
+                                status = MultiplayerRoomStatus.COMPLETED,
+                                winnerTeam = myTeam
+                            )
+                            onMatchFinishedCleanup()
+                            evaluateAndSettleIfReady(
+                                completedRoom,
+                                players,
+                                forceLocalFinished = true,
+                                localForfeited = false
+                            )
+                            _navigationEvent.value = ROUTE_MP_RESULT
+                            break
+                        }
+                    } else {
+                        break
                     }
-                    break
                 }
                 delay(2_000L)
             }
@@ -1251,41 +1292,51 @@ class MultiplayerCoordinator(
         }
 
         scope.launch {
-            if (room.roomId !in settledStakeRoomIds) {
-                when {
-                    isDraw -> {
-                        val res = repository.recordStakeLedgerIdempotent(
-                            roomId = room.roomId,
-                            txType = "REFUND",
-                            amountCoins = payout.refundPerPlayer,
-                            markPlayerSettled = true
-                        )
-                        res.onSuccess { createdNew ->
-                            settledStakeRoomIds.add(room.roomId)
-                            if (createdNew && payout.refundPerPlayer > 0) {
-                                prefsRepository.creditCoins(payout.refundPerPlayer)
-                                onCloudSyncNeeded()
+            val alreadySettled = room.roomId in settledStakeRoomIds || meDoc?.stakeSettled == true
+            if (alreadySettled) {
+                settledStakeRoomIds.add(room.roomId)
+            } else if (settlingStakeRoomIds.add(room.roomId)) {
+                try {
+                    when {
+                        isDraw -> {
+                            val res = repository.recordStakeLedgerIdempotent(
+                                roomId = room.roomId,
+                                txType = "REFUND",
+                                amountCoins = payout.refundPerPlayer,
+                                markPlayerSettled = true
+                            )
+                            res.onSuccess { createdNew ->
+                                settledStakeRoomIds.add(room.roomId)
+                                if (createdNew && payout.refundPerPlayer > 0) {
+                                    prefsRepository.creditCoins(payout.refundPerPlayer)
+                                    onCloudSyncNeeded()
+                                }
+                            }
+                        }
+                        iWon -> {
+                            val res = repository.recordStakeLedgerIdempotent(
+                                roomId = room.roomId,
+                                txType = "PAYOUT",
+                                amountCoins = payout.payoutPerWinner,
+                                markPlayerSettled = true
+                            )
+                            res.onSuccess { createdNew ->
+                                settledStakeRoomIds.add(room.roomId)
+                                if (createdNew && payout.payoutPerWinner > 0) {
+                                    prefsRepository.creditCoins(payout.payoutPerWinner)
+                                    onCloudSyncNeeded()
+                                }
+                            }
+                        }
+                        else -> {
+                            val res = repository.markPlayerStakeSettled(room.roomId, uid)
+                            if (res.isSuccess) {
+                                settledStakeRoomIds.add(room.roomId)
                             }
                         }
                     }
-                    iWon -> {
-                        val res = repository.recordStakeLedgerIdempotent(
-                            roomId = room.roomId,
-                            txType = "PAYOUT",
-                            amountCoins = payout.payoutPerWinner,
-                            markPlayerSettled = true
-                        )
-                        res.onSuccess { createdNew ->
-                            settledStakeRoomIds.add(room.roomId)
-                            if (createdNew && payout.payoutPerWinner > 0) {
-                                prefsRepository.creditCoins(payout.payoutPerWinner)
-                                onCloudSyncNeeded()
-                            }
-                        }
-                    }
-                    else -> {
-                        settledStakeRoomIds.add(room.roomId)
-                    }
+                } finally {
+                    settlingStakeRoomIds.remove(room.roomId)
                 }
             }
 

@@ -210,7 +210,11 @@ fun MultiplayerResultScreen(
                                 }
                             }
                             Text(
-                                text = "Pot ${payout.grossPot}c · ${summary.rakePercent}% rake (${payout.rakeCoins}c) · ${payout.payoutPerWinner}c/winner",
+                                text = if (summary.isDraw) {
+                                    "Pot ${payout.grossPot}c · 0% rake · Full ${payout.refundPerPlayer}c refund per player"
+                                } else {
+                                    "Pot ${payout.grossPot}c · ${payout.rakePercent}% rake (${payout.rakeCoins}c) · ${payout.payoutPerWinner}c/winner"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ClayMutedInk,
                                 textAlign = TextAlign.Center,
