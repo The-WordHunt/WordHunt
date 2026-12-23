@@ -67,7 +67,7 @@
     <string name="online_username_claim_button">Claim @username</string>
     <string name="online_friend_search_kicker">Find Friends</string>
     <string name="online_friend_search_title">Search by @username</string>
-    <string name="online_multiplayer_kicker">Multiplayer Modes · Next Update</string>
+    <string name="online_multiplayer_kicker">Multiplayer Modes</string>
     <string name="online_pvp_title">1v1 Free Duel</string>
     <string name="online_pvp_desc">2k–30k word CDN passages · 0 Coins stake · Daily winner bonus</string>
     <string name="online_tvt_title">2v2 Coin-Stake TvT</string>

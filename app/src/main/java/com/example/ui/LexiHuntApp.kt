@@ -21,6 +21,8 @@ import androidx.navigation.compose.rememberNavController
 import com.example.data.local.SavedLevelSummary
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.MultiplayerLobbyScreen
+import com.example.ui.screens.MultiplayerResultScreen
 import com.example.ui.screens.NewsTopicsScreen
 import com.example.ui.screens.PasteTextScreen
 import com.example.ui.screens.ShopScreen
@@ -36,6 +38,8 @@ const val ROUTE_PASTE = "paste"
 const val ROUTE_TOPICS = "topics"
 const val ROUTE_NEWS_TOPICS = "news_topics"
 const val ROUTE_SHOP = "shop"
+const val ROUTE_MP_LOBBY = "mp_lobby"
+const val ROUTE_MP_RESULT = "mp_result"
 
 private data class OfflineGateDialogState(
     val featureLabel: String,
@@ -59,12 +63,40 @@ fun LexiHuntApp(
     val friendSearchResults by viewModel.friendSearchResults.collectAsStateWithLifecycle()
     val isSearchingFriends by viewModel.isSearchingFriends.collectAsStateWithLifecycle()
     val friendSearchError by viewModel.friendSearchError.collectAsStateWithLifecycle()
+    val mpPendingInvites by viewModel.mpPendingInvites.collectAsStateWithLifecycle()
+    val mpActiveRoom by viewModel.mpActiveRoom.collectAsStateWithLifecycle()
+    val mpActiveRoomPlayers by viewModel.mpActiveRoomPlayers.collectAsStateWithLifecycle()
+    val mpRoomConfig by viewModel.mpRoomConfig.collectAsStateWithLifecycle()
+    val mpLoadingMessage by viewModel.mpLoadingMessage.collectAsStateWithLifecycle()
+    val mpErrorMessage by viewModel.mpErrorMessage.collectAsStateWithLifecycle()
+    val mpCountdownSeconds by viewModel.mpCountdownSeconds.collectAsStateWithLifecycle()
+    val mpLiveHud by viewModel.mpLiveHud.collectAsStateWithLifecycle()
+    val mpResultSummary by viewModel.mpResultSummary.collectAsStateWithLifecycle()
+    val mpIsBusy by viewModel.mpIsBusy.collectAsStateWithLifecycle()
+    val mpInviteFeedback by viewModel.mpInviteFeedback.collectAsStateWithLifecycle()
+    val mpNavigationEvent by viewModel.mpNavigationEvent.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var offlineGateState by remember { mutableStateOf<OfflineGateDialogState?>(null) }
     var pendingResumeLevel by remember { mutableStateOf<SavedLevelSummary?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.attemptSilentGoogleSignIn(context)
+    }
+
+    LaunchedEffect(mpNavigationEvent) {
+        val target = mpNavigationEvent ?: return@LaunchedEffect
+        viewModel.consumeMpNavigationEvent()
+        when (target) {
+            ROUTE_MP_LOBBY -> navController.navigate(ROUTE_MP_LOBBY) { launchSingleTop = true }
+            ROUTE_GAME -> navController.navigate(ROUTE_GAME) {
+                popUpTo(ROUTE_HOME)
+                launchSingleTop = true
+            }
+            ROUTE_MP_RESULT -> navController.navigate(ROUTE_MP_RESULT) {
+                popUpTo(ROUTE_HOME)
+                launchSingleTop = true
+            }
+        }
     }
 
     NavHost(
@@ -153,7 +185,17 @@ fun LexiHuntApp(
                 onResolveCloudConflict = viewModel::resolveCloudConflict,
                 onClaimUsername = viewModel::claimUsername,
                 onSearchFriends = viewModel::searchFriendsByUsername,
-                onClearFriendSearch = viewModel::clearFriendSearch
+                onClearFriendSearch = viewModel::clearFriendSearch,
+                mpPendingInvites = mpPendingInvites,
+                mpErrorMessage = mpErrorMessage,
+                mpIsBusy = mpIsBusy,
+                onCreate1v1Duel = { viewModel.create1v1DuelRoom() },
+                onCreate2v2TvT = { stakeCoins -> viewModel.create2v2TvTRoom(stakeCoins) },
+                onInviteFriendToDuel = { friend -> viewModel.send1v1Invite(friend) },
+                onAcceptInvite = viewModel::accept1v1Invite,
+                onDeclineInvite = viewModel::decline1v1Invite,
+                onJoinRoomByCode = viewModel::joinDuelRoomByCode,
+                onClearMpError = viewModel::clearMpError
             )
         }
 
@@ -227,7 +269,50 @@ fun LexiHuntApp(
                 onNextPassage = viewModel::loadNextPassage,
                 onReplayPassage = viewModel::replayCurrentPassage,
                 onDismissBanner = viewModel::dismissBanner,
-                onUpdateFontSize = viewModel::setFontSize
+                onUpdateFontSize = viewModel::setFontSize,
+                multiplayerHud = mpLiveHud,
+                onForfeitMultiplayer = viewModel::forfeitActiveMultiplayerMatch
+            )
+        }
+
+        composable(ROUTE_MP_LOBBY) {
+            MultiplayerLobbyScreen(
+                room = mpActiveRoom,
+                players = mpActiveRoomPlayers,
+                myUid = authUser?.uid.orEmpty(),
+                config = mpRoomConfig,
+                loadingMessage = mpLoadingMessage,
+                errorMessage = mpErrorMessage,
+                inviteFeedback = mpInviteFeedback,
+                countdownSeconds = mpCountdownSeconds,
+                isBusy = mpIsBusy,
+                friendSearchResults = friendSearchResults,
+                isSearchingFriends = isSearchingFriends,
+                onSearchFriends = viewModel::searchFriendsByUsername,
+                onClearFriendSearch = viewModel::clearFriendSearch,
+                onInviteFriend = viewModel::send1v1Invite,
+                onInviteFriendToSlot = { friend, slot -> viewModel.sendMpInvite(friend, slot) },
+                onSwapTeam = viewModel::swapMpPlayerTeam,
+                userCoins = preferences.coins,
+                onUpdateConfig = viewModel::updateMpRoomConfig,
+                onHostStartDuel = viewModel::hostStartLoadingMpPassage,
+                onGuestRetryLoad = viewModel::retryGuestMpPassageLoad,
+                onClearError = viewModel::clearMpError,
+                onLeaveLobby = {
+                    viewModel.leaveOrCancelMpRoom()
+                    navController.popBackStack(ROUTE_HOME, inclusive = false)
+                }
+            )
+        }
+
+        composable(ROUTE_MP_RESULT) {
+            MultiplayerResultScreen(
+                summary = mpResultSummary,
+                onRematch = { viewModel.requestMpRematch() },
+                onBackToOnline = {
+                    viewModel.exitMpResults()
+                    navController.popBackStack(ROUTE_HOME, inclusive = false)
+                }
             )
         }
 

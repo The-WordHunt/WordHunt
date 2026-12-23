@@ -431,6 +431,19 @@ class PreferencesRepository(private val context: Context) {
         return outcome
     }
 
+    suspend fun creditCoins(amount: Int): Int {
+        val safeAmount = amount.coerceAtLeast(0)
+        var updatedCoins = 0
+        context.readingPrefsDataStore.edit { prefs ->
+            if (safeAmount > 0) {
+                addCoins(prefs, safeAmount)
+                markCloudDirty(prefs)
+            }
+            updatedCoins = currentCoinsOf(prefs)
+        }
+        return updatedCoins
+    }
+
     suspend fun spendDiamonds(amount: Int): SpendDiamondsOutcome {
         val safeAmount = amount.coerceAtLeast(0)
         var outcome = SpendDiamondsOutcome(
@@ -1013,6 +1026,38 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun getLastCloudSyncedMs(): Long =
         (context.readingPrefsDataStore.data.first()[Keys.CLOUD_LAST_SYNCED_MS] ?: 0L).coerceAtLeast(0L)
+
+    suspend fun getDailyFreeDuelRewardsCount(dateKey: String): Int {
+        val prefs = context.readingPrefsDataStore.data.first()
+        val storedDate = prefs[Keys.DAILY_FREE_DUEL_REWARDS_DATE].orEmpty()
+        if (storedDate != dateKey) return 0
+        return (prefs[Keys.DAILY_FREE_DUEL_REWARDS_COUNT] ?: 0)
+            .coerceIn(0, MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY)
+    }
+
+    suspend fun recordFreeDuelReward(dateKey: String, coinsEarned: Int): Int {
+        val safeCoins = coinsEarned.coerceAtLeast(0)
+        var remainingRewards = 0
+        context.readingPrefsDataStore.edit { prefs ->
+            val storedDate = prefs[Keys.DAILY_FREE_DUEL_REWARDS_DATE].orEmpty()
+            val prevCount = if (storedDate == dateKey) {
+                (prefs[Keys.DAILY_FREE_DUEL_REWARDS_COUNT] ?: 0).coerceAtLeast(0)
+            } else {
+                0
+            }
+            if (safeCoins > 0 && prevCount < MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY) {
+                addCoins(prefs, safeCoins)
+                val nextCount = prevCount + 1
+                prefs[Keys.DAILY_FREE_DUEL_REWARDS_DATE] = dateKey
+                prefs[Keys.DAILY_FREE_DUEL_REWARDS_COUNT] = nextCount
+                remainingRewards = (MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY - nextCount).coerceAtLeast(0)
+                markCloudDirty(prefs)
+            } else {
+                remainingRewards = (MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY - prevCount).coerceAtLeast(0)
+            }
+        }
+        return remainingRewards
+    }
 
     private fun markCloudDirty(
         prefs: androidx.datastore.preferences.core.MutablePreferences,

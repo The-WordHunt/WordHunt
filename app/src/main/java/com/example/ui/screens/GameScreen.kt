@@ -104,6 +104,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.remote.WordMeaningState
+import com.example.data.remote.firebase.MultiplayerLiveHudState
 import com.example.domain.model.GameMode
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
@@ -181,25 +182,29 @@ fun GameScreen(
     onNextPassage: () -> Unit,
     onReplayPassage: () -> Unit,
     onDismissBanner: () -> Unit,
-    onUpdateFontSize: (Float) -> Unit
+    onUpdateFontSize: (Float) -> Unit,
+    multiplayerHud: MultiplayerLiveHudState? = null,
+    onForfeitMultiplayer: () -> Unit = {}
 ) {
     val session = gameState.session
     var showSettingsPopup by remember { mutableStateOf(false) }
     var showIntroWordsPopup by remember { mutableStateOf(false) }
     var showHuntExitDialog by remember { mutableStateOf(false) }
+    var showMpForfeitDialog by remember { mutableStateOf(false) }
     var lastIntroSessionSignature by remember { mutableStateOf<String?>(null) }
     var foundToastWord by remember { mutableStateOf<String?>(null) }
 
-    val interceptHuntExit = session != null && session.gameMode == GameMode.HUNT && !gameState.isCompleted
+    val isLiveDuel = multiplayerHud != null
+    val interceptHuntExit = !isLiveDuel && session != null && session.gameMode == GameMode.HUNT && !gameState.isCompleted
     val requestBack: () -> Unit = {
-        if (interceptHuntExit) {
-            showHuntExitDialog = true
-        } else {
-            onBack()
+        when {
+            isLiveDuel && !gameState.isCompleted -> showMpForfeitDialog = true
+            interceptHuntExit -> showHuntExitDialog = true
+            else -> onBack()
         }
     }
-    BackHandler(enabled = interceptHuntExit) {
-        showHuntExitDialog = true
+    BackHandler(enabled = (isLiveDuel && !gameState.isCompleted) || interceptHuntExit) {
+        if (isLiveDuel) showMpForfeitDialog = true else showHuntExitDialog = true
     }
 
     val wrongShakeX = remember { Animatable(0f) }
@@ -229,10 +234,10 @@ fun GameScreen(
         if (session == null) null else "${session.document.id}_${session.targetWords.joinToString(",") { it.id }}"
     }
 
-    LaunchedEffect(sessionSignature) {
+    LaunchedEffect(sessionSignature, isLiveDuel) {
         if (sessionSignature != null && sessionSignature != lastIntroSessionSignature) {
             lastIntroSessionSignature = sessionSignature
-            if (!gameState.isCompleted) {
+            if (!gameState.isCompleted && !isLiveDuel) {
                 showIntroWordsPopup = true
             }
         }
@@ -395,6 +400,85 @@ fun GameScreen(
             )
         }
 
+        // Compact live multiplayer race HUD (1v1 opponent or 2v2 team scores, zero reading disruption)
+        if (multiplayerHud != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, start = 68.dp, end = 68.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ClayWhite.copy(alpha = 0.96f),
+                    border = BorderStroke(
+                        1.2.dp,
+                        if (multiplayerHud.isTvT) ClayRed.copy(alpha = 0.45f) else ClayBlue.copy(alpha = 0.45f)
+                    ),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.testTag("game_mp_live_hud")
+                ) {
+                    if (multiplayerHud.isTvT) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = "Team A ${multiplayerHud.teamAScore} · Team B ${multiplayerHud.teamBScore}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ClayInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (multiplayerHud.teammateStatus.isNotBlank()) {
+                                Text(
+                                    text = multiplayerHud.teammateStatus,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClayMutedInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("game_mp_teammate_status")
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "${multiplayerHud.opponentName}: ${multiplayerHud.opponentFound}/${multiplayerHud.opponentTotal} · ${multiplayerHud.opponentScore} pts",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClayInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                val someoneReconnecting = multiplayerHud.opponentReconnecting || multiplayerHud.teammateReconnecting
+                if (someoneReconnecting) {
+                    val reconnectLabel = when {
+                        multiplayerHud.teammateReconnecting && multiplayerHud.opponentReconnecting -> "Players Reconnecting…"
+                        multiplayerHud.teammateReconnecting -> "Teammate Reconnecting…"
+                        else -> "Reconnecting…"
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = ClayYellowContainer,
+                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.6f)),
+                        modifier = Modifier.testTag("game_mp_reconnecting_badge")
+                    ) {
+                        Text(
+                            text = reconnectLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OnClayYellowContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // Floating Top-Right Squishy Clay Settings Gear
         FloatingCornerCircleButton(
             onClick = { showSettingsPopup = true },
@@ -465,7 +549,7 @@ fun GameScreen(
         )
     }
 
-    if (gameState.isCompleted && session != null) {
+    if (gameState.isCompleted && session != null && !isLiveDuel) {
         VictoryDialog(
             gameState = gameState,
             session = session,
@@ -475,6 +559,51 @@ fun GameScreen(
                 onReplayPassage()
             },
             onBackToLibrary = onBack
+        )
+    }
+
+    if (showMpForfeitDialog && isLiveDuel && !gameState.isCompleted) {
+        AlertDialog(
+            onDismissRequest = { showMpForfeitDialog = false },
+            containerColor = ClayWhite,
+            shape = RoundedCornerShape(26.dp),
+            title = {
+                Text(
+                    text = if (multiplayerHud?.isTvT == true) "Forfeit 2v2 Match?" else "Forfeit Duel?",
+                    color = ClayInk,
+                    fontFamily = FredokaFontFamily
+                )
+            },
+            text = {
+                Text(
+                    text = if (multiplayerHud?.isTvT == true) {
+                        "Leaving a live 2v2 match forfeits your ${multiplayerHud.stakeCoins} Coins stake and hurts your team's total score."
+                    } else {
+                        "Leaving a live 1v1 duel counts as a forfeit and awards the match to your friend."
+                    },
+                    color = ClayMutedInk
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showMpForfeitDialog = false
+                        onForfeitMultiplayer()
+                    },
+                    modifier = Modifier.testTag("mp_forfeit_confirm_button")
+                ) {
+                    Text("Forfeit", color = ClayRed)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showMpForfeitDialog = false },
+                    modifier = Modifier.testTag("mp_forfeit_cancel_button")
+                ) {
+                    Text("Keep Playing", color = ClayBlue)
+                }
+            },
+            modifier = Modifier.testTag("mp_forfeit_dialog")
         )
     }
 

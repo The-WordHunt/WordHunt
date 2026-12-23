@@ -7,7 +7,12 @@ import com.example.data.remote.NetworkClient
 import com.example.data.remote.WordMeaningGroup
 import com.example.data.remote.WordMeaningSense
 import com.example.data.remote.WordMeaningState
+import com.example.domain.engine.BuiltMultiplayerPassage
+import com.example.domain.engine.MultiplayerPassageBuilder
+import com.example.domain.engine.MultiplayerPassageSpec
+import com.example.domain.engine.MultiplayerSourceType
 import com.example.domain.engine.OfflineLexicon
+import com.example.domain.engine.PassageSegmentInput
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.LevelSpec
@@ -594,6 +599,222 @@ class CdnPackManager(
         return null
     }
 
+    /**
+     * Fetches all raw segment entries for a specific CDN pack (`TOPIC_PACK`, `NEWS_PACK`,
+     * or `LEVEL_BATCH`) using cache-first loading with optional network fallback.
+     * Returns a clear failure message if the pack is missing or cannot be downloaded.
+     */
+    suspend fun loadMultiplayerSegments(
+        sourceType: MultiplayerSourceType,
+        packId: String,
+        allowNetwork: Boolean = true
+    ): Result<List<PassageSegmentInput>> {
+        val cleanPackId = packId.trim()
+        if (cleanPackId.isBlank()) {
+            return Result.failure(IllegalArgumentException("Choose a valid CDN pack ID."))
+        }
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (allowNetwork && baseUrl.isNotBlank()) {
+            if (sourceType == MultiplayerSourceType.NEWS_PACK) {
+                refreshManifestForNews(force = false)
+            } else {
+                refreshManifest(force = false)
+            }
+        } else {
+            readCachedManifest()
+        }
+
+        return when (sourceType) {
+            MultiplayerSourceType.LEVEL_BATCH -> {
+                val descriptor = manifest?.levelBatches?.firstOrNull {
+                    it.id.equals(cleanPackId, ignoreCase = true)
+                }
+                val resolvedPackId = descriptor?.id ?: cleanPackId
+                val relativePath = runCatching {
+                    sanitizeRelativePath(descriptor?.path ?: "levels/$resolvedPackId.json.gz")
+                }.getOrElse { return Result.failure(it) }
+                val localFile = File(cacheRootDir, relativePath)
+                val payload = ensureAndReadLevelBatch(
+                    packId = resolvedPackId,
+                    localFile = localFile,
+                    baseUrl = baseUrl,
+                    remotePath = descriptor?.path,
+                    expectedSha256 = descriptor?.sha256,
+                    allowNetwork = allowNetwork
+                ) ?: return Result.failure(
+                    IllegalStateException("Couldn't load level batch '$resolvedPackId' from CDN. Check your internet connection and retry.")
+                )
+                val segments = payload.levels
+                    .filter { it.body.isNotBlank() }
+                    .map { entry ->
+                        PassageSegmentInput(
+                            id = entry.level.toString(),
+                            title = entry.title.trim().ifBlank { "Edition No. ${entry.level}" },
+                            body = entry.body,
+                            theme = entry.theme,
+                            sourceName = "LEVEL_BATCH"
+                        )
+                    }
+                Result.success(segments)
+            }
+
+            MultiplayerSourceType.NEWS_PACK -> {
+                val descriptor = manifest?.newsPacks?.firstOrNull {
+                    it.id.equals(cleanPackId, ignoreCase = true) ||
+                        it.categoryId.equals(cleanPackId, ignoreCase = true)
+                }
+                val resolvedPackId = descriptor?.id ?: cleanPackId
+                val relativePath = runCatching {
+                    sanitizeRelativePath(descriptor?.path ?: "news/$resolvedPackId.json.gz")
+                }.getOrElse { return Result.failure(it) }
+                val localFile = File(cacheRootDir, relativePath)
+                val payload = ensureAndReadFeedPack(
+                    packId = resolvedPackId,
+                    localFile = localFile,
+                    baseUrl = baseUrl,
+                    remotePath = descriptor?.path,
+                    expectedSha256 = descriptor?.sha256,
+                    allowNetwork = allowNetwork
+                ) ?: return Result.failure(
+                    IllegalStateException("Couldn't load news pack '$resolvedPackId' from CDN. Check your internet connection and retry.")
+                )
+                val segments = payload.articles
+                    .filter { it.id.isNotBlank() && it.body.isNotBlank() }
+                    .map { article ->
+                        PassageSegmentInput(
+                            id = article.id,
+                            title = article.title,
+                            body = article.body,
+                            theme = article.theme,
+                            sourceName = article.sourceName
+                        )
+                    }
+                Result.success(segments)
+            }
+
+            MultiplayerSourceType.TOPIC_PACK -> {
+                val descriptor = manifest?.topicPacks?.firstOrNull {
+                    it.id.equals(cleanPackId, ignoreCase = true) ||
+                        it.categoryId.equals(cleanPackId, ignoreCase = true)
+                }
+                val resolvedPackId = descriptor?.id ?: cleanPackId
+                val relativePath = runCatching {
+                    sanitizeRelativePath(descriptor?.path ?: "topics/$resolvedPackId.json.gz")
+                }.getOrElse { return Result.failure(it) }
+                val localFile = File(cacheRootDir, relativePath)
+                val payload = ensureAndReadFeedPack(
+                    packId = resolvedPackId,
+                    localFile = localFile,
+                    baseUrl = baseUrl,
+                    remotePath = descriptor?.path,
+                    expectedSha256 = descriptor?.sha256,
+                    allowNetwork = allowNetwork
+                ) ?: return Result.failure(
+                    IllegalStateException("Couldn't load topic pack '$resolvedPackId' from CDN. Check your internet connection and retry.")
+                )
+                val segments = payload.articles
+                    .filter { it.id.isNotBlank() && it.body.isNotBlank() }
+                    .map { article ->
+                        PassageSegmentInput(
+                            id = article.id,
+                            title = article.title,
+                            body = article.body,
+                            theme = article.theme,
+                            sourceName = article.sourceName
+                        )
+                    }
+                Result.success(segments)
+            }
+        }
+    }
+
+    /**
+     * Host helper: loads [packId], deterministically picks distinct segment IDs for [targetWordCount]
+     * using [seed], computes the SHA-256 `passageHash`, and locks `sharedClues`.
+     */
+    suspend fun hostPrepareMultiplayerPassage(
+        sourceType: MultiplayerSourceType,
+        packId: String,
+        targetWordCount: Int,
+        difficultyLevel: Int,
+        displayMode: String = "MIXED",
+        seed: Long,
+        allowNetwork: Boolean = true,
+        requireFullWordCount: Boolean = true
+    ): Result<BuiltMultiplayerPassage> {
+        val segments = loadMultiplayerSegments(
+            sourceType = sourceType,
+            packId = packId,
+            allowNetwork = allowNetwork
+        ).getOrElse { return Result.failure(it) }
+
+        val selectedIds = MultiplayerPassageBuilder.selectSegmentIdsForWordCount(
+            segments = segments,
+            targetWordCount = targetWordCount,
+            seed = seed
+        )
+        if (selectedIds.isEmpty()) {
+            return Result.failure(
+                IllegalStateException("No playable passages found in pack '$packId'.")
+            )
+        }
+        val byId = segments.associateBy { it.id }
+        val orderedSegments = selectedIds.mapNotNull { byId[it] }
+
+        return MultiplayerPassageBuilder.buildFromOrderedSegments(
+            sourceType = sourceType,
+            packId = packId,
+            orderedSegments = orderedSegments,
+            targetWordCount = targetWordCount,
+            difficultyLevel = difficultyLevel,
+            displayMode = displayMode,
+            seed = seed,
+            isNewsPack = sourceType == MultiplayerSourceType.NEWS_PACK,
+            requireFullWordCount = requireFullWordCount
+        )
+    }
+
+    /**
+     * Participant helper: fetches the exact `(packId, segmentIds)` specified by the host,
+     * preserves exact segment order, verifies `passageHash`, and applies locked `sharedClues`.
+     */
+    suspend fun loadAndBuildMultiplayerPassage(
+        spec: MultiplayerPassageSpec,
+        expectedPassageHash: String? = spec.sha256Hint.takeIf { it.isNotBlank() },
+        allowNetwork: Boolean = true
+    ): Result<BuiltMultiplayerPassage> {
+        val segments = loadMultiplayerSegments(
+            sourceType = spec.sourceType,
+            packId = spec.packId,
+            allowNetwork = allowNetwork
+        ).getOrElse { return Result.failure(it) }
+
+        val byId = segments.associateBy { it.id }
+        val missingIds = spec.segmentIds.filter { !byId.containsKey(it) }
+        if (missingIds.isNotEmpty()) {
+            return Result.failure(
+                IllegalStateException(
+                    "Pack '${spec.packId}' is missing ${missingIds.size} required passage segment(s). Refresh and retry."
+                )
+            )
+        }
+        val orderedSegments = spec.segmentIds.map { id -> byId.getValue(id) }
+
+        return MultiplayerPassageBuilder.buildFromOrderedSegments(
+            sourceType = spec.sourceType,
+            packId = spec.packId,
+            orderedSegments = orderedSegments,
+            targetWordCount = spec.targetWordCount,
+            difficultyLevel = spec.difficultyLevel,
+            displayMode = spec.displayMode,
+            seed = spec.seed,
+            expectedPassageHash = expectedPassageHash,
+            sharedCluesOverride = spec.sharedClues.takeIf { it.isNotEmpty() },
+            isNewsPack = spec.sourceType == MultiplayerSourceType.NEWS_PACK,
+            requireFullWordCount = false
+        )
+    }
+
     private suspend fun ensureAndReadDictPack(
         packId: String,
         localFile: File,
@@ -633,7 +854,8 @@ class CdnPackManager(
         localFile: File,
         baseUrl: String,
         remotePath: String?,
-        expectedSha256: String?
+        expectedSha256: String?,
+        allowNetwork: Boolean = true
     ): CdnLevelBatchPayload? = mutexForPack(packId).withLock {
         val synced = ensureLocalPackFile(
             packId = packId,
@@ -641,6 +863,7 @@ class CdnPackManager(
             baseUrl = baseUrl,
             remotePath = remotePath,
             expectedSha256 = expectedSha256,
+            allowNetwork = allowNetwork,
             onUpdated = {
                 synchronized(cacheLock) { parsedLevelBatchCache.remove(packId) }
             }

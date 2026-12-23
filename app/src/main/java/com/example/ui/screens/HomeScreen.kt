@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.SavedHuntSummary
 import com.example.data.remote.firebase.AuthUser
+import com.example.data.remote.firebase.MultiplayerInviteDoc
 import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.domain.engine.HuntAdaptiveEngine
 import com.example.domain.engine.HuntMasteryBadge
@@ -165,7 +166,17 @@ fun HomeScreen(
     onResolveCloudConflict: (Boolean) -> Unit = {},
     onClaimUsername: (String, (Result<String>) -> Unit) -> Unit = { _, _ -> },
     onSearchFriends: (String) -> Unit = {},
-    onClearFriendSearch: () -> Unit = {}
+    onClearFriendSearch: () -> Unit = {},
+    mpPendingInvites: List<MultiplayerInviteDoc> = emptyList(),
+    mpErrorMessage: String? = null,
+    mpIsBusy: Boolean = false,
+    onCreate1v1Duel: () -> Unit = {},
+    onCreate2v2TvT: (Int) -> Unit = {},
+    onInviteFriendToDuel: (UsernameSearchResult) -> Unit = {},
+    onAcceptInvite: (MultiplayerInviteDoc) -> Unit = {},
+    onDeclineInvite: (String) -> Unit = {},
+    onJoinRoomByCode: (String) -> Unit = {},
+    onClearMpError: () -> Unit = {}
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
@@ -276,7 +287,17 @@ fun HomeScreen(
                     onResolveConflict = onResolveCloudConflict,
                     onClaimUsername = onClaimUsername,
                     onSearchFriends = onSearchFriends,
-                    onClearFriendSearch = onClearFriendSearch
+                    onClearFriendSearch = onClearFriendSearch,
+                    pendingInvites = mpPendingInvites,
+                    mpErrorMessage = mpErrorMessage,
+                    mpIsBusy = mpIsBusy,
+                    onCreate1v1Duel = onCreate1v1Duel,
+                    onCreate2v2TvT = onCreate2v2TvT,
+                    onInviteFriendToDuel = onInviteFriendToDuel,
+                    onAcceptInvite = onAcceptInvite,
+                    onDeclineInvite = onDeclineInvite,
+                    onJoinRoomByCode = onJoinRoomByCode,
+                    onClearMpError = onClearMpError
                 )
                 }
             }

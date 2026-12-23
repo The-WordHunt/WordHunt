@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -48,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,8 +67,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.remote.firebase.AuthUser
+import com.example.data.remote.firebase.MultiplayerConstants
+import com.example.data.remote.firebase.MultiplayerInviteDoc
 import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.domain.engine.CloudSyncMerger
+import com.example.domain.engine.MultiplayerScoring
 import com.example.domain.model.MultiplayerSpec
 import com.example.domain.model.ReadingPreferences
 import com.example.ui.CloudSyncUiState
@@ -119,7 +124,17 @@ fun OnlineTabContent(
     onResolveConflict: (useCloud: Boolean) -> Unit,
     onClaimUsername: (rawUsername: String, onResult: (Result<String>) -> Unit) -> Unit,
     onSearchFriends: (String) -> Unit,
-    onClearFriendSearch: () -> Unit
+    onClearFriendSearch: () -> Unit,
+    pendingInvites: List<MultiplayerInviteDoc> = emptyList(),
+    mpErrorMessage: String? = null,
+    mpIsBusy: Boolean = false,
+    onCreate1v1Duel: () -> Unit = {},
+    onCreate2v2TvT: (Int) -> Unit = {},
+    onInviteFriendToDuel: (UsernameSearchResult) -> Unit = {},
+    onAcceptInvite: (MultiplayerInviteDoc) -> Unit = {},
+    onDeclineInvite: (String) -> Unit = {},
+    onJoinRoomByCode: (String) -> Unit = {},
+    onClearMpError: () -> Unit = {}
 ) {
     val activeUsername = when (cloudSyncState) {
         is CloudSyncUiState.Synced -> cloudSyncState.username
@@ -214,6 +229,20 @@ fun OnlineTabContent(
                 }
             }
 
+            // Pending duel invites
+            if (pendingInvites.isNotEmpty()) {
+                item(key = "online_pending_invites") {
+                    Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        PendingInvitesCard(
+                            invites = pendingInvites,
+                            isBusy = mpIsBusy,
+                            onAccept = onAcceptInvite,
+                            onDecline = onDeclineInvite
+                        )
+                    }
+                }
+            }
+
             // Live Friend @username Search (uses Firestore /usernames prefix query)
             item(key = "online_friend_search") {
                 Box(modifier = Modifier.padding(horizontal = 18.dp)) {
@@ -221,14 +250,16 @@ fun OnlineTabContent(
                         results = friendSearchResults,
                         isSearching = isSearchingFriends,
                         errorMessage = friendSearchError,
+                        canInvite = activeUsername.isNotBlank() && !mpIsBusy,
                         onSearch = onSearchFriends,
-                        onClear = onClearFriendSearch
+                        onClear = onClearFriendSearch,
+                        onInviteFriend = onInviteFriendToDuel
                     )
                 }
             }
         }
 
-        // 2. Divider + Honest Non-Interactive Multiplayer Modes Preview (Steps 8–9)
+        // 2. Divider + Live 1v1 Free Duel & Live 2v2 Coin-Stake TvT
         item(key = "online_modes_divider") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))
@@ -246,23 +277,21 @@ fun OnlineTabContent(
                     text = stringResource(id = R.string.online_multiplayer_kicker),
                     accentColor = ClayRed
                 )
-                MultiplayerPreviewCard(
-                    title = stringResource(id = R.string.online_pvp_title),
-                    description = stringResource(id = R.string.online_pvp_desc),
-                    metaPill = "${MultiplayerSpec.MIN_WORDS / 1000}k–${MultiplayerSpec.MAX_WORDS / 1000}k words · 0c stake",
-                    accentColor = ClayBlue,
-                    containerColor = ClayBlueContainer,
-                    onContainerColor = OnClayBlueContainer,
-                    testTag = "online_preview_pvp_card"
+                LivePvpDuelCard(
+                    signedIn = authUser != null,
+                    hasUsername = activeUsername.isNotBlank(),
+                    isBusy = mpIsBusy,
+                    errorMessage = mpErrorMessage,
+                    onCreateDuel = onCreate1v1Duel,
+                    onJoinByCode = onJoinRoomByCode,
+                    onClearError = onClearMpError
                 )
-                MultiplayerPreviewCard(
-                    title = stringResource(id = R.string.online_tvt_title),
-                    description = stringResource(id = R.string.online_tvt_desc),
-                    metaPill = "Stakes: ${MultiplayerSpec.TVT_STAKE_TIERS_COINS.joinToString(" / ")}c",
-                    accentColor = ClayRed,
-                    containerColor = ClayRedContainer,
-                    onContainerColor = OnClayRedContainer,
-                    testTag = "online_preview_tvt_card"
+                LiveTvTCard(
+                    signedIn = authUser != null,
+                    hasUsername = activeUsername.isNotBlank(),
+                    userCoins = preferences.coins,
+                    isBusy = mpIsBusy,
+                    onCreateTvT = onCreate2v2TvT
                 )
             }
         }
@@ -1025,8 +1054,10 @@ private fun FriendSearchCard(
     results: List<UsernameSearchResult>,
     isSearching: Boolean,
     errorMessage: String?,
+    canInvite: Boolean,
     onSearch: (String) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onInviteFriend: (UsernameSearchResult) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var hasSearched by remember { mutableStateOf(false) }
@@ -1213,16 +1244,26 @@ private fun FriendSearchCard(
                                         )
                                     }
                                     Surface(
-                                        shape = CircleShape,
-                                        color = ClayYellowContainer,
-                                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.45f))
+                                        onClick = { onInviteFriend(friend) },
+                                        enabled = canInvite,
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (canInvite) ClayGreen else ClaySoftTray,
+                                        border = if (canInvite) null else BorderStroke(1.dp, ClayBorder),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("online_invite_friend_${friend.username}")
                                     ) {
-                                        Text(
-                                            text = stringResource(id = R.string.online_coming_next_badge),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = OnClayYellowContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = if (canInvite) "Invite" else "Claim @",
+                                                fontFamily = FredokaFontFamily,
+                                                fontSize = 13.5.sp,
+                                                color = if (canInvite) Color.White else ClayMutedInk
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1235,30 +1276,130 @@ private fun FriendSearchCard(
 }
 
 @Composable
-private fun MultiplayerPreviewCard(
-    title: String,
-    description: String,
-    metaPill: String,
-    accentColor: Color,
-    containerColor: Color,
-    onContainerColor: Color,
-    testTag: String
+private fun PendingInvitesCard(
+    invites: List<MultiplayerInviteDoc>,
+    isBusy: Boolean,
+    onAccept: (MultiplayerInviteDoc) -> Unit,
+    onDecline: (String) -> Unit
 ) {
     ClayCard(
         topColor = ClayWhite,
-        bottomColor = containerColor.copy(alpha = 0.48f),
-        lipColor = accentColor.copy(alpha = 0.25f),
-        cornerRadius = 22.dp,
-        lipHeight = 4.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag)
+        bottomColor = ClayGreenContainer.copy(alpha = 0.55f),
+        lipColor = ClayGreenLip.copy(alpha = 0.4f),
+        cornerRadius = 24.dp,
+        lipHeight = 5.dp,
+        modifier = Modifier.testTag("online_pending_invites_card")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SectionKicker(
+                text = "Duel Invites (${invites.size})",
+                accentColor = ClayGreen
+            )
+            invites.forEach { invite ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ClayWhite,
+                    border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_invite_item_${invite.inviteId}")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "@${invite.fromUsername} challenged you!",
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 15.5.sp,
+                            color = ClayInk
+                        )
+                        val modeSummary = if (invite.mode == MultiplayerConstants.MODE_TVT_2V2 || invite.stakeCoins > 0) {
+                            "${invite.stakeCoins}c Stake · 2v2 TvT · Team ${invite.teamSlot}"
+                        } else {
+                            "Free 1v1 Duel"
+                        }
+                        Text(
+                            text = "${invite.targetWordCount / 1000}k words · LV ${invite.difficultyLevel} · $modeSummary",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClayMutedInk
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ClayButton(
+                                onClick = { onAccept(invite) },
+                                enabled = !isBusy,
+                                topColor = ClayGreenTop,
+                                baseColor = ClayGreen,
+                                lipColor = ClayGreenLip,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("online_accept_invite_${invite.inviteId}")
+                            ) {
+                                Text("Accept", fontFamily = FredokaFontFamily, fontSize = 14.5.sp, color = Color.White)
+                            }
+                            Surface(
+                                onClick = { onDecline(invite.inviteId) },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(14.dp),
+                                color = ClaySoftTray,
+                                border = BorderStroke(1.dp, ClayBorder),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("online_decline_invite_${invite.inviteId}")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                ) {
+                                    Text("Decline", fontFamily = FredokaFontFamily, fontSize = 14.sp, color = ClayRed)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LivePvpDuelCard(
+    signedIn: Boolean,
+    hasUsername: Boolean,
+    isBusy: Boolean,
+    errorMessage: String?,
+    onCreateDuel: () -> Unit,
+    onJoinByCode: (String) -> Unit,
+    onClearError: () -> Unit
+) {
+    var codeDraft by remember { mutableStateOf("") }
+    val ready = signedIn && hasUsername && !isBusy
+
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClayBlueContainer.copy(alpha = 0.52f),
+        lipColor = ClayBlueLip.copy(alpha = 0.35f),
+        cornerRadius = 24.dp,
+        lipHeight = 5.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("online_live_pvp_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1273,46 +1414,341 @@ private fun MultiplayerPreviewCard(
                     Icon(
                         imageVector = Icons.Rounded.SportsEsports,
                         contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp)
+                        tint = ClayBlue,
+                        modifier = Modifier.size(22.dp)
                     )
                     Text(
-                        text = title,
+                        text = stringResource(id = R.string.online_pvp_title),
                         fontFamily = FredokaFontFamily,
-                        fontSize = 17.sp,
+                        fontSize = 18.sp,
+                        color = ClayInk
+                    )
+                }
+                Surface(shape = CircleShape, color = ClayGreenContainer) {
+                    Text(
+                        text = "LIVE",
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 11.5.sp,
+                        color = OnClayGreenContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(
+                text = stringResource(id = R.string.online_pvp_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = ClayMutedInk
+            )
+
+            if (errorMessage != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ClayRedContainer,
+                    border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_mp_error_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnClayRedContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = onClearError) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss multiplayer error",
+                                tint = OnClayRedContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            ClayButton(
+                onClick = onCreateDuel,
+                enabled = ready,
+                topColor = ClayBlueTop,
+                baseColor = ClayBlue,
+                lipColor = ClayBlueLip,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("online_create_pvp_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = when {
+                            !signedIn -> "Sign in to Start Duel"
+                            !hasUsername -> "Claim @username First"
+                            else -> "Create 1v1 Free Duel"
+                        },
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 15.5.sp,
+                        color = Color.White
+                    )
+                }
+            }
+
+            if (signedIn && hasUsername) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = codeDraft,
+                        onValueChange = { input ->
+                            codeDraft = input.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(6)
+                        },
+                        placeholder = { Text("6-char room code") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Go
+                        ),
+                        keyboardActions = KeyboardActions(onGo = {
+                            if (codeDraft.length == 6) onJoinByCode(codeDraft)
+                        }),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ClayBlue,
+                            unfocusedBorderColor = ClayBorder
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("online_room_code_input")
+                    )
+                    Surface(
+                        onClick = { onJoinByCode(codeDraft) },
+                        enabled = codeDraft.length == 6 && !isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (codeDraft.length == 6 && !isBusy) ClayGreen else ClaySoftTray,
+                        border = BorderStroke(1.dp, if (codeDraft.length == 6) ClayGreen else ClayBorder),
+                        modifier = Modifier
+                            .heightIn(min = 52.dp)
+                            .testTag("online_join_code_button")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                text = "Join",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 14.5.sp,
+                                color = if (codeDraft.length == 6 && !isBusy) Color.White else ClayMutedInk
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTvTCard(
+    signedIn: Boolean,
+    hasUsername: Boolean,
+    userCoins: Int,
+    isBusy: Boolean,
+    onCreateTvT: (Int) -> Unit
+) {
+    var selectedStake by remember { mutableIntStateOf(MultiplayerSpec.TVT_STAKE_TIERS_COINS.first()) }
+    val payout = remember(selectedStake) { MultiplayerScoring.calculateTvTPayout(selectedStake) }
+    val hasCoins = userCoins >= selectedStake
+    val ready = signedIn && hasUsername && hasCoins && !isBusy
+
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClayRedContainer.copy(alpha = 0.5f),
+        lipColor = ClayRedLip.copy(alpha = 0.35f),
+        cornerRadius = 24.dp,
+        lipHeight = 5.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("online_live_tvt_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = null,
+                        tint = ClayRed,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = stringResource(id = R.string.online_tvt_title),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 18.sp,
                         color = ClayInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = ClayYellowContainer,
-                    border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.5f))
-                ) {
+                Surface(shape = CircleShape, color = ClayGreenContainer) {
                     Text(
-                        text = stringResource(id = R.string.online_coming_next_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = OnClayYellowContainer,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        text = "LIVE",
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 11.5.sp,
+                        color = OnClayGreenContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                 }
             }
             Text(
-                text = description,
+                text = "2v2 Team vs Team · Pick your stake per player. Winners split the pot automatically!",
                 style = MaterialTheme.typography.bodySmall,
                 color = ClayMutedInk
             )
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = containerColor
+
+            // Stake Tier Chips (50 / 100 / 200c)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = metaPill,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = onContainerColor,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+                MultiplayerSpec.TVT_STAKE_TIERS_COINS.forEach { stake ->
+                    val selected = selectedStake == stake
+                    val rake = if (stake == 50) 0 else 5
+                    Surface(
+                        onClick = { selectedStake = stake },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) ClayRed else ClayWhite,
+                        border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) ClayRed else ClayBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("online_tvt_stake_$stake")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "${stake}c",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 15.sp,
+                                color = if (selected) Color.White else ClayInk
+                            )
+                            Text(
+                                text = if (rake == 0) "0% rake" else "$rake% rake",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) Color.White.copy(alpha = 0.9f) else ClayMutedInk,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Live Pot & Balance Preview
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ClayYellowContainer.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MonetizationOn,
+                            contentDescription = "Pot breakdown",
+                            tint = OnClayYellowContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Pot ${payout.grossPot}c · ${payout.payoutPerWinner}c/winner",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OnClayYellowContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "Balance: ${userCoins}c",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasCoins) OnClayYellowContainer else OnClayRedContainer
+                    )
+                }
+            }
+
+            ClayButton(
+                onClick = { onCreateTvT(selectedStake) },
+                enabled = ready,
+                topColor = ClayRedTop,
+                baseColor = ClayRed,
+                lipColor = ClayRedLip,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("online_create_tvt_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = when {
+                            !signedIn -> "Sign in to Play TvT"
+                            !hasUsername -> "Claim @username First"
+                            !hasCoins -> "Need ${selectedStake}c Coins"
+                            else -> "Create 2v2 TvT (${selectedStake}c)"
+                        },
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 15.5.sp,
+                        color = Color.White
+                    )
+                }
             }
         }
     }

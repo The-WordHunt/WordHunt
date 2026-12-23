@@ -69,7 +69,8 @@ object PuzzleGenerator {
         levelSpec: LevelSpec,
         isJourneyMode: Boolean,
         gameMode: com.example.domain.model.GameMode = if (isJourneyMode) com.example.domain.model.GameMode.LEVELS else com.example.domain.model.GameMode.HUNT,
-        attemptIndex: Int = 0
+        attemptIndex: Int = 0,
+        deterministicSeed: Long? = null
     ): PuzzleSession {
         val wordCap = if (document.source == com.example.domain.model.PassageSource.CUSTOM) {
             HuntDifficultyCatalog.CUSTOM_PARAGRAPH_WORD_LIMIT
@@ -87,7 +88,8 @@ object PuzzleGenerator {
             levelSpec = levelSpec,
             theme = scopedDoc.theme,
             handcraftedClues = scopedDoc.handcraftedClues,
-            attemptIndex = attemptIndex
+            attemptIndex = attemptIndex,
+            deterministicSeed = deterministicSeed
         )
         val totalWords = sentences.sumOf { it.wordCount }
         return PuzzleSession(
@@ -197,7 +199,8 @@ object PuzzleGenerator {
         levelSpec: LevelSpec,
         theme: PassageTheme,
         handcraftedClues: Map<String, String>,
-        attemptIndex: Int = 0
+        attemptIndex: Int = 0,
+        deterministicSeed: Long? = null
     ): List<TargetWord> {
         val wordTokens = mutableListOf<PassageToken>()
         val isSentenceStartByPos = mutableListOf<Boolean>()
@@ -537,7 +540,8 @@ object PuzzleGenerator {
         )
 
         // Guarantee top target pills do NOT mirror passage reading order
-        val displayOrdered = scrambleTargetDisplayOrder(picked)
+        val orderRng = deterministicSeed?.let { kotlin.random.Random(it) } ?: kotlin.random.Random
+        val displayOrdered = scrambleTargetDisplayOrder(picked, orderRng)
         val allowedKinds = when {
             isLoremMode -> {
                 val filtered = levelSpec.allowedClueKinds.filter {
@@ -634,7 +638,11 @@ object PuzzleGenerator {
             } else {
                 buildBlankedWord(cand.displayWord, effectiveRevealRatio)
             }
-            val jumbled = scrambleWord(cand.displayWord)
+            val jumbled = scrambleWord(
+                word = cand.displayWord,
+                random = deterministicSeed?.let { kotlin.random.Random(it xor (idx.toLong() * 0x517CC1B727220A95L)) }
+                    ?: kotlin.random.Random
+            )
             val fallbackClue = handcraftedClues[cand.normalized]
                 ?: buildUniqueContextClue(
                     sentences = sentences,
@@ -826,14 +834,17 @@ object PuzzleGenerator {
         return x.coerceAtLeast(1)
     }
 
-    private fun scrambleTargetDisplayOrder(picked: List<CandidateInfo>): List<CandidateInfo> {
+    private fun scrambleTargetDisplayOrder(
+        picked: List<CandidateInfo>,
+        random: kotlin.random.Random = kotlin.random.Random
+    ): List<CandidateInfo> {
         if (picked.size <= 1) return picked
         val asc = picked.sortedBy { it.positions.minOrNull() ?: 0 }
         if (asc.size == 2) return listOf(asc[1], asc[0])
 
         val minInversions = (asc.size / 2).coerceAtLeast(1)
         repeat(60) {
-            val candidate = asc.shuffled()
+            val candidate = asc.shuffled(random)
             val posList = candidate.map { it.positions.minOrNull() ?: 0 }
             val firstMoved = posList.first() != (asc.first().positions.minOrNull() ?: 0)
             val lastMoved = posList.last() != (asc.last().positions.minOrNull() ?: 0)
@@ -877,14 +888,17 @@ object PuzzleGenerator {
         return stem.take(6)
     }
 
-    fun scrambleWord(word: String): String {
+    fun scrambleWord(
+        word: String,
+        random: kotlin.random.Random = kotlin.random.Random
+    ): String {
         val chars = word.uppercase(Locale.ROOT).toCharArray()
         if (chars.size <= 2 || chars.toSet().size <= 1) return chars.joinToString(" ")
         val original = String(chars)
         val list = chars.toMutableList()
         var attempts = 0
         do {
-            list.shuffle()
+            list.shuffle(random)
             attempts++
         } while (list.joinToString("") == original && attempts < 10)
         if (list.joinToString("") == original) {

@@ -20,6 +20,13 @@ import com.example.data.remote.cdn.CdnPackManager
 import com.example.data.remote.firebase.AuthRepository
 import com.example.data.remote.firebase.AuthUser
 import com.example.data.remote.firebase.CloudSyncRepository
+import com.example.data.remote.firebase.MultiplayerInviteDoc
+import com.example.data.remote.firebase.MultiplayerLiveHudState
+import com.example.data.remote.firebase.MultiplayerMatchResultSummary
+import com.example.data.remote.firebase.MultiplayerPlayerDoc
+import com.example.data.remote.firebase.MultiplayerRepository
+import com.example.data.remote.firebase.MultiplayerRoomConfig
+import com.example.data.remote.firebase.MultiplayerRoomDoc
 import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.data.repository.PassageRepository
 import com.example.domain.engine.CloudSyncMerger
@@ -132,6 +139,40 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val savedHuntStore = SavedHuntStore(application)
     private val authRepository = AuthRepository()
     private val cloudSyncRepository = CloudSyncRepository(application)
+    private val multiplayerRepository = MultiplayerRepository(application)
+
+    private val multiplayerCoordinator = MultiplayerCoordinator(
+        scope = viewModelScope,
+        repository = multiplayerRepository,
+        cdnPackManager = cdnPackManager,
+        prefsRepository = prefsRepository,
+        todayDateKey = { todayDateKey() },
+        isOnline = { isOnline() },
+        onStartMatchSession = { session ->
+            activateSession(
+                session = session,
+                statusBanner = null
+            )
+        },
+        onMatchFinishedCleanup = {
+            timerJob?.cancel()
+            _gameState.update { it.copy(isCompleted = true) }
+        },
+        onCloudSyncNeeded = { scheduleBackgroundCloudPush() }
+    )
+
+    val mpPendingInvites: StateFlow<List<MultiplayerInviteDoc>> = multiplayerCoordinator.pendingInvites
+    val mpActiveRoom: StateFlow<MultiplayerRoomDoc?> = multiplayerCoordinator.activeRoom
+    val mpActiveRoomPlayers: StateFlow<List<MultiplayerPlayerDoc>> = multiplayerCoordinator.activeRoomPlayers
+    val mpRoomConfig: StateFlow<MultiplayerRoomConfig> = multiplayerCoordinator.roomConfig
+    val mpLoadingMessage: StateFlow<String?> = multiplayerCoordinator.loadingMessage
+    val mpErrorMessage: StateFlow<String?> = multiplayerCoordinator.errorMessage
+    val mpCountdownSeconds: StateFlow<Int?> = multiplayerCoordinator.countdownSeconds
+    val mpLiveHud: StateFlow<MultiplayerLiveHudState?> = multiplayerCoordinator.liveHud
+    val mpResultSummary: StateFlow<MultiplayerMatchResultSummary?> = multiplayerCoordinator.resultSummary
+    val mpIsBusy: StateFlow<Boolean> = multiplayerCoordinator.isBusy
+    val mpInviteFeedback: StateFlow<String?> = multiplayerCoordinator.inviteFeedback
+    val mpNavigationEvent: StateFlow<String?> = multiplayerCoordinator.navigationEvent
 
     val authUser: StateFlow<AuthUser?> = authRepository.currentUser
 
@@ -210,6 +251,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             authRepository.currentUser.collect { user ->
+                multiplayerCoordinator.onAuthChanged(user)
                 if (user == null) {
                     lastSyncedUid = null
                     _cloudSyncState.value = CloudSyncUiState.SignedOut
@@ -1406,7 +1448,22 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     lastLevelCappedByRevealer = if (allDone) (levelStarOutcome?.cappedByRevealer ?: false) else false
                 )
             }
-            if (!allDone) {
+            val isMultiplayer = multiplayerCoordinator.isInActiveMatch
+            if (isMultiplayer) {
+                val foundNow = updatedTargets.count { it.found }
+                multiplayerCoordinator.pushLocalProgress(
+                    foundCount = foundNow,
+                    totalWords = updatedTargets.size,
+                    accuracyPct = accuracyPct,
+                    hintsUsed = currentState.hintsUsed,
+                    elapsedSeconds = finalElapsedSeconds,
+                    finished = allDone,
+                    forfeited = false
+                )
+                if (allDone) {
+                    timerJob?.cancel()
+                }
+            } else if (!allDone) {
                 saveActiveUnfinishedLevelIfNeeded()
             } else {
                 timerJob?.cancel()
@@ -1553,7 +1610,23 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             }
                         )
                     }
-                    saveActiveUnfinishedLevelIfNeeded()
+                    if (multiplayerCoordinator.isInActiveMatch) {
+                        val updated = _gameState.value
+                        val foundNow = updated.session?.targetWords?.count { it.found } ?: 0
+                        val totalNow = updated.session?.targetWords?.size ?: 1
+                        val totalTaps = (foundNow + updated.mistakes).coerceAtLeast(1)
+                        val accNow = ((foundNow.toFloat() / totalTaps.toFloat()) * 100f).toInt().coerceIn(0, 100)
+                        multiplayerCoordinator.pushLocalProgress(
+                            foundCount = foundNow,
+                            totalWords = totalNow,
+                            accuracyPct = accNow,
+                            hintsUsed = updated.hintsUsed,
+                            elapsedSeconds = _elapsedSeconds.value,
+                            finished = false
+                        )
+                    } else {
+                        saveActiveUnfinishedLevelIfNeeded()
+                    }
                     onResult(true)
                 } else {
                     onResult(false)
@@ -1652,7 +1725,23 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                                 }
                             )
                         }
-                        saveActiveUnfinishedLevelIfNeeded()
+                        if (multiplayerCoordinator.isInActiveMatch) {
+                            val updated = _gameState.value
+                            val foundNow = updated.session?.targetWords?.count { it.found } ?: 0
+                            val totalNow = updated.session?.targetWords?.size ?: 1
+                            val totalTaps = (foundNow + updated.mistakes).coerceAtLeast(1)
+                            val accNow = ((foundNow.toFloat() / totalTaps.toFloat()) * 100f).toInt().coerceIn(0, 100)
+                            multiplayerCoordinator.pushLocalProgress(
+                                foundCount = foundNow,
+                                totalWords = totalNow,
+                                accuracyPct = accNow,
+                                hintsUsed = updated.hintsUsed,
+                                elapsedSeconds = _elapsedSeconds.value,
+                                finished = false
+                            )
+                        } else {
+                            saveActiveUnfinishedLevelIfNeeded()
+                        }
                         onResult(true)
                     } else {
                         onResult(false)
@@ -1681,6 +1770,70 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // --- Multiplayer (1v1 Free Duel & 2v2 Coin-Stake TvT) Public Actions ---
+
+    private fun currentOnlineIdentity(): Pair<String, String> {
+        val user = authUser.value
+        val activeName = when (val s = cloudSyncState.value) {
+            is CloudSyncUiState.Synced -> s.username
+            is CloudSyncUiState.Error -> s.username
+            else -> ""
+        }
+        val display = user?.displayName?.ifBlank { "Reader" } ?: "Reader"
+        return activeName to display
+    }
+
+    fun consumeMpNavigationEvent() = multiplayerCoordinator.consumeNavigationEvent()
+    fun clearMpError() = multiplayerCoordinator.clearError()
+    fun clearMpInviteFeedback() = multiplayerCoordinator.clearInviteFeedback()
+
+    fun create1v1DuelRoom(autoInviteFriend: UsernameSearchResult? = null) {
+        val (username, display) = currentOnlineIdentity()
+        multiplayerCoordinator.create1v1Room(username, display, autoInviteFriend)
+    }
+
+    fun create2v2TvTRoom(stakeCoins: Int) {
+        val (username, display) = currentOnlineIdentity()
+        multiplayerCoordinator.create2v2Room(stakeCoins, username, display)
+    }
+
+    fun swapMpPlayerTeam(targetUid: String, toTeam: String) {
+        multiplayerCoordinator.swapPlayerTeam(targetUid, toTeam)
+    }
+
+    fun sendMpInvite(target: UsernameSearchResult, teamSlot: String = "B") {
+        val (username, _) = currentOnlineIdentity()
+        val activeRoom = mpActiveRoom.value
+        if (activeRoom == null) {
+            create1v1DuelRoom(autoInviteFriend = target)
+        } else {
+            multiplayerCoordinator.sendInvite(username, target, teamSlot)
+        }
+    }
+
+    fun send1v1Invite(target: UsernameSearchResult) {
+        sendMpInvite(target, teamSlot = "B")
+    }
+
+    fun accept1v1Invite(invite: MultiplayerInviteDoc) {
+        val (username, display) = currentOnlineIdentity()
+        multiplayerCoordinator.acceptInvite(invite, username, display)
+    }
+
+    fun decline1v1Invite(inviteId: String) = multiplayerCoordinator.declineInvite(inviteId)
+    fun joinDuelRoomByCode(code: String) = multiplayerCoordinator.joinRoomByCode(code)
+    fun updateMpRoomConfig(transform: (MultiplayerRoomConfig) -> MultiplayerRoomConfig) =
+        multiplayerCoordinator.updateConfig(transform)
+    fun hostStartLoadingMpPassage() = multiplayerCoordinator.hostStartLoadingPassage()
+    fun retryGuestMpPassageLoad() = multiplayerCoordinator.retryGuestPassageLoad()
+    fun leaveOrCancelMpRoom() = multiplayerCoordinator.leaveOrCancelRoom()
+    fun forfeitActiveMultiplayerMatch() = multiplayerCoordinator.forfeitActiveMatch()
+    fun requestMpRematch() {
+        val (username, display) = currentOnlineIdentity()
+        multiplayerCoordinator.requestRematch(username, display)
+    }
+    fun exitMpResults() = multiplayerCoordinator.exitResultsToOnline()
+
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
@@ -1688,6 +1841,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         meaningLookupJob?.cancel()
         cloudSyncJob?.cancel()
         friendSearchJob?.cancel()
+        multiplayerCoordinator.release()
         authRepository.release()
     }
 }
