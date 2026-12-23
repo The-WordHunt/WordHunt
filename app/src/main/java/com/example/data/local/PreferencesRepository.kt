@@ -694,45 +694,6 @@ class PreferencesRepository(private val context: Context) {
         return currentAttempt
     }
 
-    suspend fun getRecentNewsArticleIds(beatId: String): Set<String> {
-        val safeBeat = beatId.trim().replace('=', '_').take(64)
-        if (safeBeat.isEmpty()) return emptySet()
-        val raw = context.readingPrefsDataStore.data.first()[Keys.NEWS_RECENT_ARTICLES].orEmpty()
-        val entry = raw.firstOrNull { it.startsWith("$safeBeat=") } ?: return emptySet()
-        val value = entry.substringAfter('=', "")
-        if (value.isBlank()) return emptySet()
-        return value.split('|').filter { it.isNotBlank() }.toSet()
-    }
-
-    suspend fun recordRecentNewsArticle(beatId: String, docId: String, maxPerBeat: Int = 24) {
-        val safeBeat = beatId.trim().replace('=', '_').take(64)
-        val safeDoc = docId.trim().replace('|', '_').replace('=', '_').take(128)
-        if (safeBeat.isEmpty() || safeDoc.isEmpty()) return
-
-        context.readingPrefsDataStore.edit { prefs ->
-            val raw = prefs[Keys.NEWS_RECENT_ARTICLES].orEmpty()
-            val map = linkedMapOf<String, List<String>>()
-            raw.forEach { entry ->
-                val eq = entry.indexOf('=')
-                if (eq > 0 && eq < entry.lastIndex) {
-                    val key = entry.substring(0, eq)
-                    val ids = entry.substring(eq + 1).split('|').filter { it.isNotBlank() }
-                    if (key.isNotEmpty() && ids.isNotEmpty()) {
-                        map[key] = ids
-                    }
-                }
-            }
-            val updated = (map.remove(safeBeat).orEmpty().filter { it != safeDoc } + safeDoc)
-                .takeLast(maxPerBeat.coerceIn(4, 48))
-            map[safeBeat] = updated
-            while (map.size > 40) {
-                val oldestKey = map.keys.firstOrNull() ?: break
-                map.remove(oldestKey)
-            }
-            prefs[Keys.NEWS_RECENT_ARTICLES] = map.entries.map { "${it.key}=${it.value.joinToString("|")}" }.toSet()
-        }
-    }
-
     suspend fun getRecentTopicArticleIds(topicId: String): Set<String> {
         val safeTopic = topicId.trim().replace('=', '_').take(64)
         if (safeTopic.isEmpty()) return emptySet()

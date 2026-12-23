@@ -47,9 +47,9 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
  * in a separate request for silent startup sign-in (one option per request).
  */
 class AuthRepository(
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull()
 ) {
-    private val _currentUser = MutableStateFlow(auth.currentUser?.toAuthUser())
+    private val _currentUser = MutableStateFlow(auth?.currentUser?.toAuthUser())
     val currentUser: StateFlow<AuthUser?> = _currentUser.asStateFlow()
 
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -57,7 +57,7 @@ class AuthRepository(
     }
 
     init {
-        auth.addAuthStateListener(authStateListener)
+        auth?.addAuthStateListener(authStateListener)
     }
 
     fun attemptAutoSignIn(
@@ -66,7 +66,11 @@ class AuthRepository(
         onAuthSuccess: (AuthUser) -> Unit,
         onUnauthenticated: () -> Unit
     ) {
-        auth.currentUser?.toAuthUser()?.let {
+        val firebaseAuth = auth ?: run {
+            onUnauthenticated()
+            return
+        }
+        firebaseAuth.currentUser?.toAuthUser()?.let {
             onAuthSuccess(it)
             return
         }
@@ -93,10 +97,10 @@ class AuthRepository(
                 val cred = credentialManager.getCredential(activity, request).credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    val result = auth.signInWithCredential(
+                    val result = firebaseAuth.signInWithCredential(
                         GoogleAuthProvider.getCredential(token, null)
                     ).await()
-                    val signedIn = result.user?.toAuthUser() ?: auth.currentUser?.toAuthUser()
+                    val signedIn = result.user?.toAuthUser() ?: firebaseAuth.currentUser?.toAuthUser()
                     if (signedIn != null) {
                         _currentUser.value = signedIn
                         onAuthSuccess(signedIn)
@@ -121,6 +125,10 @@ class AuthRepository(
         onAuthError: (String) -> Unit,
         onAuthCancelled: () -> Unit = {}
     ) {
+        val firebaseAuth = auth ?: run {
+            onAuthError("Cloud sign-in is unavailable because Firebase isn't configured in this build.")
+            return
+        }
         val activity = context.findActivity() ?: run {
             onAuthError("Unable to launch Google Sign-In without an Activity context.")
             return
@@ -140,10 +148,10 @@ class AuthRepository(
                 val cred = credentialManager.getCredential(activity, request).credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    val result = auth.signInWithCredential(
+                    val result = firebaseAuth.signInWithCredential(
                         GoogleAuthProvider.getCredential(token, null)
                     ).await()
-                    val signedIn = result.user?.toAuthUser() ?: auth.currentUser?.toAuthUser()
+                    val signedIn = result.user?.toAuthUser() ?: firebaseAuth.currentUser?.toAuthUser()
                     if (signedIn != null) {
                         _currentUser.value = signedIn
                         onAuthSuccess(signedIn)
@@ -180,7 +188,7 @@ class AuthRepository(
                 } catch (e: Exception) {
                     Log.w("Auth", "Failed to clear credential state: ${e.message}")
                 } finally {
-                    auth.signOut()
+                    auth?.signOut()
                     _currentUser.value = null
                     onSignOutComplete()
                 }
@@ -189,7 +197,7 @@ class AuthRepository(
     }
 
     fun release() {
-        auth.removeAuthStateListener(authStateListener)
+        auth?.removeAuthStateListener(authStateListener)
     }
 
     private fun resolveWebClientId(context: Context): String? {

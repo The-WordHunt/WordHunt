@@ -23,7 +23,6 @@ import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MultiplayerLobbyScreen
 import com.example.ui.screens.MultiplayerResultScreen
-import com.example.ui.screens.NewsTopicsScreen
 import com.example.ui.screens.PasteTextScreen
 import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.TopicsScreen
@@ -36,14 +35,12 @@ const val ROUTE_HOME = "home"
 const val ROUTE_GAME = "game"
 const val ROUTE_PASTE = "paste"
 const val ROUTE_TOPICS = "topics"
-const val ROUTE_NEWS_TOPICS = "news_topics"
 const val ROUTE_SHOP = "shop"
 const val ROUTE_MP_LOBBY = "mp_lobby"
 const val ROUTE_MP_RESULT = "mp_result"
 
 private data class OfflineGateDialogState(
-    val featureLabel: String,
-    val allowOpenPreviousNews: Boolean = false
+    val featureLabel: String
 )
 
 @Composable
@@ -56,7 +53,6 @@ fun LexiHuntApp(
     val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
     val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
     val shopFeedbackMessage by viewModel.shopFeedbackMessage.collectAsStateWithLifecycle()
-    val isSyncingNewsPacks by viewModel.isSyncingNewsPacks.collectAsStateWithLifecycle()
     val savedHuntSummaries by viewModel.savedHuntSummaries.collectAsStateWithLifecycle()
     val authUser by viewModel.authUser.collectAsStateWithLifecycle()
     val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
@@ -116,17 +112,6 @@ fun LexiHuntApp(
                 },
                 onOpenTopics = {
                     navController.navigate(ROUTE_TOPICS)
-                },
-                onOpenNewsTopics = {
-                    viewModel.openNewsTopics(
-                        onOpen = { navController.navigate(ROUTE_NEWS_TOPICS) },
-                        onNeedsInternetToday = { hasPrevious ->
-                            offlineGateState = OfflineGateDialogState(
-                                featureLabel = "Daily News",
-                                allowOpenPreviousNews = hasPrevious
-                            )
-                        }
-                    )
                 },
                 onPlayCampaignLevel = { level ->
                     viewModel.openCampaignLevel(
@@ -207,30 +192,6 @@ fun LexiHuntApp(
                 onSelectTopic = { topic ->
                     viewModel.playHuntTopic(
                         topic = topic,
-                        onOfflineUnavailable = { offlineGateState = OfflineGateDialogState(it) }
-                    ) {
-                        navController.navigate(ROUTE_GAME)
-                    }
-                }
-            )
-        }
-
-        composable(ROUTE_NEWS_TOPICS) {
-            NewsTopicsScreen(
-                customLevel = preferences.customLevel,
-                loadingState = loadingState,
-                isSyncingNewsPacks = isSyncingNewsPacks,
-                onBack = { navController.popBackStack() },
-                onSelectDeepRead = {
-                    viewModel.playDailyDeepRead(
-                        onOfflineUnavailable = { offlineGateState = OfflineGateDialogState(it) }
-                    ) {
-                        navController.navigate(ROUTE_GAME)
-                    }
-                },
-                onSelectNewsTopic = { newsTopic ->
-                    viewModel.playNewsTopic(
-                        newsTopic = newsTopic,
                         onOfflineUnavailable = { offlineGateState = OfflineGateDialogState(it) }
                     ) {
                         navController.navigate(ROUTE_GAME)
@@ -363,33 +324,10 @@ fun LexiHuntApp(
             },
             text = {
                 Text(
-                    text = if (gateState.allowOpenPreviousNews) {
-                        "You haven't connected to the internet today to load today's news. Connect once today to refresh all news beats offline — or read your previous cached news."
-                    } else {
-                        "${gateState.featureLabel} isn't cached on this device yet. Connect to the internet once to download it — after that it will also play offline.\n\nAlready-cached Topics & News, Meaningful Words, Lorem Ipsum, Gibberish, Paste Your Own Text, and Levels remain playable offline."
-                    },
+                    text = "${gateState.featureLabel} isn't cached on this device yet. Connect to the internet once to download it — after that it will also play offline.\n\nAlready-cached Topics, Meaningful Words, Lorem Ipsum, Gibberish, Paste Your Own Text, and Levels remain playable offline.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClayMutedInk
                 )
-            },
-            dismissButton = if (gateState.allowOpenPreviousNews) {
-                {
-                    TextButton(
-                        onClick = {
-                            offlineGateState = null
-                            navController.navigate(ROUTE_NEWS_TOPICS)
-                        },
-                        modifier = Modifier.testTag("offline_read_previous_news_button")
-                    ) {
-                        Text(
-                            text = "Read Previous",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ClayBlue
-                        )
-                    }
-                }
-            } else {
-                null
             },
             confirmButton = {
                 TextButton(

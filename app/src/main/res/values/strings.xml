@@ -51,10 +51,6 @@
     <string name="shop_store_unlock_pack_desc">Batches open exclusively at 400★ in Levels</string>
     <string name="shop_store_diamonds_pack_title">Diamond Vault</string>
     <string name="shop_store_diamonds_pack_desc">Stock up for Exact Reveal &amp; Multiplayer</string>
-    <string name="daily_deep_read_kicker">Daily Long Read · Wikipedia</string>
-    <string name="daily_deep_read_title">Today\'s Deep Read</string>
-    <string name="daily_deep_read_subtitle">Featured Article, In The News &amp; On This Day — clean 1,000–5,000 word single-topic prose updated daily.</string>
-    <string name="daily_deep_read_badge">LONG READ</string>
     <string name="online_tab_label">Online</string>
     <string name="online_tab_subtitle">Online · Sync, @username &amp; Duels</string>
     <string name="online_sign_in_kicker">Cloud Account · Optional</string>

@@ -995,12 +995,8 @@ class PuzzleEngineTest {
         assertFalse(cleanedNews.contains("<p>"))
         assertFalse(cleanedNews.contains("Continue reading"))
 
-        val topNewsTopic = com.example.domain.engine.HuntNewsCatalog.byId("news_top_headlines")
-        assertEquals("Top Headlines", topNewsTopic.title)
         assertTrue(com.example.domain.engine.HuntTopicsCatalog.all.size >= 48)
-        assertTrue(com.example.domain.engine.HuntNewsCatalog.all.size >= 24)
         assertTrue(com.example.domain.engine.HuntTopicsCatalog.all.all { it.keywords.isNotEmpty() })
-        assertTrue(com.example.domain.engine.HuntNewsCatalog.all.all { it.fallbackKeywords.isNotEmpty() })
     }
 
     @Test
@@ -1843,7 +1839,6 @@ class PuzzleEngineTest {
     @Test
     fun broadCatalogs_haveUniqueIdsNonEmptyKeywordsAndValidRssFeeds() {
         val topics = com.example.domain.engine.HuntTopicsCatalog.all
-        val newsBeats = com.example.domain.engine.HuntNewsCatalog.all
         val rssSource = com.example.data.remote.RssNewsRemoteSource()
 
         // Topic catalog breadth & integrity
@@ -1867,25 +1862,6 @@ class PuzzleEngineTest {
             topic.rssCategory?.let { rssCat ->
                 assertTrue("Expected >= 2 RSS feeds for ${rssCat.name}", rssSource.configuredFeeds(rssCat).size >= 2)
             }
-        }
-
-        // News catalog breadth & integrity
-        assertTrue("Expected >= 24 news beats, got ${newsBeats.size}", newsBeats.size >= 24)
-        assertEquals("News beat IDs must be strictly unique", newsBeats.size, newsBeats.map { it.id }.toSet().size)
-        val legacyNewsIds = listOf(
-            "news_top_headlines", "news_world_affairs", "news_tech_ai", "news_space_missions",
-            "news_science_discoveries", "news_business_economy", "news_health_medicine",
-            "news_climate_energy", "news_nature_wildlife", "news_culture_arts",
-            "news_archaeology_finds", "news_sports_world"
-        )
-        val currentNewsIds = newsBeats.map { it.id }.toSet()
-        for (legacyId in legacyNewsIds) {
-            assertTrue("Missing backward-compatible news ID: $legacyId", legacyId in currentNewsIds)
-        }
-        for (beat in newsBeats) {
-            assertTrue("Blank metadata in news beat ${beat.id}", beat.id.isNotBlank() && beat.title.isNotBlank() && beat.subtitle.isNotBlank() && beat.category.isNotBlank())
-            assertTrue("Expected >= 3 non-blank fallback keywords for ${beat.id}", beat.fallbackKeywords.count { it.isNotBlank() } >= 3)
-            assertTrue("Expected >= 2 RSS feeds for ${beat.rssCategory.name}", rssSource.configuredFeeds(beat.rssCategory).size >= 2)
         }
 
         // Every RssTopicCategory enum entry has >= 2 valid HTTPS RSS URLs
@@ -2084,17 +2060,7 @@ class PuzzleEngineTest {
             assertEquals("CDN Astronomy Transit", topicResult.document.title)
             assertEquals(0, layer3Calls.get())
 
-            // 2. News CDN hit skips Layer 3 RSS/Wiki sources completely
-            val newsResult = repo.fetchForNewsTopic(
-                newsTopic = com.example.domain.engine.HuntNewsCatalog.byId("news_top_headlines"),
-                levelSpec = spec
-            )
-            assertFalse(newsResult.usedFallback)
-            assertEquals("cdn_news_news_top_headlines_n1", newsResult.document.id)
-            assertEquals("CDN World Accord", newsResult.document.title)
-            assertEquals(0, layer3Calls.get())
-
-            // 3. Daily Edition CDN hit skips Layer 3 live sources completely
+            // 2. Daily Edition CDN hit skips Layer 3 live sources completely
             val dailyResult = repo.fetchDailyChallenge("2026-12-17", spec)
             assertFalse(dailyResult.usedFallback)
             assertEquals("daily_2026-12-17_d1", dailyResult.document.id)
@@ -2213,14 +2179,6 @@ class PuzzleEngineTest {
             assertTrue(topicResult.document.id.startsWith("cdn_topic_astronomy_cosmos_"))
             assertTrue("Expected >= 110 words for topic passage", topicResult.document.wordCount >= 110)
 
-            val newsResult = repo.fetchForNewsTopic(
-                newsTopic = com.example.domain.engine.HuntNewsCatalog.byId("news_india_dispatches"),
-                levelSpec = spec
-            )
-            assertFalse(newsResult.usedFallback)
-            assertTrue(newsResult.document.id.startsWith("cdn_news_news_india_dispatches_"))
-            assertTrue("Expected >= 110 words for news passage", newsResult.document.wordCount >= 110)
-
             val dailyResult = repo.fetchDailyChallenge("2026-12-17", spec)
             assertFalse(dailyResult.usedFallback)
             assertTrue(dailyResult.document.id.startsWith("daily_2026-12-17_"))
@@ -2230,10 +2188,10 @@ class PuzzleEngineTest {
 
             // Every .json.gz request must explicitly use Accept-Encoding: identity
             val gzRequests = recordedAcceptEncoding.filter { it.first.endsWith(".json.gz") }
-            assertEquals(3, gzRequests.size)
+            assertEquals(2, gzRequests.size)
             assertTrue(gzRequests.all { it.second == "identity" })
 
-            // Shut down HTTP server and verify fresh CdnPackManager reads downloaded news & topic packs offline
+            // Shut down HTTP server and verify fresh CdnPackManager reads downloaded topic & daily packs offline
             server.stop(0)
             server = null
 
@@ -2245,10 +2203,8 @@ class PuzzleEngineTest {
                 cacheRootDir = appCacheDir
             )
             val cachedTopic = offlineCdnManager.getOrFetchTopicPassage("astronomy_cosmos", attemptIndex = 0, maxWords = spec.maxPassageWords)
-            val cachedNews = offlineCdnManager.getOrFetchNewsPassage("news_india_dispatches", attemptIndex = 0, maxWords = spec.maxPassageWords)
             val cachedDaily = offlineCdnManager.getOrFetchDailyEdition("2026-12-17", maxWords = spec.maxPassageWords)
             assertNotNull(cachedTopic)
-            assertNotNull(cachedNews)
             assertNotNull(cachedDaily)
         } finally {
             server?.stop(0)

@@ -796,10 +796,11 @@ class CdnPackManagerTest {
 
             // 2. Within 15 min -> refreshManifestForNews is throttled (no extra network call)
             nowMs += 5L * 60L * 1000L
-            val newsDoc = manager.getOrFetchNewsPassage("news_top_headlines", maxWords = 1_400)
-            assertNotNull(newsDoc)
-            assertEquals("Global Ocean Conservation Accord", newsDoc!!.title)
-            assertEquals(PassageSource.NEWS, newsDoc.source)
+            val dailyDocInitial = manager.getOrFetchDailyEdition("2026-12-17", maxWords = 1_400)
+            assertNotNull(dailyDocInitial)
+            assertEquals("Mountain Ridge Solar Watch", dailyDocInitial!!.title)
+            assertEquals(PassageSource.NEWS, dailyDocInitial.source)
+            assertTrue(dailyDocInitial.subtitle.startsWith("Daily Edition · 2026-12-17"))
             assertEquals(1, manifestCalls.get())
 
             // 3. Past 15 min TTL -> refreshManifestForNews sends If-None-Match and honors 304 Not Modified
@@ -962,238 +963,6 @@ class CdnPackManagerTest {
     }
 
     @Test
-    fun newsPack_excludesRecentIdsAcrossPlays_andScrubsPhotoCredits(): Unit = runBlocking {
-        val tempDir = Files.createTempDirectory("cdn_news_exclude_credits_test").toFile()
-        try {
-            val store = createStateStore(tempDir)
-            val cacheDir = File(tempDir, "cdn_packs")
-            val bodyA = "Photograph/CNN. " + (1..130).joinToString(" ") { "Engineers checked ridge turbine $it." }
-            val bodyB = (1..130).joinToString(" ") { "Astronomers mapped faint nebula arc $it." }
-            val bodyC = (1..130).joinToString(" ") { "Botanists catalogued alpine moss colony $it." }
-            val newsGz = gzipUtf8(
-                """{"categoryId":"news_top_headlines","updatedAtUtc":"2026-12-19T01:30:00Z","retentionDays":15,"articles":[""" +
-                    """{"id":"a1","title":"Ridge Turbine","subtitle":"BBC","sourceName":"BBC","publishedDate":"2026-12-19","theme":"WORLD","wordCount":132,"body":"$bodyA"},""" +
-                    """{"id":"b2","title":"Nebula Arc","subtitle":"NASA","sourceName":"NASA","publishedDate":"2026-12-19","theme":"ASTRONOMY","wordCount":130,"body":"$bodyB"},""" +
-                    """{"id":"c3","title":"Alpine Moss","subtitle":"Guardian","sourceName":"The Guardian","publishedDate":"2026-12-19","theme":"BIOLOGY","wordCount":130,"body":"$bodyC"}""" +
-                    """]}"""
-            )
-            val sha = sha256Hex(newsGz)
-            val manifest = """
-                {
-                  "schemaVersion": 1,
-                  "contentVersion": "2026.12.19.1",
-                  "generatedAtUtc": "2026-12-19T01:30:00Z",
-                  "newsUpdatedAtUtc": "2026-12-19T01:30:00Z",
-                  "newsRetentionDays": 15,
-                  "dictionaryPacks": [],
-                  "levelBatches": [],
-                  "newsPacks": [
-                    {"id":"news_top_headlines","categoryId":"news_top_headlines","path":"news/news_top_headlines.json.gz","sha256":"$sha","compressedBytes":${newsGz.size},"entryCount":3}
-                  ],
-                  "topicPacks": []
-                }
-            """.trimIndent()
-
-            val client = OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    val path = chain.request().url.encodedPath
-                    val (code, bodyBytes, ct) = when {
-                        path.endsWith("/manifest.json") -> Triple(200, manifest.toByteArray(Charsets.UTF_8), "application/json")
-                        path.endsWith("/news/news_top_headlines.json.gz") -> Triple(200, newsGz, "application/gzip")
-                        else -> Triple(404, ByteArray(0), "text/plain")
-                    }
-                    Response.Builder()
-                        .request(chain.request())
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(code)
-                        .message("OK")
-                        .body(bodyBytes.toResponseBody(ct.toMediaType()))
-                        .build()
-                }
-                .build()
-
-            val manager = CdnPackManager(
-                context = null,
-                client = client,
-                cdnStateStore = store,
-                baseUrlProvider = { "https://cdn.example.invalid" },
-                cacheRootDir = cacheDir
-            )
-
-            // First fetch returns a1 with Photograph/CNN scrubbed
-            val first = manager.getOrFetchNewsPassage("news_top_headlines", attemptIndex = 0, maxWords = 1_400)
-            assertNotNull(first)
-            assertEquals("cdn_news_news_top_headlines_a1", first!!.id)
-            assertFalse("Expected Photograph/CNN scrubbed on cached pack", first.cleanedBody.contains("Photograph/CNN", ignoreCase = true))
-            assertFalse("Expected no stray leading dot", first.cleanedBody.startsWith("."))
-
-            // Excluding a1 & b2 even with attemptIndex=0 must pick c3 instead of repeating
-            val unseen = manager.getOrFetchNewsPassage(
-                beatId = "news_top_headlines",
-                attemptIndex = 0,
-                maxWords = 1_400,
-                excludeDocumentIds = setOf("cdn_news_news_top_headlines_a1", "cdn_news_news_top_headlines_b2")
-            )
-            assertNotNull(unseen)
-            assertEquals("cdn_news_news_top_headlines_c3", unseen!!.id)
-
-            // When all 3 are in excludeDocumentIds, fall back gracefully while still skipping current doc c3
-            val wrapped = manager.getOrFetchNewsPassage(
-                beatId = "news_top_headlines",
-                attemptIndex = 0,
-                maxWords = 1_400,
-                excludeDocumentId = "cdn_news_news_top_headlines_c3",
-                excludeDocumentIds = setOf(
-                    "cdn_news_news_top_headlines_a1",
-                    "cdn_news_news_top_headlines_b2",
-                    "cdn_news_news_top_headlines_c3"
-                )
-            )
-            assertNotNull(wrapped)
-            assertTrue("Expected wrap-around to still skip current doc c3", wrapped!!.id != "cdn_news_news_top_headlines_c3")
-        } finally {
-            tempDir.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun newsDigest_combinesShortSameBeatStoriesWithDividerAndHeadline(): Unit = runBlocking {
-        val tempDir = Files.createTempDirectory("cdn_news_digest_test").toFile()
-        try {
-            val store = createStateStore(tempDir)
-            val cacheDir = File(tempDir, "cdn_packs")
-            val body1 = (1..36).joinToString(" ") { "Engineers checked ridge turbine $it." }
-            val body2 = (1..36).joinToString(" ") { "Astronomers mapped faint nebula $it." }
-            val body3 = (1..36).joinToString(" ") { "Botanists catalogued alpine moss $it." }
-            val newsGz = gzipUtf8(
-                """{"categoryId":"news_science","updatedAtUtc":"2026-12-19T01:30:00Z","retentionDays":15,"articles":[""" +
-                    """{"id":"s1","title":"Ridge Turbine Update","subtitle":"BBC","sourceName":"BBC","publishedDate":"2026-12-19","theme":"SCIENCE","wordCount":180,"body":"$body1"},""" +
-                    """{"id":"s2","title":"Nebula Arc Mapped","subtitle":"NASA","sourceName":"NASA","publishedDate":"2026-12-19","theme":"ASTRONOMY","wordCount":180,"body":"$body2"},""" +
-                    """{"id":"s3","title":"Alpine Moss Survey","subtitle":"Guardian","sourceName":"The Guardian","publishedDate":"2026-12-19","theme":"BIOLOGY","wordCount":180,"body":"$body3"}""" +
-                    """]}"""
-            )
-            val sha = sha256Hex(newsGz)
-            val manifest = """
-                {
-                  "schemaVersion": 1,
-                  "contentVersion": "2026.12.19.2",
-                  "generatedAtUtc": "2026-12-19T01:30:00Z",
-                  "newsUpdatedAtUtc": "2026-12-19T01:30:00Z",
-                  "newsRetentionDays": 15,
-                  "dictionaryPacks": [],
-                  "levelBatches": [],
-                  "newsPacks": [
-                    {"id":"news_science","categoryId":"news_science","path":"news/news_science.json.gz","sha256":"$sha","compressedBytes":${newsGz.size},"entryCount":3}
-                  ],
-                  "topicPacks": []
-                }
-            """.trimIndent()
-
-            val client = OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    val path = chain.request().url.encodedPath
-                    val (code, bodyBytes, ct) = when {
-                        path.endsWith("/manifest.json") -> Triple(200, manifest.toByteArray(Charsets.UTF_8), "application/json")
-                        path.endsWith("/news/news_science.json.gz") -> Triple(200, newsGz, "application/gzip")
-                        else -> Triple(404, ByteArray(0), "text/plain")
-                    }
-                    Response.Builder()
-                        .request(chain.request())
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(code)
-                        .message("OK")
-                        .body(bodyBytes.toResponseBody(ct.toMediaType()))
-                        .build()
-                }
-                .build()
-
-            val manager = CdnPackManager(
-                context = null,
-                client = client,
-                cdnStateStore = store,
-                baseUrlProvider = { "https://cdn.example.invalid" },
-                cacheRootDir = cacheDir
-            )
-
-            val doc = manager.getOrFetchNewsPassage("news_science", attemptIndex = 0, maxWords = 1_000)
-            assertNotNull(doc)
-            assertTrue("Expected digest wordCount >= 500, got ${doc!!.wordCount}", doc.wordCount >= 500)
-            assertTrue("Expected divider between stories", doc.cleanedBody.contains("———"))
-            assertTrue("Expected appended story headline", doc.cleanedBody.contains("Nebula Arc Mapped"))
-            assertTrue("Expected Digest label in subtitle, got ${doc.subtitle}", doc.subtitle.contains("Digest (3 stories)"))
-        } finally {
-            tempDir.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun dailyDeepRead_fetchesSingleTopicLongReadWithoutDigest(): Unit = runBlocking {
-        val tempDir = Files.createTempDirectory("cdn_deep_read_test").toFile()
-        try {
-            val store = createStateStore(tempDir)
-            val cacheDir = File(tempDir, "cdn_packs")
-            val longBody1 = (1..140).joinToString(" ") { "Curators documented ancient harbor trade routes carefully $it." }
-            val longBody2 = (1..120).joinToString(" ") { "Geologists traced volcanic basalt ridges across islands $it." }
-            val gz = gzipUtf8(
-                """{"categoryId":"daily_deep_read","updatedAtUtc":"2026-12-19T01:30:00Z","retentionDays":30,"articles":[""" +
-                    """{"id":"deep_1","title":"Harbor Trade Routes","subtitle":"Wikipedia Featured Article","sourceName":"Wikipedia Featured Article","publishedDate":"2026-12-19","theme":"HISTORY","wordCount":980,"body":"$longBody1"},""" +
-                    """{"id":"deep_2","title":"Basalt Ridges","subtitle":"Wikipedia On This Day","sourceName":"Wikipedia On This Day","publishedDate":"2026-12-19","theme":"SCIENCE","wordCount":840,"body":"$longBody2"}""" +
-                    """]}"""
-            )
-            val sha = sha256Hex(gz)
-            val manifest = """
-                {
-                  "schemaVersion": 1,
-                  "contentVersion": "2026.12.19.3",
-                  "generatedAtUtc": "2026-12-19T01:30:00Z",
-                  "newsUpdatedAtUtc": "2026-12-19T01:30:00Z",
-                  "newsRetentionDays": 15,
-                  "dictionaryPacks": [],
-                  "levelBatches": [],
-                  "newsPacks": [
-                    {"id":"daily_deep_read","categoryId":"daily_deep_read","path":"news/daily_deep_read.json.gz","sha256":"$sha","compressedBytes":${gz.size},"entryCount":2}
-                  ],
-                  "topicPacks": []
-                }
-            """.trimIndent()
-
-            val client = OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    val path = chain.request().url.encodedPath
-                    val (code, bodyBytes, ct) = when {
-                        path.endsWith("/manifest.json") -> Triple(200, manifest.toByteArray(Charsets.UTF_8), "application/json")
-                        path.endsWith("/news/daily_deep_read.json.gz") -> Triple(200, gz, "application/gzip")
-                        else -> Triple(404, ByteArray(0), "text/plain")
-                    }
-                    Response.Builder()
-                        .request(chain.request())
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(code)
-                        .message("OK")
-                        .body(bodyBytes.toResponseBody(ct.toMediaType()))
-                        .build()
-                }
-                .build()
-
-            val manager = CdnPackManager(
-                context = null,
-                client = client,
-                cdnStateStore = store,
-                baseUrlProvider = { "https://cdn.example.invalid" },
-                cacheRootDir = cacheDir
-            )
-
-            val doc = manager.getOrFetchDailyDeepRead(attemptIndex = 0, maxWords = 5_000)
-            assertNotNull(doc)
-            assertEquals("cdn_deep_read_deep_1", doc!!.id)
-            assertFalse("Deep read must stay single-topic (no ——— digest divider)", doc.cleanedBody.contains("———"))
-            assertFalse("Deep read subtitle must not say Digest", doc.subtitle.contains("Digest"))
-        } finally {
-            tempDir.deleteRecursively()
-        }
-    }
-
-    @Test
     fun topicPack_excludesSeenIdsLevelIndependently_withoutDigest(): Unit = runBlocking {
         val tempDir = Files.createTempDirectory("cdn_topic_seen_test").toFile()
         try {
@@ -1337,107 +1106,19 @@ class CdnPackManagerTest {
             )
 
             assertFalse(manager.hasCachedTopicPack("biology_genetics"))
-            assertFalse(manager.hasCachedNewsPack("world"))
-            assertFalse(manager.hasCachedDailyDeepRead())
 
             // Populate cache while online
             assertNotNull(manager.getOrFetchTopicPassage("biology_genetics", allowNetwork = true))
-            assertNotNull(manager.getOrFetchNewsPassage("world", allowNetwork = true))
-            assertNotNull(manager.getOrFetchDailyDeepRead(allowNetwork = true))
-
             assertTrue(manager.hasCachedTopicPack("biology_genetics"))
-            assertTrue(manager.hasCachedNewsPack("world"))
-            assertTrue(manager.hasCachedDailyDeepRead())
 
             // Go completely offline and verify zero network attempts
             allowHttp = false
             val callsBeforeOffline = networkCalls.get()
 
             assertEquals("cdn_topic_biology_genetics_t1", manager.getOrFetchTopicPassage("biology_genetics", allowNetwork = false)?.id)
-            assertEquals("cdn_news_world_n1", manager.getOrFetchNewsPassage("world", allowNetwork = false)?.id)
-            assertEquals("cdn_deep_read_d1", manager.getOrFetchDailyDeepRead(allowNetwork = false)?.id)
-            assertFalse(manager.hasCachedNewsPack("uncached_beat"))
-            assertNull(manager.getOrFetchNewsPassage("uncached_beat", allowNetwork = false))
+            assertFalse(manager.hasCachedTopicPack("uncached_topic"))
+            assertNull(manager.getOrFetchTopicPassage("uncached_topic", allowNetwork = false))
             assertEquals(callsBeforeOffline, networkCalls.get())
-        } finally {
-            tempDir.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun prewarmAllNewsPacksFileOnly_marksTodaySyncedAndSkipsSecondDownload() = runBlocking {
-        val tempDir = Files.createTempDirectory("cdn_news_prewarm_test").toFile()
-        try {
-            val store = createStateStore(tempDir)
-            val cacheDir = File(tempDir, "cdn_packs")
-            val bodyText = (1..140).joinToString(" ") { "story$it" }
-            val worldGz = gzipUtf8("""{"articles":[{"id":"w1","title":"World","body":"$bodyText","wordCount":140,"source":"NEWS"}]}""")
-            val techGz = gzipUtf8("""{"articles":[{"id":"t1","title":"Tech","body":"$bodyText","wordCount":140,"source":"NEWS"}]}""")
-            val worldSha = sha256Hex(worldGz)
-            val techSha = sha256Hex(techGz)
-
-            val manifest = """
-                {
-                  "schemaVersion": 1,
-                  "contentVersion": "2026.12.19.1",
-                  "generatedAtUtc": "2026-12-19T05:00:00Z",
-                  "dictionaryPacks": [],
-                  "levelBatches": [],
-                  "newsPacks": [
-                    {"id":"news_world","categoryId":"world","path":"news/news_world.json.gz","sha256":"$worldSha","compressedBytes":${worldGz.size},"entryCount":1},
-                    {"id":"news_tech","categoryId":"tech","path":"news/news_tech.json.gz","sha256":"$techSha","compressedBytes":${techGz.size},"entryCount":1}
-                  ],
-                  "topicPacks": []
-                }
-            """.trimIndent()
-
-            val packDownloads = AtomicInteger(0)
-            val client = OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    val path = chain.request().url.encodedPath
-                    val (code, bytes, ct) = when {
-                        path.endsWith("/manifest.json") -> Triple(200, manifest.toByteArray(Charsets.UTF_8), "application/json")
-                        path.endsWith("/news/news_world.json.gz") -> {
-                            packDownloads.incrementAndGet()
-                            Triple(200, worldGz, "application/gzip")
-                        }
-                        path.endsWith("/news/news_tech.json.gz") -> {
-                            packDownloads.incrementAndGet()
-                            Triple(200, techGz, "application/gzip")
-                        }
-                        else -> Triple(404, ByteArray(0), "text/plain")
-                    }
-                    Response.Builder()
-                        .request(chain.request())
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(code)
-                        .message("OK")
-                        .body(bytes.toResponseBody(ct.toMediaType()))
-                        .build()
-                }
-                .build()
-
-            val manager = CdnPackManager(
-                context = null,
-                client = client,
-                cdnStateStore = store,
-                baseUrlProvider = { "https://cdn.example.invalid" },
-                cacheRootDir = cacheDir
-            )
-
-            assertFalse(manager.hasAnyCachedNewsPack())
-            assertFalse(manager.hasSyncedNewsToday("2026-12-19"))
-
-            // First prewarm downloads both news packs and records today's sync date
-            assertTrue(manager.prewarmAllNewsPacksFileOnly(todayDateKey = "2026-12-19", maxConcurrency = 2))
-            assertEquals(2, packDownloads.get())
-            assertTrue(manager.hasAnyCachedNewsPack())
-            assertTrue(manager.hasSyncedNewsToday("2026-12-19"))
-            assertFalse(manager.hasSyncedNewsToday("2026-12-20"))
-
-            // Second prewarm with unchanged SHA skips all pack downloads
-            assertTrue(manager.prewarmAllNewsPacksFileOnly(todayDateKey = "2026-12-19", maxConcurrency = 2))
-            assertEquals(2, packDownloads.get())
         } finally {
             tempDir.deleteRecursively()
         }

@@ -82,7 +82,6 @@ import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.domain.engine.HuntAdaptiveEngine
 import com.example.domain.engine.HuntMasteryBadge
 import com.example.domain.engine.HuntMood
-import com.example.domain.engine.HuntNewsCatalog
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.HuntCoinEconomy
@@ -143,7 +142,6 @@ fun HomeScreen(
     todayDateKey: String,
     onPlayHuntMode: (PassageTheme) -> Unit,
     onOpenTopics: () -> Unit,
-    onOpenNewsTopics: () -> Unit,
     onPlayCampaignLevel: (Int) -> Unit,
     onPlayDailyChallenge: () -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
@@ -258,7 +256,6 @@ fun HomeScreen(
                     todayDateKey = todayDateKey,
                     onPlayHuntMode = onPlayHuntMode,
                     onOpenTopics = onOpenTopics,
-                    onOpenNewsTopics = onOpenNewsTopics,
                     onPlayDaily = onPlayDailyChallenge,
                     onPlaySpecificPassage = onPlaySpecificPassage,
                     onStartInlineCustomText = onStartInlineCustomText,
@@ -364,7 +361,6 @@ private fun HuntTabContent(
     todayDateKey: String,
     onPlayHuntMode: (PassageTheme) -> Unit,
     onOpenTopics: () -> Unit,
-    onOpenNewsTopics: () -> Unit,
     onPlayDaily: () -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
@@ -748,78 +744,7 @@ private fun HuntTabContent(
             }
         }
 
-        // 3. Full-Width Daily News Topics Clay Card (right below Play Your Own Paragraph)
-        item(key = "hunt_daily_news") {
-            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                ClayCard(
-                    topColor = ClayWhite,
-                    bottomColor = ClayRedContainer.copy(alpha = 0.52f),
-                    lipColor = ClayWhiteLip,
-                    cornerRadius = 22.dp,
-                    lipHeight = 5.dp,
-                    onClick = onOpenNewsTopics,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("open_news_topics_button")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                            .heightIn(min = 52.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        Brush.verticalGradient(listOf(ClayRedTop, ClayRed))
-                                    )
-                                    .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Newspaper,
-                                    contentDescription = "Daily News icon",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "Daily News",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 17.5.sp,
-                                    color = ClayInk
-                                )
-                                Text(
-                                    text = "${HuntNewsCatalog.all.size} live news topics · World, Tech, Science & more",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = OnClayRedContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = "Open Daily News topics",
-                            tint = ClayRed,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3b. Daily Edition Card (moved cleanly from former Daily tab with full streak & stats preserved)
+        // 3. Daily Edition Card (moved cleanly from former Daily tab with full streak & stats preserved)
         item(key = "hunt_daily_edition") {
             val solvedToday = preferences.dailySolvedDate == todayDateKey
             Column(

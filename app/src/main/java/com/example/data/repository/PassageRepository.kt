@@ -17,7 +17,6 @@ import com.example.data.remote.WikiRemoteSource
 import com.example.data.remote.WordClueEnricher
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.cdn.CdnPackManager
-import com.example.domain.engine.HuntNewsTopic
 import com.example.domain.engine.HuntTopic
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.LoremScrambleGenerator
@@ -290,16 +289,6 @@ class PassageRepository(
         return runCatching { manager.hasCachedTopicPack(topicId) }.getOrDefault(false)
     }
 
-    suspend fun hasCachedNewsPack(beatId: String): Boolean {
-        val manager = cdnPackManager ?: return false
-        return runCatching { manager.hasCachedNewsPack(beatId) }.getOrDefault(false)
-    }
-
-    suspend fun hasCachedDailyDeepRead(): Boolean {
-        val manager = cdnPackManager ?: return false
-        return runCatching { manager.hasCachedDailyDeepRead() }.getOrDefault(false)
-    }
-
     suspend fun fetchForHuntTopic(
         topic: HuntTopic,
         levelSpec: LevelSpec,
@@ -397,178 +386,6 @@ class PassageRepository(
         return loadLocalFallback(
             theme = theme,
             topicLabel = activeTopic.title,
-            excludeDocumentId = excludeDocumentId
-        )
-    }
-
-    suspend fun fetchForNewsTopic(
-        newsTopic: HuntNewsTopic,
-        levelSpec: LevelSpec,
-        excludeDocumentId: String? = null,
-        attemptIndex: Int = 0,
-        excludeDocumentIds: Set<String> = emptySet(),
-        allowNetwork: Boolean = true
-    ): FetchResult {
-        val wordCap = levelSpec.maxPassageWords
-        val combinedExcludes = buildSet {
-            addAll(excludeDocumentIds)
-            if (!excludeDocumentId.isNullOrBlank()) add(excludeDocumentId)
-        }
-
-        val cdnNewsDoc = cdnPackManager?.let { manager ->
-            runCatching {
-                if (allowNetwork) {
-                    manager.refreshManifestForNews(force = false)
-                }
-                manager.getOrFetchNewsPassage(
-                    beatId = newsTopic.id,
-                    attemptIndex = attemptIndex,
-                    maxWords = wordCap,
-                    excludeDocumentId = excludeDocumentId,
-                    excludeDocumentIds = combinedExcludes,
-                    allowNetwork = allowNetwork
-                )
-            }.getOrNull()
-        }
-        if (cdnNewsDoc != null && cdnNewsDoc.wordCount >= 110 && cdnNewsDoc.cleanedBody.isNotBlank()) {
-            val digestTag = Regex("""Digest \(\d+ stories\)""").find(cdnNewsDoc.subtitle)?.value
-            val modeLabel = if (digestTag != null) "Live News · $digestTag" else "Live News"
-            return FetchResult(
-                document = cdnNewsDoc.copy(
-                    subtitle = "${newsTopic.title} · $modeLabel · ${cdnNewsDoc.wordCount} words"
-                ),
-                statusNote = if (!allowNetwork) "Offline mode — playing cached ${newsTopic.title}." else null
-            )
-        }
-
-        if (!allowNetwork) {
-            return loadLocalFallback(
-                theme = newsTopic.fallbackTheme,
-                topicLabel = newsTopic.title,
-                excludeDocumentId = excludeDocumentId
-            )
-        }
-
-        val effectiveAttempt = attemptIndex + newsTopic.feedOffset
-        val keyword = newsTopic.fallbackKeywords[attemptIndex.coerceAtLeast(0) % newsTopic.fallbackKeywords.size]
-        val secondaryKeyword = newsTopic.fallbackKeywords[(attemptIndex + 1).coerceAtLeast(0) % newsTopic.fallbackKeywords.size]
-
-        val attempts = mutableListOf<suspend () -> PassageDocument>()
-        if (newsTopic.preferSpaceflightApi && attemptIndex % 2 == 1) {
-            attempts += { spaceflightSource.fetchLatestDispatches(keyword, newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
-        }
-        attempts += {
-            rssNewsSource.fetchCategoryNews(
-                category = newsTopic.rssCategory,
-                theme = newsTopic.fallbackTheme,
-                maxWords = wordCap,
-                attemptIndex = effectiveAttempt,
-                excludeDocumentIds = combinedExcludes
-            )
-        }
-        if (newsTopic.preferSpaceflightApi) {
-            attempts += { spaceflightSource.fetchLatestDispatches(null, newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
-        }
-        attempts += { wikiSource.fetchWikipediaFeaturedNewsOrToday(newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
-        attempts += { wikiSource.fetchRandomPassage(flavor = WikiFlavor.WIKINEWS, theme = newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = effectiveAttempt) }
-        attempts += { wikiSource.searchTopicPassage(keyword, flavor = WikiFlavor.ENGLISH_WIKI, theme = newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = attemptIndex) }
-        attempts += { wikiSource.searchTopicPassage(secondaryKeyword, flavor = WikiFlavor.SIMPLE_WIKI, theme = newsTopic.fallbackTheme, maxWords = wordCap, attemptIndex = attemptIndex) }
-
-        val remoteDoc = tryFailoverChain(attempts)
-        if (remoteDoc != null) {
-            val digestTag = Regex("""Digest \(\d+ stories\)""").find(remoteDoc.subtitle)?.value
-            val modeLabel = if (digestTag != null) "Live News · $digestTag" else "Live News"
-            val taggedDoc = remoteDoc.copy(
-                subtitle = "${newsTopic.title} · $modeLabel · ${remoteDoc.wordCount} words"
-            )
-            return FetchResult(taggedDoc)
-        }
-
-        return loadLocalFallback(
-            theme = newsTopic.fallbackTheme,
-            topicLabel = newsTopic.title,
-            excludeDocumentId = excludeDocumentId
-        )
-    }
-
-    /**
-     * Long single-topic daily reads (1,000–5,000 words) powered by Wikipedia's
-     * Featured Article, In The News, and On This Day extracts.
-     */
-    suspend fun fetchDailyDeepRead(
-        levelSpec: LevelSpec,
-        excludeDocumentId: String? = null,
-        attemptIndex: Int = 0,
-        excludeDocumentIds: Set<String> = emptySet(),
-        allowNetwork: Boolean = true
-    ): FetchResult {
-        val wordCap = levelSpec.maxPassageWords
-        val combinedExcludes = buildSet {
-            addAll(excludeDocumentIds)
-            if (!excludeDocumentId.isNullOrBlank()) add(excludeDocumentId)
-        }
-
-        val cdnDoc = cdnPackManager?.let { manager ->
-            runCatching {
-                if (allowNetwork) {
-                    manager.refreshManifestForNews(force = false)
-                }
-                manager.getOrFetchDailyDeepRead(
-                    attemptIndex = attemptIndex,
-                    maxWords = wordCap,
-                    excludeDocumentId = excludeDocumentId,
-                    excludeDocumentIds = combinedExcludes,
-                    allowNetwork = allowNetwork
-                )
-            }.getOrNull()
-        }
-        if (cdnDoc != null && cdnDoc.wordCount >= 110 && cdnDoc.cleanedBody.isNotBlank()) {
-            return FetchResult(
-                document = cdnDoc.copy(
-                    subtitle = "Today's Deep Read · ${cdnDoc.wordCount} words"
-                ),
-                statusNote = if (!allowNetwork) "Offline mode — playing cached Today's Deep Read." else null
-            )
-        }
-
-        if (!allowNetwork) {
-            return loadLocalFallback(
-                theme = PassageTheme.MIXED,
-                topicLabel = "Today's Deep Read",
-                excludeDocumentId = excludeDocumentId
-            )
-        }
-
-        val remoteDoc = tryFailoverChain(
-            listOf(
-                {
-                    wikiSource.fetchWikipediaFeaturedNewsOrToday(
-                        theme = PassageTheme.MIXED,
-                        maxWords = wordCap,
-                        attemptIndex = attemptIndex
-                    )
-                },
-                {
-                    wikiSource.fetchRandomPassage(
-                        flavor = WikiFlavor.ENGLISH_WIKI,
-                        theme = PassageTheme.MIXED,
-                        maxWords = wordCap,
-                        attemptIndex = attemptIndex
-                    )
-                }
-            )
-        )
-        if (remoteDoc != null) {
-            return FetchResult(
-                remoteDoc.copy(
-                    subtitle = "Today's Deep Read · ${remoteDoc.wordCount} words"
-                )
-            )
-        }
-
-        return loadLocalFallback(
-            theme = PassageTheme.MIXED,
-            topicLabel = "Today's Deep Read",
             excludeDocumentId = excludeDocumentId
         )
     }
