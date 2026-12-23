@@ -9,16 +9,30 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.CdnStateStore
 import com.example.data.local.LexiHuntDatabase
 import com.example.data.local.PreferencesRepository
+import com.example.data.local.SavedHuntSnapshot
+import com.example.data.local.SavedHuntStore
+import com.example.data.local.SavedHuntSummary
 import com.example.data.local.SavedLevelSnapshot
 import com.example.data.local.SavedLevelSummary
 import com.example.data.local.UnfinishedLevelStore
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.cdn.CdnPackManager
+import com.example.data.remote.firebase.AuthRepository
+import com.example.data.remote.firebase.AuthUser
+import com.example.data.remote.firebase.CloudSyncRepository
+import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.data.repository.PassageRepository
+import com.example.domain.engine.CloudSyncMerger
+import com.example.domain.engine.HuntAdaptiveEngine
+import com.example.domain.engine.HuntMasteryBadge
+import com.example.domain.engine.HuntMood
+import com.example.domain.engine.MergeAction
 import com.example.domain.engine.HuntNewsCatalog
 import com.example.domain.engine.HuntNewsTopic
+import com.example.domain.engine.HuntRewardBreakdown
 import com.example.domain.engine.HuntTopic
 import com.example.domain.engine.HuntTopicsCatalog
+import com.example.domain.engine.LevelStarRating
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
 import com.example.domain.engine.TextCleaner
@@ -55,6 +69,7 @@ data class GameUiState(
     val bestStreak: Int = 0,
     val mistakes: Int = 0,
     val hintsUsed: Int = 0,
+    val revealerCount: Int = 0,
     val shrinkCount: Int = 0,
     val peakShrinkPct: Int = 0,
     val activeHintZones: Map<String, Set<String>> = emptyMap(),
@@ -69,13 +84,28 @@ data class GameUiState(
     val unlockedNextLevel: Boolean = false,
     val unlockedNewBatch: Boolean = false,
     val completionAccuracyPct: Int = 100,
-    val coinsEarned: Int = 0
+    val coinsEarned: Int = 0,
+    val activeHuntTopicKey: String? = null,
+    val activeHuntHiddenTier: Int = HuntAdaptiveEngine.DEFAULT_HIDDEN_TIER,
+    val activeHuntMood: HuntMood = HuntMood.AUTO,
+    val activeSavedHuntId: String? = null,
+    val lastHuntRewardBreakdown: HuntRewardBreakdown? = null,
+    val lastHuntMasteryBadge: HuntMasteryBadge? = null,
+    val lastLevelStarsEarned: Int = 0,
+    val lastLevelMasteryDiamonds: Int = 0,
+    val lastLevelCappedByRevealer: Boolean = false
 ) {
     val activeHintTokenIds: Set<String>
         get() = if (activeHintZones.isEmpty()) emptySet() else activeHintZones.values.flatten().toSet()
 
     val hasActiveHint: Boolean
         get() = activeHintZones.isNotEmpty()
+
+    val revealerUsed: Boolean
+        get() = revealerCount > 0
+
+    val nonRevealerAssistsUsed: Int
+        get() = (hintsUsed - revealerCount).coerceAtLeast(0)
 }
 
 data class LoadingUiState(
@@ -99,6 +129,14 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     )
     private val prefsRepository = PreferencesRepository(application)
     private val unfinishedLevelStore = UnfinishedLevelStore(application)
+    private val savedHuntStore = SavedHuntStore(application)
+    private val authRepository = AuthRepository()
+    private val cloudSyncRepository = CloudSyncRepository(application)
+
+    val authUser: StateFlow<AuthUser?> = authRepository.currentUser
+
+    private val _cloudSyncState = MutableStateFlow<CloudSyncUiState>(CloudSyncUiState.SignedOut)
+    val cloudSyncState: StateFlow<CloudSyncUiState> = _cloudSyncState.asStateFlow()
 
     val readingPreferences: StateFlow<ReadingPreferences> = prefsRepository.preferences
         .stateIn(
@@ -135,6 +173,18 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _isSyncingNewsPacks = MutableStateFlow(false)
     val isSyncingNewsPacks: StateFlow<Boolean> = _isSyncingNewsPacks.asStateFlow()
 
+    private val _savedHuntSummaries = MutableStateFlow<List<SavedHuntSummary>>(emptyList())
+    val savedHuntSummaries: StateFlow<List<SavedHuntSummary>> = _savedHuntSummaries.asStateFlow()
+
+    private val _friendSearchResults = MutableStateFlow<List<UsernameSearchResult>>(emptyList())
+    val friendSearchResults: StateFlow<List<UsernameSearchResult>> = _friendSearchResults.asStateFlow()
+
+    private val _isSearchingFriends = MutableStateFlow(false)
+    val isSearchingFriends: StateFlow<Boolean> = _isSearchingFriends.asStateFlow()
+
+    private val _friendSearchError = MutableStateFlow<String?>(null)
+    val friendSearchError: StateFlow<String?> = _friendSearchError.asStateFlow()
+
     private var isProcessingPaidAction = false
 
     private enum class PlayKind { LEVELS, HUNT, TOPIC, NEWS_TOPIC, DEEP_READ, LOREM, DAILY }
@@ -143,6 +193,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private var wrongFlashJob: Job? = null
     private var meaningLookupJob: Job? = null
     private var newsPrewarmJob: Job? = null
+    private var cloudSyncJob: Job? = null
+    private var friendSearchJob: Job? = null
+    private var lastSyncedUid: String? = null
     private var lastPlayKind: PlayKind = PlayKind.HUNT
     private var lastSelectedTopic: HuntTopic = HuntTopicsCatalog.all.first()
     private var lastSelectedNewsTopic: HuntNewsTopic = HuntNewsCatalog.all.first()
@@ -153,6 +206,23 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             runCatching { prefsRepository.ensureWelcomeCoinsInitialized() }
+            refreshSavedHunts()
+        }
+        viewModelScope.launch {
+            authRepository.currentUser.collect { user ->
+                if (user == null) {
+                    lastSyncedUid = null
+                    _cloudSyncState.value = CloudSyncUiState.SignedOut
+                } else if (lastSyncedUid != user.uid) {
+                    lastSyncedUid = user.uid
+                    val cachedName = runCatching { prefsRepository.getCachedUsername() }.getOrDefault("")
+                    val lastMs = runCatching { prefsRepository.getLastCloudSyncedMs() }.getOrDefault(0L)
+                    _cloudSyncState.value = CloudSyncUiState.Synced(username = cachedName, lastSyncedMs = lastMs)
+                    if (isOnline()) {
+                        syncCloudNow(force = true)
+                    }
+                }
+            }
         }
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             // 1. Let initial UI frames settle smoothly before loading assets
@@ -239,27 +309,301 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepository.setCustomLevel(level) }
     }
 
+    fun setHuntMood(mood: HuntMood) {
+        viewModelScope.launch { prefsRepository.setHuntMood(mood) }
+    }
+
+    fun refreshSavedHunts() {
+        viewModelScope.launch {
+            _savedHuntSummaries.value = runCatching { savedHuntStore.loadAllSummaries() }
+                .getOrDefault(emptyList())
+        }
+    }
+
+    fun deleteSavedHunt(id: String) {
+        viewModelScope.launch {
+            savedHuntStore.delete(id)
+            refreshSavedHunts()
+        }
+    }
+
     fun clearShopFeedback() {
         _shopFeedbackMessage.value = null
     }
 
-    fun purchaseEarlyBatchUnlock() {
-        viewModelScope.launch {
-            val outcome = prefsRepository.purchaseEarlyBatchUnlock()
-            if (outcome.success) {
-                if (outcome.unlockedBatchEndLevel < LevelSpec.MAX_CAMPAIGN_LEVEL) {
-                    val nextBatchStart = outcome.unlockedBatchEndLevel + 1
-                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching { cdnPackManager.prewarmCampaignBatchFileOnly(nextBatchStart) }
-                    }
+    fun attemptSilentGoogleSignIn(context: Context) {
+        if (!isOnline()) return
+        authRepository.attemptAutoSignIn(
+            context = context,
+            scope = viewModelScope,
+            onAuthSuccess = { syncCloudNow(force = true) },
+            onUnauthenticated = {}
+        )
+    }
+
+    fun signInWithGoogle(
+        context: Context,
+        onError: (String) -> Unit = {},
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        if (!isOnline()) {
+            val msg = "Connect to the internet to sign in with Google."
+            _cloudSyncState.value = CloudSyncUiState.Error(msg)
+            onError(msg)
+            onComplete(false)
+            return
+        }
+        _cloudSyncState.value = CloudSyncUiState.Syncing("Signing in with Google...")
+        authRepository.signInWithGoogle(
+            context = context,
+            scope = viewModelScope,
+            onAuthSuccess = {
+                syncCloudNow(force = true)
+                onComplete(true)
+            },
+            onAuthError = { msg ->
+                _cloudSyncState.value = CloudSyncUiState.Error(msg)
+                onError(msg)
+                onComplete(false)
+            },
+            onAuthCancelled = {
+                if (authRepository.currentUser.value == null) {
+                    _cloudSyncState.value = CloudSyncUiState.SignedOut
                 }
-                _shopFeedbackMessage.value =
-                    "Unlocked next batch! Levels up to ${outcome.unlockedBatchEndLevel} are now open."
+                onComplete(false)
+            }
+        )
+    }
+
+    fun signOutGoogle(context: Context) {
+        authRepository.signOut(
+            context = context,
+            scope = viewModelScope,
+            onBeforeSignOut = {
+                cloudSyncJob?.cancel()
+                friendSearchJob?.cancel()
+            },
+            onSignOutComplete = {
+                lastSyncedUid = null
+                _friendSearchResults.value = emptyList()
+                _friendSearchError.value = null
+                _isSearchingFriends.value = false
+                _cloudSyncState.value = CloudSyncUiState.SignedOut
+            }
+        )
+    }
+
+    fun syncCloudNow(force: Boolean = false) {
+        val user = authRepository.currentUser.value ?: run {
+            _cloudSyncState.value = CloudSyncUiState.SignedOut
+            return
+        }
+        if (!isOnline()) {
+            val currentName = (_cloudSyncState.value as? CloudSyncUiState.Synced)?.username.orEmpty()
+            _cloudSyncState.value = CloudSyncUiState.Error("Offline — changes saved locally.", currentName)
+            return
+        }
+        if (cloudSyncJob?.isActive == true && !force) return
+        cloudSyncJob?.cancel()
+        cloudSyncJob = viewModelScope.launch {
+            _cloudSyncState.value = CloudSyncUiState.Syncing("Syncing progress...")
+            val local = runCatching { prefsRepository.getLocalSyncState() }.getOrElse { err ->
+                _cloudSyncState.value = CloudSyncUiState.Error(err.localizedMessage ?: "Failed to read local progress.")
+                return@launch
+            }
+            if (!force && !local.isDirty) {
+                val lastMs = prefsRepository.getLastCloudSyncedMs()
+                _cloudSyncState.value = CloudSyncUiState.Synced(
+                    username = local.cachedUsername,
+                    lastSyncedMs = lastMs
+                )
+                return@launch
+            }
+
+            val fetchResult = cloudSyncRepository.fetchCloudProfile(user.uid)
+            val cloud = fetchResult.getOrElse { err ->
+                _cloudSyncState.value = CloudSyncUiState.Error(
+                    message = err.localizedMessage ?: "Cloud sync failed.",
+                    username = local.cachedUsername
+                )
+                return@launch
+            }
+
+            val mergeOutcome = CloudSyncMerger.merge(
+                uid = user.uid,
+                local = local,
+                cloud = cloud,
+                displayName = user.displayName,
+                photoUrl = user.photoUrl
+            )
+
+            if (mergeOutcome.hasSubstantialConflict && cloud != null) {
+                _cloudSyncState.value = CloudSyncUiState.Conflict(
+                    summary = mergeOutcome.conflictSummary.orEmpty(),
+                    localSnapshot = CloudSyncMerger.fromLocal(user.uid, local, user.displayName, user.photoUrl),
+                    cloudSnapshot = cloud,
+                    mergedBase = mergeOutcome.merged
+                )
+                return@launch
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val shouldPush = mergeOutcome.action == MergeAction.PUSH_LOCAL ||
+                mergeOutcome.action == MergeAction.MERGED ||
+                local.isDirty
+
+            if (mergeOutcome.action == MergeAction.RESTORE_CLOUD || mergeOutcome.action == MergeAction.MERGED) {
+                prefsRepository.applyCloudSnapshot(mergeOutcome.merged, syncedAtMs = nowMs)
+            }
+
+            if (shouldPush) {
+                val pushResult = cloudSyncRepository.pushCloudProfile(
+                    uid = user.uid,
+                    email = user.email,
+                    snapshot = mergeOutcome.merged,
+                    isNewDoc = cloud == null
+                )
+                if (pushResult.isFailure) {
+                    _cloudSyncState.value = CloudSyncUiState.Error(
+                        message = pushResult.exceptionOrNull()?.localizedMessage ?: "Failed to upload progress.",
+                        username = mergeOutcome.merged.username
+                    )
+                    return@launch
+                }
+            }
+
+            prefsRepository.markCloudSynced(nowMs, mergeOutcome.merged.username)
+            _cloudSyncState.value = CloudSyncUiState.Synced(
+                username = mergeOutcome.merged.username,
+                lastSyncedMs = nowMs,
+                restoredFromCloud = mergeOutcome.action == MergeAction.RESTORE_CLOUD
+            )
+        }
+    }
+
+    fun resolveCloudConflict(useCloud: Boolean) {
+        val user = authRepository.currentUser.value ?: return
+        val conflict = _cloudSyncState.value as? CloudSyncUiState.Conflict ?: return
+        viewModelScope.launch {
+            _cloudSyncState.value = CloudSyncUiState.Syncing("Applying selected balance...")
+            val chosen = if (useCloud) {
+                conflict.mergedBase.copy(
+                    coins = conflict.cloudSnapshot.coins,
+                    diamonds = conflict.cloudSnapshot.diamonds
+                )
             } else {
-                _shopFeedbackMessage.value =
-                    "Need ${HuntCoinEconomy.BATCH_EARLY_UNLOCK_COINS} Coins, or all levels are already unlocked."
+                conflict.mergedBase.copy(
+                    coins = conflict.localSnapshot.coins,
+                    diamonds = conflict.localSnapshot.diamonds
+                )
+            }
+            val nowMs = System.currentTimeMillis()
+            prefsRepository.applyCloudSnapshot(chosen, syncedAtMs = nowMs)
+            val pushResult = cloudSyncRepository.pushCloudProfile(
+                uid = user.uid,
+                email = user.email,
+                snapshot = chosen,
+                isNewDoc = false
+            )
+            if (pushResult.isSuccess) {
+                prefsRepository.markCloudSynced(nowMs, chosen.username)
+                _cloudSyncState.value = CloudSyncUiState.Synced(
+                    username = chosen.username,
+                    lastSyncedMs = nowMs,
+                    restoredFromCloud = useCloud
+                )
+            } else {
+                _cloudSyncState.value = CloudSyncUiState.Error(
+                    message = pushResult.exceptionOrNull()?.localizedMessage ?: "Failed to save conflict choice.",
+                    username = chosen.username
+                )
             }
         }
+    }
+
+    fun claimUsername(
+        rawUsername: String,
+        onResult: (Result<String>) -> Unit
+    ) {
+        val user = authRepository.currentUser.value ?: run {
+            onResult(Result.failure(IllegalStateException("Sign in with Google first.")))
+            return
+        }
+        if (!isOnline()) {
+            onResult(Result.failure(IllegalStateException("Internet required to claim a @username.")))
+            return
+        }
+        viewModelScope.launch {
+            val result = cloudSyncRepository.claimUsername(
+                uid = user.uid,
+                rawUsername = rawUsername,
+                displayName = user.displayName,
+                email = user.email
+            )
+            result.onSuccess { claimed ->
+                prefsRepository.setCachedUsername(claimed)
+                val lastMs = prefsRepository.getLastCloudSyncedMs()
+                _cloudSyncState.value = CloudSyncUiState.Synced(
+                    username = claimed,
+                    lastSyncedMs = maxOf(lastMs, System.currentTimeMillis())
+                )
+            }
+            onResult(result)
+        }
+    }
+
+    fun searchFriendsByUsername(rawQuery: String) {
+        val cleaned = CloudSyncMerger.normalizeUsername(rawQuery)
+            .filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }
+        friendSearchJob?.cancel()
+        if (cleaned.length < 2) {
+            _friendSearchResults.value = emptyList()
+            _friendSearchError.value = if (cleaned.isNotEmpty()) "Type at least 2 characters to search." else null
+            _isSearchingFriends.value = false
+            return
+        }
+        if (authRepository.currentUser.value == null) {
+            _friendSearchResults.value = emptyList()
+            _friendSearchError.value = "Sign in with Google to search friends."
+            _isSearchingFriends.value = false
+            return
+        }
+        if (!isOnline()) {
+            _friendSearchResults.value = emptyList()
+            _friendSearchError.value = "Connect to the internet to search @usernames."
+            _isSearchingFriends.value = false
+            return
+        }
+        friendSearchJob = viewModelScope.launch {
+            _isSearchingFriends.value = true
+            _friendSearchError.value = null
+            val result = cloudSyncRepository.searchUsernames(cleaned, maxResults = 10L)
+            result.onSuccess { list ->
+                _friendSearchResults.value = list
+                _friendSearchError.value = null
+            }.onFailure { err ->
+                _friendSearchResults.value = emptyList()
+                _friendSearchError.value = err.localizedMessage ?: "Couldn't search right now."
+            }
+            _isSearchingFriends.value = false
+        }
+    }
+
+    fun clearFriendSearch() {
+        friendSearchJob?.cancel()
+        _friendSearchResults.value = emptyList()
+        _friendSearchError.value = null
+        _isSearchingFriends.value = false
+    }
+
+    private fun scheduleBackgroundCloudPush() {
+        if (authRepository.currentUser.value == null || !isOnline()) return
+        syncCloudNow(force = false)
+    }
+
+    fun purchaseEarlyBatchUnlock() {
+        _shopFeedbackMessage.value =
+            "Earn ${LevelStarRating.BATCH_UNLOCK_STARS_THRESHOLD}★ in the current batch to unlock the next 100 levels. Batch unlocks cannot be bought."
     }
 
     fun purchaseDiamonds(diamondCount: Int) {
@@ -273,6 +617,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 else ->
                     "Not enough Coins to buy Diamonds."
             }
+            if (outcome.success) scheduleBackgroundCloudPush()
         }
     }
 
@@ -292,6 +637,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 val mins = totalMinutes % 60L
                 "Already claimed. Next check-in in ${hours}h ${mins}m."
             }
+            if (outcome.success) scheduleBackgroundCloudPush()
         }
     }
 
@@ -343,6 +689,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 bestStreak = snapshot.bestStreak,
                 mistakes = snapshot.mistakes,
                 hintsUsed = snapshot.hintsUsed,
+                revealerCount = snapshot.revealerCount,
                 shrinkCount = snapshot.shrinkCount,
                 peakShrinkPct = snapshot.peakShrinkPct,
                 activeHintZones = snapshot.activeHintZones,
@@ -382,6 +729,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             bestStreak = state.bestStreak,
             mistakes = state.mistakes,
             hintsUsed = state.hintsUsed,
+            revealerCount = state.revealerCount,
             shrinkCount = state.shrinkCount,
             peakShrinkPct = state.peakShrinkPct,
             activeHintZones = state.activeHintZones,
@@ -389,6 +737,107 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         )
         viewModelScope.launch {
             unfinishedLevelStore.save(snapshot)
+        }
+    }
+
+    fun saveActiveHuntAndExit(onDone: () -> Unit) {
+        val state = _gameState.value
+        val session = state.session
+        if (session == null || state.isCompleted || session.gameMode != GameMode.HUNT) {
+            onDone()
+            return
+        }
+        timerJob?.cancel()
+        val snapshot = SavedHuntSnapshot(
+            id = state.activeSavedHuntId ?: "hunt_${java.util.UUID.randomUUID()}",
+            session = session,
+            topicKey = state.activeHuntTopicKey ?: HuntAdaptiveEngine.topicKeyFor(session.document.source, session.document.theme),
+            hiddenTier = state.activeHuntHiddenTier,
+            mood = state.activeHuntMood,
+            score = state.score,
+            streak = state.streak,
+            bestStreak = state.bestStreak,
+            mistakes = state.mistakes,
+            hintsUsed = state.hintsUsed,
+            revealerCount = state.revealerCount,
+            shrinkCount = state.shrinkCount,
+            peakShrinkPct = state.peakShrinkPct,
+            activeHintZones = state.activeHintZones,
+            elapsedSeconds = _elapsedSeconds.value,
+            savedAtMs = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            savedHuntStore.save(snapshot)
+            refreshSavedHunts()
+            onDone()
+        }
+    }
+
+    /**
+     * Intentional Give Up / Discard from mid-run Hunt dialog.
+     * Applies -1 hidden tier adjustment only for non-custom Hunt runs and removes any saved checkpoint.
+     */
+    fun discardActiveHuntAndExit(onDone: () -> Unit) {
+        val state = _gameState.value
+        val session = state.session
+        timerJob?.cancel()
+        viewModelScope.launch {
+            if (session != null && !state.isCompleted && session.gameMode == GameMode.HUNT) {
+                val topicKey = state.activeHuntTopicKey
+                if (session.document.source != PassageSource.CUSTOM && !topicKey.isNullOrBlank() && topicKey != "custom") {
+                    val loweredTier = HuntAdaptiveEngine.adjustTier(
+                        currentTier = state.activeHuntHiddenTier,
+                        accuracyPct = 0,
+                        assistsUsed = state.hintsUsed,
+                        gaveUp = true
+                    )
+                    prefsRepository.updateHuntTopicTier(topicKey, loweredTier)
+                }
+                state.activeSavedHuntId?.let { savedHuntStore.delete(it) }
+                refreshSavedHunts()
+            }
+            onDone()
+        }
+    }
+
+    fun resumeSavedHunt(id: String, onReady: () -> Unit) {
+        viewModelScope.launch {
+            _loadingState.value = LoadingUiState(
+                isLoading = true,
+                statusText = "Resuming saved Hunt..."
+            )
+            val snapshot = savedHuntStore.load(id)
+            if (snapshot == null) {
+                _loadingState.value = LoadingUiState(isLoading = false)
+                refreshSavedHunts()
+                return@launch
+            }
+            lastPlayKind = PlayKind.HUNT
+            activeHuntAttemptKey = snapshot.topicKey
+            meaningLookupJob?.cancel()
+            _wordMeaningState.value = null
+            _elapsedSeconds.value = snapshot.elapsedSeconds
+            _gameState.value = GameUiState(
+                session = snapshot.session,
+                score = snapshot.score,
+                streak = snapshot.streak,
+                bestStreak = snapshot.bestStreak,
+                mistakes = snapshot.mistakes,
+                hintsUsed = snapshot.hintsUsed,
+                revealerCount = snapshot.revealerCount,
+                shrinkCount = snapshot.shrinkCount,
+                peakShrinkPct = snapshot.peakShrinkPct,
+                activeHintZones = snapshot.activeHintZones,
+                elapsedSeconds = snapshot.elapsedSeconds,
+                activeHuntTopicKey = snapshot.topicKey,
+                activeHuntHiddenTier = snapshot.hiddenTier,
+                activeHuntMood = snapshot.mood,
+                activeSavedHuntId = snapshot.id,
+                statusBanner = "Resumed saved Hunt."
+            )
+            _loadingState.value = LoadingUiState(isLoading = false)
+            startTimer()
+            onReady()
         }
     }
 
@@ -456,8 +905,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             prefsRepository.setTheme(theme)
             val prefs = readingPreferences.value
+            val topicKey = HuntAdaptiveEngine.topicKeyFor(PassageSource.CURATED, theme)
+            val hiddenTier = prefs.hiddenTierForTopic(topicKey)
+            val mood = prefs.huntMood
+            val effectiveLevel = HuntAdaptiveEngine.resolveEffectiveLevel(hiddenTier, mood)
             val levelSpec = LevelSpec.forCustomDifficulty(
-                customLevel = prefs.customLevel,
+                customLevel = effectiveLevel,
                 displayMode = TargetDisplayMode.MIXED,
                 theme = theme,
                 isCustomParagraph = false
@@ -472,7 +925,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Typesetting ${theme.label}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
-            val attemptKey = "mode_${theme.name}_lv_${prefs.customLevel}"
+            val attemptKey = "mode_${theme.name}_lv_${effectiveLevel}"
             activeHuntAttemptKey = attemptKey
             val modeAttempt = if (theme == PassageTheme.WORD_SWARM) {
                 wordSwarmAttemptCount++
@@ -493,7 +946,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 attemptIndex = modeAttempt
             )
             _loadingState.value = LoadingUiState(isLoading = false)
-            activateSession(session, fetched.statusNote)
+            activateSession(
+                session = session,
+                statusBanner = fetched.statusNote,
+                huntTopicKey = topicKey,
+                huntHiddenTier = hiddenTier,
+                huntMood = mood
+            )
             onReady()
         }
     }
@@ -512,8 +971,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             lastSelectedTopic = topic
             lastPlayKind = PlayKind.TOPIC
             val prefs = readingPreferences.value
+            val topicKey = HuntAdaptiveEngine.topicKeyFor(PassageSource.WIKIPEDIA, topic.fallbackTheme, "topic_${topic.id}")
+            val hiddenTier = prefs.hiddenTierForTopic(topicKey)
+            val mood = prefs.huntMood
+            val effectiveLevel = HuntAdaptiveEngine.resolveEffectiveLevel(hiddenTier, mood)
             val levelSpec = LevelSpec.forCustomDifficulty(
-                customLevel = prefs.customLevel,
+                customLevel = effectiveLevel,
                 displayMode = TargetDisplayMode.MIXED,
                 theme = topic.fallbackTheme,
                 isCustomParagraph = false
@@ -545,7 +1008,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 allowNetworkLookup = online
             )
             _loadingState.value = LoadingUiState(isLoading = false)
-            activateSession(session, fetched.statusNote)
+            activateSession(
+                session = session,
+                statusBanner = fetched.statusNote,
+                huntTopicKey = topicKey,
+                huntHiddenTier = hiddenTier,
+                huntMood = mood
+            )
             onReady()
         }
     }
@@ -564,8 +1033,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             lastSelectedNewsTopic = newsTopic
             lastPlayKind = PlayKind.NEWS_TOPIC
             val prefs = readingPreferences.value
+            val topicKey = HuntAdaptiveEngine.topicKeyFor(PassageSource.NEWS, newsTopic.fallbackTheme, "news_${newsTopic.id}")
+            val hiddenTier = prefs.hiddenTierForTopic(topicKey)
+            val mood = prefs.huntMood
+            val effectiveLevel = HuntAdaptiveEngine.resolveEffectiveLevel(hiddenTier, mood)
             val levelSpec = LevelSpec.forCustomDifficulty(
-                customLevel = prefs.customLevel,
+                customLevel = effectiveLevel,
                 displayMode = TargetDisplayMode.MIXED,
                 theme = newsTopic.fallbackTheme,
                 isCustomParagraph = false
@@ -597,7 +1070,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 allowNetworkLookup = online
             )
             _loadingState.value = LoadingUiState(isLoading = false)
-            activateSession(session, fetched.statusNote)
+            activateSession(
+                session = session,
+                statusBanner = fetched.statusNote,
+                huntTopicKey = topicKey,
+                huntHiddenTier = hiddenTier,
+                huntMood = mood
+            )
             onReady()
         }
     }
@@ -614,8 +1093,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             }
             lastPlayKind = PlayKind.DEEP_READ
             val prefs = readingPreferences.value
+            val topicKey = "news_daily_deep_read"
+            val hiddenTier = prefs.hiddenTierForTopic(topicKey)
+            val mood = prefs.huntMood
+            val effectiveLevel = HuntAdaptiveEngine.resolveEffectiveLevel(hiddenTier, mood)
             val levelSpec = LevelSpec.forCustomDifficulty(
-                customLevel = prefs.customLevel,
+                customLevel = effectiveLevel,
                 displayMode = TargetDisplayMode.MIXED,
                 theme = PassageTheme.MIXED,
                 isCustomParagraph = false
@@ -646,7 +1129,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 allowNetworkLookup = online
             )
             _loadingState.value = LoadingUiState(isLoading = false)
-            activateSession(session, fetched.statusNote)
+            activateSession(
+                session = session,
+                statusBanner = fetched.statusNote,
+                huntTopicKey = topicKey,
+                huntHiddenTier = hiddenTier,
+                huntMood = mood
+            )
             onReady()
         }
     }
@@ -655,14 +1144,22 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val prefs = readingPreferences.value
             val isCustom = document.source == com.example.domain.model.PassageSource.CUSTOM
+            val topicKey = if (isCustom) {
+                "custom"
+            } else {
+                HuntAdaptiveEngine.topicKeyFor(document.source, document.theme)
+            }
+            val hiddenTier = prefs.hiddenTierForTopic(topicKey)
+            val mood = prefs.huntMood
+            val effectiveLevel = if (isCustom) prefs.customLevel else HuntAdaptiveEngine.resolveEffectiveLevel(hiddenTier, mood)
             val levelSpec = LevelSpec.forCustomDifficulty(
-                customLevel = prefs.customLevel,
+                customLevel = effectiveLevel,
                 displayMode = TargetDisplayMode.MIXED,
                 theme = document.theme,
                 isCustomParagraph = isCustom
             )
             lastPlayKind = PlayKind.HUNT
-            val attemptKey = huntAttemptKeyFor(document, prefs.customLevel)
+            val attemptKey = huntAttemptKeyFor(document, effectiveLevel)
             activeHuntAttemptKey = attemptKey
             val docAttempt = prefsRepository.consumeHuntAttempt(attemptKey)
             _loadingState.value = LoadingUiState(isLoading = true, statusText = "Building clues...")
@@ -674,7 +1171,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 attemptIndex = docAttempt
             )
             _loadingState.value = LoadingUiState(isLoading = false)
-            activateSession(session, null)
+            activateSession(
+                session = session,
+                statusBanner = null,
+                huntTopicKey = topicKey,
+                huntHiddenTier = hiddenTier,
+                huntMood = mood
+            )
             onReady()
         }
     }
@@ -732,17 +1235,33 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 gameMode = session.gameMode,
                 attemptIndex = attemptIndex
             )
-            activateSession(rebuilt, null)
+            activateSession(
+                session = rebuilt,
+                statusBanner = null,
+                huntTopicKey = _gameState.value.activeHuntTopicKey,
+                huntHiddenTier = _gameState.value.activeHuntHiddenTier,
+                huntMood = _gameState.value.activeHuntMood
+            )
         }
     }
 
-    private fun activateSession(session: PuzzleSession, statusBanner: String?) {
+    private fun activateSession(
+        session: PuzzleSession,
+        statusBanner: String?,
+        huntTopicKey: String? = null,
+        huntHiddenTier: Int = readingPreferences.value.overallHuntTier,
+        huntMood: HuntMood = readingPreferences.value.huntMood
+    ) {
         meaningLookupJob?.cancel()
         _wordMeaningState.value = null
         _elapsedSeconds.value = 0
         _gameState.value = GameUiState(
             session = session,
-            statusBanner = statusBanner
+            statusBanner = statusBanner,
+            activeHuntTopicKey = huntTopicKey,
+            activeHuntHiddenTier = HuntAdaptiveEngine.clampTier(huntHiddenTier),
+            activeHuntMood = huntMood,
+            activeSavedHuntId = null
         )
         startTimer()
     }
@@ -806,19 +1325,60 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val nextHintZones = currentState.activeHintZones - matchedTarget.id
 
             val finalElapsedSeconds = _elapsedSeconds.value
-            val coinsAwarded = if (allDone) {
-                HuntCoinEconomy.rewardForCompletedSession(
-                    gameMode = session.gameMode,
+            val huntRewardBreakdown = if (allDone && session.gameMode == GameMode.HUNT) {
+                HuntAdaptiveEngine.calculateHuntReward(
                     source = session.document.source,
-                    customLevel = session.levelSpec.levelNumber,
-                    fullWordCount = session.fullWordCount,
-                    hintsUsed = currentState.hintsUsed,
+                    hiddenTier = currentState.activeHuntHiddenTier,
+                    mood = currentState.activeHuntMood,
                     accuracyPct = accuracyPct,
-                    dailyStreak = readingPreferences.value.dailyStreak,
-                    isReplayOfClearedLevel = isReplayOfCleared
+                    assistsUsed = currentState.hintsUsed,
+                    mistakes = currentState.mistakes
                 )
             } else {
+                null
+            }
+            val levelStarOutcome = if (allDone && session.gameMode == GameMode.LEVELS) {
+                LevelStarRating.calculate(
+                    accuracyPct = accuracyPct,
+                    nonRevealerAssistsUsed = currentState.nonRevealerAssistsUsed,
+                    revealerUsed = currentState.revealerUsed,
+                    fullWordCount = session.fullWordCount
+                )
+            } else {
+                null
+            }
+            val coinsAwarded = if (allDone) {
+                if (huntRewardBreakdown != null) {
+                    huntRewardBreakdown.netCoins
+                } else {
+                    HuntCoinEconomy.rewardForCompletedSession(
+                        gameMode = session.gameMode,
+                        source = session.document.source,
+                        customLevel = session.levelSpec.levelNumber,
+                        fullWordCount = session.fullWordCount,
+                        hintsUsed = currentState.hintsUsed,
+                        accuracyPct = accuracyPct,
+                        dailyStreak = readingPreferences.value.dailyStreak,
+                        isReplayOfClearedLevel = isReplayOfCleared
+                    )
+                }
+            } else {
                 0
+            }
+            val nextHuntTier = if (allDone && session.gameMode == GameMode.HUNT && session.document.source != PassageSource.CUSTOM) {
+                HuntAdaptiveEngine.adjustTier(
+                    currentTier = currentState.activeHuntHiddenTier,
+                    accuracyPct = accuracyPct,
+                    assistsUsed = currentState.hintsUsed,
+                    gaveUp = false
+                )
+            } else {
+                currentState.activeHuntHiddenTier
+            }
+            val huntMasteryBadge = if (allDone && session.gameMode == GameMode.HUNT) {
+                HuntAdaptiveEngine.masteryBadgeFor(nextHuntTier)
+            } else {
+                null
             }
             val updatedSession = session.copy(targetWords = updatedTargets)
             _gameState.update {
@@ -837,7 +1397,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     isReplayReward = if (allDone) isReplayOfCleared else it.isReplayReward,
                     unlockedNextLevel = if (allDone) clearedCampaignLevel else it.unlockedNextLevel,
                     completionAccuracyPct = accuracyPct,
-                    coinsEarned = if (allDone) coinsAwarded else 0
+                    coinsEarned = if (allDone) coinsAwarded else 0,
+                    activeHuntHiddenTier = if (allDone && session.gameMode == GameMode.HUNT) nextHuntTier else it.activeHuntHiddenTier,
+                    lastHuntRewardBreakdown = if (allDone) huntRewardBreakdown else null,
+                    lastHuntMasteryBadge = if (allDone) huntMasteryBadge else null,
+                    lastLevelStarsEarned = if (allDone) (levelStarOutcome?.stars ?: 0) else 0,
+                    lastLevelMasteryDiamonds = 0,
+                    lastLevelCappedByRevealer = if (allDone) (levelStarOutcome?.cappedByRevealer ?: false) else false
                 )
             }
             if (!allDone) {
@@ -852,12 +1418,16 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             val outcome = prefsRepository.recordCampaignSolved(
                                 playedLevel = playedLevel,
                                 isPureRead = isPureRead,
-                                coinsEarned = coinsAwarded
+                                coinsEarned = coinsAwarded,
+                                starsEarned = levelStarOutcome?.stars ?: LevelStarRating.MAX_STARS,
+                                masteryDiamondsCandidate = levelStarOutcome?.masteryDiamonds ?: 0
                             )
                             _gameState.update {
                                 it.copy(
                                     unlockedNewBatch = it.unlockedNewBatch || outcome.unlockedNewBatch,
-                                    diamondsEarned = outcome.diamondsAwarded
+                                    diamondsEarned = outcome.diamondsAwarded,
+                                    lastLevelStarsEarned = outcome.starsEarned,
+                                    lastLevelMasteryDiamonds = outcome.masteryDiamondsAwarded
                                 )
                             }
                             val posInBatch = (playedLevel - 1) % LevelSpec.BATCH_SIZE
@@ -884,15 +1454,22 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             }
                         }
                         GameMode.HUNT -> {
+                            currentState.activeSavedHuntId?.let { savedId ->
+                                savedHuntStore.delete(savedId)
+                                refreshSavedHunts()
+                            }
                             val outcome = prefsRepository.recordHuntSolved(
                                 coinsEarned = coinsAwarded,
-                                isPureRead = isPureRead
+                                isPureRead = isPureRead,
+                                topicKey = currentState.activeHuntTopicKey,
+                                newHiddenTier = if (session.document.source == PassageSource.CUSTOM) null else nextHuntTier
                             )
                             _gameState.update {
                                 it.copy(diamondsEarned = outcome.diamondsAwarded)
                             }
                         }
                     }
+                    scheduleBackgroundCloudPush()
                 }
             }
         } else {
@@ -951,7 +1528,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 val targetToHint = latestSession.targetWords.firstOrNull { it.id == nextTarget.id && !it.found }
                     ?: latestSession.targetWords.firstOrNull { !it.found }
                 if (targetToHint != null) {
-                    val hintWindowWords = SmartShrinkEngine.hintWindowWordsForPassage(latestSession.fullWordCount)
+                    val hintWindowWords = if (latestSession.gameMode == GameMode.LEVELS) {
+                        val batchNumber = (((latestSession.levelSpec.levelNumber - 1) / LevelSpec.BATCH_SIZE) + 1)
+                            .coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
+                        SmartShrinkEngine.hintWindowWordsForCampaignBatch(batchNumber)
+                    } else {
+                        SmartShrinkEngine.hintWindowWordsForPassage(latestSession.fullWordCount)
+                    }
                     val zoneTokenIds = SmartShrinkEngine.buildHintWindowTokenIds(
                         visibleSentences = latestSession.visibleSentences,
                         targetNormalizedWord = targetToHint.normalizedWord,
@@ -1015,6 +1598,15 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             onResult(false)
             return
         }
+        if (session.gameMode == GameMode.LEVELS &&
+            currentState.revealerCount >= LevelStarRating.MAX_REVEALERS_PER_LEVEL
+        ) {
+            _gameState.update {
+                it.copy(statusBanner = "Max 1 Revealer per level in Campaign.")
+            }
+            onResult(false)
+            return
+        }
 
         val activeTargetId = currentState.activeHintZones.keys.firstOrNull()
         val targetToReveal = session.targetWords.firstOrNull { !it.found && it.id == activeTargetId }
@@ -1052,7 +1644,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             it.copy(
                                 activeHintZones = mapOf(targetToReveal.id to setOf(exactToken.id)),
                                 hintsUsed = it.hintsUsed + 1,
-                                statusBanner = "Exact word revealed (-$cost 💎). Tap it to collect!"
+                                revealerCount = it.revealerCount + 1,
+                                statusBanner = if (session.gameMode == GameMode.LEVELS) {
+                                    "Exact word revealed (-$cost 💎). Max 2★ on this level."
+                                } else {
+                                    "Exact word revealed (-$cost 💎). Tap it to collect!"
+                                }
                             )
                         }
                         saveActiveUnfinishedLevelIfNeeded()
@@ -1089,5 +1686,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         timerJob?.cancel()
         wrongFlashJob?.cancel()
         meaningLookupJob?.cancel()
+        cloudSyncJob?.cancel()
+        friendSearchJob?.cancel()
+        authRepository.release()
     }
 }

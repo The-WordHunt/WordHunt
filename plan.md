@@ -1,7 +1,7 @@
 # Plan — Pure Economy, Cloud Sync & Friend Multiplayer (1v1 Free Duel + 2v2 Coin-Stake TvT)
 
 > **Purpose:** Complete, self-contained implementation blueprint for **The WordHunt** so any AI Studio workspace/engineer can execute this cleanly step by step.
-> **Status:** In progress — **Step 1 completed**. Next: **Step 2**.
+> **Status:** In progress — **Step 6 completed**. Next: **Step 7** (Synchronized `2k–30k` CDN Passage Loader & Hash Verification).
 
 ---
 
@@ -225,12 +225,12 @@ data class MultiplayerPassageSpec(
   - Update `discussion.md` to match the locked decisions in Section 1.
   - Verify `compile_applet` + pure JVM unit tests pass.
 
-- [ ] **Step 2 — Add `2k–30k` Multiplayer Spec (Preserve Existing Levels Curve)**
+- [x] **Step 2 — Add `2k–30k` Multiplayer Spec (Preserve Existing Levels Curve)**
   - Add `MultiplayerSpec` (`MIN_WORDS = 2_000`, `MAX_WORDS = 30_000`, presets, stake tiers `listOf(50, 100, 200)` for TvT, `0` for PvP 1v1, `MAX_REWARDED_FREE_DUELS_PER_DAY = 5`).
   - Confirm `LevelSpec.MAX_PASSAGE_WORDS` (`20_000`) and `offlineCampaignWordCount(1..10_000)` remain untouched.
   - Confirm `TextCleaner.cleanLevelPassage(raw, maxWords = 30_000)` accepts `30_000` cleanly and add a pure JVM test checking `30,000`-word trimming.
 
-- [ ] **Step 2B — Upgrade `Hunt` Tab: Hidden Adaptive Tier (`0..11`), Performance Coins & `Saved Games`**
+- [x] **Step 2B — Upgrade `Hunt` Tab: Hidden Adaptive Tier (`0..11`), Performance Coins & `Saved Games`**
   - Replace the raw `LV 0–10` slider with compact 3-pill mood selector (**`Relax`** / **`Auto`** default / **`Intense`**).
   - Track per-topic state (`currentTier` clamped `0..11`, `playCount`, small `recentArticleIds` anti-repeat queue) with `O(1)` memory & bounded max length forever (`tier 11` freezes difficulty, serves fresh seeded passages every run). Hide raw tier numbers from UI (show subtle Bronze/Silver/Gold tint/badge instead).
   - Apply adaptive tier rules on run completion / intentional Give Up *(never on OS kill or phone call)*: `≥95%` & `0` assists → `+2`, `≥85%` → `+1`, `55–84%` → same, `<50%` or Give Up → `-1` (clamped `0..11`).
@@ -239,7 +239,7 @@ data class MultiplayerPassageSpec(
   - Persist up to `5` saved `Hunt` checkpoints in Room/local file cache (do NOT bloat DataStore) and render a **`Saved Games`** section at the bottom of `HuntTabContent` with **`Resume`** & **`Delete`** actions (plus cloud-sync topic `tier` map in Step 5).
   - Add pure JVM unit tests for adaptive tier transitions, `3` free slips + `D < E` floor `0`, and `Saved Games` cap (`5`).
 
-- [ ] **Step 2C — Upgrade `Levels` Tab: `5★` Rating, `400★` Batch Gate, `100w → 1,000w` Curve & Mastery `💎`**
+- [x] **Step 2C — Upgrade `Levels` Tab: `5★` Rating, `400★` Batch Gate, `100w → 1,000w` Curve & Mastery `💎`**
   - Add pure-math `LevelStarRating` helper (no timer penalty in `Levels`):
     - Start `5★`, floor `1★`; Accuracy (`≥85%`: `0`, `70–84%`: `-1`, `<70%`: `-2`); `Highlighter`/`Clue Helper` (`0–1`: `0`, `2`: `-1`, `3+`: `-2`); `Revealer` used → cap `2★`.
   - Add **over-performance Diamond bonus** (for Multiplayer):
@@ -251,7 +251,7 @@ data class MultiplayerPassageSpec(
   - Sync per-level best Stars (`0..5`, compact encoded string/map) and `masteryDiamondLevels` bitset inside Step 5 cloud restore.
   - Add pure JVM unit tests for `LevelStarRating`, `400★` gate math, `100w → 1,000w` Highlighter curve, and first-time-only `+1/+2 💎` payouts.
 
-- [ ] **Step 3 — Implement Tie-Free Levels-Style Scoring Engine**
+- [x] **Step 3 — Implement Tie-Free Levels-Style Scoring Engine**
   - Create `app/src/main/java/com/example/domain/engine/MultiplayerScoring.kt` with:
     - `calculatePlayerPoints(targetWordCount, difficultyLevel, foundWords, totalTargetWords, accuracyPct, hintsUsed)`
     - `compareResults(a, b)` (total order: points → accuracy → hints → elapsed time)
@@ -259,21 +259,21 @@ data class MultiplayerPassageSpec(
     - `freeDuelWinnerCoins(targetWordCount, rewardedTodayCount)` (with daily cap)
   - Create `app/src/test/java/com/example/MultiplayerScoringTest.kt` covering `99%` vs `91%` accuracy (no tie!), hint penalties, speed tie-breaker, partial disconnect scoring, 2v2 team sum, and daily free-duel coin cap.
 
-- [ ] **Step 4 — Provision Firebase Auth + Firestore & Security Rules**
+- [x] **Step 4 — Provision Firebase Auth + Firestore & Security Rules** *(Provisioned project ID: `gen-lang-client-0530616075`; DB ID: `ai-studio-android-wordhunt-4951a574-4d26-4e91-ad65-88b2346e90ef`)*
   - Read skills `firebase-integration-android-rpc` and `firebase-firestore-android` completely first.
   - Run Firebase provisioning flow with **user UI confirmation** (`firestore` product; NO `ai_logic` needed unless asked).
   - Uncomment `firebase-bom`, `firebase-firestore`, `firebase-auth`, `androidx.credentials`, `androidx.credentials.play.services`, and `googleid` in `app/build.gradle.kts` (keep all existing signingConfigs intact!).
-  - Author `firestore.rules` per Section 4E and deploy via `deploy_firebase`.
+  - Author `firebase-blueprint.json`, `firestore.rules`, single-database `firebase.json`, and `firestore.test.js`; verify `7/7` JS emulator tests pass on port `8085` and deploy via `rpc_action` (`DeployRules`).
   - Verify `compile_applet` succeeds.
 
-- [ ] **Step 5 — Google Sign-In, Unique `@username` & Level 700 Cloud Sync / Restore**
+- [x] **Step 5 — Google Sign-In, Unique `@username` & Level 700 Cloud Sync / Restore**
   - Implement `AuthRepository` (Google Sign-In via Jetpack `CredentialManager` `GetSignInWithGoogleOption`, Sign-Out, reactive auth state).
   - Implement `LevelBitsetCodec` (compact Base64 bitset encode/decode for levels `1..10,000` + unit tests!).
   - Implement `CloudSyncRepository` (`/users/{uid}` read/write, offline-first dirty flag, reinstall restore, safe union/max merge, atomic `@username` transaction claim in `/usernames/{name}`).
   - Wire automatic background sync when online (app start, after level/hunt solve when signed in, and manual `"Sync Now"` button).
   - Unit-test bitset codec & merge logic (fresh install restore vs offline conflict merge).
 
-- [ ] **Step 6 — Update 3-Tab Dock (`Hunt` / `Levels` / `Online`) & Preserve Daily Edition**
+- [x] **Step 6 — Update 3-Tab Dock (`Hunt` / `Levels` / `Online`) & Preserve Daily Edition**
   - Move `DailyTabContent` entry card cleanly into `HuntTabContent` (keep Daily Edition fully playable, streak visible, zero feature loss!).
   - Replace dock tab index `2` (`Daily`) with **`Online`** (`nav_tab_online`, ClayRed accent or cohesive accent) in `HomeScreen.kt`.
   - Remove obsolete roadmap card (`HomeScreen.kt` lines `946–962`).
@@ -336,3 +336,9 @@ grep -rnIE "GadgetCatalog|CollectibleGadget|upgradeShards|knockoutTicket|gadgetC
 - **2026-12-21 (Step 1):** Removed all gadgets, Upgrade Shards, Knockout Tickets/pieces, economy stage banner, fair-play rules card, and seasonal vault (`MultiplayerEconomyModels.kt` and `ShopVaultSections.kt` deleted). Moved `MAX_WEEKLY_DIAMOND_CONVERSIONS` and `isoWeekKey()` into `HuntCoinEconomy`. Cleaned `GameModels.kt`, `PreferencesRepository.kt` (ignoring legacy DataStore keys), `LexiHuntViewModel.kt`, `GameScreen.kt`, `ShopScreen.kt`, `strings.xml`, `PuzzleEngineTest.kt`, and `discussion.md`. Next: **Step 2**.
 - **2026-12-22 (`Hunt` Spec Update):** Locked `Hunt` tab design in `discussion.md` & `plan.md` (**Step 2B**): hidden adaptive `tier (0..11)` + `Relax / Auto / Intense` pills (no raw slider), `O(1)` capped parsing with `recentArticleIds` anti-repeat, performance-based Coins with `3` free miss-tap slips (`D < E`, floor `0`), and mid-run **`Save & Exit` → `Saved Games`** section at bottom of `Hunt` (max `5` local checkpoints). Also recorded confirmed `+100c` Daily 3-Tab Circuit & Day-1 full unlock. Next: **Step 2**.
 - **2026-12-22 (`Levels` Spec Update):** Locked `Levels` tab rules in `discussion.md` & `plan.md` (**Step 2C**): **`400★`** non-buyable batch unlock gate, **`100w → 1,000w`** Highlighter curve (Batches `1 → 100`), relaxed **`5★`** rating (`≥85%` + `0–1` assist = `5★`; `Revealer` caps at `2★`; no timer), and **first-time-only `+1 / +2 💎`** over-performance bonus for Multiplayer (`0` assists + `≥95%` / `100%` or long `≥10k`). Next: **Step 2**.
+- **2026-12-22 (Step 2):** Added `MultiplayerSpec` in `GameModels.kt` (`MIN_WORDS = 2_000`, `MAX_WORDS = 30_000`, presets `2k/5k/10k/15k/20k/30k`, `LV 0–10` bounds, `0c` 1v1 stake, `50/100/200c` TvT stakes + rake helper, `MAX_REWARDED_FREE_DUELS_PER_DAY = 5`, invite expiry & reconnect grace). Confirmed `LevelSpec.MAX_PASSAGE_WORDS = 20_000` and `offlineCampaignWordCount(1..10_000)` remain untouched. Added pure JVM tests for `MultiplayerSpec` and `30,000`-word `TextCleaner.cleanLevelPassage` trimming. Next: **Step 2B**.
+- **2026-12-22 (Step 2B & Step 2C):** Implemented `HuntAdaptiveEngine` (`Relax / Auto / Intense` mood pills, hidden per-topic tier `0..11` with `BRONZE/SILVER/GOLD` badge tint, performance-based Coins with `3` free miss-tap slips & `D < E` floor `0`, `0c` custom text, `Save & Exit / Discard & Exit / Keep Playing` dialog, atomic `SavedHuntStore` capped at `5` local checkpoints + `Saved Games` section). Implemented `LevelStarRating` (pure-math `5★` rating, `max 1 Revealer/level` capped at `2★`, first-time-only `+1/+2 💎` over-performance bonus tracked in `masteryDiamondLevels`, `100w → 1,000w` Highlighter campaign-batch curve, non-buyable `400★` batch unlock gate across `NativeLevelsGrid`, `ShopScreen`, `VictoryDialog`, and `strings.xml`). Added pure JVM unit tests in `HuntAndLevelsStep2Test.kt`. Next: **Step 3** (`MultiplayerScoring.kt`).
+- **2026-12-22 (Step 3):** Created `MultiplayerScoring.kt` (smooth tie-free `2k–30k` scoring, deterministic `points → accuracy → hints → speed` tie-breakers, 2v2 team sum & `DRAW`, free-duel winner Coins capped at `5/day`, and TvT pot/rake/refund calculation) and verified with `MultiplayerScoringTest.kt`. Noted user's requested Firebase project name (`TheWordHunt Project`) for Step 4. Next: **Step 4**.
+- **2026-12-22 (Step 4):** Provisioned Firebase Firestore + Google Sign-In Auth via `ProvisionFirebase` (`project_id`: `gen-lang-client-0530616075`, named DB: `ai-studio-android-wordhunt-4951a574-4d26-4e91-ad65-88b2346e90ef`, SHA-1 `certificate_hash` verified in `app/google-services.json`). Uncommented Firebase BoM, Firestore, Auth, Credential Manager & GoogleId deps in `app/build.gradle.kts` (keeping all `signingConfigs` intact). Created `firebase-blueprint.json`, `firestore.rules`, single-database `firebase.json` (port `8085`), `*-debug.log` in `.gitignore`, and `firestore.test.js` (`7/7` emulator tests passed with zero CEL 1000-expression errors). Deployed rules via `DeployRules` and verified `compile_applet`. Next: **Step 5**.
+- **2026-12-22 (Step 5):** Added `FirestoreErrorHandler` + `FirestoreDatabaseProvider` (named DB ID), `AuthRepository` (Jetpack Credential Manager Google Sign-In with `GetSignInWithGoogleOption` / `GetGoogleIdOption`, `Context?.findActivity()`, `NonCancellable` sign-out), pure-JVM `LevelBitsetCodec` (Base64 bitsets + 4-bit star packing for 10,000 levels), pure-JVM `CloudSyncMerger` (Level 700 fresh-install restore, union/max merge, offline conflict detection), `CloudSyncRepository` (`/users/{uid}` + atomic `@username` transaction in `/usernames/{name}`), `CloudSyncUiState`, DataStore dirty flags & snapshot restore in `PreferencesRepository`, and auto-sync + non-blocking silent sign-in in `LexiHuntViewModel` / `LexiHuntApp`. Verified `compile_applet` and all 6 pure JVM test suites (`CloudSyncAndBitsetTest` included) passed. Next: **Step 6**.
+- **2026-12-22 (Step 6):** Updated the 3-tab dock to **`Hunt` / `Levels` / `Online`** (`nav_tab_online`), moved the full **Daily Edition** card + 3 stat tiles (`DAILY STREAK`, `SOLVED TOTAL`, `CLEARED`) cleanly into `HuntTabContent` while keeping Daily News untouched, and removed the obsolete roadmap placeholder card. Created `OnlineScreen.kt` with Claymorphism styling featuring Google Sign-In (restoring all progress across reinstalls/devices), sync status + `Sync Now` + `Sign Out`, conflict resolution (`This Device` vs `Use Cloud`), real-time `@username` picker/editor, live Firestore `/usernames` prefix friend search (`searchUsernames`, limit `<= 20`), and honest non-interactive `"Coming Next"` previews for `1v1 Free Duel` and `2v2 Coin-Stake TvT`. Verified `compile_applet`, auth-safety grep, and all 6 pure JVM test suites passed. Next: **Step 7**.

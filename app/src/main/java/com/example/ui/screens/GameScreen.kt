@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -169,6 +170,8 @@ fun GameScreen(
     preferences: ReadingPreferences,
     wordMeaningState: WordMeaningState?,
     onBack: () -> Unit,
+    onSaveAndExitHunt: () -> Unit = onBack,
+    onDiscardAndExitHunt: () -> Unit = onBack,
     onSaveProgress: () -> Unit = {},
     onWordTapped: (PassageToken) -> Unit,
     onWordLongPressed: (PassageToken) -> Unit,
@@ -183,8 +186,21 @@ fun GameScreen(
     val session = gameState.session
     var showSettingsPopup by remember { mutableStateOf(false) }
     var showIntroWordsPopup by remember { mutableStateOf(false) }
+    var showHuntExitDialog by remember { mutableStateOf(false) }
     var lastIntroSessionSignature by remember { mutableStateOf<String?>(null) }
     var foundToastWord by remember { mutableStateOf<String?>(null) }
+
+    val interceptHuntExit = session != null && session.gameMode == GameMode.HUNT && !gameState.isCompleted
+    val requestBack: () -> Unit = {
+        if (interceptHuntExit) {
+            showHuntExitDialog = true
+        } else {
+            onBack()
+        }
+    }
+    BackHandler(enabled = interceptHuntExit) {
+        showHuntExitDialog = true
+    }
 
     val wrongShakeX = remember { Animatable(0f) }
     val haptic = LocalHapticFeedback.current
@@ -363,7 +379,7 @@ fun GameScreen(
 
         // Floating Top-Left Squishy Clay Back Button
         FloatingCornerCircleButton(
-            onClick = onBack,
+            onClick = requestBack,
             accentTint = ClayBlue,
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -459,6 +475,68 @@ fun GameScreen(
                 onReplayPassage()
             },
             onBackToLibrary = onBack
+        )
+    }
+
+    if (showHuntExitDialog && session != null && !gameState.isCompleted) {
+        AlertDialog(
+            onDismissRequest = { showHuntExitDialog = false },
+            containerColor = ClayWhite,
+            shape = RoundedCornerShape(26.dp),
+            title = {
+                Text(
+                    text = "Leave Hunt?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ClayInk
+                )
+            },
+            text = {
+                Text(
+                    text = "Save your progress to continue later (up to 5 saved games), or discard this run. Discarding lowers your adaptive pace for this topic.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayMutedInk
+                )
+            },
+            confirmButton = {
+                ClayButton(
+                    onClick = {
+                        showHuntExitDialog = false
+                        onSaveAndExitHunt()
+                    },
+                    topColor = ClayBlueTop,
+                    baseColor = ClayBlue,
+                    lipColor = ClayBlueLip,
+                    cornerRadius = 14.dp,
+                    lipHeight = 4.dp,
+                    modifier = Modifier.testTag("hunt_exit_save_button")
+                ) {
+                    Text(
+                        text = "Save & Exit",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White
+                    )
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            showHuntExitDialog = false
+                            onDiscardAndExitHunt()
+                        },
+                        modifier = Modifier.testTag("hunt_exit_discard_button")
+                    ) {
+                        Text("Discard & Exit", color = ClayRed)
+                    }
+                    TextButton(
+                        onClick = { showHuntExitDialog = false },
+                        modifier = Modifier.testTag("hunt_exit_keep_playing_button")
+                    ) {
+                        Text("Keep Playing", color = ClayMutedInk)
+                    }
+                }
+            },
+            modifier = Modifier.testTag("hunt_exit_dialog")
         )
     }
 }
@@ -847,8 +925,24 @@ private fun GameSettingsGearDialog(
                 }
 
                 val revealCost = HuntCoinEconomy.EXACT_REVEAL_DIAMOND_COST
-                val canExactReveal = !gameState.isCompleted && hasUnfoundTarget
-                val revealLabel = if (hasUnfoundTarget) "Reveal ($revealCost 💎)" else "All Found"
+                val revealerExhausted = session.gameMode == GameMode.LEVELS &&
+                    gameState.revealerCount >= LevelSpec.MAX_REVEALERS_PER_LEVEL
+                val canExactReveal = !gameState.isCompleted && hasUnfoundTarget && !revealerExhausted
+                val revealLabel = when {
+                    !hasUnfoundTarget -> "All Found"
+                    revealerExhausted -> "Max 1 Used"
+                    else -> "Reveal ($revealCost 💎)"
+                }
+
+                Text(
+                    text = if (session.gameMode == GameMode.LEVELS) {
+                        "Levels rule: Max 1 Revealer/level · using Revealer caps rating at 2★."
+                    } else {
+                        "Hunt rule: ${com.example.domain.engine.HuntAdaptiveEngine.FREE_MISS_TAP_SLIPS} free miss-tap slips before Coin penalty."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayMutedInk
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1178,11 +1272,13 @@ private fun VictoryDialog(
                 Text(
                     text = when {
                         isLevels && gameState.unlockedNewBatch ->
-                            "${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD} levels cleared! The next ${LevelSpec.BATCH_SIZE} levels are now open."
+                            "${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★ reached! The next ${LevelSpec.BATCH_SIZE} levels are now open."
+                        isLevels && gameState.lastLevelCappedByRevealer ->
+                            "Cleared! Using Revealer caps this level at 2★. Replay without Revealer to earn 5★."
                         isLevels && gameState.isReplayReward ->
-                            "Replayed level cleared! Replay runs award 25% Coins while keeping your Pure Read status."
+                            "Replayed level cleared! Best ★ kept and replay runs award 25% Coins."
                         isLevels ->
-                            "Clear ${LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD}/${LevelSpec.BATCH_SIZE} levels to unlock the next batch (or unlock early in Shop)."
+                            "Earn ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★/${LevelSpec.BATCH_MAX_STARS}★ in this batch to unlock the next ${LevelSpec.BATCH_SIZE} levels."
                         isDaily ->
                             "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
                         session.document.source == PassageSource.CUSTOM ->
@@ -1193,9 +1289,46 @@ private fun VictoryDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClayMutedInk
                 )
+                if (isLevels && gameState.lastLevelStarsEarned > 0) {
+                    val starsStr = "★".repeat(gameState.lastLevelStarsEarned.coerceIn(1, 5)) +
+                        "☆".repeat((5 - gameState.lastLevelStarsEarned).coerceIn(0, 4))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ClayYellowContainer.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("victory_level_stars")
+                    ) {
+                        Text(
+                            text = starsStr,
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 24.sp,
+                            color = ClayYellowLip,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp)
+                        )
+                    }
+                }
                 HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
                 StatLine("Score", "${gameState.score} pts", ClayBlue)
-                if (gameState.coinsEarned > 0) {
+                val huntBreakdown = gameState.lastHuntRewardBreakdown
+                if (huntBreakdown != null && session.document.source != PassageSource.CUSTOM) {
+                    StatLine("Base + Mood", "${huntBreakdown.grossCoins} c (×${huntBreakdown.moodMultiplier})", ClayYellowLip)
+                    if (huntBreakdown.totalPenaltyCoins > 0) {
+                        StatLine(
+                            "Slip Penalty (${huntBreakdown.penalizedMistakes} after ${huntBreakdown.freeSlipsUsed} free)",
+                            "-${huntBreakdown.totalPenaltyCoins} c",
+                            ClayRed
+                        )
+                    }
+                    StatLine("Net Coins", "+${huntBreakdown.netCoins} c", ClayGreen)
+                    gameState.lastHuntMasteryBadge?.let { badge ->
+                        StatLine("Tier Standing", badge.label, ClayBlue)
+                    }
+                } else if (gameState.coinsEarned > 0) {
                     val tags = buildList {
                         if (hasNoHintBonus) add("no hint ×1.5")
                         if (hasAccBonus) add("acc ×1.25")
@@ -1207,6 +1340,9 @@ private fun VictoryDialog(
                         "+${gameState.coinsEarned} (${tags.joinToString(", ")})"
                     }
                     StatLine("Coins Earned", coinsLabel, ClayYellowLip)
+                }
+                if (gameState.lastLevelMasteryDiamonds > 0) {
+                    StatLine("Mastery Bonus", "+${gameState.lastLevelMasteryDiamonds} 💎 (1st time)", ClayBlue)
                 }
                 if (gameState.diamondsEarned > 0) {
                     StatLine("Diamonds Earned", "+${gameState.diamondsEarned} 💎", ClayBlue)

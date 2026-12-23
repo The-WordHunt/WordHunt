@@ -25,6 +25,14 @@ object SmartShrinkEngine {
     }
 
     /**
+     * Campaign Levels Highlighter window curve (Step 2C):
+     * Batch 1 -> 100 words, scaling smoothly to Batch 100 -> 1,000 words.
+     */
+    fun hintWindowWordsForCampaignBatch(batchNumber: Int): Int {
+        return LevelStarRating.highlighterWindowWordsForBatch(batchNumber)
+    }
+
+    /**
      * Returns true when [session.visibleSentences] still contains at least one
      * non-essential sentence (no unfound target word) that can safely be trimmed.
      */

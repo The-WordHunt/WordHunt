@@ -570,9 +570,9 @@ fun ShopScreen(
                                             } else {
                                                 stringResource(
                                                     R.string.shop_batch_unlock_desc,
-                                                    LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD,
-                                                    preferences.clearedInActiveBatch,
-                                                    formatCount(HuntCoinEconomy.BATCH_EARLY_UNLOCK_COINS)
+                                                    LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD,
+                                                    LevelSpec.BATCH_MAX_STARS,
+                                                    preferences.starsInActiveBatch
                                                 )
                                             },
                                             style = MaterialTheme.typography.bodySmall,
@@ -581,28 +581,31 @@ fun ShopScreen(
                                     }
                                 }
 
-                                val unlockCost = HuntCoinEconomy.BATCH_EARLY_UNLOCK_COINS
-                                val canUnlockEarly = !allBatchesUnlocked && preferences.coins >= unlockCost
-                                ShopPackButton(
-                                    packLabel = if (allBatchesUnlocked) {
-                                        "All Levels Open"
-                                    } else {
-                                        "Unlock Next ${LevelSpec.BATCH_SIZE} Levels"
-                                    },
-                                    priceLabel = if (allBatchesUnlocked) {
-                                        "Complete"
-                                    } else {
-                                        stringResource(R.string.shop_pack_coins_price, formatCount(unlockCost))
-                                    },
-                                    enabled = canUnlockEarly,
-                                    topColor = ClayGreenTop,
-                                    baseColor = ClayGreen,
-                                    lipColor = ClayGreenLip,
-                                    onClick = onUnlockNextBatch,
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (allBatchesUnlocked) ClayGreenContainer else ClaySoftTray,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (allBatchesUnlocked) ClayGreen.copy(alpha = 0.45f) else ClayBorder
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .testTag("shop_unlock_next_batch_button")
-                                )
+                                        .testTag("shop_batch_unlock_star_gate_info")
+                                ) {
+                                    Text(
+                                        text = if (allBatchesUnlocked) {
+                                            "All ${formatCount(LevelSpec.MAX_CAMPAIGN_LEVEL)} Levels Open"
+                                        } else {
+                                            "★ ${preferences.starsInActiveBatch} / ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★ · Earned only in Levels"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (allBatchesUnlocked) OnClayGreenContainer else ClayInk,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                                    )
+                                }
                             }
                         }
                     }

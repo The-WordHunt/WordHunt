@@ -1,0 +1,1326 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.remote.firebase.AuthUser
+import com.example.data.remote.firebase.UsernameSearchResult
+import com.example.domain.engine.CloudSyncMerger
+import com.example.domain.model.MultiplayerSpec
+import com.example.domain.model.ReadingPreferences
+import com.example.ui.CloudSyncUiState
+import com.example.ui.components.ClayButton
+import com.example.ui.components.ClayCard
+import com.example.ui.components.EditorialDoubleRule
+import com.example.ui.components.SectionKicker
+import com.example.ui.theme.ClayBlue
+import com.example.ui.theme.ClayBlueContainer
+import com.example.ui.theme.ClayBlueLip
+import com.example.ui.theme.ClayBlueTop
+import com.example.ui.theme.ClayBorder
+import com.example.ui.theme.ClayGreen
+import com.example.ui.theme.ClayGreenContainer
+import com.example.ui.theme.ClayGreenLip
+import com.example.ui.theme.ClayGreenTop
+import com.example.ui.theme.ClayInk
+import com.example.ui.theme.ClayMutedInk
+import com.example.ui.theme.ClayRed
+import com.example.ui.theme.ClayRedContainer
+import com.example.ui.theme.ClayRedLip
+import com.example.ui.theme.ClayRedTop
+import com.example.ui.theme.ClaySoftTray
+import com.example.ui.theme.ClaySubtleInk
+import com.example.ui.theme.ClayWhite
+import com.example.ui.theme.ClayWhiteLip
+import com.example.ui.theme.ClayYellow
+import com.example.ui.theme.ClayYellowContainer
+import com.example.ui.theme.ClayYellowLip
+import com.example.ui.theme.FredokaFontFamily
+import com.example.ui.theme.OnClayBlueContainer
+import com.example.ui.theme.OnClayGreenContainer
+import com.example.ui.theme.OnClayRedContainer
+import com.example.ui.theme.OnClayYellowContainer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun OnlineTabContent(
+    preferences: ReadingPreferences,
+    authUser: AuthUser?,
+    cloudSyncState: CloudSyncUiState,
+    friendSearchResults: List<UsernameSearchResult>,
+    isSearchingFriends: Boolean,
+    friendSearchError: String?,
+    onSignInClick: () -> Unit,
+    onSignOutClick: () -> Unit,
+    onSyncNowClick: () -> Unit,
+    onResolveConflict: (useCloud: Boolean) -> Unit,
+    onClaimUsername: (rawUsername: String, onResult: (Result<String>) -> Unit) -> Unit,
+    onSearchFriends: (String) -> Unit,
+    onClearFriendSearch: () -> Unit
+) {
+    val activeUsername = when (cloudSyncState) {
+        is CloudSyncUiState.Synced -> cloudSyncState.username
+        is CloudSyncUiState.Error -> cloudSyncState.username
+        else -> ""
+    }.trim()
+
+    val isSyncing = cloudSyncState is CloudSyncUiState.Syncing
+    var showUsernameEditor by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 720.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 114.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Account / Sign-In / Sync Status
+        if (authUser == null) {
+            item(key = "online_sign_in_hero") {
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    OnlineSignInCard(
+                        cloudSyncState = cloudSyncState,
+                        onSignInClick = onSignInClick
+                    )
+                }
+            }
+            item(key = "online_offline_reassurance") {
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    OnlineOfflineNoteCard(
+                        clearedLevels = preferences.completedCampaignLevels.size,
+                        totalSolved = preferences.totalSolved,
+                        coins = preferences.coins,
+                        diamonds = preferences.diamonds
+                    )
+                }
+            }
+        } else {
+            // Conflict Resolution Card (when both devices played offline with diverging balances)
+            if (cloudSyncState is CloudSyncUiState.Conflict) {
+                item(key = "online_conflict_card") {
+                    Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        CloudConflictCard(
+                            conflict = cloudSyncState,
+                            onUseCloud = { onResolveConflict(true) },
+                            onKeepLocal = { onResolveConflict(false) }
+                        )
+                    }
+                }
+            }
+
+            // Profile & Sync Card
+            item(key = "online_profile_card") {
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    OnlineProfileSyncCard(
+                        authUser = authUser,
+                        activeUsername = activeUsername,
+                        cloudSyncState = cloudSyncState,
+                        isSyncing = isSyncing,
+                        onSyncNowClick = onSyncNowClick,
+                        onEditUsernameClick = { showUsernameEditor = !showUsernameEditor },
+                        onSignOutClick = {
+                            showUsernameEditor = false
+                            onSignOutClick()
+                        }
+                    )
+                }
+            }
+
+            // Username Picker Card (mandatory when user has no @username yet, or toggled to change)
+            if (activeUsername.isBlank() || showUsernameEditor) {
+                item(key = "online_username_picker") {
+                    Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        UsernamePickerCard(
+                            currentUsername = activeUsername,
+                            isChangingExisting = activeUsername.isNotBlank(),
+                            onClaimUsername = { raw, onDone ->
+                                onClaimUsername(raw) { result ->
+                                    if (result.isSuccess) {
+                                        showUsernameEditor = false
+                                    }
+                                    onDone(result)
+                                }
+                            },
+                            onCancel = if (activeUsername.isNotBlank()) {
+                                { showUsernameEditor = false }
+                            } else {
+                                null
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Live Friend @username Search (uses Firestore /usernames prefix query)
+            item(key = "online_friend_search") {
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    FriendSearchCard(
+                        results = friendSearchResults,
+                        isSearching = isSearchingFriends,
+                        errorMessage = friendSearchError,
+                        onSearch = onSearchFriends,
+                        onClear = onClearFriendSearch
+                    )
+                }
+            }
+        }
+
+        // 2. Divider + Honest Non-Interactive Multiplayer Modes Preview (Steps 8–9)
+        item(key = "online_modes_divider") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+
+        item(key = "online_modes_preview") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SectionKicker(
+                    text = stringResource(id = R.string.online_multiplayer_kicker),
+                    accentColor = ClayRed
+                )
+                MultiplayerPreviewCard(
+                    title = stringResource(id = R.string.online_pvp_title),
+                    description = stringResource(id = R.string.online_pvp_desc),
+                    metaPill = "${MultiplayerSpec.MIN_WORDS / 1000}k–${MultiplayerSpec.MAX_WORDS / 1000}k words · 0c stake",
+                    accentColor = ClayBlue,
+                    containerColor = ClayBlueContainer,
+                    onContainerColor = OnClayBlueContainer,
+                    testTag = "online_preview_pvp_card"
+                )
+                MultiplayerPreviewCard(
+                    title = stringResource(id = R.string.online_tvt_title),
+                    description = stringResource(id = R.string.online_tvt_desc),
+                    metaPill = "Stakes: ${MultiplayerSpec.TVT_STAKE_TIERS_COINS.joinToString(" / ")}c",
+                    accentColor = ClayRed,
+                    containerColor = ClayRedContainer,
+                    onContainerColor = OnClayRedContainer,
+                    testTag = "online_preview_tvt_card"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnlineSignInCard(
+    cloudSyncState: CloudSyncUiState,
+    onSignInClick: () -> Unit
+) {
+    val isSigningIn = cloudSyncState is CloudSyncUiState.Syncing
+    val errorMsg = (cloudSyncState as? CloudSyncUiState.Error)?.message
+
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClayRedContainer.copy(alpha = 0.55f),
+        lipColor = ClayRedLip.copy(alpha = 0.35f),
+        cornerRadius = 26.dp,
+        lipHeight = 6.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Brush.verticalGradient(listOf(ClayRedTop, ClayRed)))
+                        .border(1.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = "Online cloud and multiplayer icon",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    SectionKicker(
+                        text = stringResource(id = R.string.online_sign_in_kicker),
+                        accentColor = ClayRed
+                    )
+                    Text(
+                        text = stringResource(id = R.string.online_sign_in_title),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 21.sp,
+                        lineHeight = 26.sp,
+                        color = ClayInk
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(id = R.string.online_sign_in_desc),
+                style = MaterialTheme.typography.bodySmall,
+                lineHeight = 19.sp,
+                color = ClayMutedInk
+            )
+
+            if (errorMsg != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ClayRedContainer,
+                    border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_auth_error_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudOff,
+                            contentDescription = "Sign-in error",
+                            tint = OnClayRedContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = errorMsg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnClayRedContainer
+                        )
+                    }
+                }
+            }
+
+            ClayButton(
+                onClick = onSignInClick,
+                enabled = !isSigningIn,
+                topColor = ClayBlueTop,
+                baseColor = ClayBlue,
+                lipColor = ClayBlueLip,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("online_google_sign_in_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (isSigningIn) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = cloudSyncState.message,
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 16.sp,
+                            color = Color.White
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudSync,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(id = R.string.online_google_sign_in),
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 17.sp,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnlineOfflineNoteCard(
+    clearedLevels: Int,
+    totalSolved: Int,
+    coins: Int,
+    diamonds: Int
+) {
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClaySoftTray,
+        lipColor = ClayWhiteLip,
+        cornerRadius = 22.dp,
+        lipHeight = 4.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SectionKicker(text = "Saved On This Device", accentColor = ClayBlue)
+            Text(
+                text = "Levels and cached Hunts stay playable offline anytime. Sign in whenever you want to protect all your progress in the cloud.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ClayMutedInk
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompactInfoPill("Levels", "$clearedLevels", ClayGreenContainer, OnClayGreenContainer, Modifier.weight(1f))
+                CompactInfoPill("Solved", "$totalSolved", ClayBlueContainer, OnClayBlueContainer, Modifier.weight(1f))
+                CompactInfoPill("Coins", "$coins", ClayYellowContainer, OnClayYellowContainer, Modifier.weight(1f))
+                CompactInfoPill("Gems", "$diamonds", ClayRedContainer, OnClayRedContainer, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactInfoPill(
+    label: String,
+    value: String,
+    bgColor: Color,
+    inkColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                fontFamily = FredokaFontFamily,
+                fontSize = 15.sp,
+                color = inkColor,
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = inkColor.copy(alpha = 0.85f),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun CloudConflictCard(
+    conflict: CloudSyncUiState.Conflict,
+    onUseCloud: () -> Unit,
+    onKeepLocal: () -> Unit
+) {
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClayYellowContainer.copy(alpha = 0.72f),
+        lipColor = ClayYellowLip.copy(alpha = 0.55f),
+        cornerRadius = 24.dp,
+        lipHeight = 5.dp,
+        modifier = Modifier.testTag("online_conflict_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = "Sync conflict",
+                    tint = OnClayYellowContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "Choose Balance to Keep",
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 18.sp,
+                    color = OnClayYellowContainer
+                )
+            }
+            Text(
+                text = conflict.summary.ifBlank {
+                    "Both this device and your cloud account have offline balance changes. All cleared levels and stars are safely merged either way."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = ClayInk
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ClayButton(
+                    onClick = onKeepLocal,
+                    topColor = ClayGreenTop,
+                    baseColor = ClayGreen,
+                    lipColor = ClayGreenLip,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("online_conflict_keep_local")
+                ) {
+                    Text(
+                        text = "This Device",
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 14.5.sp,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+                ClayButton(
+                    onClick = onUseCloud,
+                    topColor = ClayBlueTop,
+                    baseColor = ClayBlue,
+                    lipColor = ClayBlueLip,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("online_conflict_use_cloud")
+                ) {
+                    Text(
+                        text = "Use Cloud",
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 14.5.sp,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnlineProfileSyncCard(
+    authUser: AuthUser,
+    activeUsername: String,
+    cloudSyncState: CloudSyncUiState,
+    isSyncing: Boolean,
+    onSyncNowClick: () -> Unit,
+    onEditUsernameClick: () -> Unit,
+    onSignOutClick: () -> Unit
+) {
+    val (statusLabel, statusBg, statusInk, statusIcon) = when (cloudSyncState) {
+        is CloudSyncUiState.Syncing -> Quad(
+            "Syncing…",
+            ClayBlueContainer,
+            OnClayBlueContainer,
+            Icons.Rounded.CloudSync
+        )
+        is CloudSyncUiState.Synced -> Quad(
+            if (cloudSyncState.restoredFromCloud) "Restored ✓" else "Synced ✓",
+            ClayGreenContainer,
+            OnClayGreenContainer,
+            Icons.Rounded.CloudDone
+        )
+        is CloudSyncUiState.Conflict -> Quad(
+            "Needs Choice",
+            ClayYellowContainer,
+            OnClayYellowContainer,
+            Icons.Rounded.WarningAmber
+        )
+        is CloudSyncUiState.Error -> Quad(
+            "Sync Issue",
+            ClayRedContainer,
+            OnClayRedContainer,
+            Icons.Rounded.CloudOff
+        )
+        CloudSyncUiState.SignedOut -> Quad(
+            "Signed Out",
+            ClaySoftTray,
+            ClayMutedInk,
+            Icons.Rounded.CloudOff
+        )
+    }
+
+    val syncedTimestampLabel = (cloudSyncState as? CloudSyncUiState.Synced)?.lastSyncedMs
+        ?.takeIf { it > 0L }
+        ?.let { ms ->
+            val fmt = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
+            "Last synced ${fmt.format(Date(ms))}"
+        }
+
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClayBlueContainer.copy(alpha = 0.42f),
+        lipColor = ClayBlueLip.copy(alpha = 0.35f),
+        cornerRadius = 26.dp,
+        lipHeight = 6.dp,
+        modifier = Modifier.testTag("online_profile_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                SectionKicker(text = "Reader Account", accentColor = ClayBlue)
+                Surface(
+                    shape = CircleShape,
+                    color = statusBg,
+                    border = BorderStroke(1.dp, statusInk.copy(alpha = 0.3f)),
+                    modifier = Modifier.testTag("online_sync_status_chip")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = statusIcon,
+                            contentDescription = statusLabel,
+                            tint = statusInk,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusInk,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                val initial = authUser.displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "W"
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Brush.verticalGradient(listOf(ClayBlueTop, ClayBlue)))
+                        .border(1.5.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = initial,
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 22.sp,
+                        color = Color.White
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = authUser.displayName,
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 18.sp,
+                        color = ClayInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (activeUsername.isNotBlank()) {
+                        Text(
+                            text = "@$activeUsername",
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 14.sp,
+                            color = ClayBlue,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("online_active_username_label")
+                        )
+                    }
+                    if (!authUser.email.isNullOrBlank()) {
+                        Text(
+                            text = authUser.email,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClayMutedInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (activeUsername.isNotBlank()) {
+                    IconButton(
+                        onClick = onEditUsernameClick,
+                        modifier = Modifier.testTag("online_edit_username_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Change username",
+                            tint = ClayBlue,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            when (cloudSyncState) {
+                is CloudSyncUiState.Error -> {
+                    Text(
+                        text = cloudSyncState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnClayRedContainer
+                    )
+                }
+                is CloudSyncUiState.Syncing -> {
+                    Text(
+                        text = cloudSyncState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnClayBlueContainer
+                    )
+                }
+                else -> {
+                    if (syncedTimestampLabel != null) {
+                        Text(
+                            text = syncedTimestampLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClaySubtleInk
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ClayButton(
+                    onClick = onSyncNowClick,
+                    enabled = !isSyncing,
+                    topColor = ClayGreenTop,
+                    baseColor = ClayGreen,
+                    lipColor = ClayGreenLip,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("online_sync_now_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isSyncing) "Syncing…" else "Sync Now",
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 15.sp,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onSignOutClick,
+                    shape = RoundedCornerShape(16.dp),
+                    color = ClaySoftTray,
+                    border = BorderStroke(1.dp, ClayBorder),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("online_sign_out_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = "Sign out",
+                            tint = ClayMutedInk,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Sign Out",
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 14.sp,
+                            color = ClayInk,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsernamePickerCard(
+    currentUsername: String,
+    isChangingExisting: Boolean,
+    onClaimUsername: (rawUsername: String, onResult: (Result<String>) -> Unit) -> Unit,
+    onCancel: (() -> Unit)?
+) {
+    var draft by remember(currentUsername) { mutableStateOf(currentUsername) }
+    var isClaiming by remember { mutableStateOf(false) }
+    var feedbackError by remember { mutableStateOf<String?>(null) }
+
+    val normalized = remember(draft) { CloudSyncMerger.normalizeUsername(draft) }
+    val isValidFormat = remember(normalized) { CloudSyncMerger.isValidUsername(normalized) }
+    val isUnchanged = isChangingExisting && normalized == currentUsername
+
+    fun submitClaim() {
+        if (!isValidFormat || isClaiming || isUnchanged) return
+        isClaiming = true
+        feedbackError = null
+        onClaimUsername(normalized) { result ->
+            isClaiming = false
+            result.onFailure { err ->
+                feedbackError = err.localizedMessage ?: "Couldn't claim @$normalized."
+            }
+        }
+    }
+
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClayGreenContainer.copy(alpha = 0.45f),
+        lipColor = ClayGreenLip.copy(alpha = 0.35f),
+        cornerRadius = 24.dp,
+        lipHeight = 5.dp,
+        modifier = Modifier.testTag("online_username_picker_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionKicker(
+                    text = stringResource(id = R.string.online_username_kicker),
+                    accentColor = ClayGreen
+                )
+                if (onCancel != null) {
+                    IconButton(
+                        onClick = onCancel,
+                        modifier = Modifier.testTag("online_username_cancel_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cancel username change",
+                            tint = ClayMutedInk,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+            Text(
+                text = if (isChangingExisting) "Change Your @username" else stringResource(id = R.string.online_username_title),
+                fontFamily = FredokaFontFamily,
+                fontSize = 18.5.sp,
+                color = ClayInk
+            )
+            Text(
+                text = stringResource(id = R.string.online_username_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = ClayMutedInk
+            )
+
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { input ->
+                    draft = input.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
+                    feedbackError = null
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.AlternateEmail,
+                        contentDescription = null,
+                        tint = if (isValidFormat) ClayGreen else ClayMutedInk
+                    )
+                },
+                trailingIcon = {
+                    if (draft.isNotEmpty() && isValidFormat) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = "Valid username format",
+                            tint = ClayGreen,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                },
+                label = { Text("Username") },
+                placeholder = { Text("e.g. word_hunter") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { submitClaim() }),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ClayGreen,
+                    unfocusedBorderColor = ClayBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("online_username_input")
+            )
+
+            val helperText = when {
+                feedbackError != null -> feedbackError!!
+                draft.isEmpty() -> "3–20 characters: a–z, 0–9, _"
+                !isValidFormat -> "Enter at least 3 characters (a–z, 0–9, _)."
+                isUnchanged -> "This is already your @username."
+                else -> "@$normalized looks good!"
+            }
+            val helperColor = when {
+                feedbackError != null -> OnClayRedContainer
+                isValidFormat && !isUnchanged -> OnClayGreenContainer
+                else -> ClayMutedInk
+            }
+            Text(
+                text = helperText,
+                style = MaterialTheme.typography.bodySmall,
+                color = helperColor,
+                modifier = Modifier.testTag("online_username_validation_text")
+            )
+
+            ClayButton(
+                onClick = { submitClaim() },
+                enabled = isValidFormat && !isClaiming && !isUnchanged,
+                topColor = ClayGreenTop,
+                baseColor = ClayGreen,
+                lipColor = ClayGreenLip,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("online_claim_username_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (isClaiming) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Checking…",
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 15.5.sp,
+                            color = Color.White
+                        )
+                    } else {
+                        Text(
+                            text = if (isChangingExisting) "Save @$normalized" else stringResource(id = R.string.online_username_claim_button),
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 16.sp,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendSearchCard(
+    results: List<UsernameSearchResult>,
+    isSearching: Boolean,
+    errorMessage: String?,
+    onSearch: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var hasSearched by remember { mutableStateOf(false) }
+
+    fun triggerSearch() {
+        hasSearched = query.trim().isNotEmpty()
+        onSearch(query)
+    }
+
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClaySoftTray,
+        lipColor = ClayWhiteLip,
+        cornerRadius = 24.dp,
+        lipHeight = 5.dp,
+        modifier = Modifier.testTag("online_friend_search_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SectionKicker(
+                text = stringResource(id = R.string.online_friend_search_kicker),
+                accentColor = ClayBlue
+            )
+            Text(
+                text = stringResource(id = R.string.online_friend_search_title),
+                fontFamily = FredokaFontFamily,
+                fontSize = 18.sp,
+                color = ClayInk
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { input ->
+                        query = input.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
+                        if (query.isEmpty()) {
+                            hasSearched = false
+                            onClear()
+                        }
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.PersonSearch,
+                            contentDescription = null,
+                            tint = ClayBlue
+                        )
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    query = ""
+                                    hasSearched = false
+                                    onClear()
+                                },
+                                modifier = Modifier.testTag("online_friend_search_clear_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = ClayMutedInk,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    placeholder = { Text("Enter @username prefix") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        imeAction = ImeAction.Search
+                    ),
+                    keyboardActions = KeyboardActions(onSearch = { triggerSearch() }),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ClayBlue,
+                        unfocusedBorderColor = ClayBorder
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("online_friend_search_input")
+                )
+
+                Surface(
+                    onClick = { triggerSearch() },
+                    shape = RoundedCornerShape(16.dp),
+                    color = ClayBlue,
+                    modifier = Modifier
+                        .size(52.dp)
+                        .testTag("online_friend_search_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (isSearching) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search friends",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (errorMessage != null) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnClayRedContainer,
+                    modifier = Modifier.testTag("online_friend_search_error")
+                )
+            }
+
+            AnimatedVisibility(visible = results.isNotEmpty() || (hasSearched && !isSearching && errorMessage == null)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.7f))
+                    if (results.isEmpty()) {
+                        Text(
+                            text = "No readers found matching \"@$query\".",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClayMutedInk,
+                            modifier = Modifier.testTag("online_friend_search_empty")
+                        )
+                    } else {
+                        results.forEach { friend ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = ClayWhite,
+                                border = BorderStroke(1.dp, ClayBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("online_friend_result_${friend.username}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(ClayBlueContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = friend.displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 15.sp,
+                                            color = OnClayBlueContainer
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "@${friend.username}",
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 15.sp,
+                                            color = ClayInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = friend.displayName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ClayMutedInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ClayYellowContainer,
+                                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.45f))
+                                    ) {
+                                        Text(
+                                            text = stringResource(id = R.string.online_coming_next_badge),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = OnClayYellowContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiplayerPreviewCard(
+    title: String,
+    description: String,
+    metaPill: String,
+    accentColor: Color,
+    containerColor: Color,
+    onContainerColor: Color,
+    testTag: String
+) {
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = containerColor.copy(alpha = 0.48f),
+        lipColor = accentColor.copy(alpha = 0.25f),
+        cornerRadius = 22.dp,
+        lipHeight = 4.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SportsEsports,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = title,
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 17.sp,
+                        color = ClayInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = ClayYellowContainer,
+                    border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.online_coming_next_badge),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OnClayYellowContainer,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = ClayMutedInk
+            )
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = containerColor
+            ) {
+                Text(
+                    text = metaPill,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = onContainerColor,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+private data class Quad<A, B, C, D>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D
+)

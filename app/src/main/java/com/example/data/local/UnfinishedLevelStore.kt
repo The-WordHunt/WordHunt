@@ -34,6 +34,7 @@ data class SavedLevelSnapshot(
     val bestStreak: Int,
     val mistakes: Int,
     val hintsUsed: Int,
+    val revealerCount: Int = 0,
     val shrinkCount: Int,
     val peakShrinkPct: Int,
     val activeHintZones: Map<String, Set<String>>,
@@ -74,6 +75,7 @@ class UnfinishedLevelStore(context: Context) {
                 put("bestStreak", snapshot.bestStreak)
                 put("mistakes", snapshot.mistakes)
                 put("hintsUsed", snapshot.hintsUsed)
+                put("revealerCount", snapshot.revealerCount)
                 put("shrinkCount", snapshot.shrinkCount)
                 put("peakShrinkPct", snapshot.peakShrinkPct)
                 put("elapsedSeconds", snapshot.elapsedSeconds)
@@ -266,6 +268,7 @@ class UnfinishedLevelStore(context: Context) {
                 bestStreak = root.optInt("bestStreak", 0).coerceAtLeast(0),
                 mistakes = root.optInt("mistakes", 0).coerceAtLeast(0),
                 hintsUsed = root.optInt("hintsUsed", 0).coerceAtLeast(0),
+                revealerCount = root.optInt("revealerCount", 0).coerceAtLeast(0),
                 shrinkCount = root.optInt("shrinkCount", 0).coerceAtLeast(0),
                 peakShrinkPct = root.optInt("peakShrinkPct", 0).coerceIn(0, 100),
                 activeHintZones = activeHintZones,

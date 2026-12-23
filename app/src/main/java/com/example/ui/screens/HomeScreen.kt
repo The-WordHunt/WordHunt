@@ -29,16 +29,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +75,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.local.SavedHuntSummary
+import com.example.data.remote.firebase.AuthUser
+import com.example.data.remote.firebase.UsernameSearchResult
+import com.example.domain.engine.HuntAdaptiveEngine
+import com.example.domain.engine.HuntMasteryBadge
+import com.example.domain.engine.HuntMood
 import com.example.domain.engine.HuntNewsCatalog
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.TextCleaner
@@ -81,6 +90,7 @@ import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.TargetDisplayMode
+import com.example.ui.CloudSyncUiState
 import com.example.ui.LoadingUiState
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
@@ -139,7 +149,23 @@ fun HomeScreen(
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenPasteText: () -> Unit,
     onOpenShop: () -> Unit,
-    onUpdateCustomLevel: (Int) -> Unit
+    onUpdateCustomLevel: (Int) -> Unit,
+    onUpdateHuntMood: (HuntMood) -> Unit = {},
+    savedHuntSummaries: List<SavedHuntSummary> = emptyList(),
+    onResumeSavedHunt: (String) -> Unit = {},
+    onDeleteSavedHunt: (String) -> Unit = {},
+    authUser: AuthUser? = null,
+    cloudSyncState: CloudSyncUiState = CloudSyncUiState.SignedOut,
+    friendSearchResults: List<UsernameSearchResult> = emptyList(),
+    isSearchingFriends: Boolean = false,
+    friendSearchError: String? = null,
+    onSignInGoogle: () -> Unit = {},
+    onSignOutGoogle: () -> Unit = {},
+    onSyncCloudNow: () -> Unit = {},
+    onResolveCloudConflict: (Boolean) -> Unit = {},
+    onClaimUsername: (String, (Result<String>) -> Unit) -> Unit = { _, _ -> },
+    onSearchFriends: (String) -> Unit = {},
+    onClearFriendSearch: () -> Unit = {}
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
@@ -162,11 +188,14 @@ fun HomeScreen(
         }
     }
 
-    val dockItems = remember {
+    val onlineTabLabel = stringResource(id = R.string.online_tab_label)
+    val onlineTabSubtitle = stringResource(id = R.string.online_tab_subtitle)
+
+    val dockItems = remember(onlineTabLabel) {
         listOf(
             NewspaperDockItem(0, "Hunt", Icons.Rounded.Search, ClayBlue, ClayBlueLip, "nav_tab_hunt"),
             NewspaperDockItem(1, "Levels", Icons.Rounded.GridView, ClayGreen, ClayGreenLip, "nav_tab_levels"),
-            NewspaperDockItem(2, "Daily", Icons.Rounded.Today, ClayRed, ClayRedLip, "nav_tab_daily")
+            NewspaperDockItem(2, onlineTabLabel, Icons.Rounded.Groups, ClayRed, ClayRedLip, "nav_tab_online")
         )
     }
 
@@ -177,7 +206,7 @@ fun HomeScreen(
             ClayGreenContainer to OnClayGreenContainer
         )
         2 -> Triple(
-            "Daily Edition · Streak & Dispatch",
+            onlineTabSubtitle,
             ClayRed,
             ClayRedContainer to OnClayRedContainer
         )
@@ -215,24 +244,39 @@ fun HomeScreen(
                     sectionSubtitle = "Unlimited Word Hunt · Custom & Live",
                     curatedPassages = curatedPassages,
                     preferences = preferences,
+                    todayDateKey = todayDateKey,
                     onPlayHuntMode = onPlayHuntMode,
                     onOpenTopics = onOpenTopics,
                     onOpenNewsTopics = onOpenNewsTopics,
+                    onPlayDaily = onPlayDailyChallenge,
                     onPlaySpecificPassage = onPlaySpecificPassage,
                     onStartInlineCustomText = onStartInlineCustomText,
                     onOpenFullPasteScreen = onOpenPasteText,
-                    onUpdateCustomLevel = onUpdateCustomLevel
+                    onUpdateCustomLevel = onUpdateCustomLevel,
+                    onUpdateHuntMood = onUpdateHuntMood,
+                    savedHuntSummaries = savedHuntSummaries,
+                    onResumeSavedHunt = onResumeSavedHunt,
+                    onDeleteSavedHunt = onDeleteSavedHunt
                 )
                 1 -> LevelsTabContent(
                     sectionSubtitle = "Stage Challenge · Spot & Advance",
                     preferences = preferences,
                     onPlayLevel = onPlayCampaignLevel
                 )
-                else -> DailyTabContent(
-                    sectionSubtitle = "Daily Edition · Streak & Dispatch",
+                else -> OnlineTabContent(
                     preferences = preferences,
-                    todayDateKey = todayDateKey,
-                    onPlayDaily = onPlayDailyChallenge
+                    authUser = authUser,
+                    cloudSyncState = cloudSyncState,
+                    friendSearchResults = friendSearchResults,
+                    isSearchingFriends = isSearchingFriends,
+                    friendSearchError = friendSearchError,
+                    onSignInClick = onSignInGoogle,
+                    onSignOutClick = onSignOutGoogle,
+                    onSyncNowClick = onSyncCloudNow,
+                    onResolveConflict = onResolveCloudConflict,
+                    onClaimUsername = onClaimUsername,
+                    onSearchFriends = onSearchFriends,
+                    onClearFriendSearch = onClearFriendSearch
                 )
                 }
             }
@@ -296,24 +340,36 @@ private fun HuntTabContent(
     sectionSubtitle: String,
     curatedPassages: List<PassageDocument>,
     preferences: ReadingPreferences,
+    todayDateKey: String,
     onPlayHuntMode: (PassageTheme) -> Unit,
     onOpenTopics: () -> Unit,
     onOpenNewsTopics: () -> Unit,
+    onPlayDaily: () -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenFullPasteScreen: () -> Unit,
-    onUpdateCustomLevel: (Int) -> Unit
+    onUpdateCustomLevel: (Int) -> Unit,
+    onUpdateHuntMood: (HuntMood) -> Unit,
+    savedHuntSummaries: List<SavedHuntSummary>,
+    onResumeSavedHunt: (String) -> Unit,
+    onDeleteSavedHunt: (String) -> Unit
 ) {
-    var sliderLevel by remember { mutableFloatStateOf(preferences.customLevel.toFloat().coerceIn(0f, 10f)) }
-    LaunchedEffect(preferences.customLevel) {
-        sliderLevel = preferences.customLevel.toFloat().coerceIn(0f, 10f)
+    val activeMood = preferences.huntMood
+    val masteryBadge = preferences.overallHuntBadge
+    val badgeBg = when (masteryBadge) {
+        HuntMasteryBadge.BRONZE -> ClayRedContainer
+        HuntMasteryBadge.SILVER -> ClayBlueContainer
+        HuntMasteryBadge.GOLD -> ClayYellowContainer
     }
-    val activeSliderInt = sliderLevel.roundToInt().coerceIn(0, 10)
-    val customSpec = remember(activeSliderInt) {
-        LevelSpec.forCustomDifficulty(activeSliderInt, TargetDisplayMode.MIXED)
+    val badgeTint = when (masteryBadge) {
+        HuntMasteryBadge.BRONZE -> OnClayRedContainer
+        HuntMasteryBadge.SILVER -> OnClayBlueContainer
+        HuntMasteryBadge.GOLD -> OnClayYellowContainer
     }
-    val difficultyLabel = remember(customSpec.levelNumber) {
-        huntDifficultyLabel(customSpec.levelNumber)
+    val badgeBorder = when (masteryBadge) {
+        HuntMasteryBadge.BRONZE -> ClayRed.copy(alpha = 0.45f)
+        HuntMasteryBadge.SILVER -> ClayBlue.copy(alpha = 0.45f)
+        HuntMasteryBadge.GOLD -> ClayYellow.copy(alpha = 0.65f)
     }
 
     var pasteExpanded by remember { mutableStateOf(false) }
@@ -329,13 +385,13 @@ private fun HuntTabContent(
         contentPadding = PaddingValues(top = 8.dp, bottom = 114.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Challenge Level Slider Card (above Your Own Paragraph)
-        item(key = "hunt_challenge_slider") {
+        // 1. Adaptive Hunt Mood Card (no raw tier numbers; Bronze/Silver/Gold mastery badge tint)
+        item(key = "hunt_adaptive_mood_card") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 ClayCard(
                     topColor = ClayWhite,
-                    bottomColor = Color(0xFFEAF1FE),
-                    lipColor = Color(0xFFBACDF2),
+                    bottomColor = badgeBg.copy(alpha = 0.35f),
+                    lipColor = ClayBlueLip.copy(alpha = 0.45f),
                     cornerRadius = 26.dp,
                     lipHeight = 6.dp
                 ) {
@@ -343,7 +399,7 @@ private fun HuntTabContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -356,26 +412,38 @@ private fun HuntTabContent(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = ClayYellowContainer,
-                                    border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.5f))
+                                    color = badgeBg,
+                                    border = BorderStroke(1.dp, badgeBorder),
+                                    modifier = Modifier.testTag("hunt_mastery_badge")
                                 ) {
-                                    Text(
-                                        text = "LV ${customSpec.levelNumber} · ${difficultyLabel.uppercase()}",
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 11.5.sp,
-                                        color = OnClayYellowContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.WorkspacePremium,
+                                            contentDescription = "${masteryBadge.label} tier badge",
+                                            tint = badgeTint,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "${masteryBadge.label.uppercase()} TIER",
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 11.5.sp,
+                                            color = badgeTint
+                                        )
+                                    }
                                 }
                                 Text(
-                                    text = "Set your challenge level, then pick a hunt mode below",
+                                    text = "Pick your hunt mood, then jump in",
                                     fontFamily = FredokaFontFamily,
                                     fontSize = 18.sp,
                                     lineHeight = 23.sp,
                                     color = ClayInk
                                 )
                                 Text(
-                                    text = "$difficultyLabel · ${customSpec.targetWordCount} targets · ${customSpec.maxPassageWords}w generated (full pasted)",
+                                    text = "Adaptive pacing adjusts quietly per topic · ${activeMood.shortDescription}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ClayMutedInk
                                 )
@@ -386,29 +454,77 @@ private fun HuntTabContent(
                                 contentDescription = "WordHunt 3D clay magnifying glass",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(76.dp)
+                                    .size(72.dp)
                                     .clip(RoundedCornerShape(18.dp))
                                     .border(1.5.dp, Color.White, RoundedCornerShape(18.dp))
                             )
                         }
 
-                        MinimalHairlineSlider(
-                            value = sliderLevel,
-                            onValueChange = { sliderLevel = it.roundToInt().coerceIn(0, 10).toFloat() },
-                            onValueChangeFinished = {
-                                val committed = sliderLevel.roundToInt().coerceIn(0, 10)
-                                if (committed != preferences.customLevel) {
-                                    onUpdateCustomLevel(committed)
+                        // 3-Pill Mood Selector (Relax / Auto / Intense) — >=48dp touch targets
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hunt_mood_selector"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HuntMood.entries.forEach { mood ->
+                                val selected = mood == activeMood
+                                val pillBg = when {
+                                    !selected -> ClaySoftTray
+                                    mood == HuntMood.RELAX -> ClayGreenContainer
+                                    mood == HuntMood.AUTO -> ClayBlueContainer
+                                    else -> ClayRedContainer
                                 }
-                            },
-                            label = "",
-                            valueText = "",
-                            valueRange = 0f..10f,
-                            accentColor = ClayBlue,
-                            modifier = Modifier.testTag("custom_level_slider")
-                        )
+                                val pillBorder = when {
+                                    !selected -> ClayBorder
+                                    mood == HuntMood.RELAX -> ClayGreen
+                                    mood == HuntMood.AUTO -> ClayBlue
+                                    else -> ClayRed
+                                }
+                                val pillTextColor = when {
+                                    !selected -> ClayMutedInk
+                                    mood == HuntMood.RELAX -> OnClayGreenContainer
+                                    mood == HuntMood.AUTO -> OnClayBlueContainer
+                                    else -> OnClayRedContainer
+                                }
+                                val multLabel = when (mood) {
+                                    HuntMood.RELAX -> "×0.75"
+                                    HuntMood.AUTO -> "×1.0"
+                                    HuntMood.INTENSE -> "×1.2"
+                                }
+                                Surface(
+                                    onClick = { onUpdateHuntMood(mood) },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = pillBg,
+                                    border = BorderStroke(if (selected) 1.5.dp else 1.dp, pillBorder),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("hunt_mood_pill_${mood.name.lowercase()}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = mood.label,
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 14.sp,
+                                            color = pillTextColor,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "$multLabel Coins",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = pillTextColor.copy(alpha = 0.85f),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
-                        val rewardCoins = HuntCoinEconomy.rewardForHuntDifficulty(customSpec.levelNumber)
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = ClayYellowContainer.copy(alpha = 0.72f),
@@ -442,7 +558,7 @@ private fun HuntTabContent(
                                     )
                                 }
                                 Text(
-                                    text = "+$rewardCoins coins/win",
+                                    text = "${HuntAdaptiveEngine.FREE_MISS_TAP_SLIPS} free slips/run",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = OnClayYellowContainer.copy(alpha = 0.85f)
                                 )
@@ -682,6 +798,163 @@ private fun HuntTabContent(
             }
         }
 
+        // 3b. Daily Edition Card (moved cleanly from former Daily tab with full streak & stats preserved)
+        item(key = "hunt_daily_edition") {
+            val solvedToday = preferences.dailySolvedDate == todayDateKey
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ClayCard(
+                    topColor = ClayWhite,
+                    bottomColor = ClayRedContainer.copy(alpha = 0.62f),
+                    lipColor = ClayRedLip.copy(alpha = 0.35f),
+                    cornerRadius = 24.dp,
+                    lipHeight = 5.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("hunt_daily_edition_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SectionKicker(text = "Daily Edition · $todayDateKey", accentColor = ClayRed)
+                            Surface(
+                                shape = CircleShape,
+                                color = if (solvedToday) ClayGreenContainer else ClayYellowContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (solvedToday) ClayGreen.copy(alpha = 0.4f) else ClayYellow.copy(alpha = 0.5f)
+                                )
+                            ) {
+                                Text(
+                                    text = if (solvedToday) "SOLVED TODAY" else "STREAK ${preferences.dailyStreak}D",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (solvedToday) OnClayGreenContainer else OnClayYellowContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = if (solvedToday) {
+                                        "Today's Daily Challenge Complete!"
+                                    } else {
+                                        "The Daily WordHunt Dispatch"
+                                    },
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 19.sp,
+                                    lineHeight = 24.sp,
+                                    color = ClayInk
+                                )
+                                Text(
+                                    text = if (solvedToday) {
+                                        "Best Today: ${preferences.dailyBestAccuracyPct}% accuracy in ${preferences.dailyBestSeconds}s. Replay anytime!"
+                                    } else {
+                                        "Same 1,200-word passage for every reader today with 6 curated clues."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ClayMutedInk
+                                )
+                            }
+
+                            Image(
+                                painter = painterResource(id = R.drawable.img_clay_hero_daily_1796890320233),
+                                contentDescription = "Daily Edition 3D clay calendar",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .border(1.5.dp, Color.White, RoundedCornerShape(18.dp))
+                            )
+                        }
+
+                        ClayButton(
+                            onClick = onPlayDaily,
+                            topColor = if (solvedToday) ClayBlueTop else ClayRedTop,
+                            baseColor = if (solvedToday) ClayBlue else ClayRed,
+                            lipColor = if (solvedToday) ClayBlueLip else ClayRedLip,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("play_daily_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Newspaper,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (solvedToday) "Replay Daily Edition" else "Open Today's Edition",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 16.5.sp,
+                                    letterSpacing = 0.2.sp,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ClayStatTile(
+                        label = "DAILY STREAK",
+                        value = "${preferences.dailyStreak}d",
+                        topColor = ClayYellowContainer,
+                        bottomColor = ClayYellowContainer.copy(alpha = 0.72f),
+                        lipColor = ClayYellowLip.copy(alpha = 0.55f),
+                        valueColor = OnClayYellowContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ClayStatTile(
+                        label = "SOLVED TOTAL",
+                        value = "${preferences.totalSolved}",
+                        topColor = ClayBlueContainer,
+                        bottomColor = ClayBlueContainer.copy(alpha = 0.72f),
+                        lipColor = ClayBlueLip.copy(alpha = 0.45f),
+                        valueColor = OnClayBlueContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ClayStatTile(
+                        label = "CLEARED",
+                        value = "${preferences.completedCampaignLevels.size}",
+                        topColor = ClayGreenContainer,
+                        bottomColor = ClayGreenContainer.copy(alpha = 0.72f),
+                        lipColor = ClayGreenLip.copy(alpha = 0.45f),
+                        valueColor = OnClayGreenContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
         // 4. Four Hunt Modes in a clean 2-Column Grid
         item(key = "hunt_modes_kicker") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
@@ -746,6 +1019,106 @@ private fun HuntTabContent(
                         )
             }
         }
+
+        // 5. Saved Games (up to 5 local Hunt checkpoints)
+        if (savedHuntSummaries.isNotEmpty()) {
+            item(key = "hunt_saved_games_kicker") {
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    SectionKicker(
+                        text = "Saved Games (${savedHuntSummaries.size}/${HuntAdaptiveEngine.MAX_SAVED_HUNTS})",
+                        accentColor = ClayYellowLip
+                    )
+                }
+            }
+            items(
+                items = savedHuntSummaries,
+                key = { "saved_hunt_${it.id}" }
+            ) { saved ->
+                val mins = saved.elapsedSeconds / 60
+                val secs = saved.elapsedSeconds % 60
+                val elapsedText = String.format(java.util.Locale.US, "%d:%02d", mins, secs)
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    ClayCard(
+                        topColor = ClayWhite,
+                        bottomColor = ClayYellowContainer.copy(alpha = 0.32f),
+                        lipColor = ClayWhiteLip,
+                        cornerRadius = 20.dp,
+                        lipHeight = 4.dp,
+                        onClick = { onResumeSavedHunt(saved.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("saved_hunt_card_${saved.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = saved.title,
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 15.5.sp,
+                                    color = ClayInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${saved.foundCount}/${saved.totalCount} words · $elapsedText · ${saved.mood.label}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ClayMutedInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                onClick = { onResumeSavedHunt(saved.id) },
+                                shape = CircleShape,
+                                color = ClayBlueContainer,
+                                border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("saved_hunt_resume_${saved.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Resume saved Hunt",
+                                        tint = OnClayBlueContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Resume",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = OnClayBlueContainer
+                                    )
+                                }
+                            }
+                            androidx.compose.material3.IconButton(
+                                onClick = { onDeleteSavedHunt(saved.id) },
+                                modifier = Modifier.testTag("saved_hunt_delete_${saved.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete saved Hunt",
+                                    tint = ClayRed,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -759,6 +1132,7 @@ private fun LevelsTabContent(
     val currentFocusLevel = preferences.nextRecommendedCampaignLevel
     val clearedInBatch = preferences.clearedInActiveBatch
     val pureReadsInBatch = preferences.pureReadsInActiveBatch
+    val starsInBatch = preferences.starsInActiveBatch
     val focusSpec = remember(currentFocusLevel) { LevelSpec.forCampaignLevel(currentFocusLevel) }
 
     NativeLevelsGrid(
@@ -768,212 +1142,13 @@ private fun LevelsTabContent(
         targetWordCount = focusSpec.targetWordCount,
         clearedInBatch = clearedInBatch,
         pureReadsInBatch = pureReadsInBatch,
+        starsInBatch = starsInBatch,
         completedLevels = preferences.completedCampaignLevels,
         pureReadLevels = preferences.pureReadCampaignLevels,
+        levelStars = preferences.campaignLevelStars,
         onPlayLevel = onPlayLevel,
         modifier = Modifier.fillMaxSize()
     )
-}
-
-@Composable
-private fun DailyTabContent(
-    sectionSubtitle: String,
-    preferences: ReadingPreferences,
-    todayDateKey: String,
-    onPlayDaily: () -> Unit
-) {
-    val solvedToday = preferences.dailySolvedDate == todayDateKey
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .widthIn(max = 720.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 114.dp)
-    ) {
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Today's Daily Edition Clay Card
-                ClayCard(
-                    topColor = ClayWhite,
-                    bottomColor = Color(0xFFFEECEB),
-                    lipColor = Color(0xFFF2BCB8),
-                    cornerRadius = 26.dp,
-                    lipHeight = 6.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SectionKicker(text = "Today's Feature · $todayDateKey", accentColor = ClayRed)
-                            if (solvedToday) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = ClayGreenContainer,
-                                    border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.4f))
-                                ) {
-                                    Text(
-                                        text = "SOLVED TODAY",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = OnClayGreenContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = if (solvedToday) {
-                                        "Today's Daily Challenge Complete!"
-                                    } else {
-                                        "The Daily WordHunt Dispatch"
-                                    },
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 22.sp,
-                                    lineHeight = 28.sp,
-                                    color = ClayInk
-                                )
-                                Text(
-                                    text = if (solvedToday) {
-                                        "Best Today: ${preferences.dailyBestAccuracyPct}% accuracy in ${preferences.dailyBestSeconds}s. Replay anytime!"
-                                    } else {
-                                        "Same 1,200-word passage for every reader today with 6 curated clues. Solve to build your streak!"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ClayMutedInk
-                                )
-                            }
-
-                            Image(
-                                painter = painterResource(id = R.drawable.img_clay_hero_daily_1796890320233),
-                                contentDescription = "Daily Edition 3D clay calendar",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(98.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .border(1.5.dp, Color.White, RoundedCornerShape(20.dp))
-                            )
-                        }
-
-                        ClayButton(
-                            onClick = onPlayDaily,
-                            topColor = if (solvedToday) ClayBlueTop else ClayRedTop,
-                            baseColor = if (solvedToday) ClayBlue else ClayRed,
-                            lipColor = if (solvedToday) ClayBlueLip else ClayRedLip,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("play_daily_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Newspaper,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (solvedToday) "Replay Daily Edition" else "Open Today's Edition",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 17.5.sp,
-                                    letterSpacing = 0.3.sp,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Google-Color Clay Stat Tiles (Yellow, Blue, Green)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ClayStatTile(
-                        label = "DAILY STREAK",
-                        value = "${preferences.dailyStreak}d",
-                        topColor = ClayYellowContainer,
-                        bottomColor = Color(0xFFFFF0C2),
-                        lipColor = Color(0xFFEBD07A),
-                        valueColor = OnClayYellowContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClayStatTile(
-                        label = "SOLVED TOTAL",
-                        value = "${preferences.totalSolved}",
-                        topColor = ClayBlueContainer,
-                        bottomColor = Color(0xFFD6E6FE),
-                        lipColor = Color(0xFFA9C7F5),
-                        valueColor = OnClayBlueContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClayStatTile(
-                        label = "CLEARED",
-                        value = "${preferences.completedCampaignLevels.size}",
-                        topColor = ClayGreenContainer,
-                        bottomColor = Color(0xFFD2EEDB),
-                        lipColor = Color(0xFFA4D8B4),
-                        valueColor = OnClayGreenContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))
-
-                // Phase-2 Social & Multiplayer Roadmap Note
-                ClayCard(
-                    topColor = ClayWhite,
-                    bottomColor = ClaySoftTray,
-                    lipColor = ClayWhiteLip,
-                    cornerRadius = 22.dp,
-                    lipHeight = 4.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        SectionKicker(text = "Upcoming Edition · Phase 2", accentColor = ClayBlue)
-                        Text(
-                            text = "Reader Accounts & Friend Multiplayer Rooms",
-                            fontFamily = FredokaFontFamily,
-                            fontSize = 18.sp,
-                            color = ClayInk
-                        )
-                        Text(
-                            text = "Sign in to sync your daily streak, compare solve times on the daily board, and challenge friends on the exact same Daily Edition passage.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ClayMutedInk
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable

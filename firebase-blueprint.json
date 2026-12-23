@@ -1,0 +1,193 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated player profile, pure economy balances, adaptive Hunt tiers, and Level 700+ cloud restore snapshot.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "email": { "type": "string", "description": "Private Google account email (owner-only)." },
+        "username": { "type": "string", "description": "Lowercase unique @username (3-20 chars, a-z, 0-9, _)." },
+        "displayName": { "type": "string", "description": "Display name shown in profile and lobbies." },
+        "photoUrl": { "type": "string", "description": "Optional Google profile photo URL." },
+        "schemaVersion": { "type": "integer", "description": "Cloud sync schema version (1)." },
+        "journeyLevel": { "type": "integer", "description": "Current offline campaign level cursor (1..10000)." },
+        "completedCampaignLevelsBits": { "type": "string", "description": "Base64 bitset encoding completed campaign levels 1..10000." },
+        "pureReadCampaignLevelsBits": { "type": "string", "description": "Base64 bitset encoding pure-read campaign levels 1..10000." },
+        "masteryDiamondLevelsBits": { "type": "string", "description": "Base64 bitset encoding first-time mastery diamond levels 1..10000." },
+        "campaignLevelStarsPacked": { "type": "string", "description": "Compact encoded per-level best star ratings (0..5)." },
+        "campaignLevelAttemptsJson": { "type": "string", "description": "Compact serialized campaign level attempt counts." },
+        "unlockedCampaignBatches": { "type": "integer", "description": "Unlocked 100-level batch count (1..100)." },
+        "huntTopicTiers": { "type": "object", "description": "Map of topic ID to adaptive tier (0..11)." },
+        "coins": { "type": "integer", "description": "Current soft currency balance." },
+        "diamonds": { "type": "integer", "description": "Current rare currency balance." },
+        "lastDailyCoinsClaimMs": { "type": "integer", "description": "Epoch ms of last 7-day check-in claim." },
+        "checkInStreakDay": { "type": "integer", "description": "Current check-in streak day (0..7)." },
+        "pureReadCount": { "type": "integer", "description": "Lifetime pure reads completed." },
+        "streakDays": { "type": "integer", "description": "Overall daily play streak." },
+        "lastPlayedEpochDay": { "type": "integer", "description": "Epoch day of last recorded play." },
+        "totalSolved": { "type": "integer", "description": "Total puzzles solved." },
+        "dailySolvedDate": { "type": "string", "description": "ISO date of last Daily Edition solve." },
+        "dailyStreak": { "type": "integer", "description": "Consecutive Daily Edition streak." },
+        "dailyBestAccuracyPct": { "type": "integer", "description": "Best Daily Edition accuracy percentage (0..100)." },
+        "dailyBestSeconds": { "type": "integer", "description": "Best Daily Edition elapsed seconds." },
+        "weeklyDiamondConversionsUsed": { "type": "integer", "description": "Weekly 1,000c -> 1 diamond conversions used." },
+        "diamondConversionWeekKey": { "type": "string", "description": "ISO week key for weekly diamond conversion cap." },
+        "dailyFreeDuelRewardsDate": { "type": "string", "description": "ISO date of last 1v1 free-duel coin reward." },
+        "dailyFreeDuelRewardsCount": { "type": "integer", "description": "Rewarded 1v1 free duels claimed today (0..5)." },
+        "lastDeviceId": { "type": "string", "description": "Optional last syncing device identifier." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp()) on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp()) on update." }
+      },
+      "required": ["uid", "schemaVersion", "coins", "diamonds", "journeyLevel", "createdAt", "updatedAt"]
+    },
+    "UsernameEntry": {
+      "title": "UsernameEntry",
+      "description": "Public non-PII handle reservation mapping normalized @username to Firebase UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "username": { "type": "string", "description": "Normalized lowercase username matching document ID." },
+        "displayName": { "type": "string", "description": "Public display name shown in search results." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["uid", "username", "displayName", "createdAt"]
+    },
+    "MatchInvite": {
+      "title": "MatchInvite",
+      "description": "Real-time friend invite for a 1v1 Free Duel or 2v2 Coin-Stake TvT room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Target multiplayer room ID." },
+        "fromUid": { "type": "string", "description": "Sender Firebase Auth UID." },
+        "fromUsername": { "type": "string", "description": "Sender @username." },
+        "toUid": { "type": "string", "description": "Recipient Firebase Auth UID." },
+        "toUsername": { "type": "string", "description": "Recipient @username." },
+        "mode": { "type": "string", "enum": ["PVP_1V1", "TVT_2V2"], "description": "Multiplayer match mode." },
+        "targetWordCount": { "type": "integer", "description": "Target word count (2000..30000)." },
+        "difficultyLevel": { "type": "integer", "description": "Match difficulty level (0..10)." },
+        "stakeCoins": { "type": "integer", "description": "0 for PVP_1V1; 50, 100, or 200 for TVT_2V2." },
+        "teamSlot": { "type": "string", "enum": ["A", "B"], "description": "Assigned team slot." },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED", "EXPIRED", "CANCELLED"], "description": "Invite lifecycle state." },
+        "expiresAtMs": { "type": "integer", "description": "Expiry time in epoch milliseconds." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["roomId", "fromUid", "fromUsername", "toUid", "toUsername", "mode", "targetWordCount", "difficultyLevel", "stakeCoins", "teamSlot", "status", "expiresAtMs", "createdAt", "updatedAt"]
+    },
+    "RoomCodeLookup": {
+      "title": "RoomCodeLookup",
+      "description": "Exact-code lookup mapping a 6-character uppercase room code to its room ID.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Target room document ID." },
+        "hostUid": { "type": "string", "description": "Host Firebase Auth UID." },
+        "roomCode": { "type": "string", "description": "6-character uppercase room code matching doc ID." },
+        "mode": { "type": "string", "enum": ["PVP_1V1", "TVT_2V2"], "description": "Room mode." },
+        "status": { "type": "string", "enum": ["LOBBY", "LOADING", "COUNTDOWN", "IN_PROGRESS", "COMPLETED", "CANCELLED"], "description": "Room status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["roomId", "hostUid", "roomCode", "mode", "status", "createdAt", "updatedAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Live 1v1 Free Duel or 2v2 Coin-Stake TvT room state and compact CDN passage metadata.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string", "description": "6-character uppercase room code." },
+        "hostUid": { "type": "string", "description": "Creator/host Firebase Auth UID." },
+        "mode": { "type": "string", "enum": ["PVP_1V1", "TVT_2V2"], "description": "Room mode." },
+        "status": { "type": "string", "enum": ["LOBBY", "LOADING", "COUNTDOWN", "IN_PROGRESS", "COMPLETED", "CANCELLED"], "description": "Room lifecycle state." },
+        "stakeCoins": { "type": "integer", "description": "0 for PVP_1V1; 50, 100, or 200 for TVT_2V2." },
+        "rakePercent": { "type": "integer", "description": "0 for 0/50c, 5 for 100c-200c." },
+        "memberUids": { "type": "array", "description": "Joined player UIDs (max 2 for 1v1, max 4 for 2v2)." },
+        "invitedUids": { "type": "array", "description": "Pending invited player UIDs (max 3)." },
+        "teamA": { "type": "array", "description": "Team A UIDs (max 1 for 1v1, max 2 for 2v2)." },
+        "teamB": { "type": "array", "description": "Team B UIDs (max 1 for 1v1, max 2 for 2v2)." },
+        "passage": { "type": "object", "description": "Compact MultiplayerPassageSpec metadata (never full passage body)." },
+        "passageHash": { "type": "string", "description": "SHA-256 hash of deterministic passage text." },
+        "startsAtMs": { "type": "integer", "description": "Synchronized countdown end epoch ms." },
+        "endsAtMs": { "type": "integer", "description": "Match timeout deadline epoch ms." },
+        "winnerTeam": { "type": "string", "enum": ["A", "B", "DRAW"], "description": "Final winning team or DRAW." },
+        "settledAtMs": { "type": "integer", "description": "Settlement timestamp in epoch ms." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["roomCode", "hostUid", "mode", "status", "stakeCoins", "rakePercent", "memberUids", "invitedUids", "teamA", "teamB", "createdAt", "updatedAt"]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Per-player live telemetry, readiness, and settlement flags inside a multiplayer room.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Player Firebase Auth UID matching doc ID." },
+        "memberUids": { "type": "array", "description": "Denormalized room member UIDs for fast non-get() list queries." },
+        "username": { "type": "string", "description": "Player @username." },
+        "displayName": { "type": "string", "description": "Player display name." },
+        "team": { "type": "string", "enum": ["A", "B"], "description": "Player team slot." },
+        "ready": { "type": "boolean", "description": "Whether player finished loading and clicked Ready." },
+        "passageHashVerified": { "type": "boolean", "description": "Whether player verified local CDN passage SHA-256." },
+        "foundCount": { "type": "integer", "description": "Target words found so far." },
+        "totalWords": { "type": "integer", "description": "Total clue targets in match." },
+        "score": { "type": "integer", "description": "Current live or final tie-free score points." },
+        "accuracyPct": { "type": "integer", "description": "Accuracy percentage (0..100)." },
+        "hintsUsed": { "type": "integer", "description": "Total hints/assists used." },
+        "elapsedSeconds": { "type": "integer", "description": "Elapsed match time in seconds." },
+        "finished": { "type": "boolean", "description": "Whether player completed the match." },
+        "finishedAtMs": { "type": "integer", "description": "Finish epoch ms." },
+        "lastHeartbeatMs": { "type": "integer", "description": "Last 10s heartbeat epoch ms." },
+        "disconnected": { "type": "boolean", "description": "Whether player is currently disconnected." },
+        "forfeited": { "type": "boolean", "description": "Whether player forfeited after 90s grace window." },
+        "stakeLocked": { "type": "boolean", "description": "Whether player locked TvT stake coins." },
+        "stakeSettled": { "type": "boolean", "description": "Whether player payout/refund was settled." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["uid", "memberUids", "username", "displayName", "team", "ready", "passageHashVerified", "foundCount", "totalWords", "score", "accuracyPct", "hintsUsed", "elapsedSeconds", "finished", "disconnected", "forfeited", "stakeLocked", "stakeSettled", "createdAt", "updatedAt"]
+    },
+    "StakeLedgerEntry": {
+      "title": "StakeLedgerEntry",
+      "description": "Append-only idempotent Coin stake ledger entry preventing duplicate lock/payout/refund writes.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Associated multiplayer room ID." },
+        "uid": { "type": "string", "description": "Player Firebase Auth UID." },
+        "txType": { "type": "string", "enum": ["LOCK", "PAYOUT", "REFUND"], "description": "Ledger transaction type." },
+        "amountCoins": { "type": "integer", "description": "Coins locked, paid out, or refunded." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["roomId", "uid", "txType", "amountCoins", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only user profile, balances, and Level 700+ restore snapshot."
+    },
+    "/usernames/{normalizedUsername}": {
+      "schema": { "$ref": "#/entities/UsernameEntry" },
+      "description": "Public non-PII @username directory claimed atomically via Firestore transaction."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/MatchInvite" },
+      "description": "Friend invitations scoped strictly to sender and recipient."
+    },
+    "/roomCodes/{roomCode}": {
+      "schema": { "$ref": "#/entities/RoomCodeLookup" },
+      "description": "Exact 6-char uppercase room code lookup (get-only, no list scraping)."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoom" },
+      "description": "Live multiplayer rooms accessible to joined or invited members."
+    },
+    "/rooms/{roomId}/players/{uid}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Live per-player telemetry docs with denormalized memberUids."
+    },
+    "/stakeLedger/{txId}": {
+      "schema": { "$ref": "#/entities/StakeLedgerEntry" },
+      "description": "Append-only idempotent stake ledger entries owned by player UID."
+    }
+  }
+}

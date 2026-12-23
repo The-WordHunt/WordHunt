@@ -125,6 +125,9 @@ data class LevelSpec(
         const val MAX_CAMPAIGN_LEVEL = 10_000
         const val BATCH_SIZE = 100
         const val BATCH_UNLOCK_CLEAR_THRESHOLD = 80
+        const val BATCH_UNLOCK_STARS_THRESHOLD = 400
+        const val BATCH_MAX_STARS = BATCH_SIZE * 5
+        const val MAX_REVEALERS_PER_LEVEL = 1
         const val MAX_CAMPAIGN_BATCHES = MAX_CAMPAIGN_LEVEL / BATCH_SIZE
         const val MIN_PASSAGE_WORDS = 1_000
         const val MAX_PASSAGE_WORDS = 20_000
@@ -199,6 +202,31 @@ data class LevelSpec(
             isCustomParagraph = isCustomParagraph
         )
     }
+}
+
+object MultiplayerSpec {
+    const val MIN_WORDS = 2_000
+    const val MAX_WORDS = 30_000
+    const val DEFAULT_WORDS = 5_000
+    val WORD_COUNT_PRESETS: List<Int> = listOf(2_000, 5_000, 10_000, 15_000, 20_000, 30_000)
+
+    const val MIN_DIFFICULTY_LEVEL = 0
+    const val MAX_DIFFICULTY_LEVEL = 10
+
+    const val PVP_1V1_STAKE_COINS = 0
+    val TVT_STAKE_TIERS_COINS: List<Int> = listOf(50, 100, 200)
+    const val MAX_REWARDED_FREE_DUELS_PER_DAY = 5
+
+    const val INVITE_EXPIRY_MS = 5L * 60L * 1_000L
+    const val RECONNECT_GRACE_MS = 90_000L
+
+    fun clampWordCount(words: Int): Int = words.coerceIn(MIN_WORDS, MAX_WORDS)
+
+    fun clampDifficultyLevel(level: Int): Int = level.coerceIn(MIN_DIFFICULTY_LEVEL, MAX_DIFFICULTY_LEVEL)
+
+    fun isValidTvTStake(stakeCoins: Int): Boolean = stakeCoins in TVT_STAKE_TIERS_COINS
+
+    fun tvtRakePercent(stakeCoins: Int): Int = if (stakeCoins <= 50) 0 else 5
 }
 
 data class PassageDocument(
@@ -414,11 +442,15 @@ object HuntCoinEconomy {
 data class ReadingPreferences(
     val fontSizeSp: Float = 18f,
     val customLevel: Int = 4,
+    val huntMood: com.example.domain.engine.HuntMood = com.example.domain.engine.HuntMood.AUTO,
+    val huntTopicTiers: Map<String, Int> = emptyMap(),
     val selectedTheme: PassageTheme = PassageTheme.MIXED,
     val displayMode: TargetDisplayMode = TargetDisplayMode.MIXED,
     val journeyLevel: Int = 1,
     val completedCampaignLevels: Set<Int> = emptySet(),
     val pureReadCampaignLevels: Set<Int> = emptySet(),
+    val campaignLevelStars: Map<Int, Int> = emptyMap(),
+    val masteryDiamondLevels: Set<Int> = emptySet(),
     val campaignLevelAttempts: Map<Int, Int> = emptyMap(),
     val unlockedCampaignBatches: Int = 1,
     val coins: Int = 0,
@@ -456,6 +488,39 @@ data class ReadingPreferences(
 
     val pureReadsInActiveBatch: Int
         get() = pureReadCampaignLevels.count { it in activeBatchRange }
+
+    val starsInActiveBatch: Int
+        get() = com.example.domain.engine.LevelStarRating.starsInBatch(
+            batchNumber = activeBatchNumber,
+            storedStars = campaignLevelStars,
+            completedLevels = completedCampaignLevels,
+            pureReadLevels = pureReadCampaignLevels
+        )
+
+    fun bestStarsForLevel(level: Int): Int =
+        com.example.domain.engine.LevelStarRating.effectiveStarsForLevel(
+            levelNumber = level,
+            storedStars = campaignLevelStars,
+            completedLevels = completedCampaignLevels,
+            pureReadLevels = pureReadCampaignLevels
+        )
+
+    fun hiddenTierForTopic(topicKey: String): Int {
+        val explicit = huntTopicTiers[topicKey]
+        return com.example.domain.engine.HuntAdaptiveEngine.clampTier(explicit ?: customLevel)
+    }
+
+    val overallHuntTier: Int
+        get() = if (huntTopicTiers.isNotEmpty()) {
+            com.example.domain.engine.HuntAdaptiveEngine.clampTier(
+                huntTopicTiers.values.average().roundToInt()
+            )
+        } else {
+            com.example.domain.engine.HuntAdaptiveEngine.clampTier(customLevel)
+        }
+
+    val overallHuntBadge: com.example.domain.engine.HuntMasteryBadge
+        get() = com.example.domain.engine.HuntAdaptiveEngine.masteryBadgeFor(overallHuntTier)
 
     val nextRecommendedCampaignLevel: Int
         get() {

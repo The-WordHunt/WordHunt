@@ -1,0 +1,322 @@
+package com.example.domain.engine
+
+import com.example.domain.model.HuntCoinEconomy
+import com.example.domain.model.LevelSpec
+import com.example.domain.model.MultiplayerSpec
+import com.example.domain.model.ReadingPreferences
+import java.util.Locale
+import kotlin.math.abs
+
+data class CloudUserSnapshot(
+    val uid: String,
+    val username: String = "",
+    val displayName: String = "",
+    val photoUrl: String = "",
+    val schemaVersion: Int = 1,
+    val journeyLevel: Int = 1,
+    val completedCampaignLevels: Set<Int> = emptySet(),
+    val pureReadCampaignLevels: Set<Int> = emptySet(),
+    val masteryDiamondLevels: Set<Int> = emptySet(),
+    val campaignLevelStars: Map<Int, Int> = emptyMap(),
+    val campaignLevelAttempts: Map<Int, Int> = emptyMap(),
+    val unlockedCampaignBatches: Int = 1,
+    val huntTopicTiers: Map<String, Int> = emptyMap(),
+    val coins: Int = 0,
+    val diamonds: Int = 0,
+    val lastDailyCoinsClaimMs: Long = 0L,
+    val checkInStreakDay: Int = 0,
+    val pureReadCount: Int = 0,
+    val streakDays: Int = 0,
+    val lastPlayedEpochDay: Long = -1L,
+    val totalSolved: Int = 0,
+    val dailySolvedDate: String = "",
+    val dailyStreak: Int = 0,
+    val dailyBestAccuracyPct: Int = 0,
+    val dailyBestSeconds: Int = 0,
+    val weeklyDiamondConversionsUsed: Int = 0,
+    val diamondConversionWeekKey: String = "",
+    val dailyFreeDuelRewardsDate: String = "",
+    val dailyFreeDuelRewardsCount: Int = 0,
+    val updatedAtMs: Long = 0L
+)
+
+data class LocalSyncState(
+    val preferences: ReadingPreferences,
+    val dailyFreeDuelRewardsDate: String = "",
+    val dailyFreeDuelRewardsCount: Int = 0,
+    val cachedUsername: String = "",
+    val localUpdatedAtMs: Long = 0L,
+    val isDirty: Boolean = false
+)
+
+enum class MergeAction {
+    PUSH_LOCAL,
+    RESTORE_CLOUD,
+    MERGED
+}
+
+data class MergeOutcome(
+    val action: MergeAction,
+    val merged: CloudUserSnapshot,
+    val hasSubstantialConflict: Boolean = false,
+    val conflictSummary: String? = null
+)
+
+/**
+ * Pure-JVM offline-first cloud merge & Level 700 restore logic.
+ */
+object CloudSyncMerger {
+    private val USERNAME_REGEX = Regex("^[a-z0-9_]{3,20}$")
+    const val CONFLICT_COIN_DELTA_THRESHOLD = 200
+    const val CONFLICT_DIAMOND_DELTA_THRESHOLD = 2
+
+    fun normalizeUsername(raw: String): String =
+        raw.trim().removePrefix("@").lowercase(Locale.US)
+
+    fun isValidUsername(raw: String): Boolean =
+        USERNAME_REGEX.matches(normalizeUsername(raw))
+
+    fun isFreshInstall(local: LocalSyncState): Boolean {
+        val prefs = local.preferences
+        return prefs.totalSolved == 0 &&
+            prefs.completedCampaignLevels.isEmpty() &&
+            prefs.journeyLevel <= 1 &&
+            prefs.coins <= HuntCoinEconomy.WELCOME_BONUS_COINS &&
+            prefs.diamonds == 0
+    }
+
+    fun fromLocal(
+        uid: String,
+        local: LocalSyncState,
+        displayName: String = "",
+        photoUrl: String = ""
+    ): CloudUserSnapshot {
+        val prefs = local.preferences
+        return CloudUserSnapshot(
+            uid = uid,
+            username = normalizeUsername(local.cachedUsername).takeIf { isValidUsername(it) } ?: "",
+            displayName = displayName.trim().take(80),
+            photoUrl = photoUrl.trim().take(500),
+            schemaVersion = 1,
+            journeyLevel = prefs.journeyLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL),
+            completedCampaignLevels = prefs.completedCampaignLevels,
+            pureReadCampaignLevels = prefs.pureReadCampaignLevels,
+            masteryDiamondLevels = prefs.masteryDiamondLevels,
+            campaignLevelStars = prefs.campaignLevelStars,
+            campaignLevelAttempts = prefs.campaignLevelAttempts,
+            unlockedCampaignBatches = prefs.unlockedCampaignBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES),
+            huntTopicTiers = prefs.huntTopicTiers.entries
+                .take(HuntAdaptiveEngine.MAX_STORED_TOPICS)
+                .associate { it.key to HuntAdaptiveEngine.clampTier(it.value) },
+            coins = prefs.coins.coerceAtLeast(0),
+            diamonds = prefs.diamonds.coerceAtLeast(0),
+            lastDailyCoinsClaimMs = prefs.lastDailyCoinsClaimMs.coerceAtLeast(0L),
+            checkInStreakDay = prefs.checkInStreakDay.coerceIn(0, 7),
+            pureReadCount = prefs.pureReadCount.coerceAtLeast(0),
+            streakDays = prefs.streakDays.coerceAtLeast(0),
+            lastPlayedEpochDay = prefs.lastPlayedEpochDay,
+            totalSolved = prefs.totalSolved.coerceAtLeast(0),
+            dailySolvedDate = prefs.dailySolvedDate.take(20),
+            dailyStreak = prefs.dailyStreak.coerceAtLeast(0),
+            dailyBestAccuracyPct = prefs.dailyBestAccuracyPct.coerceIn(0, 100),
+            dailyBestSeconds = prefs.dailyBestSeconds.coerceAtLeast(0),
+            weeklyDiamondConversionsUsed = prefs.weeklyDiamondConversionsUsed.coerceIn(0, 10),
+            diamondConversionWeekKey = prefs.diamondConversionWeekKey.take(20),
+            dailyFreeDuelRewardsDate = local.dailyFreeDuelRewardsDate.take(20),
+            dailyFreeDuelRewardsCount = local.dailyFreeDuelRewardsCount.coerceIn(
+                0,
+                MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY
+            ),
+            updatedAtMs = local.localUpdatedAtMs
+        )
+    }
+
+    fun merge(
+        uid: String,
+        local: LocalSyncState,
+        cloud: CloudUserSnapshot?,
+        displayName: String = "",
+        photoUrl: String = ""
+    ): MergeOutcome {
+        val localSnap = fromLocal(uid, local, displayName, photoUrl)
+        if (cloud == null) {
+            return MergeOutcome(action = MergeAction.PUSH_LOCAL, merged = localSnap)
+        }
+
+        // Fresh install / Level 700 restore: cloud wins completely
+        if (isFreshInstall(local)) {
+            val restored = cloud.copy(
+                uid = uid,
+                displayName = cloud.displayName.ifBlank { displayName.trim().take(80) },
+                photoUrl = cloud.photoUrl.ifBlank { photoUrl.trim().take(500) }
+            )
+            return MergeOutcome(action = MergeAction.RESTORE_CLOUD, merged = restored)
+        }
+
+        val preferLocalForMutable = local.localUpdatedAtMs >= cloud.updatedAtMs
+        val unionCompleted = (localSnap.completedCampaignLevels + cloud.completedCampaignLevels)
+            .filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
+        val unionPure = (localSnap.pureReadCampaignLevels + cloud.pureReadCampaignLevels)
+            .filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
+        val unionMastery = (localSnap.masteryDiamondLevels + cloud.masteryDiamondLevels)
+            .filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
+
+        val mergedStars = HashMap<Int, Int>(localSnap.campaignLevelStars)
+        cloud.campaignLevelStars.forEach { (lvl, stars) ->
+            if (lvl in 1..LevelSpec.MAX_CAMPAIGN_LEVEL) {
+                val prev = mergedStars[lvl] ?: 0
+                mergedStars[lvl] = maxOf(prev, stars.coerceIn(LevelStarRating.MIN_STARS, LevelStarRating.MAX_STARS))
+            }
+        }
+
+        val mergedAttempts = HashMap<Int, Int>(localSnap.campaignLevelAttempts)
+        cloud.campaignLevelAttempts.forEach { (lvl, count) ->
+            if (lvl in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && count > 0) {
+                val prev = mergedAttempts[lvl] ?: 0
+                mergedAttempts[lvl] = maxOf(prev, count)
+            }
+        }
+
+        val mergedTiers = LinkedHashMap<String, Int>(localSnap.huntTopicTiers)
+        cloud.huntTopicTiers.forEach { (topic, tier) ->
+            val prev = mergedTiers[topic]
+            val clamped = HuntAdaptiveEngine.clampTier(tier)
+            mergedTiers[topic] = if (prev == null) clamped else maxOf(prev, clamped)
+        }
+        while (mergedTiers.size > HuntAdaptiveEngine.MAX_STORED_TOPICS) {
+            val oldest = mergedTiers.keys.firstOrNull() ?: break
+            mergedTiers.remove(oldest)
+        }
+
+        val mergedBatches = computeMergedBatches(
+            baseBatches = maxOf(localSnap.unlockedCampaignBatches, cloud.unlockedCampaignBatches),
+            completed = unionCompleted,
+            stars = mergedStars,
+            pureReads = unionPure
+        )
+
+        val mergedDailyDate = maxOf(localSnap.dailySolvedDate, cloud.dailySolvedDate)
+        val mergedDailyAcc = when {
+            localSnap.dailySolvedDate == mergedDailyDate && cloud.dailySolvedDate == mergedDailyDate ->
+                maxOf(localSnap.dailyBestAccuracyPct, cloud.dailyBestAccuracyPct)
+            localSnap.dailySolvedDate == mergedDailyDate -> localSnap.dailyBestAccuracyPct
+            else -> cloud.dailyBestAccuracyPct
+        }
+        val mergedDailySec = when {
+            localSnap.dailySolvedDate == mergedDailyDate && cloud.dailySolvedDate == mergedDailyDate -> {
+                val a = localSnap.dailyBestSeconds.takeIf { it > 0 }
+                val b = cloud.dailyBestSeconds.takeIf { it > 0 }
+                when {
+                    a != null && b != null -> minOf(a, b)
+                    else -> a ?: b ?: 0
+                }
+            }
+            localSnap.dailySolvedDate == mergedDailyDate -> localSnap.dailyBestSeconds
+            else -> cloud.dailyBestSeconds
+        }
+
+        val mergedWeekKey = maxOf(localSnap.diamondConversionWeekKey, cloud.diamondConversionWeekKey)
+        val mergedWeekUsed = when {
+            localSnap.diamondConversionWeekKey == mergedWeekKey && cloud.diamondConversionWeekKey == mergedWeekKey ->
+                maxOf(localSnap.weeklyDiamondConversionsUsed, cloud.weeklyDiamondConversionsUsed)
+            localSnap.diamondConversionWeekKey == mergedWeekKey -> localSnap.weeklyDiamondConversionsUsed
+            else -> cloud.weeklyDiamondConversionsUsed
+        }
+
+        val mergedFreeDate = maxOf(localSnap.dailyFreeDuelRewardsDate, cloud.dailyFreeDuelRewardsDate)
+        val mergedFreeCount = when {
+            localSnap.dailyFreeDuelRewardsDate == mergedFreeDate && cloud.dailyFreeDuelRewardsDate == mergedFreeDate ->
+                maxOf(localSnap.dailyFreeDuelRewardsCount, cloud.dailyFreeDuelRewardsCount)
+            localSnap.dailyFreeDuelRewardsDate == mergedFreeDate -> localSnap.dailyFreeDuelRewardsCount
+            else -> cloud.dailyFreeDuelRewardsCount
+        }.coerceIn(0, MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY)
+
+        val merged = CloudUserSnapshot(
+            uid = uid,
+            username = cloud.username.ifBlank { localSnap.username },
+            displayName = if (preferLocalForMutable) {
+                localSnap.displayName.ifBlank { cloud.displayName }
+            } else {
+                cloud.displayName.ifBlank { localSnap.displayName }
+            },
+            photoUrl = if (preferLocalForMutable) {
+                localSnap.photoUrl.ifBlank { cloud.photoUrl }
+            } else {
+                cloud.photoUrl.ifBlank { localSnap.photoUrl }
+            },
+            schemaVersion = 1,
+            journeyLevel = maxOf(localSnap.journeyLevel, cloud.journeyLevel).coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL),
+            completedCampaignLevels = unionCompleted,
+            pureReadCampaignLevels = unionPure,
+            masteryDiamondLevels = unionMastery,
+            campaignLevelStars = mergedStars,
+            campaignLevelAttempts = mergedAttempts,
+            unlockedCampaignBatches = mergedBatches,
+            huntTopicTiers = mergedTiers,
+            coins = if (preferLocalForMutable) localSnap.coins else cloud.coins,
+            diamonds = if (preferLocalForMutable) localSnap.diamonds else cloud.diamonds,
+            lastDailyCoinsClaimMs = maxOf(localSnap.lastDailyCoinsClaimMs, cloud.lastDailyCoinsClaimMs),
+            checkInStreakDay = if (localSnap.lastDailyCoinsClaimMs >= cloud.lastDailyCoinsClaimMs) {
+                localSnap.checkInStreakDay
+            } else {
+                cloud.checkInStreakDay
+            },
+            pureReadCount = maxOf(localSnap.pureReadCount, cloud.pureReadCount),
+            streakDays = if (localSnap.lastPlayedEpochDay >= cloud.lastPlayedEpochDay) {
+                maxOf(localSnap.streakDays, if (localSnap.lastPlayedEpochDay == cloud.lastPlayedEpochDay) cloud.streakDays else 0)
+            } else {
+                cloud.streakDays
+            },
+            lastPlayedEpochDay = maxOf(localSnap.lastPlayedEpochDay, cloud.lastPlayedEpochDay),
+            totalSolved = maxOf(localSnap.totalSolved, cloud.totalSolved),
+            dailySolvedDate = mergedDailyDate,
+            dailyStreak = if (localSnap.dailySolvedDate >= cloud.dailySolvedDate) {
+                maxOf(localSnap.dailyStreak, if (localSnap.dailySolvedDate == cloud.dailySolvedDate) cloud.dailyStreak else 0)
+            } else {
+                cloud.dailyStreak
+            },
+            dailyBestAccuracyPct = mergedDailyAcc,
+            dailyBestSeconds = mergedDailySec,
+            weeklyDiamondConversionsUsed = mergedWeekUsed,
+            diamondConversionWeekKey = mergedWeekKey,
+            dailyFreeDuelRewardsDate = mergedFreeDate,
+            dailyFreeDuelRewardsCount = mergedFreeCount,
+            updatedAtMs = maxOf(localSnap.updatedAtMs, cloud.updatedAtMs)
+        )
+
+        val bothProgressed = localSnap.totalSolved > 0 && cloud.totalSolved > 0
+        val coinDiff = abs(localSnap.coins - cloud.coins)
+        val diamondDiff = abs(localSnap.diamonds - cloud.diamonds)
+        val hasConflict = bothProgressed &&
+            (coinDiff >= CONFLICT_COIN_DELTA_THRESHOLD || diamondDiff >= CONFLICT_DIAMOND_DELTA_THRESHOLD)
+        val summary = if (hasConflict) {
+            "This device: ${localSnap.coins}c · ${localSnap.diamonds} 💎 | Cloud: ${cloud.coins}c · ${cloud.diamonds} 💎"
+        } else {
+            null
+        }
+
+        return MergeOutcome(
+            action = MergeAction.MERGED,
+            merged = merged,
+            hasSubstantialConflict = hasConflict,
+            conflictSummary = summary
+        )
+    }
+
+    private fun computeMergedBatches(
+        baseBatches: Int,
+        completed: Set<Int>,
+        stars: Map<Int, Int>,
+        pureReads: Set<Int>
+    ): Int {
+        var batches = baseBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
+        while (batches < LevelSpec.MAX_CAMPAIGN_BATCHES) {
+            if (LevelStarRating.shouldUnlockNextBatch(batches, stars, completed, pureReads)) {
+                batches++
+            } else {
+                break
+            }
+        }
+        return batches
+    }
+}

@@ -2508,4 +2508,62 @@ class PuzzleEngineTest {
         assertEquals(1, econ.checkInDiamondsForDay(7))
         assertEquals(0, econ.checkInDiamondsForDay(1))
     }
+
+    @Test
+    fun multiplayerSpec_boundsPresetsAndPreservesOfflineLevelsCurve() {
+        val mp = com.example.domain.model.MultiplayerSpec
+
+        // Multiplayer bounds & presets
+        assertEquals(2_000, mp.MIN_WORDS)
+        assertEquals(30_000, mp.MAX_WORDS)
+        assertEquals(5_000, mp.DEFAULT_WORDS)
+        assertEquals(listOf(2_000, 5_000, 10_000, 15_000, 20_000, 30_000), mp.WORD_COUNT_PRESETS)
+        assertTrue(mp.WORD_COUNT_PRESETS.all { it in mp.MIN_WORDS..mp.MAX_WORDS })
+        assertEquals(2_000, mp.clampWordCount(500))
+        assertEquals(15_000, mp.clampWordCount(15_000))
+        assertEquals(30_000, mp.clampWordCount(50_000))
+
+        // Difficulty & stakes
+        assertEquals(0, mp.MIN_DIFFICULTY_LEVEL)
+        assertEquals(10, mp.MAX_DIFFICULTY_LEVEL)
+        assertEquals(0, mp.clampDifficultyLevel(-3))
+        assertEquals(10, mp.clampDifficultyLevel(12))
+        assertEquals(0, mp.PVP_1V1_STAKE_COINS)
+        assertEquals(listOf(50, 100, 200), mp.TVT_STAKE_TIERS_COINS)
+        assertTrue(mp.isValidTvTStake(50))
+        assertTrue(mp.isValidTvTStake(100))
+        assertTrue(mp.isValidTvTStake(200))
+        assertFalse(mp.isValidTvTStake(25))
+        assertFalse(mp.isValidTvTStake(500))
+        assertEquals(0, mp.tvtRakePercent(50))
+        assertEquals(5, mp.tvtRakePercent(100))
+        assertEquals(5, mp.tvtRakePercent(200))
+        assertEquals(5, mp.MAX_REWARDED_FREE_DUELS_PER_DAY)
+
+        // Offline Levels 1..10,000 curve remains completely untouched (1k -> 20k)
+        assertEquals(1_000, LevelSpec.MIN_PASSAGE_WORDS)
+        assertEquals(20_000, LevelSpec.MAX_PASSAGE_WORDS)
+        assertEquals(1_000, LevelSpec.offlineCampaignWordCount(1))
+        assertEquals(20_000, LevelSpec.offlineCampaignWordCount(LevelSpec.MAX_CAMPAIGN_LEVEL))
+        assertTrue(LevelSpec.offlineCampaignWordCount(5_000) in 2_000..5_000)
+    }
+
+    @Test
+    fun textCleaner_cleanLevelPassageSupports30kMultiplayerWordBudget() {
+        val sentence = "Curiosity guides every careful reader across dense chapters of history and science." // 12 words
+        val paragraph = List(10) { sentence }.joinToString(" ") // 120 words per paragraph
+        // 260 paragraphs * 120 words = 31,200 words (exceeds both 20k Levels cap and 30k MP cap)
+        val rawPassage = List(260) { paragraph }.joinToString("\n\n")
+
+        val cleaned = TextCleaner.cleanLevelPassage(
+            rawText = rawPassage,
+            maxWords = com.example.domain.model.MultiplayerSpec.MAX_WORDS
+        )
+        val wordCount = TextCleaner.countWords(cleaned)
+
+        assertTrue("Expected > 20,000 words so 20k cap is not hit, got $wordCount", wordCount > 20_000)
+        assertTrue("Expected <= 30,000 words, got $wordCount", wordCount <= 30_000)
+        assertTrue("Expected near-full 30k fill (>= 29,900), got $wordCount", wordCount >= 29_900)
+        assertTrue("Expected clean sentence ending", cleaned.endsWith('.'))
+    }
 }

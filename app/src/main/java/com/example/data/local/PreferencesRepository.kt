@@ -11,8 +11,15 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.engine.CloudSyncMerger
+import com.example.domain.engine.CloudUserSnapshot
+import com.example.domain.engine.HuntAdaptiveEngine
+import com.example.domain.engine.HuntMood
+import com.example.domain.engine.LevelStarRating
+import com.example.domain.engine.LocalSyncState
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
+import com.example.domain.model.MultiplayerSpec
 import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.ReadingPreferences
@@ -29,7 +36,11 @@ data class CampaignSolveOutcome(
     val nextRecommendedLevel: Int,
     val unlockedNewBatch: Boolean,
     val clearedInActiveBatch: Int,
-    val diamondsAwarded: Int = 0
+    val diamondsAwarded: Int = 0,
+    val starsEarned: Int = 0,
+    val bestStars: Int = 0,
+    val starsInActiveBatch: Int = 0,
+    val masteryDiamondsAwarded: Int = 0
 )
 
 data class HuntOrDailySolveOutcome(
@@ -77,11 +88,15 @@ class PreferencesRepository(private val context: Context) {
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val CUSTOM_LEVEL = intPreferencesKey("custom_level")
+        val HUNT_MOOD = stringPreferencesKey("hunt_mood")
+        val HUNT_TOPIC_TIERS = stringSetPreferencesKey("hunt_topic_tiers")
         val SELECTED_THEME = stringPreferencesKey("selected_theme")
         val DISPLAY_MODE = stringPreferencesKey("display_mode")
         val JOURNEY_LEVEL = intPreferencesKey("journey_level")
         val COMPLETED_CAMPAIGN_LEVELS = stringSetPreferencesKey("completed_campaign_levels")
         val PURE_READ_CAMPAIGN_LEVELS = stringSetPreferencesKey("pure_read_campaign_levels")
+        val CAMPAIGN_LEVEL_STARS = stringSetPreferencesKey("campaign_level_stars")
+        val MASTERY_DIAMOND_LEVELS = stringSetPreferencesKey("mastery_diamond_levels")
         val PURE_READ_COUNT = intPreferencesKey("pure_read_count")
         val REWARDED_FULL_BATCHES = stringSetPreferencesKey("rewarded_full_batches")
         val CAMPAIGN_LEVEL_ATTEMPTS = stringSetPreferencesKey("campaign_level_attempts")
@@ -103,11 +118,19 @@ class PreferencesRepository(private val context: Context) {
         val DAILY_BEST_SECONDS = intPreferencesKey("daily_best_seconds")
         val WEEKLY_DIAMOND_CONVERSIONS_USED = intPreferencesKey("weekly_diamond_conversions_used")
         val DIAMOND_CONVERSION_WEEK_KEY = stringPreferencesKey("diamond_conversion_week_key")
+        val CLOUD_SYNC_DIRTY = booleanPreferencesKey("cloud_sync_dirty")
+        val CLOUD_LAST_SYNCED_MS = longPreferencesKey("cloud_last_synced_ms")
+        val LOCAL_UPDATED_AT_MS = longPreferencesKey("local_updated_at_ms")
+        val CACHED_USERNAME = stringPreferencesKey("cached_username")
+        val DAILY_FREE_DUEL_REWARDS_DATE = stringPreferencesKey("daily_free_duel_rewards_date")
+        val DAILY_FREE_DUEL_REWARDS_COUNT = intPreferencesKey("daily_free_duel_rewards_count")
     }
 
     val preferences: Flow<ReadingPreferences> = context.readingPrefsDataStore.data.map { prefs ->
         val fontSize = (prefs[Keys.FONT_SIZE_SP] ?: 18f).coerceIn(12f, 40f)
         val customLevel = (prefs[Keys.CUSTOM_LEVEL] ?: 4).coerceIn(0, 10)
+        val huntMood = HuntMood.fromStored(prefs[Keys.HUNT_MOOD])
+        val huntTopicTiers = parseTopicTiers(prefs[Keys.HUNT_TOPIC_TIERS])
         val theme = prefs[Keys.SELECTED_THEME]?.let {
             runCatching { PassageTheme.valueOf(it) }.getOrNull()
         } ?: PassageTheme.MIXED
@@ -125,6 +148,12 @@ class PreferencesRepository(private val context: Context) {
             ?.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }
             ?.toSet()
             ?: emptySet()
+        val campaignLevelStars = parseLevelStars(prefs[Keys.CAMPAIGN_LEVEL_STARS])
+        val masteryDiamondLevels = prefs[Keys.MASTERY_DIAMOND_LEVELS]
+            ?.mapNotNull { it.toIntOrNull() }
+            ?.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }
+            ?.toSet()
+            ?: emptySet()
         val pureReadCount = (prefs[Keys.PURE_READ_COUNT] ?: pureReadLevels.size).coerceAtLeast(0)
         val coins = if (prefs[Keys.COINS_INITIALIZED] == true || prefs[Keys.COINS] != null) {
             (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
@@ -138,7 +167,9 @@ class PreferencesRepository(private val context: Context) {
         val minBatchesForJourney = ((journeyLevel - 1) / LevelSpec.BATCH_SIZE) + 1
         val unlockedBatches = computeEffectiveBatches(
             baseBatches = (prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] ?: minBatchesForJourney),
-            completedLevels = completedLevels
+            completedLevels = completedLevels,
+            storedStars = campaignLevelStars,
+            pureReadLevels = pureReadLevels
         )
         val streakDays = (prefs[Keys.STREAK_DAYS] ?: 0).coerceAtLeast(0)
         val lastDay = prefs[Keys.LAST_PLAYED_DAY] ?: -1L
@@ -153,11 +184,15 @@ class PreferencesRepository(private val context: Context) {
         ReadingPreferences(
             fontSizeSp = fontSize,
             customLevel = customLevel,
+            huntMood = huntMood,
+            huntTopicTiers = huntTopicTiers,
             selectedTheme = theme,
             displayMode = displayMode,
             journeyLevel = journeyLevel,
             completedCampaignLevels = completedLevels,
             pureReadCampaignLevels = pureReadLevels,
+            campaignLevelStars = campaignLevelStars,
+            masteryDiamondLevels = masteryDiamondLevels,
             campaignLevelAttempts = levelAttempts,
             unlockedCampaignBatches = unlockedBatches,
             coins = coins,
@@ -196,6 +231,27 @@ class PreferencesRepository(private val context: Context) {
         context.readingPrefsDataStore.edit { it[Keys.CUSTOM_LEVEL] = level.coerceIn(0, 10) }
     }
 
+    suspend fun setHuntMood(mood: HuntMood) {
+        context.readingPrefsDataStore.edit { it[Keys.HUNT_MOOD] = mood.name }
+    }
+
+    suspend fun updateHuntTopicTier(topicKey: String, newTier: Int) {
+        val safeKey = topicKey.trim().replace('=', '_').take(64).ifEmpty { return }
+        if (safeKey == "custom") return
+        val clamped = HuntAdaptiveEngine.clampTier(newTier)
+        context.readingPrefsDataStore.edit { prefs ->
+            val map = parseTopicTiers(prefs[Keys.HUNT_TOPIC_TIERS]).toMutableMap()
+            map.remove(safeKey)
+            map[safeKey] = clamped
+            while (map.size > HuntAdaptiveEngine.MAX_STORED_TOPICS) {
+                val oldestKey = map.keys.firstOrNull() ?: break
+                map.remove(oldestKey)
+            }
+            prefs[Keys.HUNT_TOPIC_TIERS] = map.entries.map { "${it.key}=${it.value}" }.toSet()
+            markCloudDirty(prefs)
+        }
+    }
+
     suspend fun setTheme(theme: PassageTheme) {
         context.readingPrefsDataStore.edit { it[Keys.SELECTED_THEME] = theme.name }
     }
@@ -206,7 +262,9 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun recordHuntSolved(
         coinsEarned: Int = 0,
-        isPureRead: Boolean = false
+        isPureRead: Boolean = false,
+        topicKey: String? = null,
+        newHiddenTier: Int? = null
     ): HuntOrDailySolveOutcome {
         val todayEpochDay = System.currentTimeMillis() / 86_400_000L
         val safeCoins = coinsEarned.coerceAtLeast(0)
@@ -217,54 +275,51 @@ class PreferencesRepository(private val context: Context) {
             if (safeCoins > 0) {
                 addCoins(prefs, safeCoins)
             }
+            if (!topicKey.isNullOrBlank() && topicKey != "custom" && newHiddenTier != null) {
+                val safeKey = topicKey.trim().replace('=', '_').take(64)
+                val map = parseTopicTiers(prefs[Keys.HUNT_TOPIC_TIERS]).toMutableMap()
+                map.remove(safeKey)
+                map[safeKey] = HuntAdaptiveEngine.clampTier(newHiddenTier)
+                while (map.size > HuntAdaptiveEngine.MAX_STORED_TOPICS) {
+                    val oldestKey = map.keys.firstOrNull() ?: break
+                    map.remove(oldestKey)
+                }
+                prefs[Keys.HUNT_TOPIC_TIERS] = map.entries.map { "${it.key}=${it.value}" }.toSet()
+            }
             val diamondsAwarded = incrementPureReadAndAwardMilestone(prefs, isPureRead)
             updateGeneralStreak(prefs, todayEpochDay)
+            markCloudDirty(prefs)
             outcome = HuntOrDailySolveOutcome(diamondsAwarded = diamondsAwarded)
         }
         return outcome
     }
 
     suspend fun purchaseEarlyBatchUnlock(): EarlyBatchUnlockOutcome {
-        val cost = HuntCoinEconomy.BATCH_EARLY_UNLOCK_COINS
-        var outcome = EarlyBatchUnlockOutcome(
-            success = false,
-            coinsRemaining = 0,
-            unlockedBatchEndLevel = LevelSpec.BATCH_SIZE
+        // Step 2C: Batch unlocks are strictly earned at 400★ (non-buyable).
+        val prefs = context.readingPrefsDataStore.data.first()
+        val currentJourney = (prefs[Keys.JOURNEY_LEVEL] ?: 1).coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
+        val existingCompleted = prefs[Keys.COMPLETED_CAMPAIGN_LEVELS]
+            ?.mapNotNull { it.toIntOrNull() }
+            ?.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }
+            ?.toSet()
+            ?: if (currentJourney > 1) (1 until currentJourney).toSet() else emptySet()
+        val existingPure = prefs[Keys.PURE_READ_CAMPAIGN_LEVELS]
+            ?.mapNotNull { it.toIntOrNull() }
+            ?.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }
+            ?.toSet()
+            ?: emptySet()
+        val storedStars = parseLevelStars(prefs[Keys.CAMPAIGN_LEVEL_STARS])
+        val batches = computeEffectiveBatches(
+            baseBatches = prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] ?: (((currentJourney - 1) / LevelSpec.BATCH_SIZE) + 1),
+            completedLevels = existingCompleted,
+            storedStars = storedStars,
+            pureReadLevels = existingPure
         )
-        context.readingPrefsDataStore.edit { prefs ->
-            val currentCoins = currentCoinsOf(prefs)
-            val currentJourney = (prefs[Keys.JOURNEY_LEVEL] ?: 1).coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
-            val existingCompleted = prefs[Keys.COMPLETED_CAMPAIGN_LEVELS]
-                ?.mapNotNull { it.toIntOrNull() }
-                ?.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }
-                ?.toSet()
-                ?: if (currentJourney > 1) (1 until currentJourney).toSet() else emptySet()
-            val prevBatches = computeEffectiveBatches(
-                baseBatches = prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] ?: (((currentJourney - 1) / LevelSpec.BATCH_SIZE) + 1),
-                completedLevels = existingCompleted
-            )
-            val prevEnd = (prevBatches * LevelSpec.BATCH_SIZE).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
-            if (prevBatches >= LevelSpec.MAX_CAMPAIGN_BATCHES || currentCoins < cost) {
-                outcome = EarlyBatchUnlockOutcome(
-                    success = false,
-                    coinsRemaining = currentCoins,
-                    unlockedBatchEndLevel = prevEnd
-                )
-                return@edit
-            }
-            val remaining = currentCoins - cost
-            val nextBatches = (prevBatches + 1).coerceAtMost(LevelSpec.MAX_CAMPAIGN_BATCHES)
-            val nextEnd = (nextBatches * LevelSpec.BATCH_SIZE).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
-            prefs[Keys.COINS] = remaining
-            prefs[Keys.COINS_INITIALIZED] = true
-            prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] = nextBatches
-            outcome = EarlyBatchUnlockOutcome(
-                success = true,
-                coinsRemaining = remaining,
-                unlockedBatchEndLevel = nextEnd
-            )
-        }
-        return outcome
+        return EarlyBatchUnlockOutcome(
+            success = false,
+            coinsRemaining = currentCoinsOf(prefs),
+            unlockedBatchEndLevel = (batches * LevelSpec.BATCH_SIZE).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
+        )
     }
 
     suspend fun purchaseDiamonds(
@@ -327,6 +382,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.DIAMONDS] = updatedDiamonds
             prefs[Keys.DIAMOND_CONVERSION_WEEK_KEY] = currentWeek
             prefs[Keys.WEEKLY_DIAMOND_CONVERSIONS_USED] = usedThisWeek + diamondCount
+            markCloudDirty(prefs)
             outcome = PurchaseDiamondsOutcome(
                 success = true,
                 diamondsPurchased = diamondCount,
@@ -365,6 +421,7 @@ class PreferencesRepository(private val context: Context) {
             val remainingCoins = currentCoins - safeAmount
             prefs[Keys.COINS] = remainingCoins
             prefs[Keys.COINS_INITIALIZED] = true
+            markCloudDirty(prefs)
             outcome = SpendCoinsOutcome(
                 success = true,
                 coinsSpent = safeAmount,
@@ -393,6 +450,7 @@ class PreferencesRepository(private val context: Context) {
             }
             val remaining = currentDiamonds - safeAmount
             prefs[Keys.DIAMONDS] = remaining
+            markCloudDirty(prefs)
             outcome = SpendDiamondsOutcome(true, safeAmount, remaining)
         }
         return outcome
@@ -441,6 +499,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.DIAMONDS] = updatedDiamonds
             prefs[Keys.LAST_DAILY_COINS_CLAIM_MS] = nowMs
             prefs[Keys.CHECKIN_STREAK_DAY] = nextDay
+            markCloudDirty(prefs)
             outcome = DailyCoinsClaimOutcome(
                 success = true,
                 coinsAwarded = coinsReward,
@@ -457,11 +516,14 @@ class PreferencesRepository(private val context: Context) {
     suspend fun recordCampaignSolved(
         playedLevel: Int,
         isPureRead: Boolean = false,
-        coinsEarned: Int = 0
+        coinsEarned: Int = 0,
+        starsEarned: Int = LevelStarRating.MAX_STARS,
+        masteryDiamondsCandidate: Int = 0
     ): CampaignSolveOutcome {
         val todayEpochDay = System.currentTimeMillis() / 86_400_000L
         val safeLevel = playedLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
         val safeCoins = coinsEarned.coerceAtLeast(0)
+        val safeStars = starsEarned.coerceIn(LevelStarRating.MIN_STARS, LevelStarRating.MAX_STARS)
         var outcome = CampaignSolveOutcome(safeLevel, false, 0, 0)
         context.readingPrefsDataStore.edit { prefs ->
             prefs[Keys.TOTAL_SOLVED] = (prefs[Keys.TOTAL_SOLVED] ?: 0) + 1
@@ -479,6 +541,12 @@ class PreferencesRepository(private val context: Context) {
                 ?.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }
                 ?.toMutableSet()
                 ?: mutableSetOf()
+            val existingStars = parseLevelStars(prefs[Keys.CAMPAIGN_LEVEL_STARS]).toMutableMap()
+            val masteryClaimedLevels = prefs[Keys.MASTERY_DIAMOND_LEVELS]
+                ?.mapNotNull { it.toIntOrNull() }
+                ?.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }
+                ?.toMutableSet()
+                ?: mutableSetOf()
             val rewardedFullBatches = prefs[Keys.REWARDED_FULL_BATCHES]
                 ?.mapNotNull { it.toIntOrNull() }
                 ?.toMutableSet()
@@ -486,11 +554,32 @@ class PreferencesRepository(private val context: Context) {
 
             val prevBatches = computeEffectiveBatches(
                 baseBatches = prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] ?: (((currentJourney - 1) / LevelSpec.BATCH_SIZE) + 1),
-                completedLevels = existingCompleted
+                completedLevels = existingCompleted,
+                storedStars = existingStars,
+                pureReadLevels = existingPure
             )
 
             existingCompleted.add(safeLevel)
+            val previousBestStars = LevelStarRating.effectiveStarsForLevel(
+                levelNumber = safeLevel,
+                storedStars = existingStars,
+                completedLevels = emptySet(),
+                pureReadLevels = emptySet()
+            )
+            val bestStars = maxOf(previousBestStars, safeStars)
+            existingStars[safeLevel] = bestStars
+
             var diamondsAwarded = incrementPureReadAndAwardMilestone(prefs, isPureRead)
+            val masteryDiamonds = LevelStarRating.claimableMasteryDiamonds(
+                levelNumber = safeLevel,
+                earnedMasteryDiamonds = masteryDiamondsCandidate,
+                alreadyRewardedLevels = masteryClaimedLevels
+            )
+            if (masteryDiamonds > 0) {
+                masteryClaimedLevels.add(safeLevel)
+                diamondsAwarded += masteryDiamonds
+                addDiamonds(prefs, masteryDiamonds)
+            }
             if (isPureRead) {
                 existingPure.add(safeLevel)
             }
@@ -504,24 +593,44 @@ class PreferencesRepository(private val context: Context) {
                 addDiamonds(prefs, HuntCoinEconomy.FULL_BATCH_CLEAR_DIAMONDS)
             }
 
-            val nextBatches = computeEffectiveBatches(prevBatches, existingCompleted)
+            val nextBatches = computeEffectiveBatches(
+                baseBatches = prevBatches,
+                completedLevels = existingCompleted,
+                storedStars = existingStars,
+                pureReadLevels = existingPure
+            )
             val visibleEnd = (nextBatches * LevelSpec.BATCH_SIZE).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
             val nextRecommended = (1..visibleEnd).firstOrNull { it !in existingCompleted } ?: visibleEnd
 
             prefs[Keys.COMPLETED_CAMPAIGN_LEVELS] = existingCompleted.map { it.toString() }.toSet()
             prefs[Keys.PURE_READ_CAMPAIGN_LEVELS] = existingPure.map { it.toString() }.toSet()
+            prefs[Keys.CAMPAIGN_LEVEL_STARS] = existingStars.entries.map { "${it.key}:${it.value}" }.toSet()
+            prefs[Keys.MASTERY_DIAMOND_LEVELS] = masteryClaimedLevels.map { it.toString() }.toSet()
             prefs[Keys.REWARDED_FULL_BATCHES] = rewardedFullBatches.map { it.toString() }.toSet()
             prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] = nextBatches
             prefs[Keys.JOURNEY_LEVEL] = nextRecommended
             updateGeneralStreak(prefs, todayEpochDay)
+            markCloudDirty(prefs)
 
             val activeStart = (visibleEnd - LevelSpec.BATCH_SIZE + 1).coerceAtLeast(1)
+            val activeBatchNum = (((visibleEnd - 1) / LevelSpec.BATCH_SIZE) + 1)
+                .coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
             val clearedInActive = existingCompleted.count { it in activeStart..visibleEnd }
+            val starsInActive = LevelStarRating.starsInBatch(
+                batchNumber = activeBatchNum,
+                storedStars = existingStars,
+                completedLevels = existingCompleted,
+                pureReadLevels = existingPure
+            )
             outcome = CampaignSolveOutcome(
                 nextRecommendedLevel = nextRecommended,
                 unlockedNewBatch = nextBatches > prevBatches,
                 clearedInActiveBatch = clearedInActive,
-                diamondsAwarded = diamondsAwarded
+                diamondsAwarded = diamondsAwarded,
+                starsEarned = safeStars,
+                bestStars = bestStars,
+                starsInActiveBatch = starsInActive,
+                masteryDiamondsAwarded = masteryDiamonds
             )
         }
         return outcome
@@ -665,6 +774,36 @@ class PreferencesRepository(private val context: Context) {
         return map
     }
 
+    private fun parseLevelStars(raw: Set<String>?): Map<Int, Int> {
+        val map = mutableMapOf<Int, Int>()
+        raw?.forEach { entry ->
+            val parts = entry.split(':')
+            if (parts.size == 2) {
+                val lvl = parts[0].toIntOrNull()
+                val stars = parts[1].toIntOrNull()
+                if (lvl != null && lvl in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && stars != null) {
+                    map[lvl] = stars.coerceIn(LevelStarRating.MIN_STARS, LevelStarRating.MAX_STARS)
+                }
+            }
+        }
+        return map
+    }
+
+    private fun parseTopicTiers(raw: Set<String>?): LinkedHashMap<String, Int> {
+        val map = linkedMapOf<String, Int>()
+        raw?.forEach { entry ->
+            val eq = entry.lastIndexOf('=')
+            if (eq > 0 && eq < entry.lastIndex) {
+                val key = entry.substring(0, eq)
+                val tier = entry.substring(eq + 1).toIntOrNull()
+                if (key.isNotEmpty() && tier != null) {
+                    map[key] = HuntAdaptiveEngine.clampTier(tier)
+                }
+            }
+        }
+        return map
+    }
+
     private fun currentCoinsOf(prefs: Preferences): Int {
         return if (prefs[Keys.COINS_INITIALIZED] == true || prefs[Keys.COINS] != null) {
             (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
@@ -707,14 +846,13 @@ class PreferencesRepository(private val context: Context) {
 
     private fun computeEffectiveBatches(
         baseBatches: Int,
-        completedLevels: Set<Int>
+        completedLevels: Set<Int>,
+        storedStars: Map<Int, Int>,
+        pureReadLevels: Set<Int>
     ): Int {
         var batches = baseBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
         while (batches < LevelSpec.MAX_CAMPAIGN_BATCHES) {
-            val batchEnd = batches * LevelSpec.BATCH_SIZE
-            val batchStart = batchEnd - LevelSpec.BATCH_SIZE + 1
-            val clearedInBatch = completedLevels.count { it in batchStart..batchEnd }
-            if (clearedInBatch >= LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD) {
+            if (LevelStarRating.shouldUnlockNextBatch(batches, storedStars, completedLevels, pureReadLevels)) {
                 batches++
             } else {
                 break
@@ -760,9 +898,128 @@ class PreferencesRepository(private val context: Context) {
             }
             val diamondsAwarded = incrementPureReadAndAwardMilestone(prefs, isPureRead)
             updateGeneralStreak(prefs, todayEpochDay)
+            markCloudDirty(prefs)
             outcome = HuntOrDailySolveOutcome(diamondsAwarded = diamondsAwarded)
         }
         return outcome
+    }
+
+    suspend fun getLocalSyncState(): LocalSyncState {
+        val prefs = context.readingPrefsDataStore.data.first()
+        val reading = preferences.first()
+        return LocalSyncState(
+            preferences = reading,
+            dailyFreeDuelRewardsDate = prefs[Keys.DAILY_FREE_DUEL_REWARDS_DATE].orEmpty(),
+            dailyFreeDuelRewardsCount = (prefs[Keys.DAILY_FREE_DUEL_REWARDS_COUNT] ?: 0)
+                .coerceIn(0, MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY),
+            cachedUsername = prefs[Keys.CACHED_USERNAME].orEmpty(),
+            localUpdatedAtMs = (prefs[Keys.LOCAL_UPDATED_AT_MS] ?: 0L).coerceAtLeast(0L),
+            isDirty = prefs[Keys.CLOUD_SYNC_DIRTY] == true
+        )
+    }
+
+    suspend fun applyCloudSnapshot(
+        snapshot: CloudUserSnapshot,
+        syncedAtMs: Long = System.currentTimeMillis()
+    ) {
+        val safeCompleted = snapshot.completedCampaignLevels.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
+        val safePure = snapshot.pureReadCampaignLevels.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
+        val safeMastery = snapshot.masteryDiamondLevels.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
+        val safeBatches = computeEffectiveBatches(
+            baseBatches = snapshot.unlockedCampaignBatches,
+            completedLevels = safeCompleted,
+            storedStars = snapshot.campaignLevelStars,
+            pureReadLevels = safePure
+        )
+        val safeTiers = snapshot.huntTopicTiers.entries
+            .take(HuntAdaptiveEngine.MAX_STORED_TOPICS)
+            .associate { it.key.take(64) to HuntAdaptiveEngine.clampTier(it.value) }
+        val normalizedUsername = CloudSyncMerger.normalizeUsername(snapshot.username)
+            .takeIf { CloudSyncMerger.isValidUsername(it) }
+            .orEmpty()
+
+        context.readingPrefsDataStore.edit { prefs ->
+            prefs[Keys.JOURNEY_LEVEL] = snapshot.journeyLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
+            prefs[Keys.COMPLETED_CAMPAIGN_LEVELS] = safeCompleted.map { it.toString() }.toSet()
+            prefs[Keys.PURE_READ_CAMPAIGN_LEVELS] = safePure.map { it.toString() }.toSet()
+            prefs[Keys.MASTERY_DIAMOND_LEVELS] = safeMastery.map { it.toString() }.toSet()
+            prefs[Keys.CAMPAIGN_LEVEL_STARS] = snapshot.campaignLevelStars.entries
+                .filter { it.key in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && it.value in 1..LevelStarRating.MAX_STARS }
+                .map { "${it.key}:${it.value}" }
+                .toSet()
+            prefs[Keys.CAMPAIGN_LEVEL_ATTEMPTS] = snapshot.campaignLevelAttempts.entries
+                .filter { it.key in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && it.value > 0 }
+                .map { "${it.key}:${it.value}" }
+                .toSet()
+            prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] = safeBatches
+            prefs[Keys.HUNT_TOPIC_TIERS] = safeTiers.entries.map { "${it.key}=${it.value}" }.toSet()
+            prefs[Keys.COINS] = snapshot.coins.coerceAtLeast(0)
+            prefs[Keys.COINS_INITIALIZED] = true
+            prefs[Keys.DIAMONDS] = snapshot.diamonds.coerceAtLeast(0)
+            prefs[Keys.LAST_DAILY_COINS_CLAIM_MS] = snapshot.lastDailyCoinsClaimMs.coerceAtLeast(0L)
+            prefs[Keys.CHECKIN_STREAK_DAY] = snapshot.checkInStreakDay.coerceIn(0, 7)
+            prefs[Keys.PURE_READ_COUNT] = snapshot.pureReadCount.coerceAtLeast(0)
+            prefs[Keys.STREAK_DAYS] = snapshot.streakDays.coerceAtLeast(0)
+            prefs[Keys.LAST_PLAYED_DAY] = snapshot.lastPlayedEpochDay
+            prefs[Keys.TOTAL_SOLVED] = snapshot.totalSolved.coerceAtLeast(0)
+            prefs[Keys.DAILY_SOLVED_DATE] = snapshot.dailySolvedDate
+            prefs[Keys.DAILY_STREAK] = snapshot.dailyStreak.coerceAtLeast(0)
+            prefs[Keys.DAILY_BEST_ACCURACY] = snapshot.dailyBestAccuracyPct.coerceIn(0, 100)
+            prefs[Keys.DAILY_BEST_SECONDS] = snapshot.dailyBestSeconds.coerceAtLeast(0)
+            prefs[Keys.WEEKLY_DIAMOND_CONVERSIONS_USED] = snapshot.weeklyDiamondConversionsUsed.coerceAtLeast(0)
+            prefs[Keys.DIAMOND_CONVERSION_WEEK_KEY] = snapshot.diamondConversionWeekKey
+            prefs[Keys.DAILY_FREE_DUEL_REWARDS_DATE] = snapshot.dailyFreeDuelRewardsDate
+            prefs[Keys.DAILY_FREE_DUEL_REWARDS_COUNT] = snapshot.dailyFreeDuelRewardsCount.coerceIn(
+                0,
+                MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY
+            )
+            if (normalizedUsername.isNotEmpty()) {
+                prefs[Keys.CACHED_USERNAME] = normalizedUsername
+            }
+            prefs[Keys.CLOUD_SYNC_DIRTY] = false
+            prefs[Keys.CLOUD_LAST_SYNCED_MS] = syncedAtMs
+            prefs[Keys.LOCAL_UPDATED_AT_MS] = syncedAtMs
+        }
+    }
+
+    suspend fun markCloudSynced(
+        syncedAtMs: Long = System.currentTimeMillis(),
+        username: String? = null
+    ) {
+        context.readingPrefsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_SYNC_DIRTY] = false
+            prefs[Keys.CLOUD_LAST_SYNCED_MS] = syncedAtMs
+            val normalized = username?.let { CloudSyncMerger.normalizeUsername(it) }
+                ?.takeIf { CloudSyncMerger.isValidUsername(it) }
+            if (normalized != null) {
+                prefs[Keys.CACHED_USERNAME] = normalized
+            }
+        }
+    }
+
+    suspend fun setCachedUsername(username: String) {
+        val normalized = CloudSyncMerger.normalizeUsername(username)
+        context.readingPrefsDataStore.edit { prefs ->
+            if (CloudSyncMerger.isValidUsername(normalized)) {
+                prefs[Keys.CACHED_USERNAME] = normalized
+            } else {
+                prefs.remove(Keys.CACHED_USERNAME)
+            }
+        }
+    }
+
+    suspend fun getCachedUsername(): String =
+        context.readingPrefsDataStore.data.first()[Keys.CACHED_USERNAME].orEmpty()
+
+    suspend fun getLastCloudSyncedMs(): Long =
+        (context.readingPrefsDataStore.data.first()[Keys.CLOUD_LAST_SYNCED_MS] ?: 0L).coerceAtLeast(0L)
+
+    private fun markCloudDirty(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        prefs[Keys.CLOUD_SYNC_DIRTY] = true
+        prefs[Keys.LOCAL_UPDATED_AT_MS] = nowMs
     }
 
     private fun updateGeneralStreak(prefs: androidx.datastore.preferences.core.MutablePreferences, todayEpochDay: Long) {

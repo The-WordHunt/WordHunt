@@ -5,11 +5,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,8 +53,19 @@ fun LexiHuntApp(
     val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
     val shopFeedbackMessage by viewModel.shopFeedbackMessage.collectAsStateWithLifecycle()
     val isSyncingNewsPacks by viewModel.isSyncingNewsPacks.collectAsStateWithLifecycle()
+    val savedHuntSummaries by viewModel.savedHuntSummaries.collectAsStateWithLifecycle()
+    val authUser by viewModel.authUser.collectAsStateWithLifecycle()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
+    val friendSearchResults by viewModel.friendSearchResults.collectAsStateWithLifecycle()
+    val isSearchingFriends by viewModel.isSearchingFriends.collectAsStateWithLifecycle()
+    val friendSearchError by viewModel.friendSearchError.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var offlineGateState by remember { mutableStateOf<OfflineGateDialogState?>(null) }
     var pendingResumeLevel by remember { mutableStateOf<SavedLevelSummary?>(null) }
+
+    LaunchedEffect(Unit) {
+        viewModel.attemptSilentGoogleSignIn(context)
+    }
 
     NavHost(
         navController = navController,
@@ -120,7 +133,27 @@ fun LexiHuntApp(
                 onOpenShop = {
                     navController.navigate(ROUTE_SHOP)
                 },
-                onUpdateCustomLevel = viewModel::setCustomLevel
+                onUpdateCustomLevel = viewModel::setCustomLevel,
+                onUpdateHuntMood = viewModel::setHuntMood,
+                savedHuntSummaries = savedHuntSummaries,
+                onResumeSavedHunt = { savedId ->
+                    viewModel.resumeSavedHunt(savedId) {
+                        navController.navigate(ROUTE_GAME)
+                    }
+                },
+                onDeleteSavedHunt = viewModel::deleteSavedHunt,
+                authUser = authUser,
+                cloudSyncState = cloudSyncState,
+                friendSearchResults = friendSearchResults,
+                isSearchingFriends = isSearchingFriends,
+                friendSearchError = friendSearchError,
+                onSignInGoogle = { viewModel.signInWithGoogle(context) },
+                onSignOutGoogle = { viewModel.signOutGoogle(context) },
+                onSyncCloudNow = { viewModel.syncCloudNow(force = true) },
+                onResolveCloudConflict = viewModel::resolveCloudConflict,
+                onClaimUsername = viewModel::claimUsername,
+                onSearchFriends = viewModel::searchFriendsByUsername,
+                onClearFriendSearch = viewModel::clearFriendSearch
             )
         }
 
@@ -174,6 +207,16 @@ fun LexiHuntApp(
                 onBack = {
                     viewModel.saveActiveUnfinishedLevelIfNeeded()
                     navController.popBackStack()
+                },
+                onSaveAndExitHunt = {
+                    viewModel.saveActiveHuntAndExit {
+                        navController.popBackStack()
+                    }
+                },
+                onDiscardAndExitHunt = {
+                    viewModel.discardActiveHuntAndExit {
+                        navController.popBackStack()
+                    }
                 },
                 onSaveProgress = viewModel::saveActiveUnfinishedLevelIfNeeded,
                 onWordTapped = viewModel::onWordTapped,
