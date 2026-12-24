@@ -81,6 +81,7 @@ import com.example.data.local.SavedHuntSummary
 import com.example.data.remote.firebase.AuthUser
 import com.example.data.remote.firebase.MultiplayerInviteDoc
 import com.example.data.remote.firebase.UsernameSearchResult
+import com.example.domain.engine.BatchCatalog
 import com.example.domain.engine.HuntAdaptiveEngine
 import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.domain.engine.HuntMasteryBadge
@@ -181,7 +182,7 @@ fun HomeScreen(
     onJoinRoomByCode: (String) -> Unit = {},
     onClearMpError: () -> Unit = {}
 ) {
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
     val dockScrubFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<Float?>(null) }
     LaunchedEffect(pagerState) {
@@ -195,10 +196,10 @@ fun HomeScreen(
     }
     val selectedTab by remember { androidx.compose.runtime.derivedStateOf { pagerState.targetPage } }
 
-    BackHandler(enabled = pagerState.currentPage != 0) {
+    BackHandler(enabled = pagerState.currentPage != 1) {
         dockScrubFlow.value = null
         coroutineScope.launch {
-            pagerState.animateScrollToPage(0)
+            pagerState.animateScrollToPage(1)
         }
     }
 
@@ -213,9 +214,13 @@ fun HomeScreen(
         )
     }
 
+    val activeBatchInfo = remember(preferences.nextRecommendedCampaignLevel) {
+        BatchCatalog.infoForLevel(preferences.nextRecommendedCampaignLevel)
+    }
+
     val (activeSubtitle, activeAccent, activeContainerPair) = when (selectedTab) {
         1 -> Triple(
-            "Stage Challenge · Spot & Advance",
+            "Batch ${activeBatchInfo.batchNumber} · ${activeBatchInfo.heading}",
             ClayGreen,
             ClayGreenContainer to OnClayGreenContainer
         )
@@ -1155,6 +1160,7 @@ private fun LevelsTabContent(
     val pureReadsInBatch = preferences.pureReadsInActiveBatch
     val starsInBatch = preferences.starsInActiveBatch
     val focusSpec = remember(currentFocusLevel) { LevelSpec.forCampaignLevel(currentFocusLevel) }
+    val batchInfo = remember(currentFocusLevel) { BatchCatalog.infoForLevel(currentFocusLevel) }
 
     NativeLevelsGrid(
         sectionSubtitle = sectionSubtitle,
@@ -1164,6 +1170,8 @@ private fun LevelsTabContent(
         clearedInBatch = clearedInBatch,
         pureReadsInBatch = pureReadsInBatch,
         starsInBatch = starsInBatch,
+        batchNumber = batchInfo.batchNumber,
+        batchHeading = batchInfo.heading,
         completedLevels = preferences.completedCampaignLevels,
         pureReadLevels = preferences.pureReadCampaignLevels,
         levelStars = preferences.campaignLevelStars,

@@ -78,6 +78,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +111,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.firebase.MultiplayerLiveHudState
+import com.example.domain.engine.BatchCatalog
 import com.example.domain.engine.ClueHelperEngine
 import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.domain.engine.LevelMasteryTier
@@ -180,6 +184,8 @@ fun GameScreen(
     onBack: () -> Unit,
     onSaveAndExitHunt: () -> Unit = onBack,
     onDiscardAndExitHunt: () -> Unit = onBack,
+    onSaveAndExitLevels: () -> Unit = onBack,
+    onDiscardAndExitLevels: () -> Unit = onBack,
     onSaveProgress: () -> Unit = {},
     onWordTapped: (PassageToken) -> Unit,
     onWordLongPressed: (PassageToken) -> Unit,
@@ -198,26 +204,39 @@ fun GameScreen(
     var showSettingsPopup by remember { mutableStateOf(false) }
     var showIntroWordsPopup by remember { mutableStateOf(false) }
     var showHuntExitDialog by remember { mutableStateOf(false) }
+    var showLevelsExitDialog by remember { mutableStateOf(false) }
     var showMpForfeitDialog by remember { mutableStateOf(false) }
     var lastIntroSessionSignature by remember { mutableStateOf<String?>(null) }
     var foundToastWord by remember { mutableStateOf<String?>(null) }
 
     val isLiveDuel = multiplayerHud != null
+    val levelsFoundCount = session?.takeIf { it.gameMode == GameMode.LEVELS }?.targetWords?.count { it.found } ?: 0
     val interceptHuntExit = !isLiveDuel && session != null && session.gameMode == GameMode.HUNT && !gameState.isCompleted
+    val interceptLevelsExit = !isLiveDuel &&
+        session != null &&
+        session.gameMode == GameMode.LEVELS &&
+        !gameState.isCompleted &&
+        levelsFoundCount >= 1
     val requestBack: () -> Unit = {
         when {
             isLiveDuel && !gameState.isCompleted -> showMpForfeitDialog = true
             interceptHuntExit -> showHuntExitDialog = true
+            interceptLevelsExit -> showLevelsExitDialog = true
             else -> onBack()
         }
     }
-    BackHandler(enabled = (isLiveDuel && !gameState.isCompleted) || interceptHuntExit) {
-        if (isLiveDuel) showMpForfeitDialog = true else showHuntExitDialog = true
+    BackHandler(enabled = (isLiveDuel && !gameState.isCompleted) || interceptHuntExit || interceptLevelsExit) {
+        when {
+            isLiveDuel -> showMpForfeitDialog = true
+            interceptHuntExit -> showHuntExitDialog = true
+            interceptLevelsExit -> showLevelsExitDialog = true
+        }
     }
 
     val wrongShakeX = remember { Animatable(0f) }
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val shouldProtectReading = session != null && !gameState.isCompleted
 
     DisposableEffect(context, shouldProtectReading) {
@@ -234,8 +253,17 @@ fun GameScreen(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { onSaveProgress() }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                onSaveProgress()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            onSaveProgress()
+        }
     }
 
     val sessionSignature = remember(session?.document?.id, session?.targetWords?.firstOrNull()?.id) {
@@ -307,6 +335,49 @@ fun GameScreen(
                     onWordLongPressed = onWordLongPressed,
                     modifier = Modifier.fillMaxSize()
                 )
+            }
+        }
+
+        // Batch heading pill shown ONLY on the first level of any 100-level batch (e.g., Level 1, 101, 201)
+        val firstBatchInfo = remember(session?.gameMode, session?.levelSpec?.levelNumber) {
+            if (session != null &&
+                session.gameMode == GameMode.LEVELS &&
+                BatchCatalog.isFirstLevelOfBatch(session.levelSpec.levelNumber)
+            ) {
+                BatchCatalog.infoForLevel(session.levelSpec.levelNumber)
+            } else {
+                null
+            }
+        }
+        AnimatedVisibility(
+            visible = firstBatchInfo != null &&
+                foundToastWord == null &&
+                !gameState.isCompleted &&
+                multiplayerHud == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 14.dp)
+        ) {
+            firstBatchInfo?.let { batch ->
+                Surface(
+                    shape = CircleShape,
+                    color = ClayGreenContainer,
+                    border = BorderStroke(1.2.dp, ClayGreen.copy(alpha = 0.45f)),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.testTag("game_batch_heading_pill")
+                ) {
+                    Text(
+                        text = "Batch ${batch.batchNumber} · ${batch.heading}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = OnClayGreenContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
             }
         }
 
@@ -679,6 +750,69 @@ fun GameScreen(
             modifier = Modifier.testTag("hunt_exit_dialog")
         )
     }
+
+    if (showLevelsExitDialog && session != null && !gameState.isCompleted) {
+        AlertDialog(
+            onDismissRequest = { showLevelsExitDialog = false },
+            containerColor = ClayWhite,
+            shape = RoundedCornerShape(26.dp),
+            title = {
+                Text(
+                    text = "Leave Level ${session.levelSpec.levelNumber}?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ClayInk
+                )
+            },
+            text = {
+                val totalTargets = session.targetWords.size
+                Text(
+                    text = "You found $levelsFoundCount of $totalTargets words. Save your progress to pick up right here later, or exit without saving.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayMutedInk
+                )
+            },
+            confirmButton = {
+                ClayButton(
+                    onClick = {
+                        showLevelsExitDialog = false
+                        onSaveAndExitLevels()
+                    },
+                    topColor = ClayGreenTop,
+                    baseColor = ClayGreen,
+                    lipColor = ClayGreenLip,
+                    cornerRadius = 14.dp,
+                    lipHeight = 4.dp,
+                    modifier = Modifier.testTag("levels_exit_save_button")
+                ) {
+                    Text(
+                        text = "Save & Exit",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White
+                    )
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            showLevelsExitDialog = false
+                            onDiscardAndExitLevels()
+                        },
+                        modifier = Modifier.testTag("levels_exit_dont_save_button")
+                    ) {
+                        Text("Don't Save", color = ClayRed)
+                    }
+                    TextButton(
+                        onClick = { showLevelsExitDialog = false },
+                        modifier = Modifier.testTag("levels_exit_keep_playing_button")
+                    ) {
+                        Text("Keep Playing", color = ClayMutedInk)
+                    }
+                }
+            },
+            modifier = Modifier.testTag("levels_exit_dialog")
+        )
+    }
 }
 
 @Composable
@@ -829,7 +963,34 @@ private fun TargetWordsIntroDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val introBatchInfo = remember(session.gameMode, session.levelSpec.levelNumber) {
+                            if (session.gameMode == GameMode.LEVELS &&
+                                BatchCatalog.isFirstLevelOfBatch(session.levelSpec.levelNumber)
+                            ) {
+                                BatchCatalog.infoForLevel(session.levelSpec.levelNumber)
+                            } else {
+                                null
+                            }
+                        }
+                        if (introBatchInfo != null) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = ClayGreenContainer,
+                                border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.4f)),
+                                modifier = Modifier.testTag("intro_batch_heading_badge")
+                            ) {
+                                Text(
+                                    text = "Batch ${introBatchInfo.batchNumber} · ${introBatchInfo.heading}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = OnClayGreenContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = when (session.gameMode) {
                                 GameMode.LEVELS -> "Level ${session.levelSpec.levelNumber}"

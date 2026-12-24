@@ -68,6 +68,7 @@ import androidx.core.graphics.withTranslation
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.R
+import com.example.domain.engine.BatchCatalog
 import com.example.domain.engine.LevelStarRating
 import com.example.domain.model.LevelSpec
 import com.example.ui.components.ClayButton
@@ -111,7 +112,9 @@ internal data class LevelsHeaderUiState(
     val clearedInBatch: Int,
     val pureReadsInBatch: Int,
     val starsInBatch: Int,
-    val showBatchProgress: Boolean
+    val showBatchProgress: Boolean,
+    val batchNumber: Int = 1,
+    val batchHeading: String = BatchCatalog.BATCH_ONE_HEADING
 )
 
 @Immutable
@@ -138,6 +141,8 @@ internal fun NativeLevelsGrid(
     clearedInBatch: Int,
     pureReadsInBatch: Int,
     starsInBatch: Int = 0,
+    batchNumber: Int = 1,
+    batchHeading: String = BatchCatalog.BATCH_ONE_HEADING,
     completedLevels: Set<Int>,
     pureReadLevels: Set<Int>,
     levelStars: Map<Int, Int> = emptyMap(),
@@ -174,7 +179,9 @@ internal fun NativeLevelsGrid(
         clearedInBatch,
         pureReadsInBatch,
         starsInBatch,
-        showBatchProgress
+        showBatchProgress,
+        batchNumber,
+        batchHeading
     ) {
         LevelsHeaderUiState(
             sectionSubtitle = sectionSubtitle,
@@ -183,7 +190,9 @@ internal fun NativeLevelsGrid(
             clearedInBatch = clearedInBatch,
             pureReadsInBatch = pureReadsInBatch,
             starsInBatch = starsInBatch,
-            showBatchProgress = showBatchProgress
+            showBatchProgress = showBatchProgress,
+            batchNumber = batchNumber,
+            batchHeading = batchHeading
         )
     }
 
@@ -384,6 +393,7 @@ private class NativeLevelsGridController(
         val structureChanged =
             this.visibleLevelEnd != visibleLevelEnd || hadFooter != hasFooter
 
+        val prevHeader = this.headerState
         val prevFocus = this.currentFocusLevel
         val prevCompleted = this.completedLevels
         val prevPure = this.pureReadLevels
@@ -400,6 +410,10 @@ private class NativeLevelsGridController(
         if (structureChanged) {
             adapter.notifyDataSetChanged()
             return
+        }
+
+        if (prevHeader != headerState) {
+            adapter.notifyItemChanged(0)
         }
 
         if (prevFocus != currentFocusLevel) {
@@ -609,8 +623,21 @@ private fun LevelsHeaderBlock(
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = ClayGreenContainer,
+                                border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.35f)),
+                                modifier = Modifier.testTag("levels_batch_heading")
+                            ) {
+                                Text(
+                                    text = "Batch ${state.batchNumber} · ${state.batchHeading}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = OnClayGreenContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
                             Text(
                                 text = "Level ${state.currentFocusLevel}",
                                 fontFamily = FredokaFontFamily,

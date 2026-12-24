@@ -49,6 +49,7 @@ fun LexiHuntApp(
 ) {
     val navController = rememberNavController()
     val preferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
+    val preferencesLoaded by viewModel.preferencesLoaded.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
     val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
     val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
@@ -77,6 +78,19 @@ fun LexiHuntApp(
 
     LaunchedEffect(Unit) {
         viewModel.attemptSilentGoogleSignIn(context)
+    }
+
+    LaunchedEffect(preferencesLoaded) {
+        if (!preferencesLoaded) return@LaunchedEffect
+        if (viewModel.tryConsumeFirstLaunchLevelOne()) {
+            viewModel.playCampaignLevel(1) {
+                if (navController.currentDestination?.route == ROUTE_HOME) {
+                    navController.navigate(ROUTE_GAME) {
+                        launchSingleTop = true
+                    }
+                }
+            }
+        }
     }
 
     LaunchedEffect(mpNavigationEvent) {
@@ -209,7 +223,7 @@ fun LexiHuntApp(
                 wordMeaningState = wordMeaningState,
                 onBack = {
                     viewModel.saveActiveUnfinishedLevelIfNeeded()
-                    navController.popBackStack()
+                    navController.popBackStack(ROUTE_HOME, inclusive = false)
                 },
                 onSaveAndExitHunt = {
                     viewModel.saveActiveHuntAndExit {
@@ -219,6 +233,16 @@ fun LexiHuntApp(
                 onDiscardAndExitHunt = {
                     viewModel.discardActiveHuntAndExit {
                         navController.popBackStack()
+                    }
+                },
+                onSaveAndExitLevels = {
+                    viewModel.saveActiveLevelAndExit {
+                        navController.popBackStack(ROUTE_HOME, inclusive = false)
+                    }
+                },
+                onDiscardAndExitLevels = {
+                    viewModel.discardActiveLevelAndExit {
+                        navController.popBackStack(ROUTE_HOME, inclusive = false)
                     }
                 },
                 onSaveProgress = viewModel::saveActiveUnfinishedLevelIfNeeded,

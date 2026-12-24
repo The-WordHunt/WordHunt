@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -241,12 +242,39 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _cloudSyncState = MutableStateFlow<CloudSyncUiState>(CloudSyncUiState.SignedOut)
     val cloudSyncState: StateFlow<CloudSyncUiState> = _cloudSyncState.asStateFlow()
 
+    private val _preferencesLoaded = MutableStateFlow(false)
+    val preferencesLoaded: StateFlow<Boolean> = _preferencesLoaded.asStateFlow()
+
+    @Volatile
+    private var latestLoadedPreferences: ReadingPreferences? = null
+
+    @Volatile
+    private var hasCheckedFirstLaunch = false
+
+    @Volatile
+    private var suppressAutoSaveForActiveLevel = false
+
     val readingPreferences: StateFlow<ReadingPreferences> = prefsRepository.preferences
+        .onEach { loaded ->
+            latestLoadedPreferences = loaded
+            _preferencesLoaded.value = true
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = ReadingPreferences()
         )
+
+    /**
+     * One-shot check evaluated once after real DataStore preferences load.
+     * Kept on the ViewModel so configuration changes/rotations never re-trigger Level 1.
+     */
+    fun tryConsumeFirstLaunchLevelOne(): Boolean {
+        val loaded = latestLoadedPreferences ?: return false
+        if (hasCheckedFirstLaunch) return false
+        hasCheckedFirstLaunch = true
+        return loaded.totalSolved == 0 && loaded.completedCampaignLevels.isEmpty()
+    }
 
     val curatedPassages: List<PassageDocument> = passageRepository.getCuratedPassages()
 
@@ -761,6 +789,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             }
             activeCampaignLevel = safeLevel
             lastPlayKind = PlayKind.LEVELS
+            suppressAutoSaveForActiveLevel = false
             meaningLookupJob?.cancel()
             _wordMeaningState.value = null
             _elapsedSeconds.value = snapshot.elapsedSeconds
@@ -792,18 +821,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun saveActiveUnfinishedLevelIfNeeded() {
-        val state = _gameState.value
-        val session = state.session ?: return
-        if (state.isCompleted || session.gameMode != GameMode.LEVELS) return
-        val hasProgress = session.targetWords.any { it.found } ||
-            state.hintsUsed > 0 ||
-            state.shrinkCount > 0 ||
-            state.mistakes > 0 ||
-            _elapsedSeconds.value >= 5
-        if (!hasProgress) return
-
-        val snapshot = SavedLevelSnapshot(
+    private fun buildLevelSnapshot(state: GameUiState, session: PuzzleSession): SavedLevelSnapshot {
+        return SavedLevelSnapshot(
             levelNumber = session.levelSpec.levelNumber,
             session = session,
             score = state.score,
@@ -817,8 +836,52 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             activeHintZones = state.activeHintZones,
             elapsedSeconds = _elapsedSeconds.value
         )
+    }
+
+    fun saveActiveUnfinishedLevelIfNeeded() {
+        if (suppressAutoSaveForActiveLevel) return
+        val state = _gameState.value
+        val session = state.session ?: return
+        if (state.isCompleted || session.gameMode != GameMode.LEVELS) return
+        val hasProgress = session.targetWords.any { it.found } ||
+            state.hintsUsed > 0 ||
+            state.shrinkCount > 0 ||
+            state.mistakes > 0 ||
+            _elapsedSeconds.value >= 5
+        if (!hasProgress) return
+
+        val snapshot = buildLevelSnapshot(state, session)
         viewModelScope.launch {
             unfinishedLevelStore.save(snapshot)
+        }
+    }
+
+    fun saveActiveLevelAndExit(onDone: () -> Unit) {
+        val state = _gameState.value
+        val session = state.session
+        if (session == null || state.isCompleted || session.gameMode != GameMode.LEVELS) {
+            onDone()
+            return
+        }
+        suppressAutoSaveForActiveLevel = false
+        timerJob?.cancel()
+        val snapshot = buildLevelSnapshot(state, session)
+        viewModelScope.launch {
+            unfinishedLevelStore.save(snapshot)
+            onDone()
+        }
+    }
+
+    fun discardActiveLevelAndExit(onDone: () -> Unit) {
+        val state = _gameState.value
+        val session = state.session
+        suppressAutoSaveForActiveLevel = true
+        timerJob?.cancel()
+        viewModelScope.launch {
+            if (session != null && !state.isCompleted && session.gameMode == GameMode.LEVELS) {
+                unfinishedLevelStore.clear(session.levelSpec.levelNumber)
+            }
+            onDone()
         }
     }
 
@@ -1225,6 +1288,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         huntHiddenTier: Int = readingPreferences.value.overallHuntTier,
         huntMood: HuntMood = readingPreferences.value.huntMood
     ) {
+        suppressAutoSaveForActiveLevel = false
         meaningLookupJob?.cancel()
         _wordMeaningState.value = null
         _elapsedSeconds.value = 0
