@@ -94,5 +94,23 @@
 ---
 
 ## 5. Parked Ideas (Phase 2 — Do NOT Build Yet)
+> *Note: For the finalized, implemented **Hunt** and **Levels** tabs specs (replacing earlier Section 2–3 drafts above), always treat `plan.md` as the current source of truth.*
+
 - **`Clue-Locked Cascade` / `Falling Prose`:** Newspaper letterpress/word-block falling puzzle inspired by `SpellTower`/`Bookworm` with live Crossword clues & shared-seed duels. Parked so core Cloud Sync, `Hunt` upgrades, `Levels`, and `Online` Multiplayer ship cleanly first.
 
+- **`WordHunt Admin Control Panel` (Separate Private Web/PWA or Admin APK — Post-v1.0):**
+  - **Strict Separation:** Build as a standalone private mobile-friendly Web App / PWA (preferred) or separate private Admin APK — **never** include admin code or secrets inside the main Play Store `WordHunt` app.
+  - **CDN Control (via GitHub Actions `workflow_dispatch`):** 1-tap buttons to trigger `wordhunt-cdn-data` workflows (`topics/`, `daily_edition`, `levels/` batch sync/reorder), purge jsDelivr cache, inspect workflow run logs/status, and toggle seasonal `events/active_event.json`.
+  - **Database & Rules Control:** Automated 1-click `firestore.rules` deploy via GitHub Actions (`firebase deploy --only firestore:rules` using a GitHub Actions secret — eliminates manual Console paste), plus admin-only Google Sign-In (`firestore.rules` restricted to owner UID) to inspect/manage `@usernames`, active rooms, `stakeLedger`, and future remote-config flags (maintenance mode, event toggles).
+  - **Security Rule:** Never hardcode GitHub PATs or Firebase Service Account keys inside any client app/APK.
+
+- **`Live Seasonal Events Engine` (Diwali / Christmas / Festivals — No-APK-Update Live Ops):**
+  - Reusable, hidden-by-default event slots baked once into a release APK: Event Banner/Popup, theme color override, `lottie-compose` `.json` animation player, built-in particle presets (`snow`, `sparkles`, `confetti`, `petals`), and `events/*.json.gz` pack loader.
+  - **Google Play Compliant (Zero DCL):** Activate and auto-end events strictly via data/assets (`wordhunt-cdn-data/events/active_event.json` with `enabled`, `startUtc`, `endUtc`, `bannerUrl`, `lottieUrl`, `packUrl`, `primaryColor`, `effect`). Validate any currency/reward bonuses via Firebase Rules / Remote Config rather than raw client JSON.
+
+- **`Google Play Games Services (PGS) v2` (Post-Play-Store-Release):**
+  - Add `play-services-games-v2` after Google Play Console registration (App ID, debug + release SHA-1, OAuth link).
+  - Provides automatic silent welcome-back banner, system-level top `"Achievement Unlocked"` toast banners, Play XP, and public Play Leaderboards — running **alongside** Firebase Google Sign-In + Firestore (which remains the single source of truth for multi-device sync, Coins/Diamonds, and Multiplayer).
+
+- **`CDN News Cleanup` (Pending Online Tab Decision):**
+  - Once Online Tab `Daily Edition` source is locked, remove unused 27 `news/news_*.json.gz` + `news/daily_deep_read.json.gz` (and their `manifest.json` `newsPacks[]` entries) from `wordhunt-cdn-data`, update/disable `sync-daily-news.yml`, and trim `tools/cdn_builder/sync_news_topics.py`. Keep `news/daily_edition.json.gz` intact until `PassageRepository.kt` & `MultiplayerModels.kt` stop referencing it.
