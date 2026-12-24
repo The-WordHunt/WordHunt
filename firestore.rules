@@ -300,7 +300,9 @@ service cloud.firestore {
                        isValidRoomCode(roomCode) &&
                        isValidRoomCodeLookup(incoming(), roomCode) &&
                        incoming().hostUid == request.auth.uid &&
-                       incoming().status == 'LOBBY';
+                       incoming().status == 'LOBBY' &&
+                       existsAfter(/databases/$(database)/documents/rooms/$(incoming().roomId)) &&
+                       getAfter(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.hostUid == request.auth.uid;
 
       allow update: if isSignedIn() &&
                        isValidRoomCode(roomCode) &&
@@ -314,6 +316,65 @@ service cloud.firestore {
       allow delete: if isSignedIn() &&
                        isValidRoomCode(roomCode) &&
                        existing().hostUid == request.auth.uid;
+    }
+
+    function isSelfRemovedFromList(prevList, nextList, uid) {
+      return uid in prevList &&
+             prevList.hasAll(nextList) &&
+             !(uid in nextList) &&
+             nextList.size() == prevList.size() - 1;
+    }
+
+    function isSelfAddedToOneTeam(prev, next, uid) {
+      return next.teamA.hasAll(prev.teamA) &&
+             next.teamB.hasAll(prev.teamB) &&
+             (
+               (uid in next.teamA && !(uid in next.teamB) &&
+                next.teamA.size() == prev.teamA.size() + 1 &&
+                next.teamB.size() == prev.teamB.size()) ||
+               (uid in next.teamB && !(uid in next.teamA) &&
+                next.teamB.size() == prev.teamB.size() + 1 &&
+                next.teamA.size() == prev.teamA.size())
+             );
+    }
+
+    function isAllowedRoomUpdate(next, prev, affected, uid) {
+      return !(prev.status in ['COMPLETED', 'CANCELLED']) &&
+             next.hostUid == prev.hostUid &&
+             next.roomCode == prev.roomCode &&
+             next.mode == prev.mode &&
+             next.stakeCoins == prev.stakeCoins &&
+             next.rakePercent == prev.rakePercent &&
+             next.createdAt == prev.createdAt &&
+             (
+               (prev.hostUid == uid &&
+                affected.hasOnly([
+                  'status', 'invitedUids', 'teamA', 'teamB', 'passage', 'passageHash',
+                  'startsAtMs', 'endsAtMs', 'winnerTeam', 'settledAtMs', 'updatedAt'
+                ])) ||
+               (uid in prev.memberUids &&
+                (
+                  (prev.status in ['LOBBY', 'LOADING'] &&
+                   next.status == 'CANCELLED' &&
+                   affected.hasOnly(['status', 'updatedAt'])) ||
+                  (prev.status == 'IN_PROGRESS' &&
+                   next.status == 'COMPLETED' &&
+                   affected.hasOnly(['status', 'winnerTeam', 'settledAtMs', 'updatedAt']))
+                )) ||
+               (prev.status == 'LOBBY' &&
+                !(uid in prev.memberUids) &&
+                uid in prev.invitedUids &&
+                (
+                  (affected.hasOnly(['invitedUids', 'updatedAt']) &&
+                   isSelfRemovedFromList(prev.invitedUids, next.invitedUids, uid)) ||
+                  (affected.hasOnly(['memberUids', 'invitedUids', 'teamA', 'teamB', 'updatedAt']) &&
+                   next.memberUids.hasAll(prev.memberUids) &&
+                   uid in next.memberUids &&
+                   next.memberUids.size() == prev.memberUids.size() + 1 &&
+                   isSelfAddedToOneTeam(prev, next, uid) &&
+                   (!('invitedUids' in affected) || isSelfRemovedFromList(prev.invitedUids, next.invitedUids, uid)))
+                ))
+             );
     }
 
     // 5. Multiplayer Rooms (1v1 Free Duel & 2v2 Coin-Stake TvT)
@@ -335,35 +396,13 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(roomId) &&
-                       isValidRoom(incoming()) &&
-                       !(existing().status in ['COMPLETED', 'CANCELLED']) &&
-                       incoming().hostUid == existing().hostUid &&
-                       incoming().roomCode == existing().roomCode &&
-                       incoming().mode == existing().mode &&
-                       incoming().stakeCoins == existing().stakeCoins &&
-                       incoming().rakePercent == existing().rakePercent &&
-                       incoming().createdAt == existing().createdAt &&
-                       (
-                         (existing().hostUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly([
-                            'status', 'invitedUids', 'teamA', 'teamB', 'passage', 'passageHash',
-                            'startsAtMs', 'endsAtMs', 'winnerTeam', 'settledAtMs', 'updatedAt'
-                          ])) ||
-                         (existing().status == 'LOBBY' &&
-                          !(request.auth.uid in existing().memberUids) &&
-                          request.auth.uid in existing().invitedUids &&
-                          incoming().memberUids.hasAll(existing().memberUids) &&
-                          request.auth.uid in incoming().memberUids &&
-                          incoming().memberUids.size() == existing().memberUids.size() + 1 &&
-                          (request.auth.uid in incoming().teamA || request.auth.uid in incoming().teamB) &&
-                          incoming().diff(existing()).affectedKeys().hasOnly([
-                            'memberUids', 'teamA', 'teamB', 'updatedAt'
-                          ])) ||
-                         (request.auth.uid in existing().memberUids &&
-                          incoming().diff(existing()).affectedKeys().hasOnly([
-                            'status', 'startsAtMs', 'endsAtMs', 'winnerTeam', 'settledAtMs', 'updatedAt'
-                          ]))
-                       );
+                       isAllowedRoomUpdate(
+                         incoming(),
+                         existing(),
+                         incoming().diff(existing()).affectedKeys(),
+                         request.auth.uid
+                       ) &&
+                       isValidRoom(incoming());
 
       allow delete: if false;
 
@@ -393,8 +432,10 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          (
                            (request.auth.uid == uid &&
+                            (!existing().stakeLocked || incoming().stakeLocked) &&
+                            (!existing().stakeSettled || incoming().stakeSettled) &&
                             incoming().diff(existing()).affectedKeys().hasOnly([
-                              'username', 'displayName', 'team', 'ready', 'passageHashVerified',
+                              'username', 'displayName', 'ready', 'passageHashVerified',
                               'foundCount', 'totalWords', 'score', 'accuracyPct', 'hintsUsed',
                               'elapsedSeconds', 'finished', 'finishedAtMs', 'lastHeartbeatMs',
                               'disconnected', 'forfeited', 'stakeLocked', 'stakeSettled', 'updatedAt'

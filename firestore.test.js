@@ -308,15 +308,16 @@ test("Invites: host creates, participant updates, outsider & terminal updates bl
   );
 });
 
-test("RoomCodes: exact 6-char get works, list scraping blocked", async () => {
+test("RoomCodes: exact 6-char get works, orphan create & list scraping blocked", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
-  await assertSucceeds(
-    aliceDb.collection("roomCodes").doc("AB12CD").set({
-      roomId: "room_1",
+  // Orphan roomCode without matching room is rejected
+  await assertFails(
+    aliceDb.collection("roomCodes").doc("ZZ99YY").set({
+      roomId: "room_missing",
       hostUid: ALICE_UID,
-      roomCode: "AB12CD",
+      roomCode: "ZZ99YY",
       mode: "PVP_1V1",
       status: "LOBBY",
       createdAt: nowPast(2000),
@@ -324,12 +325,26 @@ test("RoomCodes: exact 6-char get works, list scraping blocked", async () => {
     })
   );
 
+  // Atomic room + roomCode create succeeds
+  const batch = aliceDb.batch();
+  batch.set(aliceDb.collection("rooms").doc("room_1"), makeRoom(ALICE_UID));
+  batch.set(aliceDb.collection("roomCodes").doc("AB12CD"), {
+    roomId: "room_1",
+    hostUid: ALICE_UID,
+    roomCode: "AB12CD",
+    mode: "PVP_1V1",
+    status: "LOBBY",
+    createdAt: nowPast(2000),
+    updatedAt: nowPast(2000),
+  });
+  await assertSucceeds(batch.commit());
+
   await assertSucceeds(bobDb.collection("roomCodes").doc("AB12CD").get());
   await assertFails(bobDb.collection("roomCodes").get());
   await assertFails(bobDb.collection("roomCodes").doc("AB12CD").update({ status: "CANCELLED", updatedAt: nowPast(500) }));
 });
 
-test("Rooms & players: atomic invite join, denormalized memberUids, telemetry isolation", async () => {
+test("Rooms & players: atomic invite join, team integrity, state guards, telemetry isolation", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
@@ -353,10 +368,21 @@ test("Rooms & players: atomic invite join, denormalized memberUids, telemetry is
     })
   );
 
-  // Invited Bob joins atomically: updates room, syncs Alice's memberUids, creates Bob's player doc
+  // Joining Bob cannot evict Alice from teamA
+  await assertFails(
+    bobDb.collection("rooms").doc("room_1").update({
+      memberUids: [ALICE_UID, BOB_UID],
+      teamA: [],
+      teamB: [BOB_UID],
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Invited Bob joins atomically: updates room + clears self from invitedUids, syncs Alice's memberUids, creates Bob's player doc
   const joinBatch = bobDb.batch();
   joinBatch.update(bobDb.collection("rooms").doc("room_1"), {
     memberUids: [ALICE_UID, BOB_UID],
+    invitedUids: [],
     teamB: [BOB_UID],
     updatedAt: nowPast(500),
   });
@@ -378,13 +404,26 @@ test("Rooms & players: atomic invite join, denormalized memberUids, telemetry is
     bobDb.collection("rooms").doc("room_1").collection("players").where("memberUids", "array-contains", BOB_UID).get()
   );
 
-  // Bob updates own score & ready; cannot tamper with Alice's score
+  // Bob updates own score & ready & monotonic stakeLocked; cannot self-change team or revert stakeLocked
   await assertSucceeds(
     bobDb.collection("rooms").doc("room_1").collection("players").doc(BOB_UID).update({
       ready: true,
       passageHashVerified: true,
       score: 1200,
+      stakeLocked: true,
       updatedAt: nowPast(300),
+    })
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc("room_1").collection("players").doc(BOB_UID).update({
+      team: "A",
+      updatedAt: nowPast(290),
+    })
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc("room_1").collection("players").doc(BOB_UID).update({
+      stakeLocked: false,
+      updatedAt: nowPast(280),
     })
   );
   await assertFails(
@@ -399,9 +438,39 @@ test("Rooms & players: atomic invite join, denormalized memberUids, telemetry is
     })
   );
 
-  // Room completes -> terminal state locked
+  // Non-host Bob cannot set winnerTeam while still in LOBBY or force startsAtMs
+  await assertFails(
+    bobDb.collection("rooms").doc("room_1").update({
+      winnerTeam: "B",
+      status: "COMPLETED",
+      updatedAt: nowPast(250),
+    })
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc("room_1").update({
+      status: "COUNTDOWN",
+      startsAtMs: Date.now(),
+      updatedAt: nowPast(250),
+    })
+  );
+
+  // Host transitions room to IN_PROGRESS; non-host Bob cannot CANCEL mid-match
   await assertSucceeds(
     aliceDb.collection("rooms").doc("room_1").update({
+      status: "IN_PROGRESS",
+      updatedAt: nowPast(240),
+    })
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc("room_1").update({
+      status: "CANCELLED",
+      updatedAt: nowPast(230),
+    })
+  );
+
+  // Valid IN_PROGRESS -> COMPLETED settle works; terminal state locked afterwards
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("room_1").update({
       status: "COMPLETED",
       winnerTeam: "A",
       settledAtMs: Date.now() - 200,
@@ -412,6 +481,31 @@ test("Rooms & players: atomic invite join, denormalized memberUids, telemetry is
     aliceDb.collection("rooms").doc("room_1").update({
       status: "IN_PROGRESS",
       updatedAt: nowPast(100),
+    })
+  );
+});
+
+test("Invited user can decline and remove only self from room invitedUids", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_dec").set(
+      makeRoom(ALICE_UID, { invitedUids: [BOB_UID, CAROL_UID] })
+    )
+  );
+  // Bob cannot also kick Carol from invitedUids
+  await assertFails(
+    bobDb.collection("rooms").doc("room_dec").update({
+      invitedUids: [],
+      updatedAt: nowPast(400),
+    })
+  );
+  // Bob can cleanly remove only himself
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("room_dec").update({
+      invitedUids: [CAROL_UID],
+      updatedAt: nowPast(350),
     })
   );
 });

@@ -68,9 +68,9 @@ object MultiplayerPackCatalog {
         ),
         MultiplayerPackOption(
             sourceType = MultiplayerSourceType.LEVEL_BATCH,
-            packId = "levels_batch_001",
+            packId = "levels_0001_0100",
             title = "Campaign Folio 1",
-            subtitle = "Levels 1–100 offline pack"
+            subtitle = "Levels 1–100 pack"
         )
     )
 
