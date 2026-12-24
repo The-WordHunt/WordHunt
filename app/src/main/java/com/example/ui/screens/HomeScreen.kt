@@ -54,7 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -103,6 +103,7 @@ import com.example.ui.components.ClayThemeBadgeIcon
 import com.example.ui.components.ClayThemePalette
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.FloatingNewspaperDock
+import com.example.ui.components.HuntLevelArcDialCard
 import com.example.ui.components.MinimalHairlineSlider
 import com.example.ui.components.NewspaperDockItem
 import com.example.ui.components.NewspaperMasthead
@@ -153,6 +154,7 @@ fun HomeScreen(
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenPasteText: () -> Unit,
     onOpenShop: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onUpdateCustomLevel: (Int) -> Unit,
     onUpdateHuntMood: (HuntMood) -> Unit = {},
     savedHuntSummaries: List<SavedHuntSummary> = emptyList(),
@@ -242,12 +244,9 @@ fun HomeScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             NewspaperMasthead(
-                sectionSubtitle = activeSubtitle,
-                accentColor = activeAccent,
-                accentContainerColor = activeContainerPair.first,
-                onAccentContainerColor = activeContainerPair.second,
                 coins = preferences.coins,
-                diamonds = preferences.diamonds
+                diamonds = preferences.diamonds,
+                onOpenSettings = onOpenSettings
             )
 
             HorizontalPager(
@@ -399,14 +398,10 @@ private fun HuntTabContent(
         HuntMasteryBadge.GOLD -> ClayYellow.copy(alpha = 0.65f)
     }
 
-    var sliderLevel by remember(preferences.customLevel) {
-        mutableFloatStateOf(preferences.customLevel.coerceIn(0, 10).toFloat())
+    var selectedLv by remember(preferences.customLevel) {
+        mutableIntStateOf(preferences.customLevel.coerceIn(0, 10))
     }
-    val selectedLv = sliderLevel.roundToInt().coerceIn(0, 10)
-    val selectedQuota = remember(selectedLv) { HuntDifficultyCatalog.freeAssistQuotaFor(selectedLv) }
-    val selectedCoinRange = remember(selectedLv) { HuntDifficultyCatalog.coinRangeFor(selectedLv) }
     val selectedWords = remember(selectedLv) { HuntDifficultyCatalog.wordsFor(selectedLv) }
-    val selectedTargets = remember(selectedLv) { HuntDifficultyCatalog.targetCountFor(selectedLv) }
     val minCustomWords = remember(selectedLv) { HuntDifficultyCatalog.minCustomWordsFor(selectedLv) }
 
     var pasteExpanded by remember { mutableStateOf(false) }
@@ -502,178 +497,21 @@ private fun HuntTabContent(
             }
         }
 
-        // 1. Manual LV 0–10 Slider Card (live free-assist chips & Coin range preview)
+        // 1. Uncluttered LV 0–10 Arc Dial Card (stats & earnings live in top-right 'i' popup)
         item(key = "hunt_level_slider_card") {
-            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                ClayCard(
-                    topColor = ClayWhite,
-                    bottomColor = ClayBlueContainer.copy(alpha = 0.42f),
-                    lipColor = ClayBlueLip.copy(alpha = 0.45f),
-                    cornerRadius = 26.dp,
-                    lipHeight = 6.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = ClayBlueContainer,
-                                    border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.42f)),
-                                    modifier = Modifier.testTag("hunt_selected_level_badge")
-                                ) {
-                                    Text(
-                                        text = "LV $selectedLv · ${HuntDifficultyCatalog.labelFor(selectedLv).uppercase()}",
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 11.5.sp,
-                                        color = OnClayBlueContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                    )
-                                }
-                                Text(
-                                    text = "Pick your Hunt level",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 18.sp,
-                                    lineHeight = 23.sp,
-                                    color = ClayInk
-                                )
-                                Text(
-                                    text = "${selectedWords} words · $selectedTargets target clues · No timer penalty",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ClayMutedInk
-                                )
-                            }
-
-                            Image(
-                                painter = painterResource(id = R.drawable.img_clay_hero_hunt_1796890318494),
-                                contentDescription = "WordHunt 3D clay magnifying glass",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .border(1.5.dp, Color.White, RoundedCornerShape(18.dp))
-                            )
-                        }
-
-                        // Manual LV 0..10 Slider
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Slider(
-                                value = sliderLevel,
-                                onValueChange = { sliderLevel = it },
-                                onValueChangeFinished = {
-                                    val snapped = sliderLevel.roundToInt().coerceIn(0, 10)
-                                    sliderLevel = snapped.toFloat()
-                                    if (snapped != preferences.customLevel) {
-                                        onUpdateCustomLevel(snapped)
-                                    }
-                                },
-                                valueRange = 0f..10f,
-                                steps = 9,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = ClayBlue,
-                                    activeTrackColor = ClayBlue,
-                                    inactiveTrackColor = ClaySoftTray,
-                                    activeTickColor = Color.White.copy(alpha = 0.85f),
-                                    inactiveTickColor = ClayBorder
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("hunt_level_slider")
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("LV 0", style = MaterialTheme.typography.labelSmall, color = ClayMutedInk)
-                                Text("LV 5", style = MaterialTheme.typography.labelSmall, color = ClayMutedInk)
-                                Text("LV 10", style = MaterialTheme.typography.labelSmall, color = ClayMutedInk)
-                            }
-                        }
-
-                        // Live Free Assist Chips (H · C · R)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("hunt_quota_chips"),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            HuntQuotaMiniChip(
-                                label = "Hint",
-                                value = "${selectedQuota.hints}",
-                                bg = ClayYellowContainer,
-                                border = ClayYellow.copy(alpha = 0.5f),
-                                tint = OnClayYellowContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            HuntQuotaMiniChip(
-                                label = "Clue",
-                                value = "${selectedQuota.clueHelpers}",
-                                bg = ClayGreenContainer,
-                                border = ClayGreen.copy(alpha = 0.45f),
-                                tint = OnClayGreenContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            HuntQuotaMiniChip(
-                                label = "Reveal",
-                                value = if (selectedQuota.revealers > 0) "${selectedQuota.revealers}" else "LV 5+",
-                                bg = if (selectedQuota.revealers > 0) ClayBlueContainer else ClaySoftTray,
-                                border = if (selectedQuota.revealers > 0) ClayBlue.copy(alpha = 0.45f) else ClayBorder,
-                                tint = if (selectedQuota.revealers > 0) OnClayBlueContainer else ClayMutedInk,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        // Live Coin Range Preview Pill
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = ClayYellowContainer.copy(alpha = 0.78f),
-                            border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.48f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("hunt_coin_range_preview")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    ClayCoinIcon(size = 20.dp)
-                                    Text(
-                                        text = "${selectedCoinRange.first}–${selectedCoinRange.second} Coins",
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 14.5.sp,
-                                        color = OnClayYellowContainer
-                                    )
-                                }
-                                Text(
-                                    text = "Free assists · 50/50 score",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = OnClayYellowContainer.copy(alpha = 0.85f)
-                                )
-                            }
-                        }
+            HuntLevelArcDialCard(
+                currentLevel = preferences.customLevel,
+                onLevelCommitted = { snapped ->
+                    selectedLv = snapped
+                    if (snapped != preferences.customLevel) {
+                        onUpdateCustomLevel(snapped)
                     }
-                }
-            }
+                },
+                onPreviewLevelChanged = { previewLv ->
+                    selectedLv = previewLv
+                },
+                modifier = Modifier.padding(horizontal = 18.dp)
+            )
         }
 
         // 2. Full-Width Play Your Own Paragraph Clay Card

@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -80,6 +81,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -536,19 +538,22 @@ fun ClayCurrencyPill(
 }
 
 /**
- * Clean Playful Clay Masthead with Cherry Bomb One title, corner balance pills & section pill.
+ * Clean pinned Playful Clay Masthead:
+ * Left settings gear button · Center app name · Right Coins & Diamonds pills.
  */
 @Composable
 fun NewspaperMasthead(
-    sectionSubtitle: String,
+    sectionSubtitle: String = "",
     accentColor: Color = ClayBlue,
     accentContainerColor: Color = ClayBlueContainer,
     onAccentContainerColor: Color = OnClayBlueContainer,
     coins: Int? = null,
     diamonds: Int? = null,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val showBalances = coins != null && diamonds != null
+    val appName = stringResource(R.string.app_name)
 
     Column(
         modifier = modifier
@@ -558,144 +563,113 @@ fun NewspaperMasthead(
             .statusBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
         ) {
-            BoxWithConstraints(
+            val wideHeader = maxWidth >= 500.dp
+            val titleFontSize = when {
+                !showBalances -> 30.sp
+                maxWidth < 340.dp -> 19.sp
+                maxWidth < 390.dp -> 21.sp
+                wideHeader -> 27.sp
+                else -> 23.sp
+            }
+
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                val wideHeader = maxWidth >= 480.dp
-                val titleFontSize = when {
-                    !showBalances -> 33.sp
-                    maxWidth < 340.dp -> 21.sp
-                    maxWidth < 390.dp -> 24.sp
-                    wideHeader -> 30.sp
-                    else -> 26.sp
+                // Left corner: Tactile Clay Settings Gear (>= 48.dp touch target)
+                HeaderBackButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("header_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.settings_open_content_description),
+                        tint = ClayInk,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
 
+                // Center: App Name with soft 3D clay extrusion shadow (no tab subtitle capsules)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = appName,
+                        fontFamily = CherryBombOneFontFamily,
+                        fontSize = titleFontSize,
+                        letterSpacing = 0.4.sp,
+                        color = ClayWhiteLip,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.offset(x = 0.dp, y = 2.5.dp)
+                    )
+                    Text(
+                        text = appName,
+                        fontFamily = CherryBombOneFontFamily,
+                        fontSize = titleFontSize,
+                        letterSpacing = 0.4.sp,
+                        color = ClayInk,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Right corner: Coins & Diamonds balance pills (or balanced spacer when hidden)
                 if (showBalances) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.CenterStart,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp)
+                    if (wideHeader) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = "THE WORDHUNT",
-                                fontFamily = CherryBombOneFontFamily,
-                                fontSize = titleFontSize,
-                                letterSpacing = 0.5.sp,
-                                color = ClayWhiteLip,
-                                textAlign = TextAlign.Start,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.offset(x = 0.dp, y = 3.dp)
+                            ClayCurrencyPill(
+                                amount = coins,
+                                isDiamond = false,
+                                compact = true,
+                                modifier = Modifier.testTag("header_coins_pill")
                             )
-                            Text(
-                                text = "THE WORDHUNT",
-                                fontFamily = CherryBombOneFontFamily,
-                                fontSize = titleFontSize,
-                                letterSpacing = 0.5.sp,
-                                color = ClayInk,
-                                textAlign = TextAlign.Start,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            ClayCurrencyPill(
+                                amount = diamonds,
+                                isDiamond = true,
+                                compact = true,
+                                modifier = Modifier.testTag("header_diamonds_pill")
                             )
                         }
-
-                        if (wideHeader) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                ClayCurrencyPill(
-                                    amount = coins,
-                                    isDiamond = false,
-                                    compact = true,
-                                    modifier = Modifier.testTag("header_coins_pill")
-                                )
-                                ClayCurrencyPill(
-                                    amount = diamonds,
-                                    isDiamond = true,
-                                    compact = true,
-                                    modifier = Modifier.testTag("header_diamonds_pill")
-                                )
-                            }
-                        } else {
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                ClayCurrencyPill(
-                                    amount = coins,
-                                    isDiamond = false,
-                                    compact = true,
-                                    modifier = Modifier.testTag("header_coins_pill")
-                                )
-                                ClayCurrencyPill(
-                                    amount = diamonds,
-                                    isDiamond = true,
-                                    compact = true,
-                                    modifier = Modifier.testTag("header_diamonds_pill")
-                                )
-                            }
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            ClayCurrencyPill(
+                                amount = coins,
+                                isDiamond = false,
+                                compact = true,
+                                modifier = Modifier.testTag("header_coins_pill")
+                            )
+                            ClayCurrencyPill(
+                                amount = diamonds,
+                                isDiamond = true,
+                                compact = true,
+                                modifier = Modifier.testTag("header_diamonds_pill")
+                            )
                         }
                     }
                 } else {
-                    // Main App Heading in Cherry Bomb One with soft 3D clay extrusion shadow
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "THE WORDHUNT",
-                            fontFamily = CherryBombOneFontFamily,
-                            fontSize = titleFontSize,
-                            letterSpacing = 0.6.sp,
-                            color = ClayWhiteLip,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.offset(x = 0.dp, y = 3.dp)
-                        )
-                        Text(
-                            text = "THE WORDHUNT",
-                            fontFamily = CherryBombOneFontFamily,
-                            fontSize = titleFontSize,
-                            letterSpacing = 0.6.sp,
-                            color = ClayInk,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Spacer(modifier = Modifier.size(48.dp))
                 }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = accentContainerColor,
-                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f))
-            ) {
-                Text(
-                    text = sectionSubtitle.uppercase(),
-                    fontFamily = FredokaFontFamily,
-                    fontSize = 13.sp,
-                    letterSpacing = 0.4.sp,
-                    color = onAccentContainerColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                )
             }
         }
 

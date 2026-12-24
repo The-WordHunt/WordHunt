@@ -24,6 +24,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MultiplayerLobbyScreen
 import com.example.ui.screens.MultiplayerResultScreen
 import com.example.ui.screens.PasteTextScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.TopicsScreen
 import com.example.ui.theme.ClayBlue
@@ -36,6 +37,7 @@ const val ROUTE_GAME = "game"
 const val ROUTE_PASTE = "paste"
 const val ROUTE_TOPICS = "topics"
 const val ROUTE_SHOP = "shop"
+const val ROUTE_SETTINGS = "settings"
 const val ROUTE_MP_LOBBY = "mp_lobby"
 const val ROUTE_MP_RESULT = "mp_result"
 
@@ -163,6 +165,11 @@ fun LexiHuntApp(
                 },
                 onOpenShop = {
                     navController.navigate(ROUTE_SHOP)
+                },
+                onOpenSettings = {
+                    navController.navigate(ROUTE_SETTINGS) {
+                        launchSingleTop = true
+                    }
                 },
                 onUpdateCustomLevel = viewModel::setCustomLevel,
                 onUpdateHuntMood = viewModel::setHuntMood,
@@ -333,6 +340,14 @@ fun LexiHuntApp(
                 onUnlockNextBatch = viewModel::purchaseEarlyBatchUnlock,
                 onBuyDiamonds = viewModel::purchaseDiamonds,
                 onDismissFeedback = viewModel::clearShopFeedback
+            )
+        }
+
+        composable(ROUTE_SETTINGS) {
+            SettingsScreen(
+                onBack = {
+                    navController.popBackStack()
+                }
             )
         }
     }
