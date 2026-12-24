@@ -81,7 +81,25 @@ Because 100 batches (10,000 full passages scaling up to 20,000 words each) take 
 - Chunk 3: `--batch-start 51 --batch-end 75`
 - Chunk 4: `--batch-start 76 --batch-end 100`
 
-*(Note: Batch 1 `level_0001.txt` + `level_0002..0100.txt.gz` is already bundled inside the Android APK in `app/src/main/assets/levels/` for instant 100% offline launch; running `--batch-start 1 --batch-end 25` also publishes `levels_0001_0100.json.gz` on CDN cleanly alongside `levels_0101_0200.json.gz`+.)*
+*(Note: Batch 1 `level_0001.txt` + `level_0002..0100.txt.gz` is already bundled inside the Android APK in `app/src/main/assets/levels/` as **Geography** for instant 100% offline launch; running `--batch-start 1 --batch-end 25` also publishes `levels_0001_0100.json.gz` on CDN cleanly alongside `levels_0101_0200.json.gz`+.)*
+
+### Syncing Rebuilt Batch 1 (`Geography`) to `wordhunt-cdn-data`
+After updating the bundled Batch 1 files in `app/src/main/assets/levels/`:
+
+1. Build `levels/levels_0001_0100.json.gz` and automatically recompute its **SHA-256** checksum & byte size in `manifest.json` (preserving `dict/`, `topics/`, `news/`, and Batches `2..100`):
+   ```bash
+   python3 tools/cdn_builder/build_cdn_packs.py \
+     --levels-input ./app/src/main/assets/levels \
+     --preserve-manifest ./wordhunt-cdn-data/manifest.json \
+     --out ./wordhunt-cdn-data \
+     --content-version <YYYY.MM.DD.N>
+   ```
+2. Verify the updated `levels/levels_0001_0100.json.gz` entry (`sha256`, `compressedBytes`, `startLevel: 1`, `endLevel: 100`, `levelCount: 100`) in `./wordhunt-cdn-data/manifest.json`, commit & push both files to `wordhunt-cdn-data` (`main`), and purge jsDelivr:
+   ```text
+   https://purge.jsdelivr.net/gh/<your-username>/wordhunt-cdn-data@main/manifest.json
+   https://purge.jsdelivr.net/gh/<your-username>/wordhunt-cdn-data@main/levels/levels_0001_0100.json.gz
+   ```
+   *(Current local build check: `compressedBytes = 260513`, `sha256 = 8b3ecf7979cb005a9b49c00da790887fe78993ca3c1229fdfdc0a4df75e7b71b`; verify manually with `sha256sum ./wordhunt-cdn-data/levels/levels_0001_0100.json.gz`.)*
 
 ---
 

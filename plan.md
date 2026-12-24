@@ -85,12 +85,12 @@
 ## 2. Step-by-Step Implementation Plan
 
 ### Part I — Clay Icons, Pinned Header & Hunt Tab
-- [ ] **Step 1 — Claymorphism Coin & Diamond Assets + Pinned Header Update (`res/drawable/`, `TactileComponents.kt`, `HomeScreen.kt`)**
+- [x] **Step 1 — Claymorphism Coin & Diamond Assets + Pinned Header Update (`res/drawable/`, `TactileComponents.kt`, `HomeScreen.kt`)**
   - Generate/author reusable Claymorphism Coin & Diamond vector/drawable icons (`ic_clay_coin`, `ic_clay_diamond` — warm tactile 3D clay aesthetic matching `ClayYellow` & `ClayBlue` theme palette).
   - Update `NewspaperMasthead`: remove top-right Shop button and replace with compact **Coins & Diamonds** balance pills using the new clay icons (accessible `contentDescription`, clean layout on `360dp` screens).
   - Add a **full-width Clay Shop card/button** at the top of the **Hunt Tab** right above the `LV 0–10` slider card (`testTag("open_shop_button")`).
 
-- [ ] **Step 2 — Hunt Rules, Quota & Reward Engine (`HuntDifficultyCatalog.kt`, `HuntAdaptiveEngine.kt`, `SavedHuntStore.kt`)**
+- [x] **Step 2 — Hunt Rules, Quota & Reward Engine (`HuntDifficultyCatalog.kt`, `HuntAdaptiveEngine.kt`, `SavedHuntStore.kt`)**
   - Add pure-Kotlin `LV 0..10` helpers:
     - `freeAssistQuotaFor(level: Int): HuntAssistQuota(hints, clueHelpers, revealers)` (`1,1,0` → `5,4,2`).
     - `coinRangeFor(level: Int): Pair<Int, Int>` (`20 + 8*lv`, `60 + 24*lv`).
@@ -99,36 +99,36 @@
   - Raise `MAX_SAVED_HUNTS` from `5` to `10` (keep `SavedHuntStore` backward-compatible with existing files).
   - Decouple Hunt payouts from the old hidden adaptive tier & mood multiplier while preserving backward-compatible snapshot deserialization.
 
-- [ ] **Step 3 — Distinct `Clue Helper` Assist & Hunt Free-Assist Tracking (`GameModels.kt`, `SavedHuntStore.kt`, `LexiHuntViewModel.kt`, `PreferencesRepository.kt`)**
+- [x] **Step 3 — Distinct `Clue Helper` Assist & Hunt Free-Assist Tracking (`GameModels.kt`, `SavedHuntStore.kt`, `LexiHuntViewModel.kt`, `PreferencesRepository.kt`)**
   - Track `huntAssistQuota`, `freeHintsUsed`, `freeClueHelpersUsed`, `freeRevealersUsed`, `adAssistsUsed`, and `clueHelperRevealedIds` in `GameUiState` and `SavedHuntSnapshot`.
   - Implement `onUseClueHelper(...)` (progressive clue boost for an unfound target word — works cleanly across Meaningful, Lorem Ipsum, Gibberish, Custom, and Levels modes).
   - Update `GameMode.HUNT` `onUseHint(...)`, `onUseClueHelper(...)`, and `onExactReveal(...)` to consume free quota at **`0c`**, stopping cleanly at `0` remaining (with hook point for future AdMob `adAssistsUsed`).
   - Pay Hunt Coins **only on `allDone == true`** (`0c` on discard/custom paragraph).
 
-- [ ] **Step 4 — Hunt Gameplay Assist Bar & Reward Breakdown UI (`GameScreen.kt`)**
+- [x] **Step 4 — Hunt Gameplay Assist Bar & Reward Breakdown UI (`GameScreen.kt`)**
   - Show 3 assist buttons in Hunt with remaining free counts (`Hint (X)`, `Clue (Y)`, `Reveal (Z)` — `"LV 5+"` when `quota.revealers == 0`), plus disabled **`Watch Ad (Soon)`** slot when count hits `0` (no fake click payout).
   - Render `Clue Helper` boost cleanly on the active target clue card.
   - Update Hunt `VictoryDialog` with clay coin icon + transparent breakdown (`Accuracy X/50`, `Assists Y/50`, optional `Ad Penalty`, `Range Worst–Best → +Net Coins`, or `Playground · 0 Coins`).
 
-- [ ] **Step 5 — Hunt Tab Home UI & Paste Text Dynamic Validation (`HomeScreen.kt`, `PasteTextScreen.kt`, `LexiHuntApp.kt`)**
+- [x] **Step 5 — Hunt Tab Home UI & Paste Text Dynamic Validation (`HomeScreen.kt`, `PasteTextScreen.kt`, `LexiHuntApp.kt`)**
   - Replace `Relax / Auto / Intense` card with manual **`LV 0–10` slider** showing selected `LV`, live free-assist chips (`H`, `C`, `R`), and live Coin range preview (`Worst–Best`).
   - Convert the 4 Hunt mode cards (`Meaningful Words`, `Lorem Ipsum`, `Gibberish`, `Topics`) from `2×2` grid into compact **full-width stacked cards** (`>=48.dp` touch targets).
   - Keep **Saved Games** section capped at `10` (`Saved Games (N/10)`) with `Resume` / `Delete`.
   - Enforce dynamic **`minCustomWordsFor(customLevel)`** (`80w → 800w`) in both inline Your Own Paragraph card, `PasteTextScreen`, and `LexiHuntViewModel.startCustomTextPassage(...)`.
 
 ### Part II — Levels Tab Redesign & Batch 1 Geography
-- [ ] **Step 6 — Batch Headings Catalog & Batch 1 `Geography` Corpus (`BatchCatalog.kt`, `app/src/main/assets/levels/`)**
+- [x] **Step 6 — Batch Headings Catalog & Batch 1 `Geography` Corpus (`BatchCatalog.kt`, `app/src/main/assets/levels/`)**
   - Add batch heading metadata (`Batch 1 = "Geography"`, clean extensible naming for Batches `2..100`).
   - Rebuild Batch 1 (`app/src/main/assets/levels/level_0001.txt` + `level_0002..0100.txt.gz`, `~1,000w` each) with curated, vivid **Geography** articles (islands, rivers, deserts, mountains, volcanoes, reefs, canyons, famous landscapes) — strip coordinates, IPA, and population tables so prose stays engaging and clue-friendly.
   - Document corresponding `wordhunt-cdn-data` `levels_001_100` + `manifest.json` SHA-256 sync steps for the user's CDN repo.
 
-- [ ] **Step 7 — Levels `1★–4★` / `5★+` Mastery Engine & Personal Best (`LevelStarRating.kt`, `GameModels.kt`, `PreferencesRepository.kt`, `CloudSyncRepository.kt`)**
+- [x] **Step 7 — Levels `1★–4★` / `5★+` Mastery Engine & Personal Best (`LevelStarRating.kt`, `GameModels.kt`, `PreferencesRepository.kt`, `CloudSyncRepository.kt`)**
   - Add `LevelMasteryTier` enum: `NONE`, `BASE`, `SHARP`, `CLEAN`, `PERFECT` (ordered `0..4`).
   - Update `LevelStarRating.calculate(...)` to match the locked table (`1★–4★` Stars only; `5★ Base = 20c`, `Sharp = 30c + 1💎`, `Clean = 40c + 2💎`, `Perfect = 50c + 3💎`; `Revealer` caps at `2★`; no timer penalty; `400★` batch gate kept).
   - Implement Option A payout helper: award **full new sub-tier reward** only when `newTier.ordinal > savedBestTier.ordinal` (auto-locks lower tiers if jumped straight to `Perfect`!).
   - Track per-level `bestAccuracyPct`, `bestAssistsUsed`, and `highestMasteryTier` locally (+ backward-compatible migration for existing saved levels and compact sync field in `CloudSyncRepository`).
 
-- [ ] **Step 8 — Levels Paid Assists (`20 / 40 / 60` Uncapped Doubling) (`LexiHuntViewModel.kt`, `GameScreen.kt`)**
+- [x] **Step 8 — Levels Paid Assists (`20 / 40 / 60` Uncapped Doubling) (`LexiHuntViewModel.kt`, `GameScreen.kt`)**
   - In `GameMode.LEVELS`, wire independent uncapped doubling in **Coins only**:
     - `Hint`: `20 * 2^hintCount` (`20 → 40 → 80 → ...`)
     - `Clue Helper`: `40 * 2^clueHelperCount` (`40 → 80 → 160 → ...`)
@@ -163,3 +163,11 @@
 
 ## Progress Log
 - **2026-12-23:** Updated `plan.md` to include the full locked specs for **Pinned Header / Shop Card / Claymorphism Coin & Diamond Icons**, **Hunt Tab** (`LV 0–10` slider, full-width cards, locked assist/coin table, `50/50` formula, `80w→800w` custom paragraph, `10` saved games), and **Levels Tab** (`Geography` Batch 1, batch heading on first level only, first-launch Level 1, Back Save/Discard → Levels tab, `20/40/60` uncapped doubling assists, `1★–4★` Stars-only, `5★` Base/Sharp/Clean/Perfect Option A rewards, PB only moves up, `Hunt | Levels | Online` dock with Levels default). Pending: **Online Tab** (Daily Edition & Multiplayer Diamond spend) discussion before coding.
+- **2026-12-23:** Completed **Step 1** — added `ic_clay_coin.xml` & `ic_clay_diamond.xml` vector drawables, reusable `ClayCoinIcon`/`ClayDiamondIcon`/`ClayCurrencyPill` helpers, updated `NewspaperMasthead` to show compact Coins & Diamonds corner pills, and moved the full-width Clay Shop card to the top of the Hunt tab.
+- **2026-12-23:** Completed **Step 2** — added pure-Kotlin `LV 0..10` `freeAssistQuotaFor`, `coinRangeFor`, `minCustomWordsFor`, and locked `50/50` weighted `calculateHuntReward` in `HuntDifficultyCatalog`, decoupled `HuntAdaptiveEngine` from mood multipliers & slip penalties while preserving backward compatibility, raised `MAX_SAVED_HUNTS` to `10`, and added backward-compatible v2 assist-tracking fields in `SavedHuntStore`.
+- **2026-12-23:** Completed **Step 3** — created pure-Kotlin `ClueHelperEngine` (working across Meaningful, Topics, Lorem Ipsum, Gibberish, Custom, and Levels), added Hunt quota/free-assist tracking fields to `GameUiState` & `SavedHuntSnapshot` round-trip, implemented `onUseClueHelper(...)`, wired `0c` free Hunt quotas for Hint / Clue Helper / Revealer, and switched Hunt completion payout to the locked `50/50` formula paid only on `allDone`.
+- **2026-12-23:** Completed **Step 4** — added the Hunt 3-assist bar (`Hint (X)`, `Clue (Y)`, `Reveal (Z)` / `LV 5+`) with a disabled `Watch Ad (Soon)` slot when any unlocked assist hits `0`, rendered `Clue Helper` boost pills directly on target rows, and updated Hunt `VictoryDialog` with `ClayCoinIcon` + transparent `50/50` reward breakdown (or `Playground · 0 Coins`).
+- **2026-12-23:** Completed **Step 5** — replaced `Relax / Auto / Intense` with the manual `LV 0–10` slider card (live `H / C / R` free-assist chips and `Worst–Best` Coin range preview), converted the 4 Hunt modes into compact full-width stacked cards, kept `Saved Games (N/10)`, and enforced dynamic `80w → 800w` custom paragraph minimums across the inline editor, `PasteTextScreen`, and `LexiHuntViewModel`.
+- **2026-12-23:** Completed **Step 6** — added pure-Kotlin `BatchCatalog` (`Batch 1 = "Geography"` + extensible headings for Batches `2..100` and `isFirstLevelOfBatch`), rebuilt all 100 bundled Batch 1 assets (`level_0001.txt` = `Grand Canyon` + `level_0002..0100.txt.gz`, `1,072–1,140w` each, `307.5 KB` total, zero IPA/coordinates/table noise), aligned `fetch_levels_corpus.py`, and documented `wordhunt-cdn-data` `levels_0001_0100.json.gz` + `manifest.json` SHA-256 sync steps.
+- **2026-12-23:** Completed **Step 7** — added `LevelMasteryTier` (`NONE / BASE / SHARP / CLEAN / PERFECT`), updated `LevelStarRating.calculate` to the locked `1★–4★` / `5★+` table (`Base 20c`, `Sharp 30c+1💎`, `Clean 40c+2💎`, `Perfect 50c+3💎`, `Revealer` capped at `2★`, `400★` batch gate preserved), added Option A payout + Personal Best comparator, persisted `masteryTier` / `bestAccuracy` / `bestAssists` with backward-compatible legacy migration, added `LevelBitsetCodec` mastery tier packing + `CloudSyncMerger` max-merge + safe `CloudSyncRepository` decode (without altering deployed `firestore.rules` write keys), and verified `HuntAndLevelsStep2Test` + `CloudSyncAndBitsetTest` green.
+- **2026-12-23:** Completed **Step 8** — wired independent uncapped Coins-only doubling for Campaign Levels assists (`Hint 20→40→80`, `Clue Helper 40→80→160`, `Revealer 60→120→240`, old `1 💎` / `max 1` limit removed), added `LevelsPaidAssistTile` controls displaying exact live Coin prices and disabled insufficient-coin states, and updated Levels `VictoryDialog` with Stars, `5★+` sub-tier badge, clay Coin/Diamond reward banner, and `"Best Kept: X★ (Y%)"` `0 c · 0 💎` state.

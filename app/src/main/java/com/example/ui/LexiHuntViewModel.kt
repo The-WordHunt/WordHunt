@@ -30,13 +30,17 @@ import com.example.data.remote.firebase.MultiplayerRoomDoc
 import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.data.repository.PassageRepository
 import com.example.domain.engine.CloudSyncMerger
+import com.example.domain.engine.ClueHelperEngine
 import com.example.domain.engine.HuntAdaptiveEngine
+import com.example.domain.engine.HuntAssistQuota
+import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.domain.engine.HuntMasteryBadge
 import com.example.domain.engine.HuntMood
 import com.example.domain.engine.MergeAction
 import com.example.domain.engine.HuntRewardBreakdown
 import com.example.domain.engine.HuntTopic
 import com.example.domain.engine.HuntTopicsCatalog
+import com.example.domain.engine.LevelMasteryTier
 import com.example.domain.engine.LevelStarRating
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
@@ -98,7 +102,18 @@ data class GameUiState(
     val lastHuntMasteryBadge: HuntMasteryBadge? = null,
     val lastLevelStarsEarned: Int = 0,
     val lastLevelMasteryDiamonds: Int = 0,
-    val lastLevelCappedByRevealer: Boolean = false
+    val lastLevelCappedByRevealer: Boolean = false,
+    val lastLevelMasteryTier: LevelMasteryTier = LevelMasteryTier.NONE,
+    val lastLevelIsBestKept: Boolean = false,
+    val lastLevelBestStars: Int = 0,
+    val lastLevelBestAccuracyPct: Int = 0,
+    val huntAssistQuota: HuntAssistQuota = HuntAssistQuota(0, 0, 0),
+    val freeHintsUsed: Int = 0,
+    val freeClueHelpersUsed: Int = 0,
+    val freeRevealersUsed: Int = 0,
+    val adAssistsUsed: Int = 0,
+    val clueHelperCount: Int = 0,
+    val clueHelperRevealedIds: Set<String> = emptySet()
 ) {
     val activeHintTokenIds: Set<String>
         get() = if (activeHintZones.isEmpty()) emptySet() else activeHintZones.values.flatten().toSet()
@@ -111,6 +126,19 @@ data class GameUiState(
 
     val nonRevealerAssistsUsed: Int
         get() = (hintsUsed - revealerCount).coerceAtLeast(0)
+
+    /** Independent Highlighter hint count used for Levels 20->40->80... doubling. */
+    val highlighterCount: Int
+        get() = (hintsUsed - clueHelperCount - revealerCount).coerceAtLeast(0)
+
+    val remainingFreeHints: Int
+        get() = (huntAssistQuota.hints - freeHintsUsed).coerceAtLeast(0)
+
+    val remainingFreeClueHelpers: Int
+        get() = (huntAssistQuota.clueHelpers - freeClueHelpersUsed).coerceAtLeast(0)
+
+    val remainingFreeRevealers: Int
+        get() = (huntAssistQuota.revealers - freeRevealersUsed).coerceAtLeast(0)
 }
 
 data class LoadingUiState(
@@ -818,7 +846,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             peakShrinkPct = state.peakShrinkPct,
             activeHintZones = state.activeHintZones,
             elapsedSeconds = _elapsedSeconds.value,
-            savedAtMs = System.currentTimeMillis()
+            savedAtMs = System.currentTimeMillis(),
+            freeHintsUsed = state.freeHintsUsed,
+            freeClueHelpersUsed = state.freeClueHelpersUsed,
+            freeRevealersUsed = state.freeRevealersUsed,
+            adAssistsUsed = state.adAssistsUsed,
+            clueHelperRevealedIds = state.clueHelperRevealedIds
         )
         viewModelScope.launch {
             savedHuntStore.save(snapshot)
@@ -887,6 +920,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 activeHuntHiddenTier = snapshot.hiddenTier,
                 activeHuntMood = snapshot.mood,
                 activeSavedHuntId = snapshot.id,
+                huntAssistQuota = HuntDifficultyCatalog.freeAssistQuotaFor(snapshot.session.levelSpec.levelNumber),
+                freeHintsUsed = snapshot.freeHintsUsed,
+                freeClueHelpersUsed = snapshot.freeClueHelpersUsed,
+                freeRevealersUsed = snapshot.freeRevealersUsed,
+                adAssistsUsed = snapshot.adAssistsUsed,
+                clueHelperCount = snapshot.freeClueHelpersUsed,
+                clueHelperRevealedIds = snapshot.clueHelperRevealedIds,
                 statusBanner = "Resumed saved Hunt."
             )
             _loadingState.value = LoadingUiState(isLoading = false)
@@ -962,7 +1002,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val topicKey = HuntAdaptiveEngine.topicKeyFor(PassageSource.CURATED, theme)
             val hiddenTier = prefs.hiddenTierForTopic(topicKey)
             val mood = prefs.huntMood
-            val effectiveLevel = HuntAdaptiveEngine.resolveEffectiveLevel(hiddenTier, mood)
+            val effectiveLevel = HuntDifficultyCatalog.clampLevel(prefs.customLevel)
             val levelSpec = LevelSpec.forCustomDifficulty(
                 customLevel = effectiveLevel,
                 displayMode = TargetDisplayMode.MIXED,
@@ -1028,7 +1068,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val topicKey = HuntAdaptiveEngine.topicKeyFor(PassageSource.WIKIPEDIA, topic.fallbackTheme, "topic_${topic.id}")
             val hiddenTier = prefs.hiddenTierForTopic(topicKey)
             val mood = prefs.huntMood
-            val effectiveLevel = HuntAdaptiveEngine.resolveEffectiveLevel(hiddenTier, mood)
+            val effectiveLevel = HuntDifficultyCatalog.clampLevel(prefs.customLevel)
             val levelSpec = LevelSpec.forCustomDifficulty(
                 customLevel = effectiveLevel,
                 displayMode = TargetDisplayMode.MIXED,
@@ -1084,7 +1124,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             }
             val hiddenTier = prefs.hiddenTierForTopic(topicKey)
             val mood = prefs.huntMood
-            val effectiveLevel = if (isCustom) prefs.customLevel else HuntAdaptiveEngine.resolveEffectiveLevel(hiddenTier, mood)
+            val effectiveLevel = HuntDifficultyCatalog.clampLevel(prefs.customLevel)
             val levelSpec = LevelSpec.forCustomDifficulty(
                 customLevel = effectiveLevel,
                 displayMode = TargetDisplayMode.MIXED,
@@ -1121,9 +1161,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         onReady: () -> Unit,
         onError: (String) -> Unit
     ) {
+        val selectedLevel = HuntDifficultyCatalog.clampLevel(readingPreferences.value.customLevel)
+        val minWords = HuntDifficultyCatalog.minCustomWordsFor(selectedLevel)
         val wordCount = TextCleaner.countWords(rawText)
-        if (wordCount < 40) {
-            onError("Please paste at least 40 words so we can build a meaningful puzzle.")
+        if (wordCount < minWords) {
+            onError("Please paste at least $minWords words for LV $selectedLevel (currently $wordCount).")
             return
         }
         val doc = passageRepository.createCustomDocument(title, rawText)
@@ -1192,7 +1234,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             activeHuntTopicKey = huntTopicKey,
             activeHuntHiddenTier = HuntAdaptiveEngine.clampTier(huntHiddenTier),
             activeHuntMood = huntMood,
-            activeSavedHuntId = null
+            activeSavedHuntId = null,
+            huntAssistQuota = if (session.gameMode == GameMode.HUNT) {
+                HuntDifficultyCatalog.freeAssistQuotaFor(session.levelSpec.levelNumber)
+            } else {
+                HuntAssistQuota(0, 0, 0)
+            }
         )
         startTimer()
     }
@@ -1259,11 +1306,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val huntRewardBreakdown = if (allDone && session.gameMode == GameMode.HUNT) {
                 HuntAdaptiveEngine.calculateHuntReward(
                     source = session.document.source,
-                    hiddenTier = currentState.activeHuntHiddenTier,
-                    mood = currentState.activeHuntMood,
+                    level = session.levelSpec.levelNumber,
                     accuracyPct = accuracyPct,
-                    assistsUsed = currentState.hintsUsed,
-                    mistakes = currentState.mistakes
+                    freeHintsUsed = currentState.freeHintsUsed,
+                    freeClueHelpersUsed = currentState.freeClueHelpersUsed,
+                    freeRevealersUsed = currentState.freeRevealersUsed,
+                    adAssistsUsed = currentState.adAssistsUsed
                 )
             } else {
                 null
@@ -1273,16 +1321,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     accuracyPct = accuracyPct,
                     nonRevealerAssistsUsed = currentState.nonRevealerAssistsUsed,
                     revealerUsed = currentState.revealerUsed,
-                    fullWordCount = session.fullWordCount
+                    fullWordCount = session.fullWordCount,
+                    revealerCount = currentState.revealerCount
                 )
             } else {
                 null
             }
             val coinsAwarded = if (allDone) {
-                if (huntRewardBreakdown != null) {
-                    huntRewardBreakdown.netCoins
-                } else {
-                    HuntCoinEconomy.rewardForCompletedSession(
+                when {
+                    huntRewardBreakdown != null -> huntRewardBreakdown.netCoins
+                    session.gameMode == GameMode.LEVELS -> 0 // Credited atomically via Option A mastery payout
+                    else -> HuntCoinEconomy.rewardForCompletedSession(
                         gameMode = session.gameMode,
                         source = session.document.source,
                         customLevel = session.levelSpec.levelNumber,
@@ -1334,7 +1383,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     lastHuntMasteryBadge = if (allDone) huntMasteryBadge else null,
                     lastLevelStarsEarned = if (allDone) (levelStarOutcome?.stars ?: 0) else 0,
                     lastLevelMasteryDiamonds = 0,
-                    lastLevelCappedByRevealer = if (allDone) (levelStarOutcome?.cappedByRevealer ?: false) else false
+                    lastLevelCappedByRevealer = if (allDone) (levelStarOutcome?.cappedByRevealer ?: false) else false,
+                    lastLevelMasteryTier = if (allDone) (levelStarOutcome?.masteryTier ?: LevelMasteryTier.NONE) else LevelMasteryTier.NONE,
+                    lastLevelIsBestKept = false,
+                    lastLevelBestStars = 0,
+                    lastLevelBestAccuracyPct = 0
                 )
             }
             val coordinator = multiplayerCoordinator
@@ -1365,16 +1418,25 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             val outcome = prefsRepository.recordCampaignSolved(
                                 playedLevel = playedLevel,
                                 isPureRead = isPureRead,
-                                coinsEarned = coinsAwarded,
+                                coinsEarned = 0,
                                 starsEarned = levelStarOutcome?.stars ?: LevelStarRating.MAX_STARS,
-                                masteryDiamondsCandidate = levelStarOutcome?.masteryDiamonds ?: 0
+                                masteryDiamondsCandidate = levelStarOutcome?.masteryDiamonds ?: 0,
+                                masteryTierEarned = levelStarOutcome?.masteryTier ?: LevelMasteryTier.NONE,
+                                accuracyPct = accuracyPct,
+                                assistsUsed = currentState.hintsUsed,
+                                useOptionAMasteryPayout = true
                             )
                             _gameState.update {
                                 it.copy(
                                     unlockedNewBatch = it.unlockedNewBatch || outcome.unlockedNewBatch,
+                                    coinsEarned = outcome.coinsAwarded,
                                     diamondsEarned = outcome.diamondsAwarded,
                                     lastLevelStarsEarned = outcome.starsEarned,
-                                    lastLevelMasteryDiamonds = outcome.masteryDiamondsAwarded
+                                    lastLevelMasteryDiamonds = outcome.masteryDiamondsAwarded,
+                                    lastLevelMasteryTier = outcome.masteryTierEarned,
+                                    lastLevelIsBestKept = outcome.isBestKept,
+                                    lastLevelBestStars = outcome.bestStars,
+                                    lastLevelBestAccuracyPct = outcome.bestAccuracyPct
                                 )
                             }
                             val posInBatch = (playedLevel - 1) % LevelSpec.BATCH_SIZE
@@ -1465,7 +1527,20 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             onResult(false)
             return
         }
-        val cost = HuntCoinEconomy.nextHintCoinCost(currentState.hintsUsed)
+        val isHuntMode = session.gameMode == GameMode.HUNT
+        if (isHuntMode && currentState.remainingFreeHints <= 0) {
+            _gameState.update {
+                it.copy(statusBanner = "No free Hints left for this Hunt. Watch Ad option coming soon.")
+            }
+            onResult(false)
+            return
+        }
+
+        val cost = when (session.gameMode) {
+            GameMode.HUNT -> 0
+            GameMode.LEVELS -> HuntCoinEconomy.nextLevelsHintCoinCost(currentState.highlighterCount)
+            GameMode.DAILY -> HuntCoinEconomy.nextHintCoinCost(currentState.hintsUsed)
+        }
         val seedKey = "${session.document.id}_${session.levelSpec.levelNumber}_${nextTarget.id}_${currentState.hintsUsed}"
 
         val applyHint: () -> Unit = {
@@ -1489,14 +1564,16 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                         seedKey = seedKey
                     )
                     _gameState.update {
+                        val nextFreeLeft = (it.remainingFreeHints - 1).coerceAtLeast(0)
                         it.copy(
                             activeHintZones = mapOf(targetToHint.id to zoneTokenIds),
                             hintsUsed = it.hintsUsed + 1,
+                            freeHintsUsed = if (isHuntMode) it.freeHintsUsed + 1 else it.freeHintsUsed,
                             score = (it.score - 20).coerceAtLeast(0),
-                            statusBanner = if (cost > 0) {
-                                "Hint active (-$cost coins). Find the highlighted word to unlock the next hint."
-                            } else {
-                                "Hint active — find the highlighted word to unlock the next hint."
+                            statusBanner = when {
+                                isHuntMode -> "Hint active (Free · $nextFreeLeft left). Find the highlighted word!"
+                                cost > 0 -> "Hint active (-$cost coins). Find the highlighted word to unlock the next hint."
+                                else -> "Hint active — find the highlighted word to unlock the next hint."
                             }
                         )
                     }
@@ -1552,6 +1629,117 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * Progressive Clue Helper assist: works across Meaningful Words, Topics,
+     * Lorem Ipsum, Gibberish, Custom pasted paragraphs, and Campaign Levels.
+     * Hunt consumes free quota at 0c; Levels/Daily charge Coin doubling cost (40 -> 80 -> ...).
+     */
+    fun onUseClueHelper(onResult: (Boolean) -> Unit = {}) {
+        val currentState = _gameState.value
+        val session = currentState.session ?: run {
+            onResult(false)
+            return
+        }
+        if (currentState.isCompleted || isProcessingPaidAction) {
+            onResult(false)
+            return
+        }
+        val isHuntMode = session.gameMode == GameMode.HUNT
+        if (isHuntMode && currentState.remainingFreeClueHelpers <= 0) {
+            _gameState.update {
+                it.copy(statusBanner = "No free Clue Helpers left for this Hunt. Watch Ad option coming soon.")
+            }
+            onResult(false)
+            return
+        }
+
+        val activeTargetId = currentState.activeHintZones.keys.firstOrNull()
+        val target = session.targetWords.firstOrNull {
+            !it.found && it.id == activeTargetId && it.id !in currentState.clueHelperRevealedIds
+        } ?: session.targetWords.firstOrNull {
+            !it.found && it.id !in currentState.clueHelperRevealedIds
+        } ?: run {
+            _gameState.update {
+                it.copy(statusBanner = "All remaining words already have Clue Helper active.")
+            }
+            onResult(false)
+            return
+        }
+
+        val cost = when (session.gameMode) {
+            GameMode.HUNT -> 0
+            GameMode.LEVELS -> HuntCoinEconomy.nextLevelsClueHelperCoinCost(currentState.clueHelperCount)
+            GameMode.DAILY -> HuntCoinEconomy.nextClueHelperCoinCost(currentState.clueHelperCount)
+        }
+        val applyBoost: () -> Unit = {
+            val latest = _gameState.value
+            val latestSession = latest.session
+            if (latestSession != null && !latest.isCompleted && target.id !in latest.clueHelperRevealedIds) {
+                val boostText = ClueHelperEngine.buildBoostHint(target, latestSession)
+                _gameState.update {
+                    val nextFreeLeft = (it.remainingFreeClueHelpers - 1).coerceAtLeast(0)
+                    it.copy(
+                        hintsUsed = it.hintsUsed + 1,
+                        clueHelperCount = it.clueHelperCount + 1,
+                        freeClueHelpersUsed = if (isHuntMode) it.freeClueHelpersUsed + 1 else it.freeClueHelpersUsed,
+                        clueHelperRevealedIds = it.clueHelperRevealedIds + target.id,
+                        score = (it.score - 25).coerceAtLeast(0),
+                        statusBanner = if (isHuntMode) {
+                            "Clue Helper (Free · $nextFreeLeft left): $boostText"
+                        } else {
+                            "Clue Helper (-$cost coins): $boostText"
+                        }
+                    )
+                }
+                val coordinator = multiplayerCoordinator
+                if (coordinator?.isInActiveMatch == true) {
+                    val updated = _gameState.value
+                    val foundNow = updated.session?.targetWords?.count { it.found } ?: 0
+                    val totalNow = updated.session?.targetWords?.size ?: 1
+                    val totalTaps = (foundNow + updated.mistakes).coerceAtLeast(1)
+                    val accNow = ((foundNow.toFloat() / totalTaps.toFloat()) * 100f).toInt().coerceIn(0, 100)
+                    coordinator.pushLocalProgress(
+                        foundCount = foundNow,
+                        totalWords = totalNow,
+                        accuracyPct = accNow,
+                        hintsUsed = updated.hintsUsed,
+                        elapsedSeconds = _elapsedSeconds.value,
+                        finished = false
+                    )
+                } else {
+                    saveActiveUnfinishedLevelIfNeeded()
+                }
+                onResult(true)
+            } else {
+                onResult(false)
+            }
+        }
+
+        if (cost <= 0) {
+            applyBoost()
+            return
+        }
+
+        isProcessingPaidAction = true
+        viewModelScope.launch {
+            try {
+                val outcome = prefsRepository.spendCoins(cost)
+                if (!outcome.success) {
+                    _gameState.update {
+                        it.copy(
+                            statusBanner = "Need $cost coins for Clue Helper (you have ${outcome.coinsRemaining})."
+                        )
+                    }
+                    onResult(false)
+                } else {
+                    applyBoost()
+                }
+            } finally {
+                isProcessingPaidAction = false
+            }
+        }
+    }
+
     fun onExactReveal(onResult: (Boolean) -> Unit = {}) {
         val currentState = _gameState.value
         val session = currentState.session ?: run {
@@ -1562,16 +1750,23 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             onResult(false)
             return
         }
-        if (session.gameMode == GameMode.LEVELS &&
-            currentState.revealerCount >= LevelStarRating.MAX_REVEALERS_PER_LEVEL
-        ) {
-            _gameState.update {
-                it.copy(statusBanner = "Max 1 Revealer per level in Campaign.")
+        val isHuntMode = session.gameMode == GameMode.HUNT
+        if (isHuntMode) {
+            if (currentState.huntAssistQuota.revealers <= 0) {
+                _gameState.update {
+                    it.copy(statusBanner = "Free Revealer unlocks at LV 5+.")
+                }
+                onResult(false)
+                return
             }
-            onResult(false)
-            return
+            if (currentState.remainingFreeRevealers <= 0) {
+                _gameState.update {
+                    it.copy(statusBanner = "No free Revealers left for this Hunt. Watch Ad option coming soon.")
+                }
+                onResult(false)
+                return
+            }
         }
-
         val activeTargetId = currentState.activeHintZones.keys.firstOrNull()
         val targetToReveal = session.targetWords.firstOrNull { !it.found && it.id == activeTargetId }
             ?: session.targetWords.firstOrNull { !it.found }
@@ -1588,6 +1783,63 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 onResult(false)
                 return
             }
+
+        if (isHuntMode) {
+            val latest = _gameState.value
+            if (latest.session != null && !latest.isCompleted) {
+                _gameState.update {
+                    val nextFreeLeft = (it.remainingFreeRevealers - 1).coerceAtLeast(0)
+                    it.copy(
+                        activeHintZones = mapOf(targetToReveal.id to setOf(exactToken.id)),
+                        hintsUsed = it.hintsUsed + 1,
+                        revealerCount = it.revealerCount + 1,
+                        freeRevealersUsed = it.freeRevealersUsed + 1,
+                        statusBanner = "Exact word revealed (Free · $nextFreeLeft left). Tap it to collect!"
+                    )
+                }
+                onResult(true)
+            } else {
+                onResult(false)
+            }
+            return
+        }
+
+        if (session.gameMode == GameMode.LEVELS) {
+            val cost = HuntCoinEconomy.nextLevelsRevealerCoinCost(currentState.revealerCount)
+            isProcessingPaidAction = true
+            viewModelScope.launch {
+                try {
+                    val outcome = prefsRepository.spendCoins(cost)
+                    if (!outcome.success) {
+                        _gameState.update {
+                            it.copy(
+                                statusBanner = "Need $cost coins for Revealer (you have ${outcome.coinsRemaining})."
+                            )
+                        }
+                        onResult(false)
+                    } else {
+                        val latest = _gameState.value
+                        if (latest.session != null && !latest.isCompleted) {
+                            _gameState.update {
+                                it.copy(
+                                    activeHintZones = mapOf(targetToReveal.id to setOf(exactToken.id)),
+                                    hintsUsed = it.hintsUsed + 1,
+                                    revealerCount = it.revealerCount + 1,
+                                    statusBanner = "Exact word revealed (-$cost c). Using Revealer caps this level at 2★."
+                                )
+                            }
+                            saveActiveUnfinishedLevelIfNeeded()
+                            onResult(true)
+                        } else {
+                            onResult(false)
+                        }
+                    }
+                } finally {
+                    isProcessingPaidAction = false
+                }
+            }
+            return
+        }
 
         val cost = HuntCoinEconomy.EXACT_REVEAL_DIAMOND_COST
         isProcessingPaidAction = true
@@ -1609,11 +1861,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                                 activeHintZones = mapOf(targetToReveal.id to setOf(exactToken.id)),
                                 hintsUsed = it.hintsUsed + 1,
                                 revealerCount = it.revealerCount + 1,
-                                statusBanner = if (session.gameMode == GameMode.LEVELS) {
-                                    "Exact word revealed (-$cost 💎). Max 2★ on this level."
-                                } else {
-                                    "Exact word revealed (-$cost 💎). Tap it to collect!"
-                                }
+                                statusBanner = "Exact word revealed (-$cost 💎). Tap it to collect!"
                             )
                         }
                         val coordinator = multiplayerCoordinator

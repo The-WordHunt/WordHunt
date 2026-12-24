@@ -309,6 +309,10 @@ object HuntCoinEconomy {
     const val MAX_WEEKLY_DIAMOND_CONVERSIONS = 1
 
     const val PAID_HINT_BASE_COINS = 25
+    const val PAID_CLUE_HELPER_BASE_COINS = 40
+    const val LEVELS_HINT_BASE_COINS = 20
+    const val LEVELS_CLUE_HELPER_BASE_COINS = 40
+    const val LEVELS_REVEALER_BASE_COINS = 60
     const val MIN_REWARD_COINS = 50
     const val MAX_REWARD_COINS = 280
     const val DAILY_EDITION_BASE_COINS = 120
@@ -321,6 +325,32 @@ object HuntCoinEconomy {
      */
     fun nextHintCoinCost(hintsUsed: Int): Int {
         return doublingCost(PAID_HINT_BASE_COINS, hintsUsed.coerceAtLeast(0))
+    }
+
+    /**
+     * Direct Coins cost for each Clue Helper boost in Daily:
+     * 1st -> 40, 2nd -> 80, 3rd -> 160, ... (uncapped, overflow-safe).
+     */
+    fun nextClueHelperCoinCost(clueHelpersUsed: Int): Int {
+        return doublingCost(PAID_CLUE_HELPER_BASE_COINS, clueHelpersUsed.coerceAtLeast(0))
+    }
+
+    /**
+     * Campaign Levels independent uncapped doubling Coin costs (Coins only):
+     * - Hint (Highlighter): 20 -> 40 -> 80 -> 160 -> ...
+     * - Clue Helper:        40 -> 80 -> 160 -> 320 -> ...
+     * - Revealer:           60 -> 120 -> 240 -> 480 -> ...
+     */
+    fun nextLevelsHintCoinCost(highlighterHintsUsed: Int): Int {
+        return doublingCost(LEVELS_HINT_BASE_COINS, highlighterHintsUsed.coerceAtLeast(0))
+    }
+
+    fun nextLevelsClueHelperCoinCost(clueHelpersUsed: Int): Int {
+        return doublingCost(LEVELS_CLUE_HELPER_BASE_COINS, clueHelpersUsed.coerceAtLeast(0))
+    }
+
+    fun nextLevelsRevealerCoinCost(revealersUsed: Int): Int {
+        return doublingCost(LEVELS_REVEALER_BASE_COINS, revealersUsed.coerceAtLeast(0))
     }
 
     private fun doublingCost(base: Int, exponent: Int): Int {
@@ -450,6 +480,9 @@ data class ReadingPreferences(
     val completedCampaignLevels: Set<Int> = emptySet(),
     val pureReadCampaignLevels: Set<Int> = emptySet(),
     val campaignLevelStars: Map<Int, Int> = emptyMap(),
+    val campaignLevelMasteryTiers: Map<Int, com.example.domain.engine.LevelMasteryTier> = emptyMap(),
+    val campaignLevelBestAccuracy: Map<Int, Int> = emptyMap(),
+    val campaignLevelBestAssists: Map<Int, Int> = emptyMap(),
     val masteryDiamondLevels: Set<Int> = emptySet(),
     val campaignLevelAttempts: Map<Int, Int> = emptyMap(),
     val unlockedCampaignBatches: Int = 1,
@@ -503,6 +536,24 @@ data class ReadingPreferences(
             storedStars = campaignLevelStars,
             completedLevels = completedCampaignLevels,
             pureReadLevels = pureReadCampaignLevels
+        )
+
+    fun bestMasteryTierForLevel(level: Int): com.example.domain.engine.LevelMasteryTier =
+        com.example.domain.engine.LevelStarRating.effectiveMasteryTierForLevel(
+            levelNumber = level,
+            storedTiers = campaignLevelMasteryTiers,
+            storedStars = campaignLevelStars,
+            completedLevels = completedCampaignLevels,
+            pureReadLevels = pureReadCampaignLevels,
+            legacyMasteryDiamondLevels = masteryDiamondLevels
+        )
+
+    fun personalBestForLevel(level: Int): com.example.domain.engine.LevelPersonalBest =
+        com.example.domain.engine.LevelPersonalBest(
+            stars = bestStarsForLevel(level),
+            masteryTier = bestMasteryTierForLevel(level),
+            accuracyPct = campaignLevelBestAccuracy[level] ?: 0,
+            assistsUsed = campaignLevelBestAssists[level] ?: Int.MAX_VALUE
         )
 
     fun hiddenTierForTopic(topicKey: String): Int {

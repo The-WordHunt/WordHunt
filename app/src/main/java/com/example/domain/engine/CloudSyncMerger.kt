@@ -18,6 +18,7 @@ data class CloudUserSnapshot(
     val pureReadCampaignLevels: Set<Int> = emptySet(),
     val masteryDiamondLevels: Set<Int> = emptySet(),
     val campaignLevelStars: Map<Int, Int> = emptyMap(),
+    val campaignLevelMasteryTiers: Map<Int, LevelMasteryTier> = emptyMap(),
     val campaignLevelAttempts: Map<Int, Int> = emptyMap(),
     val unlockedCampaignBatches: Int = 1,
     val huntTopicTiers: Map<String, Int> = emptyMap(),
@@ -103,6 +104,7 @@ object CloudSyncMerger {
             pureReadCampaignLevels = prefs.pureReadCampaignLevels,
             masteryDiamondLevels = prefs.masteryDiamondLevels,
             campaignLevelStars = prefs.campaignLevelStars,
+            campaignLevelMasteryTiers = prefs.campaignLevelMasteryTiers,
             campaignLevelAttempts = prefs.campaignLevelAttempts,
             unlockedCampaignBatches = prefs.unlockedCampaignBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES),
             huntTopicTiers = prefs.huntTopicTiers.entries
@@ -166,6 +168,14 @@ object CloudSyncMerger {
             if (lvl in 1..LevelSpec.MAX_CAMPAIGN_LEVEL) {
                 val prev = mergedStars[lvl] ?: 0
                 mergedStars[lvl] = maxOf(prev, stars.coerceIn(LevelStarRating.MIN_STARS, LevelStarRating.MAX_STARS))
+            }
+        }
+
+        val mergedMasteryTiers = HashMap<Int, LevelMasteryTier>(localSnap.campaignLevelMasteryTiers)
+        cloud.campaignLevelMasteryTiers.forEach { (lvl, tier) ->
+            if (lvl in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && tier != LevelMasteryTier.NONE) {
+                val prev = mergedMasteryTiers[lvl] ?: LevelMasteryTier.NONE
+                mergedMasteryTiers[lvl] = LevelMasteryTier.max(prev, tier)
             }
         }
 
@@ -250,6 +260,7 @@ object CloudSyncMerger {
             pureReadCampaignLevels = unionPure,
             masteryDiamondLevels = unionMastery,
             campaignLevelStars = mergedStars,
+            campaignLevelMasteryTiers = mergedMasteryTiers,
             campaignLevelAttempts = mergedAttempts,
             unlockedCampaignBatches = mergedBatches,
             huntTopicTiers = mergedTiers,

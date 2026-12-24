@@ -346,6 +346,9 @@ class CloudSyncRepository(
             campaignLevelStars = LevelBitsetCodec.decodeLevelStars(
                 data["campaignLevelStarsPacked"] as? String
             ),
+            campaignLevelMasteryTiers = LevelBitsetCodec.decodeLevelMasteryTiers(
+                data["campaignLevelMasteryPacked"] as? String
+            ),
             campaignLevelAttempts = LevelBitsetCodec.decodeLevelAttempts(
                 data["campaignLevelAttemptsJson"] as? String
             ),

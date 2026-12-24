@@ -1,0 +1,175 @@
+package com.example.domain.engine
+
+import com.example.domain.model.LevelSpec
+
+/**
+ * Metadata for a single 100-level campaign batch (Batches 1..100 covering Levels 1..10,000).
+ */
+data class CampaignBatchInfo(
+    val batchNumber: Int,
+    val heading: String,
+    val startLevel: Int,
+    val endLevel: Int
+)
+
+/**
+ * Pure-Kotlin catalog of campaign batch headings and boundary helpers.
+ *
+ * Batch 1 is locked to "Geography". Headings for Batches 2..100 provide clean,
+ * extensible naming aligned with the campaign reading themes.
+ */
+object BatchCatalog {
+
+    const val BATCH_ONE_HEADING = "Geography"
+
+    private val headingsByBatch: List<String> = listOf(
+        // Batches 1..20 (Tier 1: Accessible Everyday Wonder)
+        "Geography",
+        "Birds & Pollinators",
+        "Folk Tales & Fables",
+        "Solar System",
+        "Tea, Spice & Bread",
+        "Simple Machines",
+        "Ocean Giants",
+        "Clouds & Weather",
+        "Ancient Monuments",
+        "Human Senses",
+        "Musical Instruments",
+        "Rivers & Waterfalls",
+        "Forests & Flora",
+        "Gems & Metals",
+        "Trains & Voyages",
+        "Stars & Night Sky",
+        "Savanna & Wildlife",
+        "World Games",
+        "Classic Myths",
+        "Maps & Explorers",
+
+        // Batches 21..40 (Tier 2: Curious Explorer)
+        "Volcanoes & Caves",
+        "Space Telescopes",
+        "Memory & Brain",
+        "Silk Road Cities",
+        "Sea Adventures",
+        "Electricity & Light",
+        "Rainforests",
+        "Indian Heritage",
+        "Bridges & Canals",
+        "Glaciers & Poles",
+        "Photography",
+        "Medical Milestones",
+        "History of Writing",
+        "Animal Migration",
+        "Great Architecture",
+        "Storms & Quakes",
+        "Sound & Radio",
+        "Seeds & Fungi",
+        "Clocks & Calendars",
+        "Pioneers of Flight",
+
+        // Batches 41..60 (Tier 3: Deep Storytelling & Discovery)
+        "Detective Lore",
+        "Codebreakers",
+        "Galapagos & Evolution",
+        "Bronze Age Cities",
+        "Early Sci-Fi",
+        "Exoplanets & Pulsars",
+        "Renaissance Art",
+        "Ocean Currents",
+        "Steam & Engines",
+        "Global Botany",
+        "Guilds & Libraries",
+        "Symphony & Opera",
+        "Light & Gravity",
+        "World Empires",
+        "Deep Sea Life",
+        "Gothic Mystery",
+        "Alpine Cultures",
+        "Laws & Treaties",
+        "Cells & Genetics",
+        "Languages & Scripts",
+
+        // Batches 61..80 (Tier 4: Analytical Prose & Foundations)
+        "Ancient Epics",
+        "Quantum Pioneers",
+        "Victorian Classics",
+        "Deep Time & Strata",
+        "Neuroscience",
+        "Maritime Empires",
+        "Black Holes",
+        "Classical Philosophy",
+        "Information Theory",
+        "Forest Ecology",
+        "Romantic Classics",
+        "Monetary History",
+        "Megastructures",
+        "Immunology",
+        "Great Naturalists",
+        "Lost Archives",
+        "Electromagnetism",
+        "Classic Essays",
+        "Sacred Urbanism",
+        "Decision Theory",
+
+        // Batches 81..100 (Tier 5: Grand Treatises & Classics)
+        "Origin of Species",
+        "Mediterranean Epics",
+        "Statecraft",
+        "Naturalist Journeys",
+        "Maritime Chronicles",
+        "World Chroniclers",
+        "Celestial Mechanics",
+        "Social Panoramas",
+        "Earth Systems",
+        "Aesthetics & Form",
+        "World Law",
+        "Scientific Revolution",
+        "Utopian Worlds",
+        "Asian Science",
+        "Global Biospheres",
+        "Dictionaries & Lore",
+        "Memoirs & Journals",
+        "Industrial Systems",
+        "Classical Antiquity",
+        "Grand Anthology"
+    )
+
+    fun batchNumberForLevel(level: Int): Int {
+        val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
+        return ((safeLevel - 1) / LevelSpec.BATCH_SIZE) + 1
+    }
+
+    fun isFirstLevelOfBatch(level: Int): Boolean {
+        if (level < 1 || level > LevelSpec.MAX_CAMPAIGN_LEVEL) return false
+        return (level - 1) % LevelSpec.BATCH_SIZE == 0
+    }
+
+    fun batchHeadingForNumber(batchNumber: Int): String {
+        val safeBatch = batchNumber.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
+        return headingsByBatch.getOrElse(safeBatch - 1) { "Collection $safeBatch" }
+    }
+
+    fun batchHeadingForLevel(level: Int): String {
+        return batchHeadingForNumber(batchNumberForLevel(level))
+    }
+
+    fun infoForBatch(batchNumber: Int): CampaignBatchInfo {
+        val safeBatch = batchNumber.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
+        val start = ((safeBatch - 1) * LevelSpec.BATCH_SIZE) + 1
+        val end = (safeBatch * LevelSpec.BATCH_SIZE).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
+        return CampaignBatchInfo(
+            batchNumber = safeBatch,
+            heading = batchHeadingForNumber(safeBatch),
+            startLevel = start,
+            endLevel = end
+        )
+    }
+
+    fun infoForLevel(level: Int): CampaignBatchInfo {
+        return infoForBatch(batchNumberForLevel(level))
+    }
+
+    fun allBatches(): List<CampaignBatchInfo> {
+        return (1..LevelSpec.MAX_CAMPAIGN_BATCHES).map { infoForBatch(it) }
+    }
+}

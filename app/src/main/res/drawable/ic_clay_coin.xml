@@ -1,0 +1,111 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Soft ambient clay ground shadow -->
+    <path
+        android:fillColor="#2E9E6800"
+        android:pathData="M11,42 C11,40.3 16.8,39 24,39 C31.2,39 37,40.3 37,42 C37,43.7 31.2,45 24,45 C16.8,45 11,43.7 11,42 Z" />
+
+    <!-- Thick 3D extruded lower rim / clay lip -->
+    <path android:pathData="M24,6 C34.5,6 43,14.5 43,25 C43,35.5 34.5,43.5 24,43.5 C13.5,43.5 5,35.5 5,25 C5,14.5 13.5,6 24,6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="24"
+                android:endY="43.5"
+                android:startX="24"
+                android:startY="18"
+                android:type="linear">
+                <item android:color="#FFE59B00" android:offset="0.0" />
+                <item android:color="#FFCC8D00" android:offset="0.55" />
+                <item android:color="#FFA66B00" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Main puffy golden clay coin face -->
+    <path android:pathData="M24,4 C34.5,4 43,12.1 43,22.2 C43,32.3 34.5,40.4 24,40.4 C13.5,40.4 5,32.3 5,22.2 C5,12.1 13.5,4 24,4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="17.5"
+                android:centerY="13.5"
+                android:gradientRadius="30"
+                android:type="radial">
+                <item android:color="#FFFFF2A6" android:offset="0.0" />
+                <item android:color="#FFFFD54F" android:offset="0.35" />
+                <item android:color="#FFFBBC05" android:offset="0.72" />
+                <item android:color="#FFE09A00" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle warm milky inner top rim highlight -->
+    <path
+        android:fillColor="#66FFF9D6"
+        android:pathData="M24,4.8 C33.8,4.8 41.8,12.2 42.1,21.5 C40.5,13.5 33,7.3 24,7.3 C15,7.3 7.5,13.5 5.9,21.5 C6.2,12.2 14.2,4.8 24,4.8 Z" />
+
+    <!-- Recessed embossed groove ring -->
+    <path android:pathData="M24,9.2 C31.4,9.2 37.4,15 37.4,22.2 C37.4,29.4 31.4,35.2 24,35.2 C16.6,35.2 10.6,29.4 10.6,22.2 C10.6,15 16.6,9.2 24,9.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="24"
+                android:endY="35.2"
+                android:startX="24"
+                android:startY="9.2"
+                android:type="linear">
+                <item android:color="#FFC98500" android:offset="0.0" />
+                <item android:color="#FFE5A100" android:offset="0.5" />
+                <item android:color="#FFFFDC6B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner raised puffy coin disc -->
+    <path android:pathData="M24,11.1 C30.3,11.1 35.4,16.1 35.4,22.2 C35.4,28.3 30.3,33.3 24,33.3 C17.7,33.3 12.6,28.3 12.6,22.2 C12.6,16.1 17.7,11.1 24,11.1 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="19.5"
+                android:centerY="16.5"
+                android:gradientRadius="20"
+                android:type="radial">
+                <item android:color="#FFFFEC8A" android:offset="0.0" />
+                <item android:color="#FFFFCE3D" android:offset="0.5" />
+                <item android:color="#FFF5AF00" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft embossed shadow under center star -->
+    <path
+        android:fillColor="#99C27B00"
+        android:pathData="M24,16.2 L26.1,20.5 L30.8,21.1 C31.5,21.2 31.8,22 31.3,22.5 L27.9,25.7 L28.7,30.3 C28.8,31 28.1,31.5 27.5,31.2 L24,29 L20.5,31.2 C19.9,31.5 19.2,31 19.3,30.3 L20.1,25.7 L16.7,22.5 C16.2,22 16.5,21.2 17.2,21.1 L21.9,20.5 Z" />
+
+    <!-- Chunky puffy clay star emblem -->
+    <path android:pathData="M24,14.8 L26.1,19.1 L30.8,19.7 C31.5,19.8 31.8,20.6 31.3,21.1 L27.9,24.3 L28.7,28.9 C28.8,29.6 28.1,30.1 27.5,29.8 L24,27.6 L20.5,29.8 C19.9,30.1 19.2,29.6 19.3,28.9 L20.1,24.3 L16.7,21.1 C16.2,20.6 16.5,19.8 17.2,19.7 L21.9,19.1 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="24"
+                android:endY="29.8"
+                android:startX="24"
+                android:startY="14.8"
+                android:type="linear">
+                <item android:color="#FFFFFBE0" android:offset="0.0" />
+                <item android:color="#FFFFEA96" android:offset="0.65" />
+                <item android:color="#FFFFD354" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glossy clay specular pill on top-left rim -->
+    <path
+        android:fillColor="#B8FFFFFF"
+        android:pathData="M11.6,12.2 C13.5,9.9 16.2,8.2 18.8,7.4 C19.7,7.1 20.4,7.7 20.1,8.5 C19.9,9.1 19.4,9.4 18.7,9.7 C16.6,10.5 14.7,11.8 13.2,13.6 C12.6,14.3 11.7,14.4 11.3,13.8 C10.9,13.3 11.1,12.8 11.6,12.2 Z" />
+
+    <!-- Specular highlight dot -->
+    <path
+        android:fillColor="#CCFFFFFF"
+        android:pathData="M9.6,15.4 A1.45,1.45 0 1,1 9.59,15.4 Z" />
+</vector>

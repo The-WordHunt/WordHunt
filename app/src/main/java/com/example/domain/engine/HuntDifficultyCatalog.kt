@@ -4,12 +4,54 @@ import com.example.domain.model.CamouflageStrictness
 import com.example.domain.model.DecoyPressure
 import com.example.domain.model.FrequencyPreference
 import com.example.domain.model.LevelSpec
+import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.PreyDifficultyProfile
 import com.example.domain.model.RarityPreference
 import com.example.domain.model.TargetDisplayMode
 import com.example.domain.model.WordClueKind
 import kotlin.math.roundToInt
+
+/**
+ * Free assist counts granted per Hunt run at the player's selected LV (0..10).
+ * Hint (1.0), Clue Helper (1.5), and Revealer (2.5) weights drive the 50% assist discipline score.
+ */
+data class HuntAssistQuota(
+    val hints: Int,
+    val clueHelpers: Int,
+    val revealers: Int
+) {
+    val total: Int
+        get() = hints + clueHelpers + revealers
+
+    val maxWeightedCost: Double
+        get() = hints * HuntDifficultyCatalog.HINT_WEIGHT +
+            clueHelpers * HuntDifficultyCatalog.CLUE_HELPER_WEIGHT +
+            revealers * HuntDifficultyCatalog.REVEALER_WEIGHT
+}
+
+/**
+ * Complete breakdown of a Hunt completion payout under the locked 50/50 weighted formula:
+ * - Accuracy: 0..50 pts (scaled from 50% -> 0 pts to 100% -> 50 pts)
+ * - Assist discipline: 0..50 pts (1.0 - weightedUsed / weightedMax)
+ * - Ad penalty: -30 pts per extra Ad assist (score floored at 0)
+ * - Custom pasted paragraph: always 0 Coins (playground only)
+ */
+data class HuntRewardCalculation(
+    val level: Int,
+    val isCustomPlayground: Boolean,
+    val worstCoins: Int,
+    val bestCoins: Int,
+    val accuracyPts: Double,
+    val assistPts: Double,
+    val adPenaltyPts: Double,
+    val finalScore: Double,
+    val freeHintsUsed: Int,
+    val freeClueHelpersUsed: Int,
+    val freeRevealersUsed: Int,
+    val adAssistsUsed: Int,
+    val netCoins: Int
+)
 
 enum class HuntDifficultyTrack {
     CUSTOM_PARAGRAPH,
@@ -32,6 +74,18 @@ object HuntDifficultyCatalog {
     const val BASE_GENERATED_WORDS = 350
     const val MAX_GENERATED_WORDS = 5_000
     const val CUSTOM_PARAGRAPH_WORD_LIMIT = 20_000
+
+    const val MIN_CUSTOM_BASE_WORDS = 80
+    const val MIN_CUSTOM_STEP_WORDS = 72
+    const val MIN_WORST_COINS = 20
+    const val WORST_COINS_STEP = 8
+    const val MIN_BEST_COINS = 60
+    const val BEST_COINS_STEP = 24
+
+    const val HINT_WEIGHT = 1.0
+    const val CLUE_HELPER_WEIGHT = 1.5
+    const val REVEALER_WEIGHT = 2.5
+    const val AD_ASSIST_PENALTY_PTS = 30.0
 
     private val generatedWordCurve = intArrayOf(
         350,   // Lv 0 (Baseline)
@@ -76,13 +130,124 @@ object HuntDifficultyCatalog {
         15  // Lv 10 (Max)
     )
 
+    // Locked free-assist quotas (Hints · Clue Helpers · Revealers) for LV 0..10
+    private val freeAssistQuotaTable = arrayOf(
+        HuntAssistQuota(hints = 1, clueHelpers = 1, revealers = 0), // Lv 0
+        HuntAssistQuota(hints = 1, clueHelpers = 1, revealers = 0), // Lv 1
+        HuntAssistQuota(hints = 2, clueHelpers = 1, revealers = 0), // Lv 2
+        HuntAssistQuota(hints = 2, clueHelpers = 1, revealers = 0), // Lv 3
+        HuntAssistQuota(hints = 2, clueHelpers = 2, revealers = 0), // Lv 4
+        HuntAssistQuota(hints = 3, clueHelpers = 2, revealers = 1), // Lv 5
+        HuntAssistQuota(hints = 3, clueHelpers = 2, revealers = 1), // Lv 6
+        HuntAssistQuota(hints = 3, clueHelpers = 3, revealers = 1), // Lv 7
+        HuntAssistQuota(hints = 4, clueHelpers = 3, revealers = 1), // Lv 8
+        HuntAssistQuota(hints = 4, clueHelpers = 3, revealers = 2), // Lv 9
+        HuntAssistQuota(hints = 5, clueHelpers = 4, revealers = 2)  // Lv 10
+    )
+
+    fun clampLevel(level: Int): Int = level.coerceIn(MIN_HUNT_LEVEL, MAX_HUNT_LEVEL)
+
+    fun wordsFor(level: Int): Int = generatedWordCurve[clampLevel(level)]
+
+    fun targetCountFor(level: Int): Int = standardTargetCurve[clampLevel(level)]
+
+    fun freeAssistQuotaFor(level: Int): HuntAssistQuota = freeAssistQuotaTable[clampLevel(level)]
+
+    fun coinRangeFor(level: Int): Pair<Int, Int> {
+        val lv = clampLevel(level)
+        val worst = MIN_WORST_COINS + (WORST_COINS_STEP * lv)
+        val best = MIN_BEST_COINS + (BEST_COINS_STEP * lv)
+        return worst to best
+    }
+
+    /**
+     * Minimum word count required for Your Own Paragraph mode:
+     * LV 0 = 80w -> LV 10 = 800w (`80 + 72 * LV`).
+     */
+    fun minCustomWordsFor(level: Int): Int =
+        MIN_CUSTOM_BASE_WORDS + (MIN_CUSTOM_STEP_WORDS * clampLevel(level))
+
+    /**
+     * Completion-only Hunt reward formula (no timer penalty, no mood multiplier):
+     * - accuracyPts = clamp((accuracyPct - 50) / 50 * 50, 0, 50)
+     * - assistPts = 50 * (1 - clamp(usedWeighted / maxWeighted, 0, 1))
+     * - score = clamp(accuracyPts + assistPts - adAssists * 30, 0, 100)
+     * - coins = round(worstCoins + (bestCoins - worstCoins) * (score / 100))
+     * Custom pasted text is a 0c playground only.
+     */
+    fun calculateHuntReward(
+        source: PassageSource,
+        level: Int,
+        accuracyPct: Int,
+        freeHintsUsed: Int = 0,
+        freeClueHelpersUsed: Int = 0,
+        freeRevealersUsed: Int = 0,
+        adAssistsUsed: Int = 0
+    ): HuntRewardCalculation {
+        val lv = clampLevel(level)
+        val quota = freeAssistQuotaFor(lv)
+        val safeH = freeHintsUsed.coerceIn(0, quota.hints)
+        val safeC = freeClueHelpersUsed.coerceIn(0, quota.clueHelpers)
+        val safeR = freeRevealersUsed.coerceIn(0, quota.revealers)
+        val safeAd = adAssistsUsed.coerceAtLeast(0)
+
+        if (source == PassageSource.CUSTOM) {
+            return HuntRewardCalculation(
+                level = lv,
+                isCustomPlayground = true,
+                worstCoins = 0,
+                bestCoins = 0,
+                accuracyPts = 0.0,
+                assistPts = 0.0,
+                adPenaltyPts = 0.0,
+                finalScore = 0.0,
+                freeHintsUsed = safeH,
+                freeClueHelpersUsed = safeC,
+                freeRevealersUsed = safeR,
+                adAssistsUsed = safeAd,
+                netCoins = 0
+            )
+        }
+
+        val (worstCoins, bestCoins) = coinRangeFor(lv)
+        val safeAcc = accuracyPct.coerceIn(0, 100)
+        val accuracyPts = (((safeAcc - 50.0) / 50.0) * 50.0).coerceIn(0.0, 50.0)
+        val usedWeighted = (safeH * HINT_WEIGHT) +
+            (safeC * CLUE_HELPER_WEIGHT) +
+            (safeR * REVEALER_WEIGHT)
+        val maxWeighted = quota.maxWeightedCost
+        val assistRatio = if (maxWeighted <= 0.0) 0.0 else (usedWeighted / maxWeighted).coerceIn(0.0, 1.0)
+        val assistPts = 50.0 * (1.0 - assistRatio)
+        val adPenaltyPts = safeAd * AD_ASSIST_PENALTY_PTS
+        val finalScore = (accuracyPts + assistPts - adPenaltyPts).coerceIn(0.0, 100.0)
+        val netCoins = (worstCoins + (bestCoins - worstCoins) * (finalScore / 100.0))
+            .roundToInt()
+            .coerceIn(worstCoins, bestCoins)
+
+        return HuntRewardCalculation(
+            level = lv,
+            isCustomPlayground = false,
+            worstCoins = worstCoins,
+            bestCoins = bestCoins,
+            accuracyPts = accuracyPts,
+            assistPts = assistPts,
+            adPenaltyPts = adPenaltyPts,
+            finalScore = finalScore,
+            freeHintsUsed = safeH,
+            freeClueHelpersUsed = safeC,
+            freeRevealersUsed = safeR,
+            adAssistsUsed = safeAd,
+            netCoins = netCoins
+        )
+    }
+
     fun trackFor(theme: PassageTheme, isCustomParagraph: Boolean): HuntDifficultyTrack = when {
         isCustomParagraph -> HuntDifficultyTrack.CUSTOM_PARAGRAPH
         theme == PassageTheme.LOREM_IPSUM || theme == PassageTheme.GIBBERISH -> HuntDifficultyTrack.LOREM_OR_GIBBERISH
         else -> HuntDifficultyTrack.MEANINGFUL_FULL
     }
 
-    fun labelFor(level: Int): String = when (level.coerceIn(MIN_HUNT_LEVEL, MAX_HUNT_LEVEL)) {
+    fun labelFor(level: Int): String = when (clampLevel(level)) {
         0 -> "Baseline"
         1 -> "Very Easy"
         2 -> "Easy"

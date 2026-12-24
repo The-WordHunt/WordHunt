@@ -15,6 +15,8 @@ import com.example.domain.engine.CloudSyncMerger
 import com.example.domain.engine.CloudUserSnapshot
 import com.example.domain.engine.HuntAdaptiveEngine
 import com.example.domain.engine.HuntMood
+import com.example.domain.engine.LevelMasteryTier
+import com.example.domain.engine.LevelPersonalBest
 import com.example.domain.engine.LevelStarRating
 import com.example.domain.engine.LocalSyncState
 import com.example.domain.model.HuntCoinEconomy
@@ -37,10 +39,17 @@ data class CampaignSolveOutcome(
     val unlockedNewBatch: Boolean,
     val clearedInActiveBatch: Int,
     val diamondsAwarded: Int = 0,
+    val coinsAwarded: Int = 0,
     val starsEarned: Int = 0,
     val bestStars: Int = 0,
     val starsInActiveBatch: Int = 0,
-    val masteryDiamondsAwarded: Int = 0
+    val masteryDiamondsAwarded: Int = 0,
+    val masteryTierEarned: LevelMasteryTier = LevelMasteryTier.NONE,
+    val highestMasteryTier: LevelMasteryTier = LevelMasteryTier.NONE,
+    val isNewSubTier: Boolean = false,
+    val isBestKept: Boolean = false,
+    val bestAccuracyPct: Int = 0,
+    val bestAssistsUsed: Int = 0
 )
 
 data class HuntOrDailySolveOutcome(
@@ -96,6 +105,9 @@ class PreferencesRepository(private val context: Context) {
         val COMPLETED_CAMPAIGN_LEVELS = stringSetPreferencesKey("completed_campaign_levels")
         val PURE_READ_CAMPAIGN_LEVELS = stringSetPreferencesKey("pure_read_campaign_levels")
         val CAMPAIGN_LEVEL_STARS = stringSetPreferencesKey("campaign_level_stars")
+        val CAMPAIGN_LEVEL_MASTERY_TIERS = stringSetPreferencesKey("campaign_level_mastery_tiers")
+        val CAMPAIGN_LEVEL_BEST_ACCURACY = stringSetPreferencesKey("campaign_level_best_accuracy")
+        val CAMPAIGN_LEVEL_BEST_ASSISTS = stringSetPreferencesKey("campaign_level_best_assists")
         val MASTERY_DIAMOND_LEVELS = stringSetPreferencesKey("mastery_diamond_levels")
         val PURE_READ_COUNT = intPreferencesKey("pure_read_count")
         val REWARDED_FULL_BATCHES = stringSetPreferencesKey("rewarded_full_batches")
@@ -149,6 +161,9 @@ class PreferencesRepository(private val context: Context) {
             ?.toSet()
             ?: emptySet()
         val campaignLevelStars = parseLevelStars(prefs[Keys.CAMPAIGN_LEVEL_STARS])
+        val campaignLevelMasteryTiers = parseLevelMasteryTiers(prefs[Keys.CAMPAIGN_LEVEL_MASTERY_TIERS])
+        val campaignLevelBestAccuracy = parseLevelIntMap(prefs[Keys.CAMPAIGN_LEVEL_BEST_ACCURACY], minValue = 0, maxValue = 100)
+        val campaignLevelBestAssists = parseLevelIntMap(prefs[Keys.CAMPAIGN_LEVEL_BEST_ASSISTS], minValue = 0, maxValue = 10_000)
         val masteryDiamondLevels = prefs[Keys.MASTERY_DIAMOND_LEVELS]
             ?.mapNotNull { it.toIntOrNull() }
             ?.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }
@@ -192,6 +207,9 @@ class PreferencesRepository(private val context: Context) {
             completedCampaignLevels = completedLevels,
             pureReadCampaignLevels = pureReadLevels,
             campaignLevelStars = campaignLevelStars,
+            campaignLevelMasteryTiers = campaignLevelMasteryTiers,
+            campaignLevelBestAccuracy = campaignLevelBestAccuracy,
+            campaignLevelBestAssists = campaignLevelBestAssists,
             masteryDiamondLevels = masteryDiamondLevels,
             campaignLevelAttempts = levelAttempts,
             unlockedCampaignBatches = unlockedBatches,
@@ -531,18 +549,20 @@ class PreferencesRepository(private val context: Context) {
         isPureRead: Boolean = false,
         coinsEarned: Int = 0,
         starsEarned: Int = LevelStarRating.MAX_STARS,
-        masteryDiamondsCandidate: Int = 0
+        masteryDiamondsCandidate: Int = 0,
+        masteryTierEarned: LevelMasteryTier = LevelMasteryTier.NONE,
+        accuracyPct: Int = 0,
+        assistsUsed: Int = 0,
+        useOptionAMasteryPayout: Boolean = false
     ): CampaignSolveOutcome {
         val todayEpochDay = System.currentTimeMillis() / 86_400_000L
         val safeLevel = playedLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
-        val safeCoins = coinsEarned.coerceAtLeast(0)
         val safeStars = starsEarned.coerceIn(LevelStarRating.MIN_STARS, LevelStarRating.MAX_STARS)
+        val safeAcc = accuracyPct.coerceIn(0, 100)
+        val safeAssists = assistsUsed.coerceAtLeast(0)
         var outcome = CampaignSolveOutcome(safeLevel, false, 0, 0)
         context.readingPrefsDataStore.edit { prefs ->
             prefs[Keys.TOTAL_SOLVED] = (prefs[Keys.TOTAL_SOLVED] ?: 0) + 1
-            if (safeCoins > 0) {
-                addCoins(prefs, safeCoins)
-            }
             val currentJourney = (prefs[Keys.JOURNEY_LEVEL] ?: 1).coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
             val existingCompleted = prefs[Keys.COMPLETED_CAMPAIGN_LEVELS]
                 ?.mapNotNull { it.toIntOrNull() }
@@ -555,6 +575,9 @@ class PreferencesRepository(private val context: Context) {
                 ?.toMutableSet()
                 ?: mutableSetOf()
             val existingStars = parseLevelStars(prefs[Keys.CAMPAIGN_LEVEL_STARS]).toMutableMap()
+            val existingMasteryTiers = parseLevelMasteryTiers(prefs[Keys.CAMPAIGN_LEVEL_MASTERY_TIERS]).toMutableMap()
+            val existingBestAcc = parseLevelIntMap(prefs[Keys.CAMPAIGN_LEVEL_BEST_ACCURACY], 0, 100).toMutableMap()
+            val existingBestAssists = parseLevelIntMap(prefs[Keys.CAMPAIGN_LEVEL_BEST_ASSISTS], 0, 10_000).toMutableMap()
             val masteryClaimedLevels = prefs[Keys.MASTERY_DIAMOND_LEVELS]
                 ?.mapNotNull { it.toIntOrNull() }
                 ?.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }
@@ -572,26 +595,89 @@ class PreferencesRepository(private val context: Context) {
                 pureReadLevels = existingPure
             )
 
-            existingCompleted.add(safeLevel)
-            val previousBestStars = LevelStarRating.effectiveStarsForLevel(
+            val savedStars = LevelStarRating.effectiveStarsForLevel(
                 levelNumber = safeLevel,
                 storedStars = existingStars,
-                completedLevels = emptySet(),
-                pureReadLevels = emptySet()
+                completedLevels = existingCompleted,
+                pureReadLevels = existingPure
             )
-            val bestStars = maxOf(previousBestStars, safeStars)
+            val savedTier = LevelStarRating.effectiveMasteryTierForLevel(
+                levelNumber = safeLevel,
+                storedTiers = existingMasteryTiers,
+                storedStars = existingStars,
+                completedLevels = existingCompleted,
+                pureReadLevels = existingPure,
+                legacyMasteryDiamondLevels = masteryClaimedLevels
+            )
+            val savedBest = LevelPersonalBest(
+                stars = savedStars,
+                masteryTier = savedTier,
+                accuracyPct = existingBestAcc[safeLevel] ?: 0,
+                assistsUsed = existingBestAssists[safeLevel] ?: Int.MAX_VALUE
+            )
+            val candidate = LevelPersonalBest(
+                stars = safeStars,
+                masteryTier = masteryTierEarned,
+                accuracyPct = safeAcc,
+                assistsUsed = safeAssists
+            )
+
+            val wasAlreadyCompleted = safeLevel in existingCompleted
+            val isNewPb = LevelStarRating.isNewPersonalBest(candidate, savedBest)
+            val isBestKept = wasAlreadyCompleted && !isNewPb
+
+            val masteryPayout = LevelStarRating.evaluateMasteryPayout(
+                newTier = masteryTierEarned,
+                savedBestTier = savedTier
+            )
+            val coinsToCredit = if (useOptionAMasteryPayout) {
+                masteryPayout.coinsAwarded
+            } else {
+                coinsEarned.coerceAtLeast(0)
+            }
+            if (coinsToCredit > 0) {
+                addCoins(prefs, coinsToCredit)
+            }
+
+            val masteryDiamonds = if (useOptionAMasteryPayout) {
+                masteryPayout.diamondsAwarded
+            } else {
+                LevelStarRating.claimableMasteryDiamonds(
+                    levelNumber = safeLevel,
+                    earnedMasteryDiamonds = masteryDiamondsCandidate,
+                    alreadyRewardedLevels = masteryClaimedLevels
+                )
+            }
+
+            existingCompleted.add(safeLevel)
+            val bestStars = maxOf(savedStars, safeStars)
             existingStars[safeLevel] = bestStars
 
+            val newHighestTier = masteryPayout.newHighestTier
+            if (newHighestTier != LevelMasteryTier.NONE) {
+                existingMasteryTiers[safeLevel] = newHighestTier
+            }
+
+            val finalBestAcc: Int
+            val finalBestAssists: Int
+            if (isNewPb) {
+                existingBestAcc[safeLevel] = safeAcc
+                existingBestAssists[safeLevel] = safeAssists
+                finalBestAcc = safeAcc
+                finalBestAssists = safeAssists
+            } else {
+                finalBestAcc = savedBest.accuracyPct
+                finalBestAssists = if (savedBest.assistsUsed == Int.MAX_VALUE) 0 else savedBest.assistsUsed
+            }
+
             var diamondsAwarded = incrementPureReadAndAwardMilestone(prefs, isPureRead)
-            val masteryDiamonds = LevelStarRating.claimableMasteryDiamonds(
-                levelNumber = safeLevel,
-                earnedMasteryDiamonds = masteryDiamondsCandidate,
-                alreadyRewardedLevels = masteryClaimedLevels
-            )
             if (masteryDiamonds > 0) {
                 masteryClaimedLevels.add(safeLevel)
                 diamondsAwarded += masteryDiamonds
                 addDiamonds(prefs, masteryDiamonds)
+            } else if (newHighestTier.ordinal >= LevelMasteryTier.SHARP.ordinal) {
+                // Keep legacy diamond anti-farm set synced for older cloud readers
+                masteryClaimedLevels.add(safeLevel)
             }
             if (isPureRead) {
                 existingPure.add(safeLevel)
@@ -618,6 +704,16 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.COMPLETED_CAMPAIGN_LEVELS] = existingCompleted.map { it.toString() }.toSet()
             prefs[Keys.PURE_READ_CAMPAIGN_LEVELS] = existingPure.map { it.toString() }.toSet()
             prefs[Keys.CAMPAIGN_LEVEL_STARS] = existingStars.entries.map { "${it.key}:${it.value}" }.toSet()
+            prefs[Keys.CAMPAIGN_LEVEL_MASTERY_TIERS] = existingMasteryTiers.entries
+                .filter { it.value != LevelMasteryTier.NONE }
+                .map { "${it.key}:${it.value.level}" }
+                .toSet()
+            prefs[Keys.CAMPAIGN_LEVEL_BEST_ACCURACY] = existingBestAcc.entries
+                .map { "${it.key}:${it.value}" }
+                .toSet()
+            prefs[Keys.CAMPAIGN_LEVEL_BEST_ASSISTS] = existingBestAssists.entries
+                .map { "${it.key}:${it.value}" }
+                .toSet()
             prefs[Keys.MASTERY_DIAMOND_LEVELS] = masteryClaimedLevels.map { it.toString() }.toSet()
             prefs[Keys.REWARDED_FULL_BATCHES] = rewardedFullBatches.map { it.toString() }.toSet()
             prefs[Keys.UNLOCKED_CAMPAIGN_BATCHES] = nextBatches
@@ -640,10 +736,17 @@ class PreferencesRepository(private val context: Context) {
                 unlockedNewBatch = nextBatches > prevBatches,
                 clearedInActiveBatch = clearedInActive,
                 diamondsAwarded = diamondsAwarded,
+                coinsAwarded = coinsToCredit,
                 starsEarned = safeStars,
                 bestStars = bestStars,
                 starsInActiveBatch = starsInActive,
-                masteryDiamondsAwarded = masteryDiamonds
+                masteryDiamondsAwarded = masteryDiamonds,
+                masteryTierEarned = masteryTierEarned,
+                highestMasteryTier = newHighestTier,
+                isNewSubTier = masteryPayout.isNewSubTier,
+                isBestKept = isBestKept,
+                bestAccuracyPct = finalBestAcc,
+                bestAssistsUsed = finalBestAssists
             )
         }
         return outcome
@@ -757,6 +860,39 @@ class PreferencesRepository(private val context: Context) {
                 val stars = parts[1].toIntOrNull()
                 if (lvl != null && lvl in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && stars != null) {
                     map[lvl] = stars.coerceIn(LevelStarRating.MIN_STARS, LevelStarRating.MAX_STARS)
+                }
+            }
+        }
+        return map
+    }
+
+    private fun parseLevelMasteryTiers(raw: Set<String>?): Map<Int, LevelMasteryTier> {
+        val map = mutableMapOf<Int, LevelMasteryTier>()
+        raw?.forEach { entry ->
+            val parts = entry.split(':')
+            if (parts.size == 2) {
+                val lvl = parts[0].toIntOrNull()
+                val tierNum = parts[1].toIntOrNull()
+                if (lvl != null && lvl in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && tierNum != null) {
+                    val tier = LevelMasteryTier.fromStored(tierNum)
+                    if (tier != LevelMasteryTier.NONE) {
+                        map[lvl] = tier
+                    }
+                }
+            }
+        }
+        return map
+    }
+
+    private fun parseLevelIntMap(raw: Set<String>?, minValue: Int, maxValue: Int): Map<Int, Int> {
+        val map = mutableMapOf<Int, Int>()
+        raw?.forEach { entry ->
+            val parts = entry.split(':')
+            if (parts.size == 2) {
+                val lvl = parts[0].toIntOrNull()
+                val value = parts[1].toIntOrNull()
+                if (lvl != null && lvl in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && value != null) {
+                    map[lvl] = value.coerceIn(minValue, maxValue)
                 }
             }
         }
@@ -921,6 +1057,17 @@ class PreferencesRepository(private val context: Context) {
                 .filter { it.key in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && it.value in 1..LevelStarRating.MAX_STARS }
                 .map { "${it.key}:${it.value}" }
                 .toSet()
+            if (snapshot.campaignLevelMasteryTiers.isNotEmpty()) {
+                val existing = parseLevelMasteryTiers(prefs[Keys.CAMPAIGN_LEVEL_MASTERY_TIERS]).toMutableMap()
+                snapshot.campaignLevelMasteryTiers.forEach { (lvl, tier) ->
+                    if (lvl in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && tier != LevelMasteryTier.NONE) {
+                        existing[lvl] = LevelMasteryTier.max(existing[lvl] ?: LevelMasteryTier.NONE, tier)
+                    }
+                }
+                prefs[Keys.CAMPAIGN_LEVEL_MASTERY_TIERS] = existing.entries
+                    .map { "${it.key}:${it.value.level}" }
+                    .toSet()
+            }
             prefs[Keys.CAMPAIGN_LEVEL_ATTEMPTS] = snapshot.campaignLevelAttempts.entries
                 .filter { it.key in 1..LevelSpec.MAX_CAMPAIGN_LEVEL && it.value > 0 }
                 .map { "${it.key}:${it.value}" }

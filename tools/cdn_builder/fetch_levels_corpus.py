@@ -84,7 +84,7 @@ GUTENBERG_START_MARKERS = (
 # Tuple format: (title, theme, queries_list)
 BATCH_TOPICS_100: List[Tuple[str, str, List[str]]] = [
     # --- Tier 1: Batches 01..20 (Levels 1..2000 | ~1,000..1,148 words | Accessible Everyday Curiosity) ---
-    ("Everyday Wonders & How Things Work", "TECHNOLOGY", ["mechanical clock", "magnetic compass", "glassmaking", "suspension bridge", "printing press", "watermill", "lighthouse", "thermometer", "barometer", "paper making", "pendulum", "bicycle"]),
+    ("Geography", "WORLD", ["Grand Canyon", "Amazon River", "Sahara", "Mount Everest", "Great Barrier Reef", "Victoria Falls", "Galápagos Islands", "Iceland", "Nile", "Mount Fuji", "Salar de Uyuni", "Ha Long Bay"]),
     ("Backyard Birds & Garden Pollinators", "BIOLOGY", ["honey bee", "hummingbird", "monarch butterfly", "bumblebee", "robin", "dragonfly", "ladybug", "firefly", "woodpecker", "sparrow", "swallow migration", "nectar"]),
     ("Aesop, Folk Tales & Talking Animals", "LITERATURE", ["Aesop's Fables", "Panchatantra", "Brothers Grimm", "fairy tale", "folklore", "trickster", "fable", "Hans Christian Andersen", "oral tradition", "allegory", "proverb", "storytelling"]),
     ("Sun, Moon & Solar System Neighbors", "ASTRONOMY", ["Solar System", "Moon", "Mars", "Saturn", "Jupiter", "solar eclipse", "comet", "meteor shower", "Mercury planet", "Venus", "Neptune", "asteroid belt"]),
@@ -194,18 +194,28 @@ BATCH_TOPICS_100: List[Tuple[str, str, List[str]]] = [
     ("Grand Anthology of Human Knowledge", "LITERATURE", ["encyclopedia", "natural history", "philosophy of science", "world literature", "humanism", "Enlightenment", "universal history", "comparative mythology", "scientific method", "library history"]),
 ]
 
-# Curated starter list for Batch 1 so offline APK levels 1..100 have rich, ultra-clean topics
+# Curated starter list for Batch 1 ("Geography") so offline APK levels 1..100 feature vivid landscapes
 BATCH_1_TITLES: List[str] = [
-    "Mechanical clock", "Compass", "Glass", "Lighthouse", "Printing press", "Paper", "Watermill", "Bridge", "Bicycle", "Thermometer",
-    "Telescope", "Barometer", "Sundial", "Calendar", "Wheel", "Candle", "Sail", "Anchor", "Mirror", "Lens",
-    "Bell", "Key (lock)", "Pottery", "Origami", "Kite", "Hot air balloon", "Parachute", "Locomotive", "Submarine", "Elevator",
-    "Pendulum", "Pulley", "Lever", "Windmill", "Canal", "Aqueduct", "Suspension bridge", "Arch bridge", "Rail transport", "Steamboat",
-    "Typewriter", "Sewing machine", "Camera obscura", "Daguerreotype", "Phonograph", "Telegraph", "Morse code", "Radio", "Battery (electricity)", "Incandescent light bulb",
-    "Electric motor", "Steam engine", "Turbine", "Propeller", "Gyroscope", "Astrolabe", "Sextant", "Abacus", "Slide rule", "Hourglass",
-    "Water clock", "Marine chronometer", "Periscope", "Microscope", "Prism (optics)", "Kaleidoscope", "Stained glass", "Porcelain", "Silk", "Papyrus",
-    "Parchment", "Ink", "Fountain pen", "Pencil", "Bookbinding", "Movable type", "Newspaper", "Postage stamp", "Map", "Cartography",
-    "Globe", "Radar", "Sonar", "Wind turbine", "Solar cell", "Hydroelectricity", "Dam", "Reservoir", "Lock (water navigation)", "Viaduct",
-    "Tunnel", "Skyscraper", "Dome", "Arch", "Cement", "Steel", "Bronze", "Iron", "Aluminum", "Rubber",
+    "Grand Canyon", "Niagara Falls", "Mount Fuji", "Great Barrier Reef", "Amazon River",
+    "Sahara", "Nile", "Victoria Falls", "Iguazu Falls", "Angel Falls",
+    "Mount Everest", "Mount Kilimanjaro", "Matterhorn", "Mont Blanc", "Denali",
+    "Mount Vesuvius", "Mount Etna", "Kīlauea", "Krakatoa", "Santorini",
+    "Galápagos Islands", "Iceland", "Madagascar", "Greenland", "Borneo",
+    "Bora Bora", "Maldives", "Seychelles", "Tasmania", "Sicily",
+    "Ha Long Bay", "Milford Sound", "Geirangerfjord", "Bay of Fundy", "Great Blue Hole",
+    "Atacama Desert", "Gobi Desert", "Namib", "Mojave Desert", "Wadi Rum",
+    "Salar de Uyuni", "Thar Desert", "Kalahari Desert", "Sonoran Desert", "Danakil Depression",
+    "Monument Valley", "Antelope Canyon", "Bryce Canyon National Park", "Zion Canyon", "Uluru",
+    "Giant's Causeway", "Cliffs of Moher", "Table Mountain", "Cappadocia", "Zhangjiajie",
+    "Ganges", "Yangtze", "Mekong", "Danube", "Rhine",
+    "Colorado River", "Zambezi", "Mississippi River", "Brahmaputra", "Euphrates",
+    "Volga", "River Thames", "Seine", "Okavango Delta", "Sundarbans",
+    "Lake Baikal", "Lake Titicaca", "Lake Victoria", "Crater Lake", "Dead Sea",
+    "Red Sea", "Lake Como", "Lake Louise (Alberta)", "Plitvice Lakes National Park", "Loch Ness",
+    "Yellowstone Caldera", "Old Faithful", "Grand Prismatic Spring", "Mauna Loa", "Stromboli",
+    "Mount St. Helens", "Mount Rainier", "Mount Pinatubo", "Eyjafjallajökull", "Teide",
+    "Patagonia", "Dolomites", "K2", "Aconcagua", "Drakensberg",
+    "Socotra", "Faroe Islands", "Azores", "Palau", "Isle of Skye",
 ]
 
 

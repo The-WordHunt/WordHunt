@@ -1,0 +1,158 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Soft ambient clay ground shadow -->
+    <path
+        android:fillColor="#2A1D4EB5"
+        android:pathData="M14,43 C14,41.6 18.5,40.5 24,40.5 C29.5,40.5 34,41.6 34,43 C34,44.4 29.5,45.5 24,45.5 C18.5,45.5 14,44.4 14,43 Z" />
+
+    <!-- 3D extruded rounded base / lip -->
+    <path android:pathData="M15.4,9.5 L32.6,9.5 C34.4,9.5 36.1,10.4 37.1,11.9 L42.4,19.9 C43.4,21.5 43.3,23.5 42.1,25 L26.9,41.5 C25.3,43.2 22.7,43.2 21.1,41.5 L5.9,25 C4.7,23.5 4.6,21.5 5.6,19.9 L10.9,11.9 C11.9,10.4 13.6,9.5 15.4,9.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="24"
+                android:endY="42.8"
+                android:startX="24"
+                android:startY="18"
+                android:type="linear">
+                <item android:color="#FF2867D4" android:offset="0.0" />
+                <item android:color="#FF1E52B8" android:offset="0.6" />
+                <item android:color="#FF153D8C" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Main puffy rounded diamond body -->
+    <path android:pathData="M15.4,7 L32.6,7 C34.4,7 36.1,7.9 37.1,9.4 L42.2,17.2 C43.2,18.7 43.1,20.7 41.9,22.1 L26.9,38.8 C25.3,40.5 22.7,40.5 21.1,38.8 L6.1,22.1 C4.9,20.7 4.8,18.7 5.8,17.2 L10.9,9.4 C11.9,7.9 13.6,7 15.4,7 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="18"
+                android:centerY="12"
+                android:gradientRadius="34"
+                android:type="radial">
+                <item android:color="#FFBFE0FF" android:offset="0.0" />
+                <item android:color="#FF6DA3FF" android:offset="0.4" />
+                <item android:color="#FF4285F4" android:offset="0.78" />
+                <item android:color="#FF235DC7" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Lower-left pavilion facet -->
+    <path android:pathData="M6.2,19.4 L17.3,19.4 L23.5,39.4 C22.5,39.3 21.6,38.9 20.9,38.1 L6.4,21.9 C5.9,21.2 5.9,20.2 6.2,19.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="22"
+                android:endY="38"
+                android:startX="8"
+                android:startY="20"
+                android:type="linear">
+                <item android:color="#FF6DA3FF" android:offset="0.0" />
+                <item android:color="#FF3B79E8" android:offset="0.65" />
+                <item android:color="#FF255FC7" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Lower-right pavilion facet -->
+    <path android:pathData="M41.8,19.4 L30.7,19.4 L24.5,39.4 C25.5,39.3 26.4,38.9 27.1,38.1 L41.6,21.9 C42.1,21.2 42.1,20.2 41.8,19.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="26"
+                android:endY="38"
+                android:startX="40"
+                android:startY="20"
+                android:type="linear">
+                <item android:color="#FF4789F5" android:offset="0.0" />
+                <item android:color="#FF235DC7" android:offset="0.7" />
+                <item android:color="#FF1A47A3" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center pavilion luminous facet -->
+    <path android:pathData="M17.3,19.4 L30.7,19.4 L24.6,38.6 C24.3,39.2 23.7,39.2 23.4,38.6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="24"
+                android:endY="38.8"
+                android:startX="24"
+                android:startY="19.4"
+                android:type="linear">
+                <item android:color="#FF9CC7FF" android:offset="0.0" />
+                <item android:color="#FF5594FA" android:offset="0.52" />
+                <item android:color="#FF2C6BE0" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crown left upper facet -->
+    <path android:pathData="M15.4,7.6 L18.2,7.6 L17.3,19.4 L6.4,19.4 C5.7,19.4 5.5,18.4 6,17.6 L11.1,9.7 C12.1,8.3 13.7,7.6 15.4,7.6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="15"
+                android:endY="19.4"
+                android:startX="10"
+                android:startY="8"
+                android:type="linear">
+                <item android:color="#FFD1EAFF" android:offset="0.0" />
+                <item android:color="#FF7FB5FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crown right upper facet -->
+    <path android:pathData="M32.6,7.6 L29.8,7.6 L30.7,19.4 L41.6,19.4 C42.3,19.4 42.5,18.4 42,17.6 L36.9,9.7 C35.9,8.3 34.3,7.6 32.6,7.6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="33"
+                android:endY="19.4"
+                android:startX="38"
+                android:startY="8"
+                android:type="linear">
+                <item android:color="#FF8BC0FF" android:offset="0.0" />
+                <item android:color="#FF3D7FEA" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Top center luminous table facet -->
+    <path android:pathData="M18.2,7.6 L29.8,7.6 L30.7,19.4 L17.3,19.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="24"
+                android:endY="19.4"
+                android:startX="22"
+                android:startY="7.6"
+                android:type="linear">
+                <item android:color="#FFEBF6FF" android:offset="0.0" />
+                <item android:color="#FFB3D8FF" android:offset="0.5" />
+                <item android:color="#FF7CB4FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft internal rim shine between crown and pavilion -->
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M6.8,18.8 L41.2,18.8 L41.2,19.9 L6.8,19.9 Z" />
+
+    <!-- Glossy clay specular stroke across top-left table -->
+    <path
+        android:fillColor="#D9FFFFFF"
+        android:pathData="M13.5,10.5 C15.2,9.2 17.8,9 20.6,9.2 C21.4,9.3 21.8,9.9 21.5,10.6 C21.3,11.2 20.7,11.5 19.9,11.5 C17.9,11.4 16,11.6 14.5,12.5 C13.7,13 12.8,12.8 12.6,12.1 C12.4,11.5 12.8,11 13.5,10.5 Z" />
+
+    <!-- Tiny bright sparkle dot on lower-left crown -->
+    <path
+        android:fillColor="#E6FFFFFF"
+        android:pathData="M11.6,15.5 A1.35,1.35 0 1,1 11.59,15.5 Z" />
+
+    <!-- Subtle inner bottom light bounce -->
+    <path
+        android:fillColor="#44C5E5FF"
+        android:pathData="M21.2,34.4 L24,38.1 L26.8,34.4 L24,36.2 Z" />
+</vector>

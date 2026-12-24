@@ -2,25 +2,76 @@ package com.example.domain.engine
 
 import com.example.domain.model.LevelSpec
 
+/**
+ * Ordered 5★+ mastery sub-tiers for Campaign Levels (Option A anti-farm progression).
+ *
+ * - 1★..4★ map to [NONE] (0c, 0💎).
+ * - Reaching a strictly higher sub-tier awards that new tier's full reward and
+ *   permanently locks all lower sub-tiers on that level.
+ */
+enum class LevelMasteryTier(
+    val level: Int,
+    val label: String,
+    val rewardCoins: Int,
+    val rewardDiamonds: Int
+) {
+    NONE(level = 0, label = "", rewardCoins = 0, rewardDiamonds = 0),
+    BASE(level = 1, label = "5★ Base", rewardCoins = 20, rewardDiamonds = 0),
+    SHARP(level = 2, label = "5★ Sharp", rewardCoins = 30, rewardDiamonds = 1),
+    CLEAN(level = 3, label = "5★ Clean", rewardCoins = 40, rewardDiamonds = 2),
+    PERFECT(level = 4, label = "5★ Perfect", rewardCoins = 50, rewardDiamonds = 3);
+
+    companion object {
+        fun fromStored(value: Int?): LevelMasteryTier {
+            val safe = value ?: return NONE
+            return entries.firstOrNull { it.level == safe } ?: NONE
+        }
+
+        fun max(a: LevelMasteryTier, b: LevelMasteryTier): LevelMasteryTier {
+            return if (a.ordinal >= b.ordinal) a else b
+        }
+    }
+}
+
 data class LevelStarOutcome(
     val stars: Int,
+    val masteryTier: LevelMasteryTier,
+    val masteryCoins: Int,
     val masteryDiamonds: Int,
     val cappedByRevealer: Boolean,
     val accuracyPenalty: Int,
     val assistPenalty: Int
 )
 
+data class LevelMasteryPayout(
+    val coinsAwarded: Int,
+    val diamondsAwarded: Int,
+    val isNewSubTier: Boolean,
+    val newHighestTier: LevelMasteryTier
+)
+
+data class LevelPersonalBest(
+    val stars: Int = 0,
+    val masteryTier: LevelMasteryTier = LevelMasteryTier.NONE,
+    val accuracyPct: Int = 0,
+    val assistsUsed: Int = Int.MAX_VALUE
+)
+
 /**
- * Pure-math 5-star campaign rating & batch gate for Step 2C:
- * - Starts at 5★, floor 1★, no timer penalty.
- * - Accuracy: >=85% (0), 70-84% (-1), <70% (-2).
- * - Non-revealer assists (Highlighter / Clue Helper): 0-1 (0), 2 (-1), 3+ (-2).
- * - Revealer (Exact Reveal) used: max 1/level, caps rating at 2★.
- * - First-time-only mastery bonus:
- *   0 assists & >=95% (<10,000w) -> 5★ +1💎
- *   0 assists & (100% OR >=95% on >=10,000w) -> 5★ +2💎
- * - Non-buyable batch unlock gate: 400★ out of 500★ per 100-level batch.
- * - Highlighter window curve: Batch 1 (100w) -> Batch 100 (1,000w).
+ * Pure-math Campaign Levels rating, 5★+ sub-tier mastery & Option A Personal Best engine.
+ *
+ * No timer penalty:
+ * - 1★: <60% acc OR 4+ assists (0c, 0💎)
+ * - 2★: >=60% acc & <=3 assists, OR Revealer used caps at 2★ (0c, 0💎)
+ * - 3★: >=70% acc & <=2 assists (0c, 0💎)
+ * - 4★: >=80% acc & <=1 assist (0c, 0💎)
+ * - 5★ Base: (>=85% acc & 0 assists) OR (>=90% acc & <=1 assist) -> 20c, 0💎
+ * - 5★ Sharp: >=90% acc & 0 assists -> 30c, +1💎
+ * - 5★ Clean: >=95% acc & 0 assists -> 40c, +2💎
+ * - 5★ Perfect: (100% acc & 0 assists) OR (>=95% acc & 0 assists on >=10,000w) -> 50c, +3💎
+ *
+ * Batch unlock gate: 400★ out of 500★ per 100-level batch (non-buyable).
+ * Highlighter window curve: Batch 1 (100w) -> Batch 100 (1,000w).
  */
 object LevelStarRating {
     const val MAX_STARS = 5
@@ -40,10 +91,35 @@ object LevelStarRating {
         accuracyPct: Int,
         nonRevealerAssistsUsed: Int,
         revealerUsed: Boolean,
-        fullWordCount: Int
+        fullWordCount: Int,
+        revealerCount: Int = if (revealerUsed) 1 else 0
     ): LevelStarOutcome {
         val safeAcc = accuracyPct.coerceIn(0, 100)
-        val safeAssists = nonRevealerAssistsUsed.coerceAtLeast(0)
+        val safeNonRevealer = nonRevealerAssistsUsed.coerceAtLeast(0)
+        val safeRevealers = revealerCount.coerceAtLeast(if (revealerUsed) 1 else 0)
+        val anyRevealer = revealerUsed || safeRevealers > 0
+        val totalAssists = safeNonRevealer + safeRevealers
+
+        val uncappedTier = computeUncappedTier(
+            accuracyPct = safeAcc,
+            assistsUsed = safeNonRevealer,
+            fullWordCount = fullWordCount
+        )
+        val uncappedStars = computeUncappedStars(
+            accuracyPct = safeAcc,
+            assistsUsed = safeNonRevealer,
+            tier = uncappedTier
+        )
+
+        val (stars, masteryTier) = if (anyRevealer) {
+            val cappedByTotal = when {
+                safeAcc < 60 || totalAssists >= 4 -> 1
+                else -> uncappedStars.coerceAtMost(REVEALER_STAR_CAP)
+            }
+            cappedByTotal to LevelMasteryTier.NONE
+        } else {
+            uncappedStars to uncappedTier
+        }
 
         val accuracyPenalty = when {
             safeAcc >= 85 -> 0
@@ -51,37 +127,96 @@ object LevelStarRating {
             else -> 2
         }
         val assistPenalty = when {
-            safeAssists <= 1 -> 0
-            safeAssists == 2 -> 1
+            totalAssists <= 1 -> 0
+            totalAssists == 2 -> 1
             else -> 2
         }
 
-        val uncappedStars = (MAX_STARS - accuracyPenalty - assistPenalty)
-            .coerceIn(MIN_STARS, MAX_STARS)
-        val stars = if (revealerUsed) {
-            uncappedStars.coerceAtMost(REVEALER_STAR_CAP)
-        } else {
-            uncappedStars
-        }
-
-        val masteryDiamonds = if (!revealerUsed && safeAssists == 0) {
-            when {
-                safeAcc >= 100 -> 2
-                safeAcc >= 95 && fullWordCount >= HIGH_WORDCOUNT_MASTER_THRESHOLD -> 2
-                safeAcc >= 95 -> 1
-                else -> 0
-            }
-        } else {
-            0
-        }
-
         return LevelStarOutcome(
-            stars = stars,
-            masteryDiamonds = masteryDiamonds,
-            cappedByRevealer = revealerUsed && uncappedStars > REVEALER_STAR_CAP,
+            stars = stars.coerceIn(MIN_STARS, MAX_STARS),
+            masteryTier = masteryTier,
+            masteryCoins = masteryTier.rewardCoins,
+            masteryDiamonds = masteryTier.rewardDiamonds,
+            cappedByRevealer = anyRevealer && uncappedStars > REVEALER_STAR_CAP && stars <= REVEALER_STAR_CAP,
             accuracyPenalty = accuracyPenalty,
             assistPenalty = assistPenalty
         )
+    }
+
+    private fun computeUncappedTier(
+        accuracyPct: Int,
+        assistsUsed: Int,
+        fullWordCount: Int
+    ): LevelMasteryTier {
+        return when {
+            assistsUsed == 0 && (
+                accuracyPct >= 100 ||
+                    (accuracyPct >= 95 && fullWordCount >= HIGH_WORDCOUNT_MASTER_THRESHOLD)
+                ) -> LevelMasteryTier.PERFECT
+            assistsUsed == 0 && accuracyPct >= 95 -> LevelMasteryTier.CLEAN
+            assistsUsed == 0 && accuracyPct >= 90 -> LevelMasteryTier.SHARP
+            (assistsUsed == 0 && accuracyPct >= 85) ||
+                (assistsUsed <= 1 && accuracyPct >= 90) -> LevelMasteryTier.BASE
+            else -> LevelMasteryTier.NONE
+        }
+    }
+
+    private fun computeUncappedStars(
+        accuracyPct: Int,
+        assistsUsed: Int,
+        tier: LevelMasteryTier
+    ): Int {
+        if (tier != LevelMasteryTier.NONE) return MAX_STARS
+        return when {
+            accuracyPct >= 80 && assistsUsed <= 1 -> 4
+            accuracyPct >= 70 && assistsUsed <= 2 -> 3
+            accuracyPct >= 60 && assistsUsed <= 3 -> 2
+            else -> 1
+        }
+    }
+
+    /**
+     * Option A sub-tier payout helper:
+     * Awards the full reward of [newTier] only when it strictly surpasses [savedBestTier].
+     * Jumping straight to [LevelMasteryTier.PERFECT] pays 50c + 3💎 and locks lower tiers.
+     */
+    fun evaluateMasteryPayout(
+        newTier: LevelMasteryTier,
+        savedBestTier: LevelMasteryTier
+    ): LevelMasteryPayout {
+        if (newTier.ordinal > savedBestTier.ordinal) {
+            return LevelMasteryPayout(
+                coinsAwarded = newTier.rewardCoins,
+                diamondsAwarded = newTier.rewardDiamonds,
+                isNewSubTier = true,
+                newHighestTier = newTier
+            )
+        }
+        return LevelMasteryPayout(
+            coinsAwarded = 0,
+            diamondsAwarded = 0,
+            isNewSubTier = false,
+            newHighestTier = savedBestTier
+        )
+    }
+
+    /**
+     * Personal Best comparison order (no timer):
+     * Stars -> 5★+ sub-tier -> Accuracy % -> fewer Assists.
+     */
+    fun isNewPersonalBest(
+        candidate: LevelPersonalBest,
+        saved: LevelPersonalBest
+    ): Boolean {
+        if (saved.stars <= 0) return candidate.stars > 0
+        if (candidate.stars != saved.stars) return candidate.stars > saved.stars
+        if (candidate.masteryTier.ordinal != saved.masteryTier.ordinal) {
+            return candidate.masteryTier.ordinal > saved.masteryTier.ordinal
+        }
+        if (candidate.accuracyPct != saved.accuracyPct) {
+            return candidate.accuracyPct > saved.accuracyPct
+        }
+        return candidate.assistsUsed < saved.assistsUsed
     }
 
     /**
@@ -121,6 +256,27 @@ object LevelStarRating {
         return 0
     }
 
+    /**
+     * Backward-compatible effective 5★+ sub-tier lookup for a level:
+     * - Explicit stored tier takes priority.
+     * - Legacy [masteryDiamondLevels] map to [LevelMasteryTier.CLEAN] (>=95% & 0 assists).
+     * - Legacy 5★ clears map to [LevelMasteryTier.BASE].
+     */
+    fun effectiveMasteryTierForLevel(
+        levelNumber: Int,
+        storedTiers: Map<Int, LevelMasteryTier>,
+        storedStars: Map<Int, Int>,
+        completedLevels: Set<Int>,
+        pureReadLevels: Set<Int>,
+        legacyMasteryDiamondLevels: Set<Int>
+    ): LevelMasteryTier {
+        val explicit = storedTiers[levelNumber]
+        if (explicit != null) return explicit
+        if (levelNumber in legacyMasteryDiamondLevels) return LevelMasteryTier.CLEAN
+        val stars = effectiveStarsForLevel(levelNumber, storedStars, completedLevels, pureReadLevels)
+        return if (stars >= MAX_STARS) LevelMasteryTier.BASE else LevelMasteryTier.NONE
+    }
+
     fun starsInBatch(
         batchNumber: Int,
         storedStars: Map<Int, Int>,
@@ -148,7 +304,7 @@ object LevelStarRating {
     }
 
     /**
-     * Guarantees first-time-only over-performance diamonds per level (anti Level-1 farming).
+     * Legacy helper kept for compatibility with existing callers/tests.
      */
     fun claimableMasteryDiamonds(
         levelNumber: Int,

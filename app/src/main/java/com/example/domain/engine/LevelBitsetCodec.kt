@@ -116,6 +116,60 @@ object LevelBitsetCodec {
     }
 
     /**
+     * Packs per-level 5★+ mastery sub-tiers (0..4) at 4 bits (1 nibble) per level into Base64.
+     * Kept ready for compact Firestore sync alongside [encodeLevelStars].
+     */
+    fun encodeLevelMasteryTiers(
+        tiers: Map<Int, LevelMasteryTier>,
+        maxLevel: Int = LevelSpec.MAX_CAMPAIGN_LEVEL
+    ): String {
+        if (tiers.isEmpty()) return ""
+        val maxPresent = tiers.entries.asSequence()
+            .filter { it.key in 1..maxLevel && it.value.level > 0 }
+            .maxOfOrNull { it.key } ?: return ""
+        val byteCount = ((maxPresent - 1) / 2) + 1
+        val bytes = ByteArray(byteCount)
+        tiers.forEach { (level, tier) ->
+            if (level in 1..maxPresent && tier.level > 0) {
+                val clamped = tier.level.coerceIn(0, LevelMasteryTier.PERFECT.level)
+                val idx = level - 1
+                val byteIdx = idx / 2
+                val current = bytes[byteIdx].toInt() and 0xFF
+                bytes[byteIdx] = if (idx % 2 == 0) {
+                    (current or clamped).toByte()
+                } else {
+                    (current or (clamped shl 4)).toByte()
+                }
+            }
+        }
+        return encodeBase64(bytes)
+    }
+
+    fun decodeLevelMasteryTiers(
+        encoded: String?,
+        maxLevel: Int = LevelSpec.MAX_CAMPAIGN_LEVEL
+    ): Map<Int, LevelMasteryTier> {
+        if (encoded.isNullOrBlank()) return emptyMap()
+        val bytes = decodeBase64(encoded) ?: return emptyMap()
+        val result = HashMap<Int, LevelMasteryTier>()
+        for (byteIndex in bytes.indices) {
+            val value = bytes[byteIndex].toInt() and 0xFF
+            if (value == 0) continue
+            val low = value and 0x0F
+            val high = (value ushr 4) and 0x0F
+            val levelLow = byteIndex * 2 + 1
+            val levelHigh = byteIndex * 2 + 2
+            if (low in 1..LevelMasteryTier.PERFECT.level && levelLow <= maxLevel) {
+                result[levelLow] = LevelMasteryTier.fromStored(low)
+            }
+            if (high in 1..LevelMasteryTier.PERFECT.level && levelHigh <= maxLevel) {
+                result[levelHigh] = LevelMasteryTier.fromStored(high)
+            }
+        }
+        return result
+    }
+
+    /**
      * Compact JSON encoding of level attempt counts (`{"1":2,"4":1}`).
      * Bounds entries to keep well within Firestore rule's 150,000-char ceiling.
      */

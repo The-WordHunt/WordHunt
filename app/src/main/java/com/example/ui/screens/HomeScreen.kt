@@ -48,6 +48,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,6 +82,7 @@ import com.example.data.remote.firebase.AuthUser
 import com.example.data.remote.firebase.MultiplayerInviteDoc
 import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.domain.engine.HuntAdaptiveEngine
+import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.domain.engine.HuntMasteryBadge
 import com.example.domain.engine.HuntMood
 import com.example.domain.engine.HuntTopicsCatalog
@@ -94,6 +97,8 @@ import com.example.ui.CloudSyncUiState
 import com.example.ui.LoadingUiState
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
+import com.example.ui.components.ClayCoinIcon
+import com.example.ui.components.ClayDiamondIcon
 import com.example.ui.components.ClayThemeBadgeIcon
 import com.example.ui.components.ClayThemePalette
 import com.example.ui.components.EditorialDoubleRule
@@ -237,7 +242,8 @@ fun HomeScreen(
                 accentColor = activeAccent,
                 accentContainerColor = activeContainerPair.first,
                 onAccentContainerColor = activeContainerPair.second,
-                onOpenShop = onOpenShop
+                coins = preferences.coins,
+                diamonds = preferences.diamonds
             )
 
             HorizontalPager(
@@ -256,6 +262,7 @@ fun HomeScreen(
                     todayDateKey = todayDateKey,
                     onPlayHuntMode = onPlayHuntMode,
                     onOpenTopics = onOpenTopics,
+                    onOpenShop = onOpenShop,
                     onPlayDaily = onPlayDailyChallenge,
                     onPlaySpecificPassage = onPlaySpecificPassage,
                     onStartInlineCustomText = onStartInlineCustomText,
@@ -361,6 +368,7 @@ private fun HuntTabContent(
     todayDateKey: String,
     onPlayHuntMode: (PassageTheme) -> Unit,
     onOpenTopics: () -> Unit,
+    onOpenShop: () -> Unit,
     onPlayDaily: () -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
@@ -389,6 +397,16 @@ private fun HuntTabContent(
         HuntMasteryBadge.GOLD -> ClayYellow.copy(alpha = 0.65f)
     }
 
+    var sliderLevel by remember(preferences.customLevel) {
+        mutableFloatStateOf(preferences.customLevel.coerceIn(0, 10).toFloat())
+    }
+    val selectedLv = sliderLevel.roundToInt().coerceIn(0, 10)
+    val selectedQuota = remember(selectedLv) { HuntDifficultyCatalog.freeAssistQuotaFor(selectedLv) }
+    val selectedCoinRange = remember(selectedLv) { HuntDifficultyCatalog.coinRangeFor(selectedLv) }
+    val selectedWords = remember(selectedLv) { HuntDifficultyCatalog.wordsFor(selectedLv) }
+    val selectedTargets = remember(selectedLv) { HuntDifficultyCatalog.targetCountFor(selectedLv) }
+    val minCustomWords = remember(selectedLv) { HuntDifficultyCatalog.minCustomWordsFor(selectedLv) }
+
     var pasteExpanded by remember { mutableStateOf(false) }
     var customTitle by remember { mutableStateOf("") }
     var customBody by remember { mutableStateOf("") }
@@ -402,12 +420,92 @@ private fun HuntTabContent(
         contentPadding = PaddingValues(top = 8.dp, bottom = 114.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Adaptive Hunt Mood Card (no raw tier numbers; Bronze/Silver/Gold mastery badge tint)
-        item(key = "hunt_adaptive_mood_card") {
+        // 0. Full-width Clay Shop Card (moved from pinned masthead)
+        item(key = "hunt_open_shop_card") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                ClayCard(
+                    onClick = onOpenShop,
+                    topColor = Color(0xFFFFFBF0),
+                    bottomColor = ClayYellowContainer,
+                    lipColor = ClayYellowLip.copy(alpha = 0.55f),
+                    borderColor = ClayYellow.copy(alpha = 0.45f),
+                    cornerRadius = 22.dp,
+                    lipHeight = 4.5.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("open_shop_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Brush.verticalGradient(listOf(ClayYellowTop, ClayYellow)))
+                                .border(1.2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Storefront,
+                                contentDescription = stringResource(R.string.action_open_shop),
+                                tint = OnClayYellowContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_open_shop),
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 16.sp,
+                                lineHeight = 19.sp,
+                                color = OnClayYellowContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.action_open_shop_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnClayYellowContainer.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            ClayCoinIcon(size = 22.dp)
+                            ClayDiamondIcon(size = 20.dp)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = "Open Shop",
+                                tint = OnClayYellowContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. Manual LV 0–10 Slider Card (live free-assist chips & Coin range preview)
+        item(key = "hunt_level_slider_card") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 ClayCard(
                     topColor = ClayWhite,
-                    bottomColor = badgeBg.copy(alpha = 0.35f),
+                    bottomColor = ClayBlueContainer.copy(alpha = 0.42f),
                     lipColor = ClayBlueLip.copy(alpha = 0.45f),
                     cornerRadius = 26.dp,
                     lipHeight = 6.dp
@@ -429,38 +527,27 @@ private fun HuntTabContent(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = badgeBg,
-                                    border = BorderStroke(1.dp, badgeBorder),
-                                    modifier = Modifier.testTag("hunt_mastery_badge")
+                                    color = ClayBlueContainer,
+                                    border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.42f)),
+                                    modifier = Modifier.testTag("hunt_selected_level_badge")
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.WorkspacePremium,
-                                            contentDescription = "${masteryBadge.label} tier badge",
-                                            tint = badgeTint,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = "${masteryBadge.label.uppercase()} TIER",
-                                            fontFamily = FredokaFontFamily,
-                                            fontSize = 11.5.sp,
-                                            color = badgeTint
-                                        )
-                                    }
+                                    Text(
+                                        text = "LV $selectedLv · ${HuntDifficultyCatalog.labelFor(selectedLv).uppercase()}",
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 11.5.sp,
+                                        color = OnClayBlueContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                    )
                                 }
                                 Text(
-                                    text = "Pick your hunt mood, then jump in",
+                                    text = "Pick your Hunt level",
                                     fontFamily = FredokaFontFamily,
                                     fontSize = 18.sp,
                                     lineHeight = 23.sp,
                                     color = ClayInk
                                 )
                                 Text(
-                                    text = "Adaptive pacing adjusts quietly per topic · ${activeMood.shortDescription}",
+                                    text = "${selectedWords} words · $selectedTargets target clues · No timer penalty",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ClayMutedInk
                                 )
@@ -471,89 +558,95 @@ private fun HuntTabContent(
                                 contentDescription = "WordHunt 3D clay magnifying glass",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(72.dp)
+                                    .size(68.dp)
                                     .clip(RoundedCornerShape(18.dp))
                                     .border(1.5.dp, Color.White, RoundedCornerShape(18.dp))
                             )
                         }
 
-                        // 3-Pill Mood Selector (Relax / Auto / Intense) — >=48dp touch targets
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("hunt_mood_selector"),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            HuntMood.entries.forEach { mood ->
-                                val selected = mood == activeMood
-                                val pillBg = when {
-                                    !selected -> ClaySoftTray
-                                    mood == HuntMood.RELAX -> ClayGreenContainer
-                                    mood == HuntMood.AUTO -> ClayBlueContainer
-                                    else -> ClayRedContainer
-                                }
-                                val pillBorder = when {
-                                    !selected -> ClayBorder
-                                    mood == HuntMood.RELAX -> ClayGreen
-                                    mood == HuntMood.AUTO -> ClayBlue
-                                    else -> ClayRed
-                                }
-                                val pillTextColor = when {
-                                    !selected -> ClayMutedInk
-                                    mood == HuntMood.RELAX -> OnClayGreenContainer
-                                    mood == HuntMood.AUTO -> OnClayBlueContainer
-                                    else -> OnClayRedContainer
-                                }
-                                val multLabel = when (mood) {
-                                    HuntMood.RELAX -> "×0.75"
-                                    HuntMood.AUTO -> "×1.0"
-                                    HuntMood.INTENSE -> "×1.2"
-                                }
-                                Surface(
-                                    onClick = { onUpdateHuntMood(mood) },
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = pillBg,
-                                    border = BorderStroke(if (selected) 1.5.dp else 1.dp, pillBorder),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("hunt_mood_pill_${mood.name.lowercase()}")
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Text(
-                                            text = mood.label,
-                                            fontFamily = FredokaFontFamily,
-                                            fontSize = 14.sp,
-                                            color = pillTextColor,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = "$multLabel Coins",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = pillTextColor.copy(alpha = 0.85f),
-                                            maxLines = 1
-                                        )
+                        // Manual LV 0..10 Slider
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Slider(
+                                value = sliderLevel,
+                                onValueChange = { sliderLevel = it },
+                                onValueChangeFinished = {
+                                    val snapped = sliderLevel.roundToInt().coerceIn(0, 10)
+                                    sliderLevel = snapped.toFloat()
+                                    if (snapped != preferences.customLevel) {
+                                        onUpdateCustomLevel(snapped)
                                     }
-                                }
+                                },
+                                valueRange = 0f..10f,
+                                steps = 9,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = ClayBlue,
+                                    activeTrackColor = ClayBlue,
+                                    inactiveTrackColor = ClaySoftTray,
+                                    activeTickColor = Color.White.copy(alpha = 0.85f),
+                                    inactiveTickColor = ClayBorder
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("hunt_level_slider")
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("LV 0", style = MaterialTheme.typography.labelSmall, color = ClayMutedInk)
+                                Text("LV 5", style = MaterialTheme.typography.labelSmall, color = ClayMutedInk)
+                                Text("LV 10", style = MaterialTheme.typography.labelSmall, color = ClayMutedInk)
                             }
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = ClayYellowContainer.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.45f)),
+                        // Live Free Assist Chips (H · C · R)
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("hunt_coin_wallet_pill")
+                                .testTag("hunt_quota_chips"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HuntQuotaMiniChip(
+                                label = "Hint",
+                                value = "${selectedQuota.hints}",
+                                bg = ClayYellowContainer,
+                                border = ClayYellow.copy(alpha = 0.5f),
+                                tint = OnClayYellowContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            HuntQuotaMiniChip(
+                                label = "Clue",
+                                value = "${selectedQuota.clueHelpers}",
+                                bg = ClayGreenContainer,
+                                border = ClayGreen.copy(alpha = 0.45f),
+                                tint = OnClayGreenContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            HuntQuotaMiniChip(
+                                label = "Reveal",
+                                value = if (selectedQuota.revealers > 0) "${selectedQuota.revealers}" else "LV 5+",
+                                bg = if (selectedQuota.revealers > 0) ClayBlueContainer else ClaySoftTray,
+                                border = if (selectedQuota.revealers > 0) ClayBlue.copy(alpha = 0.45f) else ClayBorder,
+                                tint = if (selectedQuota.revealers > 0) OnClayBlueContainer else ClayMutedInk,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        // Live Coin Range Preview Pill
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ClayYellowContainer.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.48f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hunt_coin_range_preview")
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -561,21 +654,16 @@ private fun HuntTabContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MonetizationOn,
-                                        contentDescription = "Coins balance",
-                                        tint = ClayYellowLip,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    ClayCoinIcon(size = 20.dp)
                                     Text(
-                                        text = "${preferences.coins} Coins",
+                                        text = "${selectedCoinRange.first}–${selectedCoinRange.second} Coins",
                                         fontFamily = FredokaFontFamily,
-                                        fontSize = 14.sp,
+                                        fontSize = 14.5.sp,
                                         color = OnClayYellowContainer
                                     )
                                 }
                                 Text(
-                                    text = "${HuntAdaptiveEngine.FREE_MISS_TAP_SLIPS} free slips/run",
+                                    text = "Free assists · 50/50 score",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = OnClayYellowContainer.copy(alpha = 0.85f)
                                 )
@@ -633,7 +721,7 @@ private fun HuntTabContent(
                                         color = ClayInk
                                     )
                                     Text(
-                                        text = "Paste any article, essay, or story here",
+                                        text = "Playground (0 c) · $minCustomWords words min at LV $selectedLv",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = ClayMutedInk
                                     )
@@ -676,7 +764,7 @@ private fun HuntTabContent(
                                         pasteError = null
                                     },
                                     label = { Text("Paste Paragraph Text") },
-                                    placeholder = { Text("Paste at least 40 words...") },
+                                    placeholder = { Text("Paste at least $minCustomWords words...") },
                                     minLines = 5,
                                     maxLines = 10,
                                     shape = RoundedCornerShape(16.dp),
@@ -695,9 +783,13 @@ private fun HuntTabContent(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = if (customWordCount < 40) "$customWordCount / 40 words min" else "$customWordCount words ready",
+                                        text = if (customWordCount < minCustomWords) {
+                                            "$customWordCount / $minCustomWords words min"
+                                        } else {
+                                            "$customWordCount words ready"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = if (customWordCount >= 40) ClayGreen else ClayMutedInk
+                                        color = if (customWordCount >= minCustomWords) ClayGreen else ClayMutedInk
                                     )
                                     Text(
                                         text = "Full Editor →",
@@ -723,7 +815,7 @@ private fun HuntTabContent(
                                             pasteError = err
                                         }
                                     },
-                                    enabled = customWordCount >= 40,
+                                    enabled = customWordCount >= minCustomWords,
                                     topColor = ClayGreenTop,
                                     baseColor = ClayGreen,
                                     lipColor = ClayGreenLip,
@@ -901,72 +993,55 @@ private fun HuntTabContent(
             }
         }
 
-        // 4. Four Hunt Modes in a clean 2-Column Grid
+        // 4. Four Hunt Modes as compact Full-Width Stacked Cards
         item(key = "hunt_modes_kicker") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 SectionKicker(text = "Hunt Modes", accentColor = ClayBlue)
             }
         }
-        item(key = "hunt_modes_row_1") {
-            Row(
+        item(key = "hunt_modes_stacked_list") {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                        HuntModeGridCard(
-                            title = "Meaningful Words",
-                            subtitle = "Pure vocabulary wall",
-                            badgeTheme = PassageTheme.WORD_SWARM,
-                            palette = clayPaletteForTheme(PassageTheme.WORD_SWARM),
-                            onClick = { onPlayHuntMode(PassageTheme.WORD_SWARM) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("hunt_mode_meaningful_words")
-                        )
-                        HuntModeGridCard(
-                            title = "Lorem Ipsum",
-                            subtitle = "Pronounceable P&C text",
-                            badgeTheme = PassageTheme.LOREM_IPSUM,
-                            palette = clayPaletteForTheme(PassageTheme.LOREM_IPSUM),
-                            onClick = { onPlayHuntMode(PassageTheme.LOREM_IPSUM) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("hunt_mode_lorem_ipsum")
-                        )
-                    }
-        }
-        item(key = "hunt_modes_row_2") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                        HuntModeGridCard(
-                            title = "Gibberish",
-                            subtitle = "26-letter P&C clusters",
-                            badgeTheme = PassageTheme.GIBBERISH,
-                            palette = clayPaletteForTheme(PassageTheme.GIBBERISH),
-                            onClick = { onPlayHuntMode(PassageTheme.GIBBERISH) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("hunt_mode_gibberish")
-                        )
-                        HuntModeGridCard(
-                            title = "Topics",
-                            subtitle = "${HuntTopicsCatalog.all.size} topics · Browse all →",
-                            badgeTheme = PassageTheme.BIOLOGY,
-                            palette = ClayThemePalette(ClayGreenTop, ClayGreen, ClayGreenLip, ClayGreenContainer, OnClayGreenContainer),
-                            onClick = onOpenTopics,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("hunt_mode_topics")
-                        )
+                HuntModeFullWidthCard(
+                    title = "Meaningful Words",
+                    subtitle = "Pure vocabulary wall · ${selectedWords}w · LV $selectedLv",
+                    badgeTheme = PassageTheme.WORD_SWARM,
+                    palette = clayPaletteForTheme(PassageTheme.WORD_SWARM),
+                    onClick = { onPlayHuntMode(PassageTheme.WORD_SWARM) },
+                    modifier = Modifier.testTag("hunt_mode_meaningful_words")
+                )
+                HuntModeFullWidthCard(
+                    title = "Lorem Ipsum",
+                    subtitle = "Pronounceable P&C text · ${selectedWords}w · LV $selectedLv",
+                    badgeTheme = PassageTheme.LOREM_IPSUM,
+                    palette = clayPaletteForTheme(PassageTheme.LOREM_IPSUM),
+                    onClick = { onPlayHuntMode(PassageTheme.LOREM_IPSUM) },
+                    modifier = Modifier.testTag("hunt_mode_lorem_ipsum")
+                )
+                HuntModeFullWidthCard(
+                    title = "Gibberish",
+                    subtitle = "26-letter P&C clusters · ${selectedWords}w · LV $selectedLv",
+                    badgeTheme = PassageTheme.GIBBERISH,
+                    palette = clayPaletteForTheme(PassageTheme.GIBBERISH),
+                    onClick = { onPlayHuntMode(PassageTheme.GIBBERISH) },
+                    modifier = Modifier.testTag("hunt_mode_gibberish")
+                )
+                HuntModeFullWidthCard(
+                    title = "Topics",
+                    subtitle = "${HuntTopicsCatalog.all.size} knowledge topics · Browse all",
+                    badgeTheme = PassageTheme.BIOLOGY,
+                    palette = ClayThemePalette(ClayGreenTop, ClayGreen, ClayGreenLip, ClayGreenContainer, OnClayGreenContainer),
+                    onClick = onOpenTopics,
+                    modifier = Modifier.testTag("hunt_mode_topics")
+                )
             }
         }
 
-        // 5. Saved Games (up to 5 local Hunt checkpoints)
+        // 5. Saved Games (up to 10 local Hunt checkpoints)
         if (savedHuntSummaries.isNotEmpty()) {
             item(key = "hunt_saved_games_kicker") {
                 Box(modifier = Modifier.padding(horizontal = 18.dp)) {
@@ -1205,7 +1280,46 @@ private fun huntDifficultyLabel(level: Int): String =
     com.example.domain.engine.HuntDifficultyCatalog.labelFor(level)
 
 @Composable
-private fun HuntModeGridCard(
+private fun HuntQuotaMiniChip(
+    label: String,
+    value: String,
+    bg: Color,
+    border: Color,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        border = BorderStroke(1.dp, border),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = tint.copy(alpha = 0.85f),
+                maxLines = 1
+            )
+            Text(
+                text = value,
+                fontFamily = FredokaFontFamily,
+                fontSize = 13.sp,
+                color = tint,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun HuntModeFullWidthCard(
     title: String,
     subtitle: String,
     badgeTheme: PassageTheme,
@@ -1221,38 +1335,50 @@ private fun HuntModeGridCard(
         cornerRadius = 22.dp,
         lipHeight = 4.dp,
         onClick = onClick,
-        modifier = modifier.heightIn(min = 112.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ClayThemeBadgeIcon(
                 theme = badgeTheme,
                 palette = palette,
                 selected = false,
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(44.dp)
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
                     text = title,
                     fontFamily = FredokaFontFamily,
                     fontSize = 16.5.sp,
                     lineHeight = 20.sp,
                     color = ClayInk,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.onContainerColor,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = "Open $title",
+                tint = palette.baseColor,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

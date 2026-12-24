@@ -226,6 +226,7 @@ fun LexiHuntApp(
                 onWordLongPressed = viewModel::onWordLongPressed,
                 onDismissWordMeaning = viewModel::dismissWordMeaning,
                 onUseHint = { onResult -> viewModel.onUseHint(onResult) },
+                onUseClueHelper = { onResult -> viewModel.onUseClueHelper(onResult) },
                 onExactReveal = { onResult -> viewModel.onExactReveal(onResult) },
                 onNextPassage = viewModel::loadNextPassage,
                 onReplayPassage = viewModel::replayCurrentPassage,
@@ -279,6 +280,7 @@ fun LexiHuntApp(
 
         composable(ROUTE_PASTE) {
             PasteTextScreen(
+                customLevel = preferences.customLevel,
                 onBack = { navController.popBackStack() },
                 onStartCustomPuzzle = { title, body, onError ->
                     viewModel.startCustomTextPassage(

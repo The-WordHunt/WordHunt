@@ -50,7 +50,12 @@ data class SavedHuntSnapshot(
     val peakShrinkPct: Int,
     val activeHintZones: Map<String, Set<String>>,
     val elapsedSeconds: Int,
-    val savedAtMs: Long = System.currentTimeMillis()
+    val savedAtMs: Long = System.currentTimeMillis(),
+    val freeHintsUsed: Int = 0,
+    val freeClueHelpersUsed: Int = 0,
+    val freeRevealersUsed: Int = 0,
+    val adAssistsUsed: Int = 0,
+    val clueHelperRevealedIds: Set<String> = emptySet()
 ) {
     fun toSummary(): SavedHuntSummary = SavedHuntSummary(
         id = id,
@@ -68,9 +73,9 @@ data class SavedHuntSnapshot(
 }
 
 /**
- * Lightweight atomic disk store for up to 5 unfinished Hunt runs.
+ * Lightweight atomic disk store for up to 10 unfinished Hunt runs.
  * Mirrors UnfinishedLevelStore so DataStore stays lean and mid-run checkpoints
- * survive process death with exact token IDs, mistakes, assists, and adaptive context.
+ * survive process death with exact token IDs, mistakes, assists, and level context.
  */
 class SavedHuntStore(context: Context) {
 
@@ -90,7 +95,7 @@ class SavedHuntStore(context: Context) {
             val doc = session.document
 
             val root = JSONObject().apply {
-                put("version", 1)
+                put("version", 2)
                 put("id", snapshot.id)
                 put("topicKey", snapshot.topicKey)
                 put("hiddenTier", HuntAdaptiveEngine.clampTier(snapshot.hiddenTier))
@@ -107,6 +112,13 @@ class SavedHuntStore(context: Context) {
                 put("savedAtMs", snapshot.savedAtMs)
                 put("shrinkLevel", session.shrinkLevel.name)
                 put("levelNumber", session.levelSpec.levelNumber)
+                put("freeHintsUsed", snapshot.freeHintsUsed.coerceAtLeast(0))
+                put("freeClueHelpersUsed", snapshot.freeClueHelpersUsed.coerceAtLeast(0))
+                put("freeRevealersUsed", snapshot.freeRevealersUsed.coerceAtLeast(0))
+                put("adAssistsUsed", snapshot.adAssistsUsed.coerceAtLeast(0))
+                val clueIdsArray = JSONArray()
+                snapshot.clueHelperRevealedIds.forEach { clueIdsArray.put(it) }
+                put("clueHelperRevealedIds", clueIdsArray)
 
                 put("document", JSONObject().apply {
                     put("id", doc.id)
@@ -329,6 +341,15 @@ class SavedHuntStore(context: Context) {
                 visibleWordCount = visibleWords
             )
 
+            val clueHelperRevealedIds = LinkedHashSet<String>()
+            val clueIdsArr = root.optJSONArray("clueHelperRevealedIds")
+            if (clueIdsArr != null) {
+                for (i in 0 until clueIdsArr.length()) {
+                    val idStr = clueIdsArr.optString(i, "")
+                    if (idStr.isNotEmpty()) clueHelperRevealedIds.add(idStr)
+                }
+            }
+
             SavedHuntSnapshot(
                 id = root.getString("id"),
                 session = session,
@@ -345,7 +366,12 @@ class SavedHuntStore(context: Context) {
                 peakShrinkPct = root.optInt("peakShrinkPct", 0).coerceIn(0, 100),
                 activeHintZones = activeHintZones,
                 elapsedSeconds = root.optInt("elapsedSeconds", 0).coerceAtLeast(0),
-                savedAtMs = root.optLong("savedAtMs", file.lastModified())
+                savedAtMs = root.optLong("savedAtMs", file.lastModified()),
+                freeHintsUsed = root.optInt("freeHintsUsed", 0).coerceAtLeast(0),
+                freeClueHelpersUsed = root.optInt("freeClueHelpersUsed", 0).coerceAtLeast(0),
+                freeRevealersUsed = root.optInt("freeRevealersUsed", 0).coerceAtLeast(0),
+                adAssistsUsed = root.optInt("adAssistsUsed", 0).coerceAtLeast(0),
+                clueHelperRevealedIds = clueHelperRevealedIds
             )
         }.getOrElse {
             file.delete()

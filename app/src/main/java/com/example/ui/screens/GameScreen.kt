@@ -54,8 +54,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.OndemandVideo
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -105,6 +108,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.firebase.MultiplayerLiveHudState
+import com.example.domain.engine.ClueHelperEngine
+import com.example.domain.engine.HuntDifficultyCatalog
+import com.example.domain.engine.LevelMasteryTier
 import com.example.domain.model.GameMode
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
@@ -119,6 +125,8 @@ import com.example.ui.GameUiState
 import com.example.ui.LoadingUiState
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
+import com.example.ui.components.ClayCoinIcon
+import com.example.ui.components.ClayDiamondIcon
 import com.example.ui.components.MinimalPxSlider
 import com.example.ui.components.puffyInnerClayShading
 import com.example.ui.components.puffyOuterShadow
@@ -142,7 +150,6 @@ import com.example.ui.theme.ClayWhiteLip
 import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
-import com.example.ui.theme.OnClayYellowContainer
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.NunitoFontFamily
 import com.example.ui.theme.OnClayBlueContainer
@@ -178,6 +185,7 @@ fun GameScreen(
     onWordLongPressed: (PassageToken) -> Unit,
     onDismissWordMeaning: () -> Unit,
     onUseHint: ((Boolean) -> Unit) -> Unit,
+    onUseClueHelper: ((Boolean) -> Unit) -> Unit = { it(false) },
     onExactReveal: ((Boolean) -> Unit) -> Unit,
     onNextPassage: () -> Unit,
     onReplayPassage: () -> Unit,
@@ -528,6 +536,9 @@ fun GameScreen(
                 onUseHint { succeeded ->
                     if (succeeded) showSettingsPopup = false
                 }
+            },
+            onUseClueHelper = {
+                onUseClueHelper { _ -> }
             },
             onExactReveal = {
                 onExactReveal { succeeded ->
@@ -886,6 +897,7 @@ private fun GameSettingsGearDialog(
     preferences: ReadingPreferences,
     onDismiss: () -> Unit,
     onUseHint: () -> Unit,
+    onUseClueHelper: () -> Unit,
     onExactReveal: () -> Unit,
     onNextPassage: () -> Unit,
     onFontSizeChange: (Float) -> Unit
@@ -973,7 +985,18 @@ private fun GameSettingsGearDialog(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     session.targetWords.forEachIndexed { idx, target ->
-                        TargetWordPopupRow(target = target, index = idx)
+                        val boost = if (!target.found && target.id in gameState.clueHelperRevealedIds) {
+                            remember(target.id, session.document.id) {
+                                ClueHelperEngine.buildBoostHint(target, session)
+                            }
+                        } else {
+                            null
+                        }
+                        TargetWordPopupRow(
+                            target = target,
+                            index = idx,
+                            clueHelperBoost = boost
+                        )
                     }
                 }
 
@@ -1004,12 +1027,7 @@ private fun GameSettingsGearDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MonetizationOn,
-                                    contentDescription = "Coins balance",
-                                    tint = ClayYellowLip,
-                                    modifier = Modifier.size(14.dp)
-                                )
+                                ClayCoinIcon(size = 15.dp)
                                 Text(
                                     text = "${preferences.coins}",
                                     style = MaterialTheme.typography.labelSmall,
@@ -1028,12 +1046,7 @@ private fun GameSettingsGearDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Diamond,
-                                    contentDescription = "Diamonds balance",
-                                    tint = ClayBlue,
-                                    modifier = Modifier.size(13.dp)
-                                )
+                                ClayDiamondIcon(size = 14.dp)
                                 Text(
                                     text = "${preferences.diamonds}",
                                     style = MaterialTheme.typography.labelSmall,
@@ -1044,78 +1057,311 @@ private fun GameSettingsGearDialog(
                     }
                 }
 
+                val isHuntMode = session.gameMode == GameMode.HUNT
                 val hasUnfoundTarget = session.targetWords.any { !it.found }
-                val nextHintCost = HuntCoinEconomy.nextHintCoinCost(gameState.hintsUsed)
-                val canUseHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint
-                val hintLabel = when {
-                    !hasUnfoundTarget -> "All Found"
-                    gameState.hasActiveHint -> "Find Hint"
-                    else -> "Hint ($nextHintCost c)"
-                }
 
-                val revealCost = HuntCoinEconomy.EXACT_REVEAL_DIAMOND_COST
-                val revealerExhausted = session.gameMode == GameMode.LEVELS &&
-                    gameState.revealerCount >= LevelSpec.MAX_REVEALERS_PER_LEVEL
-                val canExactReveal = !gameState.isCompleted && hasUnfoundTarget && !revealerExhausted
-                val revealLabel = when {
-                    !hasUnfoundTarget -> "All Found"
-                    revealerExhausted -> "Max 1 Used"
-                    else -> "Reveal ($revealCost 💎)"
-                }
+                if (isHuntMode) {
+                    val huntLevel = session.levelSpec.levelNumber
+                    val coinRange = HuntDifficultyCatalog.coinRangeFor(huntLevel)
+                    val quota = gameState.huntAssistQuota
+                    val hintsLeft = gameState.remainingFreeHints
+                    val cluesLeft = gameState.remainingFreeClueHelpers
+                    val revealsLeft = gameState.remainingFreeRevealers
+                    val hasUnboostedTarget = session.targetWords.any {
+                        !it.found && it.id !in gameState.clueHelperRevealedIds
+                    }
+                    val canHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && hintsLeft > 0
+                    val canClue = !gameState.isCompleted && hasUnboostedTarget && cluesLeft > 0
+                    val revealLockedByLevel = quota.revealers <= 0
+                    val canReveal = !gameState.isCompleted && hasUnfoundTarget && !revealLockedByLevel && revealsLeft > 0
 
-                Text(
-                    text = if (session.gameMode == GameMode.LEVELS) {
-                        "Levels rule: Max 1 Revealer/level · using Revealer caps rating at 2★."
-                    } else {
-                        "Hunt rule: ${com.example.domain.engine.HuntAdaptiveEngine.FREE_MISS_TAP_SLIPS} free miss-tap slips before Coin penalty."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ClayMutedInk
-                )
+                    val hintLabel = when {
+                        !hasUnfoundTarget -> "Done"
+                        gameState.hasActiveHint -> "Find!"
+                        else -> "Hint ($hintsLeft)"
+                    }
+                    val clueLabel = when {
+                        !hasUnfoundTarget -> "Done"
+                        else -> "Clue ($cluesLeft)"
+                    }
+                    val revealLabel = when {
+                        !hasUnfoundTarget -> "Done"
+                        revealLockedByLevel -> "LV 5+"
+                        else -> "Reveal ($revealsLeft)"
+                    }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    PopupClayActionTile(
-                        icon = if (canUseHint) Icons.Rounded.MonetizationOn else Icons.Rounded.Lightbulb,
-                        label = hintLabel,
-                        topColor = ClayYellowContainer,
-                        bottomColor = Color(0xFFFFEEBD),
-                        lipColor = Color(0xFFE7CA74),
-                        contentTint = OnClayYellowContainer,
-                        enabled = canUseHint,
-                        onClick = onUseHint,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("hint_button")
+                    Text(
+                        text = if (session.document.source == PassageSource.CUSTOM) {
+                            "Hunt LV $huntLevel · Free assists (0 c) · Playground mode (0 c reward)."
+                        } else {
+                            "Hunt LV $huntLevel · Free assists (0 c) · Coins range ${coinRange.first}–${coinRange.second} c."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClayMutedInk
                     )
 
-                    PopupClayActionTile(
-                        icon = Icons.Rounded.Diamond,
-                        label = revealLabel,
-                        topColor = ClayBlueContainer,
-                        bottomColor = Color(0xFFD5E5FE),
-                        lipColor = Color(0xFFA7C5F5),
-                        contentTint = OnClayBlueContainer,
-                        enabled = canExactReveal,
-                        onClick = { showConfirmExactReveal = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("exact_reveal_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PopupClayActionTile(
+                            icon = Icons.Rounded.Lightbulb,
+                            label = hintLabel,
+                            topColor = ClayYellowContainer,
+                            bottomColor = Color(0xFFFFEEBD),
+                            lipColor = Color(0xFFE7CA74),
+                            contentTint = OnClayYellowContainer,
+                            enabled = canHint,
+                            onClick = onUseHint,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hint_button")
+                        )
+                        PopupClayActionTile(
+                            icon = Icons.Rounded.Psychology,
+                            label = clueLabel,
+                            topColor = ClayGreenContainer,
+                            bottomColor = Color(0xFFD2EEDB),
+                            lipColor = Color(0xFFA4D8B4),
+                            contentTint = OnClayGreenContainer,
+                            enabled = canClue,
+                            onClick = onUseClueHelper,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("clue_helper_button")
+                        )
+                        PopupClayActionTile(
+                            icon = Icons.Rounded.Visibility,
+                            label = revealLabel,
+                            topColor = ClayBlueContainer,
+                            bottomColor = Color(0xFFD5E5FE),
+                            lipColor = Color(0xFFA7C5F5),
+                            contentTint = OnClayBlueContainer,
+                            enabled = canReveal,
+                            onClick = onExactReveal,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("exact_reveal_button")
+                        )
+                    }
+
+                    val anyUnlockedExhausted = hasUnfoundTarget && (
+                        hintsLeft == 0 ||
+                            cluesLeft == 0 ||
+                            (!revealLockedByLevel && revealsLeft == 0)
+                        )
+                    if (anyUnlockedExhausted) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = ClaySoftTray,
+                            border = BorderStroke(1.dp, ClayBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("watch_ad_soon_slot")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OndemandVideo,
+                                    contentDescription = "Watch Ad coming soon",
+                                    tint = ClayMutedInk,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Watch Ad (Soon) · Extra assists coming in update",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ClayMutedInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    val huntHelperNote = when {
+                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint."
+                        gameState.clueHelperRevealedIds.isNotEmpty() -> "Clue Helper boosts are highlighted on the target list above."
+                        else -> "Using fewer free assists keeps more of the 50/50 Assist Discipline score."
+                    }
+                    Text(
+                        text = huntHelperNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClayMutedInk
+                    )
+                } else if (session.gameMode == GameMode.LEVELS) {
+                    val nextHintCost = HuntCoinEconomy.nextLevelsHintCoinCost(gameState.highlighterCount)
+                    val nextClueCost = HuntCoinEconomy.nextLevelsClueHelperCoinCost(gameState.clueHelperCount)
+                    val nextRevealCost = HuntCoinEconomy.nextLevelsRevealerCoinCost(gameState.revealerCount)
+                    val hasUnboostedTarget = session.targetWords.any {
+                        !it.found && it.id !in gameState.clueHelperRevealedIds
+                    }
+                    val canAffordHint = preferences.coins >= nextHintCost
+                    val canAffordClue = preferences.coins >= nextClueCost
+                    val canAffordReveal = preferences.coins >= nextRevealCost
+
+                    val canUseHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && canAffordHint
+                    val canUseClue = !gameState.isCompleted && hasUnboostedTarget && canAffordClue
+                    val canUseReveal = !gameState.isCompleted && hasUnfoundTarget && canAffordReveal
+
+                    val hintTitle = when {
+                        !hasUnfoundTarget -> "Done"
+                        gameState.hasActiveHint -> "Find!"
+                        else -> "Hint"
+                    }
+                    val clueTitle = when {
+                        !hasUnfoundTarget -> "Done"
+                        !hasUnboostedTarget -> "All On"
+                        else -> "Clue"
+                    }
+                    val revealTitle = if (!hasUnfoundTarget) "Done" else "Reveal"
+
+                    Text(
+                        text = "Coins-only doubling (H 20 · C 40 · R 60). Using Revealer caps rating at 2★.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClayMutedInk
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LevelsPaidAssistTile(
+                            icon = Icons.Rounded.Lightbulb,
+                            title = hintTitle,
+                            coinCost = nextHintCost,
+                            showPrice = hasUnfoundTarget && !gameState.hasActiveHint,
+                            affordable = canAffordHint,
+                            topColor = ClayYellowContainer,
+                            bottomColor = Color(0xFFFFEEBD),
+                            lipColor = Color(0xFFE7CA74),
+                            contentTint = OnClayYellowContainer,
+                            enabled = canUseHint,
+                            onClick = onUseHint,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hint_button")
+                        )
+                        LevelsPaidAssistTile(
+                            icon = Icons.Rounded.Psychology,
+                            title = clueTitle,
+                            coinCost = nextClueCost,
+                            showPrice = hasUnboostedTarget,
+                            affordable = canAffordClue,
+                            topColor = ClayGreenContainer,
+                            bottomColor = Color(0xFFD2EEDB),
+                            lipColor = Color(0xFFA4D8B4),
+                            contentTint = OnClayGreenContainer,
+                            enabled = canUseClue,
+                            onClick = onUseClueHelper,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("clue_helper_button")
+                        )
+                        LevelsPaidAssistTile(
+                            icon = Icons.Rounded.Visibility,
+                            title = revealTitle,
+                            coinCost = nextRevealCost,
+                            showPrice = hasUnfoundTarget,
+                            affordable = canAffordReveal,
+                            topColor = ClayBlueContainer,
+                            bottomColor = Color(0xFFD5E5FE),
+                            lipColor = Color(0xFFA7C5F5),
+                            contentTint = OnClayBlueContainer,
+                            enabled = canUseReveal,
+                            onClick = onExactReveal,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("exact_reveal_button")
+                        )
+                    }
+
+                    val insufficientHintMsg = when {
+                        gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
+                        hasUnfoundTarget && !canAffordReveal -> "Need $nextRevealCost c for Revealer (you have ${preferences.coins} c)."
+                        hasUnboostedTarget && !canAffordClue -> "Need $nextClueCost c for Clue Helper (you have ${preferences.coins} c)."
+                        hasUnfoundTarget && !gameState.hasActiveHint && !canAffordHint -> "Need $nextHintCost c for Hint (you have ${preferences.coins} c)."
+                        else -> null
+                    }
+                    val helperNote = when {
+                        insufficientHintMsg != null -> insufficientHintMsg
+                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint."
+                        gameState.clueHelperRevealedIds.isNotEmpty() -> "Clue Helper boosts are active on your target list above."
+                        else -> "Each assist doubles its own price independently."
+                    }
+                    Text(
+                        text = helperNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (insufficientHintMsg != null) ClayRed else ClayMutedInk
+                    )
+                } else {
+                    val nextHintCost = HuntCoinEconomy.nextHintCoinCost(gameState.hintsUsed)
+                    val canUseHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint
+                    val hintLabel = when {
+                        !hasUnfoundTarget -> "All Found"
+                        gameState.hasActiveHint -> "Find Hint"
+                        else -> "Hint ($nextHintCost c)"
+                    }
+
+                    val revealCost = HuntCoinEconomy.EXACT_REVEAL_DIAMOND_COST
+                    val canExactReveal = !gameState.isCompleted && hasUnfoundTarget
+                    val revealLabel = if (!hasUnfoundTarget) "All Found" else "Reveal ($revealCost 💎)"
+
+                    Text(
+                        text = "Daily rule: Solve today's dispatch cleanly for your streak bonus.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClayMutedInk
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        PopupClayActionTile(
+                            icon = if (canUseHint) Icons.Rounded.MonetizationOn else Icons.Rounded.Lightbulb,
+                            label = hintLabel,
+                            topColor = ClayYellowContainer,
+                            bottomColor = Color(0xFFFFEEBD),
+                            lipColor = Color(0xFFE7CA74),
+                            contentTint = OnClayYellowContainer,
+                            enabled = canUseHint,
+                            onClick = onUseHint,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hint_button")
+                        )
+
+                        PopupClayActionTile(
+                            icon = Icons.Rounded.Diamond,
+                            label = revealLabel,
+                            topColor = ClayBlueContainer,
+                            bottomColor = Color(0xFFD5E5FE),
+                            lipColor = Color(0xFFA7C5F5),
+                            contentTint = OnClayBlueContainer,
+                            enabled = canExactReveal,
+                            onClick = { showConfirmExactReveal = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("exact_reveal_button")
+                        )
+                    }
+
+                    val helperNote = when {
+                        gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
+                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next hint (or use Reveal)."
+                        else -> "Hints use Coins (25, 50, 100…). Pure Read = 0 hints & ≥90% accuracy."
+                    }
+                    Text(
+                        text = helperNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (helperNote.startsWith("Need ")) ClayRed else ClayMutedInk
                     )
                 }
-
-                val helperNote = when {
-                    gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
-                    gameState.hasActiveHint -> "Find the highlighted word to unlock the next hint (or use Reveal)."
-                    else -> "Hints use Coins (25, 50, 100…). Pure Read = 0 hints & ≥90% accuracy."
-                }
-                Text(
-                    text = helperNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (helperNote.startsWith("Need ")) ClayRed else ClayMutedInk
-                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1218,62 +1464,113 @@ private fun GameSettingsGearDialog(
 }
 
 @Composable
-private fun TargetWordPopupRow(target: TargetWord, index: Int) {
+private fun TargetWordPopupRow(
+    target: TargetWord,
+    index: Int,
+    clueHelperBoost: String? = null
+) {
     val badgeColor = when (index % 4) {
         0 -> ClayBlue
         1 -> ClayRed
         2 -> ClayYellowLip
         else -> ClayGreen
     }
-    val bg = if (target.found) ClayGreenContainer else ClaySoftTray
+    val bg = when {
+        target.found -> ClayGreenContainer
+        clueHelperBoost != null -> ClayYellowContainer.copy(alpha = 0.55f)
+        else -> ClaySoftTray
+    }
     val textColor = if (target.found) OnClayGreenContainer else ClayInk
 
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = bg,
-        border = BorderStroke(1.dp, if (target.found) ClayGreen.copy(alpha = 0.35f) else ClayBorder.copy(alpha = 0.5f)),
+        border = BorderStroke(
+            1.dp,
+            when {
+                target.found -> ClayGreen.copy(alpha = 0.35f)
+                clueHelperBoost != null -> ClayYellow.copy(alpha = 0.55f)
+                else -> ClayBorder.copy(alpha = 0.5f)
+            }
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (target.found) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = "Found",
-                    tint = ClayGreen,
-                    modifier = Modifier.size(18.dp)
-                )
-            } else {
-                Surface(
-                    shape = CircleShape,
-                    color = badgeColor.copy(alpha = 0.14f)
-                ) {
-                    Text(
-                        text = target.clueKind.tag,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = badgeColor,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (target.found) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Found",
+                        tint = ClayGreen,
+                        modifier = Modifier.size(18.dp)
                     )
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = badgeColor.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = target.clueKind.tag,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = badgeColor,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
                 }
+
+                Text(
+                    text = if (target.found) target.word.uppercase() else target.clueDisplay,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (target.found || target.clueKind == WordClueKind.DIRECT || target.clueKind == WordClueKind.JUMBLED || target.clueKind == WordClueKind.BLANKS) {
+                        FontWeight.SemiBold
+                    } else {
+                        FontWeight.Normal
+                    },
+                    color = textColor,
+                    textDecoration = if (target.found) TextDecoration.LineThrough else TextDecoration.None,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
-            Text(
-                text = if (target.found) target.word.uppercase() else target.clueDisplay,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (target.found || target.clueKind == WordClueKind.DIRECT || target.clueKind == WordClueKind.JUMBLED || target.clueKind == WordClueKind.BLANKS) {
-                    FontWeight.SemiBold
-                } else {
-                    FontWeight.Normal
-                },
-                color = textColor,
-                textDecoration = if (target.found) TextDecoration.LineThrough else TextDecoration.None,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            if (clueHelperBoost != null && !target.found) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFFFFBF0),
+                    border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clue_helper_boost_${target.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Psychology,
+                            contentDescription = "Clue Helper boost",
+                            tint = ClayYellowLip,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Clue Helper: $clueHelperBoost",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OnClayYellowContainer,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1320,6 +1617,79 @@ private fun PopupClayActionTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun LevelsPaidAssistTile(
+    icon: ImageVector,
+    title: String,
+    coinCost: Int,
+    showPrice: Boolean,
+    affordable: Boolean,
+    topColor: Color,
+    bottomColor: Color,
+    lipColor: Color,
+    contentTint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ClayCard(
+        topColor = if (enabled) topColor else ClaySoftTray,
+        bottomColor = if (enabled) bottomColor else ClaySoftTray,
+        lipColor = if (enabled) lipColor else ClayWhiteLip,
+        cornerRadius = 18.dp,
+        lipHeight = 4.dp,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 58.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = if (showPrice) "$title for $coinCost coins" else title,
+                    tint = if (enabled) contentTint else contentTint.copy(alpha = 0.38f),
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (enabled) contentTint else contentTint.copy(alpha = 0.42f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (showPrice) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    ClayCoinIcon(size = 13.dp)
+                    Text(
+                        text = "$coinCost",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            !affordable -> ClayRed
+                            enabled -> contentTint
+                            else -> contentTint.copy(alpha = 0.42f)
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
@@ -1404,8 +1774,8 @@ private fun VictoryDialog(
                             "${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★ reached! The next ${LevelSpec.BATCH_SIZE} levels are now open."
                         isLevels && gameState.lastLevelCappedByRevealer ->
                             "Cleared! Using Revealer caps this level at 2★. Replay without Revealer to earn 5★."
-                        isLevels && gameState.isReplayReward ->
-                            "Replayed level cleared! Best ★ kept and replay runs award 25% Coins."
+                        isLevels && gameState.lastLevelIsBestKept ->
+                            "Best Kept: ${gameState.lastLevelBestStars}★ (${gameState.lastLevelBestAccuracyPct}%) · Replay awarded 0 c / 0 💎."
                         isLevels ->
                             "Earn ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★/${LevelSpec.BATCH_MAX_STARS}★ in this batch to unlock the next ${LevelSpec.BATCH_SIZE} levels."
                         isDaily ->
@@ -1421,6 +1791,7 @@ private fun VictoryDialog(
                 if (isLevels && gameState.lastLevelStarsEarned > 0) {
                     val starsStr = "★".repeat(gameState.lastLevelStarsEarned.coerceIn(1, 5)) +
                         "☆".repeat((5 - gameState.lastLevelStarsEarned).coerceIn(0, 4))
+                    val masteryTier = gameState.lastLevelMasteryTier
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = ClayYellowContainer.copy(alpha = 0.72f),
@@ -1429,56 +1800,228 @@ private fun VictoryDialog(
                             .fillMaxWidth()
                             .testTag("victory_level_stars")
                     ) {
-                        Text(
-                            text = starsStr,
-                            fontFamily = FredokaFontFamily,
-                            fontSize = 24.sp,
-                            color = ClayYellowLip,
-                            textAlign = TextAlign.Center,
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 6.dp)
-                        )
+                                .padding(vertical = 8.dp, horizontal = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = starsStr,
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 24.sp,
+                                color = ClayYellowLip,
+                                textAlign = TextAlign.Center
+                            )
+                            if (masteryTier != LevelMasteryTier.NONE) {
+                                val tierColor = when (masteryTier) {
+                                    LevelMasteryTier.PERFECT -> ClayGreen
+                                    LevelMasteryTier.CLEAN -> ClayBlue
+                                    LevelMasteryTier.SHARP -> ClayYellowLip
+                                    else -> OnClayYellowContainer
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = tierColor.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, tierColor.copy(alpha = 0.45f)),
+                                    modifier = Modifier.testTag("victory_level_mastery_tier")
+                                ) {
+                                    Text(
+                                        text = masteryTier.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tierColor,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
                 StatLine("Score", "${gameState.score} pts", ClayBlue)
                 val huntBreakdown = gameState.lastHuntRewardBreakdown
-                if (huntBreakdown != null && session.document.source != PassageSource.CUSTOM) {
-                    StatLine("Base + Mood", "${huntBreakdown.grossCoins} c (×${huntBreakdown.moodMultiplier})", ClayYellowLip)
-                    if (huntBreakdown.totalPenaltyCoins > 0) {
+                if (session.gameMode == GameMode.HUNT && session.document.source == PassageSource.CUSTOM) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ClaySoftTray,
+                        border = BorderStroke(1.dp, ClayBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("victory_hunt_playground_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                        ) {
+                            ClayCoinIcon(size = 22.dp)
+                            Text(
+                                text = "Playground · 0 Coins",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 17.sp,
+                                color = ClayMutedInk
+                            )
+                        }
+                    }
+                    StatLine("Accuracy", "$accuracyPct%", ClayGreen)
+                    StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
+                    StatLine("Free Assists", "H ${gameState.freeHintsUsed} · C ${gameState.freeClueHelpersUsed} · R ${gameState.freeRevealersUsed}", ClayBlue)
+                } else if (huntBreakdown != null && session.gameMode == GameMode.HUNT) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ClayYellowContainer,
+                        border = BorderStroke(1.2.dp, ClayYellow.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("victory_hunt_coins_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                        ) {
+                            ClayCoinIcon(size = 28.dp, contentDescription = "Coins earned")
+                            Text(
+                                text = "+${huntBreakdown.netCoins} Coins",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 22.sp,
+                                color = OnClayYellowContainer
+                            )
+                        }
+                    }
+                    StatLine(
+                        "Accuracy ($accuracyPct%)",
+                        "${formatScorePt(huntBreakdown.accuracyPts)} / 50",
+                        ClayGreen
+                    )
+                    StatLine(
+                        "Assists (H ${huntBreakdown.freeHintsUsed} · C ${huntBreakdown.freeClueHelpersUsed} · R ${huntBreakdown.freeRevealersUsed})",
+                        "${formatScorePt(huntBreakdown.assistPts)} / 50",
+                        ClayBlue
+                    )
+                    if (huntBreakdown.adAssistsUsed > 0) {
                         StatLine(
-                            "Slip Penalty (${huntBreakdown.penalizedMistakes} after ${huntBreakdown.freeSlipsUsed} free)",
-                            "-${huntBreakdown.totalPenaltyCoins} c",
+                            "Ad Penalty (${huntBreakdown.adAssistsUsed}×)",
+                            "-${formatScorePt(huntBreakdown.adPenaltyPts)} pts",
                             ClayRed
                         )
                     }
-                    StatLine("Net Coins", "+${huntBreakdown.netCoins} c", ClayGreen)
-                    gameState.lastHuntMasteryBadge?.let { badge ->
-                        StatLine("Tier Standing", badge.label, ClayBlue)
-                    }
-                } else if (gameState.coinsEarned > 0) {
-                    val tags = buildList {
-                        if (hasNoHintBonus) add("no hint ×1.5")
-                        if (hasAccBonus) add("acc ×1.25")
-                        if (gameState.isReplayReward) add("replay 25%")
-                    }
-                    val coinsLabel = if (tags.isEmpty()) {
-                        "+${gameState.coinsEarned}"
+                    StatLine(
+                        "Range ${huntBreakdown.worstCoins}–${huntBreakdown.bestCoins} c",
+                        "+${huntBreakdown.netCoins} c",
+                        ClayYellowLip
+                    )
+                    StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayMutedInk)
+                } else if (isLevels) {
+                    if (gameState.lastLevelIsBestKept) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = ClaySoftTray,
+                            border = BorderStroke(1.dp, ClayBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("victory_level_best_kept_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                            ) {
+                                Text(
+                                    text = "Best Kept: ${gameState.lastLevelBestStars}★ (${gameState.lastLevelBestAccuracyPct}%)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ClayMutedInk
+                                )
+                            }
+                        }
+                        StatLine("Reward", "0 c · 0 💎", ClayMutedInk)
+                    } else if (gameState.coinsEarned > 0 || gameState.diamondsEarned > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = ClayYellowContainer,
+                            border = BorderStroke(1.2.dp, ClayYellow.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("victory_level_rewards_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)
+                            ) {
+                                if (gameState.coinsEarned > 0) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        ClayCoinIcon(size = 24.dp, contentDescription = "Coins earned")
+                                        Text(
+                                            text = "+${gameState.coinsEarned}",
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 20.sp,
+                                            color = OnClayYellowContainer
+                                        )
+                                    }
+                                }
+                                if (gameState.diamondsEarned > 0) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        ClayDiamondIcon(size = 22.dp, contentDescription = "Diamonds earned")
+                                        Text(
+                                            text = "+${gameState.diamondsEarned}",
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 20.sp,
+                                            color = OnClayBlueContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     } else {
-                        "+${gameState.coinsEarned} (${tags.joinToString(", ")})"
+                        StatLine("Reward", "0 c · 0 💎 (Stars only)", ClayMutedInk)
                     }
-                    StatLine("Coins Earned", coinsLabel, ClayYellowLip)
+                    if (gameState.lastLevelMasteryDiamonds > 0) {
+                        StatLine("Mastery Bonus", "+${gameState.lastLevelMasteryDiamonds} 💎", ClayBlue)
+                    }
+                    StatLine("Accuracy", "$accuracyPct%", ClayGreen)
+                    StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
+                    StatLine(
+                        "Assists",
+                        "H ${gameState.highlighterCount} · C ${gameState.clueHelperCount} · R ${gameState.revealerCount}",
+                        ClayRed
+                    )
+                } else {
+                    if (gameState.coinsEarned > 0) {
+                        val tags = buildList {
+                            if (hasNoHintBonus) add("no hint ×1.5")
+                            if (hasAccBonus) add("acc ×1.25")
+                        }
+                        val coinsLabel = if (tags.isEmpty()) {
+                            "+${gameState.coinsEarned}"
+                        } else {
+                            "+${gameState.coinsEarned} (${tags.joinToString(", ")})"
+                        }
+                        StatLine("Coins Earned", coinsLabel, ClayYellowLip)
+                    }
+                    if (gameState.diamondsEarned > 0) {
+                        StatLine("Diamonds Earned", "+${gameState.diamondsEarned} 💎", ClayBlue)
+                    }
+                    StatLine("Accuracy", "$accuracyPct%", ClayGreen)
+                    StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
+                    StatLine("Hints Used", "${gameState.hintsUsed}", ClayRed)
                 }
-                if (gameState.lastLevelMasteryDiamonds > 0) {
-                    StatLine("Mastery Bonus", "+${gameState.lastLevelMasteryDiamonds} 💎 (1st time)", ClayBlue)
-                }
-                if (gameState.diamondsEarned > 0) {
-                    StatLine("Diamonds Earned", "+${gameState.diamondsEarned} 💎", ClayBlue)
-                }
-                StatLine("Accuracy", "$accuracyPct%", ClayGreen)
-                StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
-                StatLine("Hints Used", "${gameState.hintsUsed}", ClayRed)
             }
         },
         confirmButton = {
@@ -1546,6 +2089,15 @@ private fun formatElapsed(seconds: Int): String {
     val mins = seconds / 60
     val secs = seconds % 60
     return "%02d:%02d".format(mins, secs)
+}
+
+private fun formatScorePt(value: Double): String {
+    val rounded = (value * 10.0).roundToInt() / 10.0
+    return if (rounded % 1.0 == 0.0) {
+        rounded.toInt().toString()
+    } else {
+        "%.1f".format(rounded)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

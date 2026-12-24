@@ -42,6 +42,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.domain.engine.TextCleaner
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
@@ -60,6 +61,7 @@ import com.example.ui.theme.ClayWhite
 
 @Composable
 fun PasteTextScreen(
+    customLevel: Int = 0,
     onBack: () -> Unit,
     onStartCustomPuzzle: (title: String, rawText: String, onError: (String) -> Unit) -> Unit
 ) {
@@ -67,6 +69,8 @@ fun PasteTextScreen(
     var body by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
+    val safeLevel = HuntDifficultyCatalog.clampLevel(customLevel)
+    val minWords = remember(safeLevel) { HuntDifficultyCatalog.minCustomWordsFor(safeLevel) }
     val wordCount = remember(body) { TextCleaner.countWords(body) }
 
     Scaffold(
@@ -104,7 +108,7 @@ fun PasteTextScreen(
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        SectionKicker(text = "Custom Clay Studio", accentColor = ClayBlue)
+                        SectionKicker(text = "LV $safeLevel · Playground (0 Coins)", accentColor = ClayBlue)
                         Text(
                             text = stringResource(R.string.action_paste_text),
                             style = MaterialTheme.typography.headlineMedium,
@@ -177,7 +181,7 @@ fun PasteTextScreen(
                                 errorMsg = null
                             },
                             label = { Text("Passage Text") },
-                            placeholder = { Text("Paste at least 40 words...") },
+                            placeholder = { Text("Paste at least $minWords words...") },
                             shape = RoundedCornerShape(16.dp),
                             minLines = 10,
                             maxLines = 20,
@@ -193,9 +197,13 @@ fun PasteTextScreen(
                         )
 
                         Text(
-                            text = if (wordCount < 40) "$wordCount / 40 words minimum" else "$wordCount words · Ready for Hunt",
+                            text = if (wordCount < minWords) {
+                                "$wordCount / $minWords words minimum (LV $safeLevel)"
+                            } else {
+                                "$wordCount words · Ready for Hunt (Playground · 0 Coins)"
+                            },
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (wordCount >= 40) ClayGreen else ClayMutedInk
+                            color = if (wordCount >= minWords) ClayGreen else ClayMutedInk
                         )
 
                         if (errorMsg != null) {
@@ -212,7 +220,7 @@ fun PasteTextScreen(
                                     errorMsg = msg
                                 }
                             },
-                            enabled = wordCount >= 40,
+                            enabled = wordCount >= minWords,
                             topColor = ClayBlueTop,
                             baseColor = ClayBlue,
                             lipColor = ClayBlueLip,
