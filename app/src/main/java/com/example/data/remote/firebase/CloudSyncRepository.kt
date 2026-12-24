@@ -262,6 +262,7 @@ class CloudSyncRepository(
         val pureBits = LevelBitsetCodec.encodeLevelSet(snapshot.pureReadCampaignLevels)
         val masteryBits = LevelBitsetCodec.encodeLevelSet(snapshot.masteryDiamondLevels)
         val starsPacked = LevelBitsetCodec.encodeLevelStars(snapshot.campaignLevelStars)
+        val masteryTiersPacked = LevelBitsetCodec.encodeLevelMasteryTiers(snapshot.campaignLevelMasteryTiers)
         val attemptsJson = LevelBitsetCodec.encodeLevelAttempts(snapshot.campaignLevelAttempts)
 
         val boundedTiers = snapshot.huntTopicTiers.entries
@@ -280,6 +281,7 @@ class CloudSyncRepository(
             "pureReadCampaignLevelsBits" to pureBits.ifEmpty { null },
             "masteryDiamondLevelsBits" to masteryBits.ifEmpty { null },
             "campaignLevelStarsPacked" to starsPacked.ifEmpty { null },
+            "campaignLevelMasteryPacked" to masteryTiersPacked.ifEmpty { null },
             "campaignLevelAttemptsJson" to attemptsJson.ifEmpty { null },
             "unlockedCampaignBatches" to snapshot.unlockedCampaignBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES),
             "huntTopicTiers" to boundedTiers.ifEmpty { null },

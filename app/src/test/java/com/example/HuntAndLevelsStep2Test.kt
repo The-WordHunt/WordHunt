@@ -293,9 +293,9 @@ class HuntAndLevelsStep2Test {
         assertEquals(400, LevelStarRating.starsInBatch(1, stars80, stars80.keys, emptySet()))
         assertTrue(LevelStarRating.shouldUnlockNextBatch(1, stars80, stars80.keys, emptySet()))
 
-        // Constants sanity check
+        // Constants sanity check (Revealer is now uncapped doubling in Coins)
         assertEquals(400, LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD)
-        assertEquals(1, LevelSpec.MAX_REVEALERS_PER_LEVEL)
+        assertEquals(480, HuntCoinEconomy.nextLevelsRevealerCoinCost(3))
     }
 
     @Test

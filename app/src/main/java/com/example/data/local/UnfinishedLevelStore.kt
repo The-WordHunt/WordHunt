@@ -34,6 +34,8 @@ data class SavedLevelSnapshot(
     val bestStreak: Int,
     val mistakes: Int,
     val hintsUsed: Int,
+    val clueHelperCount: Int = 0,
+    val clueHelperRevealedIds: Set<String> = emptySet(),
     val revealerCount: Int = 0,
     val shrinkCount: Int,
     val peakShrinkPct: Int,
@@ -75,6 +77,7 @@ class UnfinishedLevelStore(context: Context) {
                 put("bestStreak", snapshot.bestStreak)
                 put("mistakes", snapshot.mistakes)
                 put("hintsUsed", snapshot.hintsUsed)
+                put("clueHelperCount", snapshot.clueHelperCount)
                 put("revealerCount", snapshot.revealerCount)
                 put("shrinkCount", snapshot.shrinkCount)
                 put("peakShrinkPct", snapshot.peakShrinkPct)
@@ -125,6 +128,12 @@ class UnfinishedLevelStore(context: Context) {
                     hintsObj.put(targetId, arr)
                 }
                 put("activeHintZones", hintsObj)
+
+                val clueHelperIdsArray = JSONArray()
+                snapshot.clueHelperRevealedIds.forEach { id ->
+                    if (id.isNotBlank()) clueHelperIdsArray.put(id)
+                }
+                put("clueHelperRevealedIds", clueHelperIdsArray)
             }
 
             val targetFile = fileFor(snapshot.levelNumber)
@@ -244,6 +253,15 @@ class UnfinishedLevelStore(context: Context) {
                 }
             }
 
+            val clueHelperRevealedIds = LinkedHashSet<String>()
+            val clueIdsArr = root.optJSONArray("clueHelperRevealedIds")
+            if (clueIdsArr != null) {
+                for (i in 0 until clueIdsArr.length()) {
+                    val id = clueIdsArr.optString(i, "")
+                    if (id.isNotBlank()) clueHelperRevealedIds.add(id)
+                }
+            }
+
             val shrinkLevel = runCatching { ShrinkLevel.valueOf(root.optString("shrinkLevel", "FULL")) }
                 .getOrDefault(ShrinkLevel.FULL)
             val fullWords = allSentences.sumOf { it.wordCount }
@@ -268,6 +286,8 @@ class UnfinishedLevelStore(context: Context) {
                 bestStreak = root.optInt("bestStreak", 0).coerceAtLeast(0),
                 mistakes = root.optInt("mistakes", 0).coerceAtLeast(0),
                 hintsUsed = root.optInt("hintsUsed", 0).coerceAtLeast(0),
+                clueHelperCount = root.optInt("clueHelperCount", 0).coerceAtLeast(0),
+                clueHelperRevealedIds = clueHelperRevealedIds,
                 revealerCount = root.optInt("revealerCount", 0).coerceAtLeast(0),
                 shrinkCount = root.optInt("shrinkCount", 0).coerceAtLeast(0),
                 peakShrinkPct = root.optInt("peakShrinkPct", 0).coerceIn(0, 100),

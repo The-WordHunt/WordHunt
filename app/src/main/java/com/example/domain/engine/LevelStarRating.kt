@@ -77,7 +77,6 @@ object LevelStarRating {
     const val MAX_STARS = 5
     const val MIN_STARS = 1
     const val REVEALER_STAR_CAP = 2
-    const val MAX_REVEALERS_PER_LEVEL = 1
 
     const val BATCH_SIZE = LevelSpec.BATCH_SIZE
     const val BATCH_MAX_STARS = BATCH_SIZE * MAX_STARS

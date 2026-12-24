@@ -800,6 +800,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 bestStreak = snapshot.bestStreak,
                 mistakes = snapshot.mistakes,
                 hintsUsed = snapshot.hintsUsed,
+                clueHelperCount = snapshot.clueHelperCount,
+                clueHelperRevealedIds = snapshot.clueHelperRevealedIds,
                 revealerCount = snapshot.revealerCount,
                 shrinkCount = snapshot.shrinkCount,
                 peakShrinkPct = snapshot.peakShrinkPct,
@@ -830,6 +832,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             bestStreak = state.bestStreak,
             mistakes = state.mistakes,
             hintsUsed = state.hintsUsed,
+            clueHelperCount = state.clueHelperCount,
+            clueHelperRevealedIds = state.clueHelperRevealedIds,
             revealerCount = state.revealerCount,
             shrinkCount = state.shrinkCount,
             peakShrinkPct = state.peakShrinkPct,
@@ -1458,7 +1462,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val isMultiplayer = coordinator?.isInActiveMatch == true
             if (isMultiplayer) {
                 val foundNow = updatedTargets.count { it.found }
-                coordinator?.pushLocalProgress(
+                coordinator.pushLocalProgress(
                     foundCount = foundNow,
                     totalWords = updatedTargets.size,
                     accuracyPct = accuracyPct,

@@ -3,6 +3,7 @@ package com.example
 import com.example.domain.engine.CloudSyncMerger
 import com.example.domain.engine.CloudUserSnapshot
 import com.example.domain.engine.LevelBitsetCodec
+import com.example.domain.engine.LevelMasteryTier
 import com.example.domain.engine.LocalSyncState
 import com.example.domain.engine.MergeAction
 import com.example.domain.model.HuntCoinEconomy
@@ -38,6 +39,13 @@ class CloudSyncAndBitsetTest {
         val packedStars = LevelBitsetCodec.encodeLevelStars(sampleStars)
         assertTrue("10k packed stars must stay under 20000 rule limit", packedStars.length < 20_000)
         assertEquals(sampleStars, LevelBitsetCodec.decodeLevelStars(packedStars))
+
+        val sampleMastery = (1..LevelSpec.MAX_CAMPAIGN_LEVEL).associateWith {
+            LevelMasteryTier.fromStored((it % 4) + 1)
+        }
+        val packedMastery = LevelBitsetCodec.encodeLevelMasteryTiers(sampleMastery)
+        assertTrue("10k packed mastery tiers must stay under 20000 rule limit", packedMastery.length < 20_000)
+        assertEquals(sampleMastery, LevelBitsetCodec.decodeLevelMasteryTiers(packedMastery))
 
         val attempts = mapOf(1 to 2, 7 to 4, 700 to 1, 10_000 to 3)
         val encodedAttempts = LevelBitsetCodec.encodeLevelAttempts(attempts)
@@ -79,6 +87,7 @@ class CloudSyncAndBitsetTest {
             pureReadCampaignLevels = (1..400).toSet(),
             masteryDiamondLevels = (1..120).toSet(),
             campaignLevelStars = (1..699).associateWith { 5 },
+            campaignLevelMasteryTiers = mapOf(1 to LevelMasteryTier.PERFECT, 2 to LevelMasteryTier.SHARP),
             unlockedCampaignBatches = 7,
             huntTopicTiers = mapOf("topic_history" to 8),
             coins = 4_820,
@@ -93,6 +102,8 @@ class CloudSyncAndBitsetTest {
         assertEquals(MergeAction.RESTORE_CLOUD, outcome.action)
         assertEquals(700, outcome.merged.journeyLevel)
         assertEquals(699, outcome.merged.completedCampaignLevels.size)
+        assertEquals(LevelMasteryTier.PERFECT, outcome.merged.campaignLevelMasteryTiers[1])
+        assertEquals(LevelMasteryTier.SHARP, outcome.merged.campaignLevelMasteryTiers[2])
         assertEquals("word_master", outcome.merged.username)
         assertEquals(4_820, outcome.merged.coins)
         assertEquals(34, outcome.merged.diamonds)
@@ -109,6 +120,7 @@ class CloudSyncAndBitsetTest {
                 completedCampaignLevels = setOf(1, 2, 3, 40),
                 pureReadCampaignLevels = setOf(1),
                 campaignLevelStars = mapOf(1 to 4, 2 to 5),
+                campaignLevelMasteryTiers = mapOf(1 to LevelMasteryTier.BASE, 2 to LevelMasteryTier.PERFECT),
                 huntTopicTiers = mapOf("history" to 5),
                 coins = 900,
                 diamonds = 4,
@@ -123,6 +135,7 @@ class CloudSyncAndBitsetTest {
             completedCampaignLevels = setOf(1, 4, 5, 49),
             pureReadCampaignLevels = setOf(4),
             campaignLevelStars = mapOf(1 to 5, 4 to 3),
+            campaignLevelMasteryTiers = mapOf(1 to LevelMasteryTier.PERFECT, 2 to LevelMasteryTier.CLEAN),
             huntTopicTiers = mapOf("history" to 3, "science" to 6),
             coins = 1_400,
             diamonds = 7,
@@ -137,6 +150,8 @@ class CloudSyncAndBitsetTest {
         assertEquals(5, outcome.merged.campaignLevelStars[1])
         assertEquals(5, outcome.merged.campaignLevelStars[2])
         assertEquals(3, outcome.merged.campaignLevelStars[4])
+        assertEquals(LevelMasteryTier.PERFECT, outcome.merged.campaignLevelMasteryTiers[1])
+        assertEquals(LevelMasteryTier.PERFECT, outcome.merged.campaignLevelMasteryTiers[2])
         assertEquals(5, outcome.merged.huntTopicTiers["history"])
         assertEquals(6, outcome.merged.huntTopicTiers["science"])
         assertEquals(50, outcome.merged.journeyLevel)

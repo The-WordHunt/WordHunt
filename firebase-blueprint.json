@@ -16,6 +16,7 @@
         "pureReadCampaignLevelsBits": { "type": "string", "description": "Base64 bitset encoding pure-read campaign levels 1..10000." },
         "masteryDiamondLevelsBits": { "type": "string", "description": "Base64 bitset encoding first-time mastery diamond levels 1..10000." },
         "campaignLevelStarsPacked": { "type": "string", "description": "Compact encoded per-level best star ratings (0..5)." },
+        "campaignLevelMasteryPacked": { "type": "string", "description": "Compact nibble-packed per-level 5-star mastery sub-tiers (0=NONE..4=PERFECT)." },
         "campaignLevelAttemptsJson": { "type": "string", "description": "Compact serialized campaign level attempt counts." },
         "unlockedCampaignBatches": { "type": "integer", "description": "Unlocked 100-level batch count (1..100)." },
         "huntTopicTiers": { "type": "object", "description": "Map of topic ID to adaptive tier (0..11)." },

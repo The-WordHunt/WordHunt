@@ -35,6 +35,8 @@ function makeUserProfile(uid, overrides = {}) {
     completedCampaignLevelsBits: "AAAA",
     pureReadCampaignLevelsBits: "AAAA",
     masteryDiamondLevelsBits: "AAAA",
+    campaignLevelStarsPacked: "AAAA",
+    campaignLevelMasteryPacked: "AAAA",
     unlockedCampaignBatches: 7,
     huntTopicTiers: { history: 4, science: 2 },
     coins: 2450,
@@ -180,6 +182,7 @@ test("User profile: owner CRUD works, cross-user access & tampered fields fail",
     aliceDb.collection("users").doc(ALICE_UID).update({
       journeyLevel: 701,
       coins: 2600,
+      campaignLevelMasteryPacked: "BAQE",
       updatedAt: nowPast(1000),
     })
   );
@@ -205,6 +208,18 @@ test("User profile: owner CRUD works, cross-user access & tampered fields fail",
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       coins: -1,
+      updatedAt: nowPast(500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      campaignLevelMasteryPacked: "A".repeat(20001),
+      updatedAt: nowPast(500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      campaignLevelMasteryPacked: 12345,
       updatedAt: nowPast(500),
     })
   );

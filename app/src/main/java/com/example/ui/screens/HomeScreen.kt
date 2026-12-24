@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
-import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -264,11 +263,9 @@ fun HomeScreen(
                     sectionSubtitle = "Unlimited Word Hunt · Custom & Live",
                     curatedPassages = curatedPassages,
                     preferences = preferences,
-                    todayDateKey = todayDateKey,
                     onPlayHuntMode = onPlayHuntMode,
                     onOpenTopics = onOpenTopics,
                     onOpenShop = onOpenShop,
-                    onPlayDaily = onPlayDailyChallenge,
                     onPlaySpecificPassage = onPlaySpecificPassage,
                     onStartInlineCustomText = onStartInlineCustomText,
                     onOpenFullPasteScreen = onOpenPasteText,
@@ -285,6 +282,8 @@ fun HomeScreen(
                 )
                 else -> OnlineTabContent(
                     preferences = preferences,
+                    todayDateKey = todayDateKey,
+                    onPlayDaily = onPlayDailyChallenge,
                     authUser = authUser,
                     cloudSyncState = cloudSyncState,
                     friendSearchResults = friendSearchResults,
@@ -370,11 +369,9 @@ private fun HuntTabContent(
     sectionSubtitle: String,
     curatedPassages: List<PassageDocument>,
     preferences: ReadingPreferences,
-    todayDateKey: String,
     onPlayHuntMode: (PassageTheme) -> Unit,
     onOpenTopics: () -> Unit,
     onOpenShop: () -> Unit,
-    onPlayDaily: () -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenFullPasteScreen: () -> Unit,
@@ -841,164 +838,7 @@ private fun HuntTabContent(
             }
         }
 
-        // 3. Daily Edition Card (moved cleanly from former Daily tab with full streak & stats preserved)
-        item(key = "hunt_daily_edition") {
-            val solvedToday = preferences.dailySolvedDate == todayDateKey
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ClayCard(
-                    topColor = ClayWhite,
-                    bottomColor = ClayRedContainer.copy(alpha = 0.62f),
-                    lipColor = ClayRedLip.copy(alpha = 0.35f),
-                    cornerRadius = 24.dp,
-                    lipHeight = 5.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("hunt_daily_edition_card")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SectionKicker(text = "Daily Edition · $todayDateKey", accentColor = ClayRed)
-                            Surface(
-                                shape = CircleShape,
-                                color = if (solvedToday) ClayGreenContainer else ClayYellowContainer,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (solvedToday) ClayGreen.copy(alpha = 0.4f) else ClayYellow.copy(alpha = 0.5f)
-                                )
-                            ) {
-                                Text(
-                                    text = if (solvedToday) "SOLVED TODAY" else "STREAK ${preferences.dailyStreak}D",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (solvedToday) OnClayGreenContainer else OnClayYellowContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = if (solvedToday) {
-                                        "Today's Daily Challenge Complete!"
-                                    } else {
-                                        "The Daily WordHunt Dispatch"
-                                    },
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 19.sp,
-                                    lineHeight = 24.sp,
-                                    color = ClayInk
-                                )
-                                Text(
-                                    text = if (solvedToday) {
-                                        "Best Today: ${preferences.dailyBestAccuracyPct}% accuracy in ${preferences.dailyBestSeconds}s. Replay anytime!"
-                                    } else {
-                                        "Same 1,200-word passage for every reader today with 6 curated clues."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ClayMutedInk
-                                )
-                            }
-
-                            Image(
-                                painter = painterResource(id = R.drawable.img_clay_hero_daily_1796890320233),
-                                contentDescription = "Daily Edition 3D clay calendar",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(76.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .border(1.5.dp, Color.White, RoundedCornerShape(18.dp))
-                            )
-                        }
-
-                        ClayButton(
-                            onClick = onPlayDaily,
-                            topColor = if (solvedToday) ClayBlueTop else ClayRedTop,
-                            baseColor = if (solvedToday) ClayBlue else ClayRed,
-                            lipColor = if (solvedToday) ClayBlueLip else ClayRedLip,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("play_daily_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Newspaper,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (solvedToday) "Replay Daily Edition" else "Open Today's Edition",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 16.5.sp,
-                                    letterSpacing = 0.2.sp,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ClayStatTile(
-                        label = "DAILY STREAK",
-                        value = "${preferences.dailyStreak}d",
-                        topColor = ClayYellowContainer,
-                        bottomColor = ClayYellowContainer.copy(alpha = 0.72f),
-                        lipColor = ClayYellowLip.copy(alpha = 0.55f),
-                        valueColor = OnClayYellowContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClayStatTile(
-                        label = "SOLVED TOTAL",
-                        value = "${preferences.totalSolved}",
-                        topColor = ClayBlueContainer,
-                        bottomColor = ClayBlueContainer.copy(alpha = 0.72f),
-                        lipColor = ClayBlueLip.copy(alpha = 0.45f),
-                        valueColor = OnClayBlueContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClayStatTile(
-                        label = "CLEARED",
-                        value = "${preferences.completedCampaignLevels.size}",
-                        topColor = ClayGreenContainer,
-                        bottomColor = ClayGreenContainer.copy(alpha = 0.72f),
-                        lipColor = ClayGreenLip.copy(alpha = 0.45f),
-                        valueColor = OnClayGreenContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // 4. Four Hunt Modes as compact Full-Width Stacked Cards
+        // 3. Four Hunt Modes as compact Full-Width Stacked Cards
         item(key = "hunt_modes_kicker") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 SectionKicker(text = "Hunt Modes", accentColor = ClayBlue)
@@ -1242,7 +1082,7 @@ private fun ClayArchiveRow(
 }
 
 @Composable
-private fun ClayStatTile(
+internal fun ClayStatTile(
     label: String,
     value: String,
     topColor: Color,

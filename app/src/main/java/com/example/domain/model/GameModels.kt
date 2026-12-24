@@ -127,7 +127,6 @@ data class LevelSpec(
         const val BATCH_UNLOCK_CLEAR_THRESHOLD = 80
         const val BATCH_UNLOCK_STARS_THRESHOLD = 400
         const val BATCH_MAX_STARS = BATCH_SIZE * 5
-        const val MAX_REVEALERS_PER_LEVEL = 1
         const val MAX_CAMPAIGN_BATCHES = MAX_CAMPAIGN_LEVEL / BATCH_SIZE
         const val MIN_PASSAGE_WORDS = 1_000
         const val MAX_PASSAGE_WORDS = 20_000
@@ -313,7 +312,9 @@ object HuntCoinEconomy {
     const val LEVELS_HINT_BASE_COINS = 20
     const val LEVELS_CLUE_HELPER_BASE_COINS = 40
     const val LEVELS_REVEALER_BASE_COINS = 60
+    @Deprecated("Legacy pre-redesign Hunt reward floor; use HuntDifficultyCatalog.coinRangeFor(level).")
     const val MIN_REWARD_COINS = 50
+    @Deprecated("Legacy pre-redesign Hunt reward ceiling; use HuntDifficultyCatalog.coinRangeFor(level).")
     const val MAX_REWARD_COINS = 280
     const val DAILY_EDITION_BASE_COINS = 120
     const val DAILY_STREAK_BONUS_PER_DAY = 20
@@ -392,8 +393,11 @@ object HuntCoinEconomy {
     }
 
     /**
-     * Hunt difficulty base reward across LV 0..10: smooth 50 -> 280 coins.
+     * Legacy Hunt difficulty base reward across LV 0..10 (50 -> 280 coins).
+     * Active Hunt mode uses [com.example.domain.engine.HuntDifficultyCatalog.calculateHuntReward].
      */
+    @Deprecated("Legacy pre-redesign Hunt payout; use HuntDifficultyCatalog.calculateHuntReward.")
+    @Suppress("DEPRECATION")
     fun rewardForHuntDifficulty(customLevel: Int): Int {
         val clamped = customLevel.coerceIn(0, 10)
         return (MIN_REWARD_COINS + ((MAX_REWARD_COINS - MIN_REWARD_COINS) * clamped) / 10)

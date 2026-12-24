@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -58,7 +60,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -113,6 +117,8 @@ import java.util.Locale
 @Composable
 fun OnlineTabContent(
     preferences: ReadingPreferences,
+    todayDateKey: String = "",
+    onPlayDaily: () -> Unit = {},
     authUser: AuthUser?,
     cloudSyncState: CloudSyncUiState,
     friendSearchResults: List<UsernameSearchResult>,
@@ -259,7 +265,175 @@ fun OnlineTabContent(
             }
         }
 
-        // 2. Divider + Live 1v1 Free Duel & Live 2v2 Coin-Stake TvT
+        // 2. Daily Edition & Streak Stats (moved from Hunt tab)
+        item(key = "online_daily_divider") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+
+        item(key = "online_daily_edition") {
+            val solvedToday = todayDateKey.isNotBlank() && preferences.dailySolvedDate == todayDateKey
+            val kickerText = if (todayDateKey.isNotBlank()) {
+                "Daily Edition · $todayDateKey"
+            } else {
+                "Daily Edition"
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ClayCard(
+                    topColor = ClayWhite,
+                    bottomColor = ClayRedContainer.copy(alpha = 0.62f),
+                    lipColor = ClayRedLip.copy(alpha = 0.35f),
+                    cornerRadius = 24.dp,
+                    lipHeight = 5.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_daily_edition_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SectionKicker(text = kickerText, accentColor = ClayRed)
+                            Surface(
+                                shape = CircleShape,
+                                color = if (solvedToday) ClayGreenContainer else ClayYellowContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (solvedToday) ClayGreen.copy(alpha = 0.4f) else ClayYellow.copy(alpha = 0.5f)
+                                )
+                            ) {
+                                Text(
+                                    text = if (solvedToday) "SOLVED TODAY" else "STREAK ${preferences.dailyStreak}D",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (solvedToday) OnClayGreenContainer else OnClayYellowContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = if (solvedToday) {
+                                        "Today's Daily Challenge Complete!"
+                                    } else {
+                                        "The Daily WordHunt Dispatch"
+                                    },
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 19.sp,
+                                    lineHeight = 24.sp,
+                                    color = ClayInk
+                                )
+                                Text(
+                                    text = if (solvedToday) {
+                                        "Best Today: ${preferences.dailyBestAccuracyPct}% accuracy in ${preferences.dailyBestSeconds}s. Replay anytime!"
+                                    } else {
+                                        "Same 1,200-word passage for every reader today with 6 curated clues."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ClayMutedInk
+                                )
+                            }
+
+                            Image(
+                                painter = painterResource(id = R.drawable.img_clay_hero_daily_1796890320233),
+                                contentDescription = "Daily Edition 3D clay calendar",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .border(1.5.dp, Color.White, RoundedCornerShape(18.dp))
+                            )
+                        }
+
+                        ClayButton(
+                            onClick = onPlayDaily,
+                            topColor = if (solvedToday) ClayBlueTop else ClayRedTop,
+                            baseColor = if (solvedToday) ClayBlue else ClayRed,
+                            lipColor = if (solvedToday) ClayBlueLip else ClayRedLip,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("play_daily_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Newspaper,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (solvedToday) "Replay Daily Edition" else "Open Today's Edition",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 16.5.sp,
+                                    letterSpacing = 0.2.sp,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ClayStatTile(
+                        label = "DAILY STREAK",
+                        value = "${preferences.dailyStreak}d",
+                        topColor = ClayYellowContainer,
+                        bottomColor = ClayYellowContainer.copy(alpha = 0.72f),
+                        lipColor = ClayYellowLip.copy(alpha = 0.55f),
+                        valueColor = OnClayYellowContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ClayStatTile(
+                        label = "SOLVED TOTAL",
+                        value = "${preferences.totalSolved}",
+                        topColor = ClayBlueContainer,
+                        bottomColor = ClayBlueContainer.copy(alpha = 0.72f),
+                        lipColor = ClayBlueLip.copy(alpha = 0.45f),
+                        valueColor = OnClayBlueContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ClayStatTile(
+                        label = "CLEARED",
+                        value = "${preferences.completedCampaignLevels.size}",
+                        topColor = ClayGreenContainer,
+                        bottomColor = ClayGreenContainer.copy(alpha = 0.72f),
+                        lipColor = ClayGreenLip.copy(alpha = 0.45f),
+                        valueColor = OnClayGreenContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // 3. Divider + Live 1v1 Free Duel & Live 2v2 Coin-Stake TvT
         item(key = "online_modes_divider") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))

@@ -1,8 +1,10 @@
 package com.example
 
 import com.example.data.local.SavedHuntSnapshot
+import com.example.data.local.SavedLevelSnapshot
 import com.example.domain.engine.BatchCatalog
 import com.example.domain.engine.HuntMood
+import com.example.ui.GameUiState
 import com.example.domain.engine.LevelMasteryTier
 import com.example.domain.engine.LevelPersonalBest
 import com.example.domain.engine.LevelStarRating
@@ -206,5 +208,79 @@ class Step11VerificationTest {
         assertEquals(0, legacySnapshot.freeRevealersUsed)
         assertEquals(0, legacySnapshot.adAssistsUsed)
         assertTrue(legacySnapshot.clueHelperRevealedIds.isEmpty())
+    }
+
+    @Test
+    fun savedLevelSnapshot_preservesClueHelperAndIndependentCostsOnResume() {
+        val body = "Ancient rivers carved wide granite canyons across high plateaus."
+        val sentences = PuzzleGenerator.tokenizePassage(body)
+        val doc = PassageDocument(
+            id = "lvl_1",
+            title = "Grand Canyon",
+            subtitle = "Geography",
+            source = PassageSource.OFFLINE_LEVEL,
+            theme = PassageTheme.MIXED,
+            cleanedBody = body,
+            wordCount = 9
+        )
+        val target = TargetWord(
+            id = "t1",
+            word = "granite",
+            normalizedWord = "granite",
+            blankedDisplay = "g_____e",
+            jumbledDisplay = "etinarg",
+            contextClue = "___",
+            clueKind = WordClueKind.SYNONYM,
+            clueDisplay = "hard rock",
+            sentenceIndices = setOf(0)
+        )
+        val session = PuzzleSession(
+            document = doc,
+            allSentences = sentences,
+            visibleSentences = sentences,
+            targetWords = listOf(target),
+            levelSpec = LevelSpec.forCampaignLevel(1),
+            isJourneyMode = true,
+            gameMode = GameMode.LEVELS,
+            fullWordCount = 9,
+            visibleWordCount = 9
+        )
+
+        // Legacy v1 level snapshot defaults cleanly
+        val legacyLevel = SavedLevelSnapshot(
+            levelNumber = 1,
+            session = session,
+            score = 50,
+            streak = 0,
+            bestStreak = 0,
+            mistakes = 0,
+            hintsUsed = 0,
+            shrinkCount = 0,
+            peakShrinkPct = 0,
+            activeHintZones = emptyMap(),
+            elapsedSeconds = 10
+        )
+        assertEquals(0, legacyLevel.clueHelperCount)
+        assertTrue(legacyLevel.clueHelperRevealedIds.isEmpty())
+
+        // Snapshot after 1 Clue Helper bought must keep Hint at 20c and Clue Helper at 80c on resume
+        val withClueHelper = legacyLevel.copy(
+            hintsUsed = 1,
+            clueHelperCount = 1,
+            clueHelperRevealedIds = setOf("t1")
+        )
+        val resumedState = GameUiState(
+            session = withClueHelper.session,
+            hintsUsed = withClueHelper.hintsUsed,
+            clueHelperCount = withClueHelper.clueHelperCount,
+            clueHelperRevealedIds = withClueHelper.clueHelperRevealedIds,
+            revealerCount = withClueHelper.revealerCount
+        )
+        assertEquals(0, resumedState.highlighterCount)
+        assertEquals(1, resumedState.clueHelperCount)
+        assertEquals(setOf("t1"), resumedState.clueHelperRevealedIds)
+        assertEquals(20, HuntCoinEconomy.nextLevelsHintCoinCost(resumedState.highlighterCount))
+        assertEquals(80, HuntCoinEconomy.nextLevelsClueHelperCoinCost(resumedState.clueHelperCount))
+        assertEquals(60, HuntCoinEconomy.nextLevelsRevealerCoinCost(resumedState.revealerCount))
     }
 }

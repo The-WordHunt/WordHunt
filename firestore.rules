@@ -38,7 +38,8 @@ service cloud.firestore {
       return data.keys().hasOnly([
                'uid', 'email', 'username', 'displayName', 'photoUrl', 'schemaVersion',
                'journeyLevel', 'completedCampaignLevelsBits', 'pureReadCampaignLevelsBits',
-               'masteryDiamondLevelsBits', 'campaignLevelStarsPacked', 'campaignLevelAttemptsJson',
+               'masteryDiamondLevelsBits', 'campaignLevelStarsPacked', 'campaignLevelMasteryPacked',
+               'campaignLevelAttemptsJson',
                'unlockedCampaignBatches', 'huntTopicTiers', 'coins', 'diamonds',
                'lastDailyCoinsClaimMs', 'checkInStreakDay', 'pureReadCount', 'streakDays',
                'lastPlayedEpochDay', 'totalSolved', 'dailySolvedDate', 'dailyStreak',
@@ -61,6 +62,7 @@ service cloud.firestore {
              (!('pureReadCampaignLevelsBits' in data) || data.pureReadCampaignLevelsBits == null || (data.pureReadCampaignLevelsBits is string && data.pureReadCampaignLevelsBits.size() <= 8192)) &&
              (!('masteryDiamondLevelsBits' in data) || data.masteryDiamondLevelsBits == null || (data.masteryDiamondLevelsBits is string && data.masteryDiamondLevelsBits.size() <= 8192)) &&
              (!('campaignLevelStarsPacked' in data) || data.campaignLevelStarsPacked == null || (data.campaignLevelStarsPacked is string && data.campaignLevelStarsPacked.size() <= 20000)) &&
+             (!('campaignLevelMasteryPacked' in data) || data.campaignLevelMasteryPacked == null || (data.campaignLevelMasteryPacked is string && data.campaignLevelMasteryPacked.size() <= 20000)) &&
              (!('campaignLevelAttemptsJson' in data) || data.campaignLevelAttemptsJson == null || (data.campaignLevelAttemptsJson is string && data.campaignLevelAttemptsJson.size() <= 150000)) &&
              (!('unlockedCampaignBatches' in data) || data.unlockedCampaignBatches == null || (data.unlockedCampaignBatches is int && data.unlockedCampaignBatches >= 1 && data.unlockedCampaignBatches <= 100)) &&
              (!('huntTopicTiers' in data) || data.huntTopicTiers == null || (data.huntTopicTiers is map && data.huntTopicTiers.size() <= 100)) &&
