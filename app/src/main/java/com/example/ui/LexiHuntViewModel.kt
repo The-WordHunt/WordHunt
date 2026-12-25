@@ -780,6 +780,21 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun grantTestCurrency(
+        coins: Int = 10_000,
+        diamonds: Int = 20,
+        onGranted: (updatedCoins: Int, updatedDiamonds: Int) -> Unit = { _, _ -> }
+    ) {
+        viewModelScope.launch {
+            val (updatedCoins, updatedDiamonds) = prefsRepository.creditTestCurrency(
+                coins = coins,
+                diamonds = diamonds
+            )
+            onGranted(updatedCoins, updatedDiamonds)
+            scheduleBackgroundCloudPush()
+        }
+    }
+
     fun setTheme(theme: PassageTheme) {
         viewModelScope.launch { prefsRepository.setTheme(theme) }
     }

@@ -319,7 +319,13 @@ class EconomyScalingAndShopTest {
     @Test
     fun diamondBundles_pricesDiscountsAndLookups() {
         val bundles = HuntCoinEconomy.DIAMOND_BUNDLES
-        assertEquals(2, bundles.size)
+        assertEquals(4, bundles.size)
+
+        val pack1 = DiamondBundle.PACK_1
+        assertEquals(1, pack1.diamonds)
+        assertEquals(1_000, pack1.coinCost)
+        assertEquals(0, pack1.discountPct)
+        assertEquals(pack1, DiamondBundle.fromId("diamonds_1"))
 
         val pack5 = DiamondBundle.PACK_5
         assertEquals(5, pack5.diamonds)
@@ -334,6 +340,13 @@ class EconomyScalingAndShopTest {
         assertEquals(10_000 - 1_000, pack10.coinCost) // 10% off 10,000c
         assertEquals(pack10, DiamondBundle.fromId("diamonds_10"))
 
-        assertNull(DiamondBundle.fromId("diamonds_1"))
+        val pack20 = DiamondBundle.PACK_20
+        assertEquals(20, pack20.diamonds)
+        assertEquals(17_000, pack20.coinCost)
+        assertEquals(15, pack20.discountPct)
+        assertEquals(20_000 - 3_000, pack20.coinCost) // 15% off 20,000c
+        assertEquals(pack20, DiamondBundle.fromId("diamonds_20"))
+
+        assertNull(DiamondBundle.fromId("diamonds_99"))
     }
 }

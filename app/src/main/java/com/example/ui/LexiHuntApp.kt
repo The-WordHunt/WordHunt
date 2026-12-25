@@ -432,7 +432,12 @@ fun LexiHuntApp(
         composable(ROUTE_SETTINGS) {
             SettingsScreen(
                 isDarkTheme = preferences.darkThemeEnabled,
+                coins = preferences.coins,
+                diamonds = preferences.diamonds,
                 onToggleDarkTheme = viewModel::setDarkThemeEnabled,
+                onGrantTestCurrency = {
+                    viewModel.grantTestCurrency()
+                },
                 onBack = {
                     navController.popBackStack()
                 }

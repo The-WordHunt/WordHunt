@@ -164,8 +164,8 @@ fun OnlineTabContent(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 720.dp)
-            .verticalSpringBounce()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .verticalSpringBounce(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

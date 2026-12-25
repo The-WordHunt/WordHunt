@@ -548,6 +548,27 @@ class PreferencesRepository(private val context: Context) {
         return updatedCoins
     }
 
+    suspend fun creditTestCurrency(coins: Int, diamonds: Int): Pair<Int, Int> {
+        val safeCoins = coins.coerceAtLeast(0)
+        val safeDiamonds = diamonds.coerceAtLeast(0)
+        var updatedCoins = 0
+        var updatedDiamonds = 0
+        context.readingPrefsDataStore.edit { prefs ->
+            if (safeCoins > 0) {
+                addCoins(prefs, safeCoins)
+            }
+            if (safeDiamonds > 0) {
+                addDiamonds(prefs, safeDiamonds)
+            }
+            if (safeCoins > 0 || safeDiamonds > 0) {
+                markCloudDirty(prefs)
+            }
+            updatedCoins = currentCoinsOf(prefs)
+            updatedDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+        }
+        return updatedCoins to updatedDiamonds
+    }
+
     suspend fun spendDiamonds(amount: Int): SpendDiamondsOutcome {
         val safeAmount = amount.coerceAtLeast(0)
         var outcome = SpendDiamondsOutcome(

@@ -121,8 +121,8 @@ internal fun LevelsBatchesList(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
-                .verticalSpringBounce()
                 .navigationBarsPadding()
+                .verticalSpringBounce()
                 .testTag("levels_batches_list"),
             contentPadding = PaddingValues(
                 start = 18.dp,

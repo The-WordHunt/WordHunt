@@ -148,9 +148,8 @@ import com.example.ui.components.RewardCurrencyType
 import com.example.ui.components.RewardFxEvent
 import com.example.ui.components.RewardFxHost
 import com.example.ui.components.RewardFxMath
+import com.example.ui.components.claySurface
 import com.example.ui.components.isSystemAnimationDisabled
-import com.example.ui.components.puffyInnerClayShading
-import com.example.ui.components.puffyOuterShadow
 import com.example.ui.components.rememberRewardFxController
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
@@ -1027,29 +1026,20 @@ private fun FloatingCornerCircleButton(
                 scaleY = scale
                 translationY = pressOffsetY.toPx()
             }
-            .puffyOuterShadow(
+            .claySurface(
                 cornerRadius = 24.dp,
+                topColor = ClayWhite,
+                bottomColor = ClayCanvas,
                 shadowColor = clayTint,
-                blurRadius = 12.dp,
-                offsetY = 5.dp,
-                alpha = 0.38f
+                borderColor = ClayCardBorder,
+                shadowBlurRadius = 12.dp,
+                shadowOffsetY = 5.dp,
+                shadowAlpha = 0.38f,
+                bottomShadeAlpha = 0.44f,
+                topHighlightAlpha = 0.92f,
+                isLightFill = true,
+                borderWidth = 1.1.dp
             )
-            .clip(CircleShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        ClayWhite.copy(alpha = 0.96f),
-                        ClayCanvas.copy(alpha = 0.94f)
-                    )
-                )
-            )
-            .puffyInnerClayShading(
-                cornerRadius = 24.dp,
-                bottomShadeColor = clayTint,
-                bottomShadeAlpha = 0.46f,
-                topHighlightAlpha = 0.92f
-            )
-            .border(1.1.dp, ClayCardBorder, CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

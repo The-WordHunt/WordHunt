@@ -296,8 +296,10 @@ enum class DiamondBundle(
     val coinCost: Int,
     val discountPct: Int
 ) {
+    PACK_1(id = "diamonds_1", diamonds = 1, coinCost = 1_000, discountPct = 0),
     PACK_5(id = "diamonds_5", diamonds = 5, coinCost = 5_000, discountPct = 0),
-    PACK_10(id = "diamonds_10", diamonds = 10, coinCost = 9_000, discountPct = 10);
+    PACK_10(id = "diamonds_10", diamonds = 10, coinCost = 9_000, discountPct = 10),
+    PACK_20(id = "diamonds_20", diamonds = 20, coinCost = 17_000, discountPct = 15);
 
     companion object {
         fun fromId(id: String): DiamondBundle? = entries.firstOrNull { it.id == id }

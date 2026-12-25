@@ -30,7 +30,7 @@
     <string name="shop_daily_kicker">30-Day Check-In</string>
     <string name="shop_daily_title">Monthly Reward Calendar</string>
     <string name="shop_daily_cycle_badge">Cycle %1$d · Day %2$d/%3$d</string>
-    <string name="shop_daily_subtitle_ready">Claim today · Day 7, 14, 21 &amp; 30 give bonus rewards</string>
+    <string name="shop_daily_subtitle_ready">Check in today to claim your daily reward</string>
     <string name="shop_daily_subtitle_wait">Next reward at 00:00 UTC (%1$dh %2$dm)</string>
     <string name="shop_daily_progress_label">Day 30 Grand Prize</string>
     <string name="shop_daily_progress_reward">+600c · 3 💎</string>
@@ -49,10 +49,12 @@
     <string name="shop_batch_all_unlocked">All %1$s campaign levels are already unlocked.</string>
     <string name="shop_pack_coins_price">%1$s Coins</string>
     <string name="shop_diamonds_section_title">Diamond Bundles</string>
-    <string name="shop_diamonds_bundle_subtitle">Exchange Coins anytime · Save 10% on the 10 💎 pack</string>
+    <string name="shop_diamonds_bundle_subtitle">Exchange Coins anytime · Save up to 15%</string>
     <string name="shop_bundle_standard_tag">Standard</string>
     <string name="shop_bundle_best_value_tag">Save %1$d%%</string>
+    <string name="shop_bundle_discount_pill">-%1$d%%</string>
     <string name="shop_bundle_per_diamond">%1$s Coins / 💎</string>
+    <string name="shop_bundle_title_singular">1 Diamond</string>
     <string name="shop_bundle_title">%1$d Diamonds</string>
     <string name="shop_bundle_not_enough_coins">Need %1$s more</string>
     <string name="shop_diamonds_rate">%1$s Coins = 1 💎 · Max %2$d/week</string>
@@ -94,6 +96,10 @@
     <string name="settings_dark_theme_title">Dark Theme</string>
     <string name="settings_dark_theme_on_desc">Midnight slate mode is on</string>
     <string name="settings_dark_theme_off_desc">Switch to easy-on-eyes dark mode</string>
+    <string name="settings_test_boost_title">Test Currency</string>
+    <string name="settings_test_boost_desc">Add Coins &amp; Diamonds to test app features</string>
+    <string name="settings_test_boost_button">+10,000 Coins · +20 Diamonds</string>
+    <string name="settings_test_boost_feedback">Added +10,000 Coins &amp; +20 Diamonds</string>
     <string name="settings_placeholder_title">More settings coming soon</string>
     <string name="settings_placeholder_desc">Audio, notifications, and gameplay preferences will be added here in an upcoming update.</string>
     <string name="hunt_dial_title">Pick your Hunt level</string>

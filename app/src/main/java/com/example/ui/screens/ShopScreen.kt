@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -70,6 +71,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.domain.model.DiamondBundle
 import com.example.domain.model.HuntCoinEconomy
@@ -187,6 +189,8 @@ fun ShopScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .zIndex(1f)
+                    .background(ClayCanvas)
                     .statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -242,17 +246,22 @@ fun ShopScreen(
                 }
             }
 
-            NoOverscroll {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .widthIn(max = 720.dp)
-                        .align(Alignment.CenterHorizontally)
-                        .verticalSpringBounce(),
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 36.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clipToBounds()
+            ) {
+                NoOverscroll {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 720.dp)
+                            .align(Alignment.TopCenter)
+                            .verticalSpringBounce(),
+                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 36.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
                     // Section 1 — 2-Currency Balance Hub (Coins & Diamonds only)
                     item(key = "shop_balances", contentType = "shop_balances") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -403,29 +412,38 @@ fun ShopScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        HuntCoinEconomy.DIAMOND_BUNDLES.forEach { bundle ->
-                                            DiamondBundleCard(
-                                                bundle = bundle,
-                                                currentCoins = preferences.coins,
-                                                onPurchase = {
-                                                    onPurchaseDiamondBundle(bundle) { purchased ->
-                                                        coinAnchor.syncTo(fxController, RewardCurrencyType.COIN)
-                                                        diamondAnchor.syncTo(fxController, RewardCurrencyType.DIAMOND)
-                                                        fxController.emit(
-                                                            RewardFxEvent.SpendTick(
-                                                                type = RewardCurrencyType.COIN,
-                                                                amount = purchased.coinCost
-                                                            )
-                                                        )
-                                                        fxController.emit(
-                                                            RewardFxEvent.FlyCurrency(
-                                                                type = RewardCurrencyType.DIAMOND,
-                                                                amount = purchased.diamonds
-                                                            )
-                                                        )
-                                                    }
+                                        val bundleRows = HuntCoinEconomy.DIAMOND_BUNDLES.chunked(2)
+                                        bundleRows.forEach { rowBundles ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                rowBundles.forEach { bundle ->
+                                                    DiamondBundleGridTile(
+                                                        bundle = bundle,
+                                                        currentCoins = preferences.coins,
+                                                        onPurchase = {
+                                                            onPurchaseDiamondBundle(bundle) { purchased ->
+                                                                coinAnchor.syncTo(fxController, RewardCurrencyType.COIN)
+                                                                diamondAnchor.syncTo(fxController, RewardCurrencyType.DIAMOND)
+                                                                fxController.emit(
+                                                                    RewardFxEvent.SpendTick(
+                                                                        type = RewardCurrencyType.COIN,
+                                                                        amount = purchased.coinCost
+                                                                    )
+                                                                )
+                                                                fxController.emit(
+                                                                    RewardFxEvent.FlyCurrency(
+                                                                        type = RewardCurrencyType.DIAMOND,
+                                                                        amount = purchased.diamonds
+                                                                    )
+                                                                )
+                                                            }
+                                                        },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
                                                 }
-                                            )
+                                            }
                                         }
                                     }
                                 }
@@ -627,6 +645,7 @@ fun ShopScreen(
         }
     }
 }
+}
 
 @Composable
 private fun ShopBalanceTile(
@@ -813,16 +832,21 @@ private fun PureReadMilestoneStrip(
 }
 
 @Composable
-private fun DiamondBundleCard(
+private fun DiamondBundleGridTile(
     bundle: DiamondBundle,
     currentCoins: Int,
-    onPurchase: () -> Unit
+    onPurchase: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val canAfford = currentCoins >= bundle.coinCost
     val hasDiscount = bundle.discountPct > 0
     val originalCost = bundle.diamonds * HuntCoinEconomy.COINS_PER_DIAMOND
-    val perDiamond = bundle.coinCost / bundle.diamonds
     val shortfall = (bundle.coinCost - currentCoins).coerceAtLeast(0)
+    val diamondTitle = if (bundle.diamonds == 1) {
+        stringResource(R.string.shop_bundle_title_singular)
+    } else {
+        stringResource(R.string.shop_bundle_title, bundle.diamonds)
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -831,105 +855,82 @@ private fun DiamondBundleCard(
             width = if (hasDiscount) 1.5.dp else 1.dp,
             color = if (hasDiscount) ClayBlue.copy(alpha = 0.55f) else ClayBorder
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Top badge slot keeps all 4 tiles evenly aligned
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .fillMaxWidth()
+                    .height(20.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                if (hasDiscount) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ClayGreenContainer,
+                        border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = stringResource(R.string.shop_bundle_discount_pill, bundle.discountPct),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = OnClayGreenContainer,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .background(ClayWhite)
                     .border(
                         1.dp,
                         if (hasDiscount) ClayBlueTileLip else ClayBorder,
-                        RoundedCornerShape(14.dp)
+                        RoundedCornerShape(16.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_clay_diamond),
                     contentDescription = null,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(34.dp)
                 )
             }
 
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.shop_bundle_title, bundle.diamonds),
-                        fontFamily = FredokaFontFamily,
-                        fontSize = 17.sp,
-                        color = if (hasDiscount) OnClayBlueContainer else ClayInk,
-                        maxLines = 1
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = if (hasDiscount) ClayGreenContainer else ClaySurfaceHigh,
-                        border = BorderStroke(
-                            1.dp,
-                            if (hasDiscount) ClayGreen.copy(alpha = 0.45f) else ClayBorder
-                        )
-                    ) {
-                        Text(
-                            text = if (hasDiscount) {
-                                stringResource(R.string.shop_bundle_best_value_tag, bundle.discountPct)
-                            } else {
-                                stringResource(R.string.shop_bundle_standard_tag)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (hasDiscount) OnClayGreenContainer else ClayMutedInk,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            maxLines = 1
-                        )
-                    }
-                }
+                Text(
+                    text = diamondTitle,
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 15.5.sp,
+                    color = if (hasDiscount) OnClayBlueContainer else ClayInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (hasDiscount) {
-                        Text(
-                            text = formatIntegerUs(originalCost),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                textDecoration = TextDecoration.LineThrough
-                            ),
-                            color = ClaySubtleInk,
-                            maxLines = 1
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.shop_bundle_per_diamond, formatIntegerUs(perDiamond)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ClayMutedInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (!canAfford) {
-                    Text(
-                        text = stringResource(R.string.shop_bundle_not_enough_coins, formatIntegerUs(shortfall)),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
-                        color = ClayMutedInk,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = if (hasDiscount) formatIntegerUs(originalCost) else "",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        textDecoration = if (hasDiscount) TextDecoration.LineThrough else TextDecoration.None
+                    ),
+                    color = ClaySubtleInk,
+                    fontSize = 10.sp,
+                    maxLines = 1
+                )
             }
 
             ClayButton(
@@ -938,17 +939,17 @@ private fun DiamondBundleCard(
                 topColor = ClayBlueTop,
                 baseColor = ClayBlue,
                 lipColor = ClayBlueLip,
-                cornerRadius = 16.dp,
+                cornerRadius = 15.dp,
                 lipHeight = 4.dp,
                 modifier = Modifier
-                    .widthIn(min = 96.dp)
+                    .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .testTag("shop_buy_diamond_${bundle.diamonds}")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_clay_coin),
@@ -960,11 +961,23 @@ private fun DiamondBundleCard(
                     Text(
                         text = formatIntegerUs(bundle.coinCost),
                         fontFamily = FredokaFontFamily,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         color = if (canAfford) Color.White else ClayMutedInk,
-                        maxLines = 1
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 4.dp)
                     )
                 }
+            }
+
+            if (!canAfford) {
+                Text(
+                    text = stringResource(R.string.shop_bundle_not_enough_coins, formatIntegerUs(shortfall)),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 9.5.sp,
+                    color = ClayMutedInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

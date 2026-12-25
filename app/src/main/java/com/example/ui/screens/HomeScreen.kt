@@ -297,7 +297,7 @@ fun HomeScreen(
             CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 1,
+                    beyondViewportPageCount = 0,
                     flingBehavior = pagerFlingBehavior,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -638,8 +638,8 @@ private fun HuntTabContent(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 720.dp)
-            .verticalSpringBounce()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .verticalSpringBounce(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

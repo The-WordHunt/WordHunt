@@ -2,10 +2,13 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -13,46 +16,65 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.BuildConfig
 import com.example.R
+import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.HeaderBackButton
 import com.example.ui.components.NoOverscroll
+import com.example.ui.components.formatIntegerUs
 import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBorder
 import com.example.ui.theme.ClayCanvas
 import com.example.ui.theme.ClayCardBottom
+import com.example.ui.theme.ClayGreen
+import com.example.ui.theme.ClayGreenContainer
+import com.example.ui.theme.ClayGreenLip
+import com.example.ui.theme.ClayGreenTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClaySoftTray
@@ -62,18 +84,43 @@ import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
+import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayYellowContainer
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
     isDarkTheme: Boolean,
+    coins: Int = 0,
+    diamonds: Int = 0,
     onToggleDarkTheme: (Boolean) -> Unit,
+    onGrantTestCurrency: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val boostFeedback = stringResource(R.string.settings_test_boost_feedback)
+
     Scaffold(
-        containerColor = ClayCanvas
+        containerColor = ClayCanvas,
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = ClayInk,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.testTag("settings_feedback_snackbar")
+                )
+            }
+        }
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -85,6 +132,8 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .zIndex(1f)
+                    .background(ClayCanvas)
                     .statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -115,75 +164,234 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 720.dp)
+                    .zIndex(1f)
+                    .background(ClayCanvas)
                     .padding(horizontal = 18.dp)
             )
 
-            NoOverscroll {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 720.dp)
-                        .verticalSpringBounce()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                // First full-width button: Dark Theme toggle
-                FullWidthDarkThemeToggleButton(
-                    isDarkTheme = isDarkTheme,
-                    onToggle = { onToggleDarkTheme(!isDarkTheme) }
-                )
-
-                // Full-width App Info row
-                ClayCard(
-                    topColor = ClayWhite,
-                    bottomColor = ClayCardBottom,
-                    lipColor = ClayWhiteLip,
-                    cornerRadius = 22.dp,
-                    lipHeight = 4.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_app_info_card")
-                ) {
-                    Row(
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clipToBounds(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                NoOverscroll {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            .widthIn(max = 720.dp)
+                            .verticalSpringBounce()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = ClaySoftTray,
-                            border = BorderStroke(1.dp, ClayBorder),
-                            modifier = Modifier.size(44.dp)
+                        // First full-width button: Dark Theme toggle
+                        FullWidthDarkThemeToggleButton(
+                            isDarkTheme = isDarkTheme,
+                            onToggle = { onToggleDarkTheme(!isDarkTheme) }
+                        )
+
+                        // Test Currency Boost card
+                        ClayCard(
+                            topColor = ClayWhite,
+                            bottomColor = ClayGreenContainer.copy(alpha = 0.45f),
+                            lipColor = ClayWhiteLip,
+                            cornerRadius = 22.dp,
+                            lipHeight = 5.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_test_boost_card")
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = null,
-                                    tint = ClayMutedInk,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ClayGreenContainer,
+                                        border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.4f)),
+                                        modifier = Modifier.size(46.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AddCircle,
+                                                contentDescription = null,
+                                                tint = OnClayGreenContainer,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.settings_test_boost_title),
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 18.sp,
+                                            color = ClayInk
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_test_boost_desc),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ClayMutedInk
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = ClayYellowContainer,
+                                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.45f)),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.ic_clay_coin),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = formatIntegerUs(coins),
+                                                fontFamily = FredokaFontFamily,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = OnClayYellowContainer,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = ClayBlueContainer,
+                                        border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.4f)),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.ic_clay_diamond),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = formatIntegerUs(diamonds),
+                                                fontFamily = FredokaFontFamily,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = OnClayBlueContainer,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+
+                                ClayButton(
+                                    onClick = {
+                                        onGrantTestCurrency()
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(
+                                                message = boostFeedback,
+                                                duration = SnackbarDuration.Short
+                                            )
+                                        }
+                                    },
+                                    topColor = ClayGreenTop,
+                                    baseColor = ClayGreen,
+                                    lipColor = ClayGreenLip,
+                                    cornerRadius = 16.dp,
+                                    lipHeight = 4.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .testTag("settings_test_boost_button")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_test_boost_button),
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 15.5.sp,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                fontFamily = FredokaFontFamily,
-                                fontSize = 17.sp,
-                                color = ClayInk
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_app_version, BuildConfig.VERSION_NAME),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ClayMutedInk
-                            )
+                        // Full-width App Info row
+                        ClayCard(
+                            topColor = ClayWhite,
+                            bottomColor = ClayCardBottom,
+                            lipColor = ClayWhiteLip,
+                            cornerRadius = 22.dp,
+                            lipHeight = 4.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_app_info_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ClaySoftTray,
+                                    border = BorderStroke(1.dp, ClayBorder),
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = null,
+                                            tint = ClayMutedInk,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.app_name),
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 17.sp,
+                                        color = ClayInk
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_app_version, BuildConfig.VERSION_NAME),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ClayMutedInk
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
             }
         }
     }
