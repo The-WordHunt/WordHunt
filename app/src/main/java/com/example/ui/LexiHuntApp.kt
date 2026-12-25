@@ -79,7 +79,6 @@ fun LexiHuntApp(
 ) {
     val navController = rememberNavController()
     val preferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
-    val preferencesLoaded by viewModel.preferencesLoaded.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
     val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
     val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
@@ -105,23 +104,6 @@ fun LexiHuntApp(
     val context = LocalContext.current
     var offlineGateState by remember { mutableStateOf<OfflineGateDialogState?>(null) }
     var pendingResumeLevel by remember { mutableStateOf<SavedLevelSummary?>(null) }
-
-    LaunchedEffect(Unit) {
-        viewModel.attemptSilentGoogleSignIn(context)
-    }
-
-    LaunchedEffect(preferencesLoaded) {
-        if (!preferencesLoaded) return@LaunchedEffect
-        if (viewModel.tryConsumeFirstLaunchLevelOne()) {
-            viewModel.playCampaignLevel(1) {
-                if (navController.currentDestination?.route == ROUTE_HOME) {
-                    navController.navigate(ROUTE_GAME) {
-                        launchSingleTop = true
-                    }
-                }
-            }
-        }
-    }
 
     LaunchedEffect(mpNavigationEvent) {
         val target = mpNavigationEvent ?: return@LaunchedEffect

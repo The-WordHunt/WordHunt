@@ -80,15 +80,13 @@
     <string name="settings_placeholder_desc">Audio, notifications, and gameplay preferences will be added here in an upcoming update.</string>
     <string name="hunt_dial_title">Pick your Hunt level</string>
     <string name="hunt_dial_info_content_description">Level earnings and difficulty info</string>
-    <string name="hunt_dial_subtitle">%1$s · LV %2$d</string>
+    <string name="hunt_dial_subtitle">%1$s</string>
     <string name="hunt_dial_lv_prefix">LV</string>
     <string name="hunt_dial_accessibility_desc">Hunt level selector from 0 to 10. Drag left or right, or tap a side wedge.</string>
     <string name="hunt_info_dialog_title">Level %1$d · %2$s</string>
     <string name="hunt_info_words_label">Passage</string>
-    <string name="hunt_info_targets_label">Targets</string>
-    <string name="hunt_info_custom_min_label">Custom Min</string>
-    <string name="hunt_info_free_assists_kicker">Free Assists Per Run</string>
-    <string name="hunt_info_reward_kicker">Coin Reward Range</string>
-    <string name="hunt_info_reward_formula">50% accuracy (50%→0, 100%→50 pts) + 50% unused assists. Extra Ad assist: -30 pts. Your own pasted text is always 0 Coins (practice only).</string>
+    <string name="hunt_info_targets_label">Target Words</string>
+    <string name="hunt_info_free_assists_kicker">Free Assists</string>
+    <string name="hunt_info_reward_kicker">Earning Range</string>
     <string name="hunt_info_close">Got it</string>
 </resources>

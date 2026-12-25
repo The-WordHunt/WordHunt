@@ -14,6 +14,7 @@ import com.example.data.local.SavedHuntStore
 import com.example.data.local.SavedHuntSummary
 import com.example.data.local.SavedLevelSnapshot
 import com.example.data.local.SavedLevelSummary
+import com.example.data.local.ThemePrefs
 import com.example.data.local.UnfinishedLevelStore
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.cdn.CdnPackManager
@@ -249,32 +250,31 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private var latestLoadedPreferences: ReadingPreferences? = null
 
     @Volatile
-    private var hasCheckedFirstLaunch = false
+    private var suppressAutoSaveForActiveLevel = false
 
     @Volatile
-    private var suppressAutoSaveForActiveLevel = false
+    private var pendingDarkThemeOverride: Boolean? = null
 
     val readingPreferences: StateFlow<ReadingPreferences> = prefsRepository.preferences
         .onEach { loaded ->
             latestLoadedPreferences = loaded
             _preferencesLoaded.value = true
+            val app = getApplication<Application>()
+            val pending = pendingDarkThemeOverride
+            if (pending == null) {
+                ThemePrefs.setDarkThemeEnabled(app, loaded.darkThemeEnabled)
+                ThemePrefs.applyAppNightMode(app, loaded.darkThemeEnabled)
+            } else if (loaded.darkThemeEnabled == pending) {
+                pendingDarkThemeOverride = null
+            }
         }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = ReadingPreferences()
+            initialValue = ReadingPreferences(
+                darkThemeEnabled = ThemePrefs.isDarkThemeEnabled(application)
+            )
         )
-
-    /**
-     * One-shot check evaluated once after real DataStore preferences load.
-     * Kept on the ViewModel so configuration changes/rotations never re-trigger Level 1.
-     */
-    fun tryConsumeFirstLaunchLevelOne(): Boolean {
-        val loaded = latestLoadedPreferences ?: return false
-        if (hasCheckedFirstLaunch) return false
-        hasCheckedFirstLaunch = true
-        return loaded.totalSolved == 0 && loaded.completedCampaignLevels.isEmpty()
-    }
 
     val curatedPassages: List<PassageDocument> = passageRepository.getCuratedPassages()
 
@@ -406,7 +406,14 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setDarkThemeEnabled(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setDarkThemeEnabled(enabled) }
+        val app = getApplication<Application>()
+        pendingDarkThemeOverride = enabled
+        ThemePrefs.setDarkThemeEnabled(app, enabled)
+        com.example.ui.theme.updateClayPalette(enabled)
+        ThemePrefs.applyAppNightMode(app, enabled)
+        viewModelScope.launch {
+            prefsRepository.setDarkThemeEnabled(enabled)
+        }
     }
 
     fun refreshSavedHunts() {

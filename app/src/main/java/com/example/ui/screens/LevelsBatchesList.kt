@@ -236,14 +236,7 @@ private fun BatchCardItem(
                     modifier = Modifier.size(46.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (!isUnlocked) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = "Locked",
-                                tint = badgeTint,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        } else if (isCompleteBatch) {
+                        if (isCompleteBatch && isUnlocked) {
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = "Completed",
@@ -265,32 +258,32 @@ private fun BatchCardItem(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    if (isUnlocked) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Batch ${info.batchNumber}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = OnClayGreenContainer
+                            )
+                            Text(
+                                text = "· Levels ${info.startLevel}–${info.endLevel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ClayMutedInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Text(
-                            text = "Batch ${info.batchNumber}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isUnlocked) OnClayGreenContainer else ClayMutedInk
-                        )
-                        Text(
-                            text = "· Levels ${info.startLevel}–${info.endLevel}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ClayMutedInk,
+                            text = info.heading,
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 18.sp,
+                            color = ClayInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-                    Text(
-                        text = info.heading,
-                        fontFamily = FredokaFontFamily,
-                        fontSize = 18.sp,
-                        color = if (isUnlocked) ClayInk else ClayMutedInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (isUnlocked) {
                         val pureText = if (status.pureReadsInBatch > 0) " · ${status.pureReadsInBatch} Pure" else ""
                         Text(
                             text = "★ ${status.starsInBatch}/${LevelSpec.BATCH_MAX_STARS} · ${status.clearedInBatch}/${LevelSpec.BATCH_SIZE} cleared$pureText",
@@ -301,7 +294,15 @@ private fun BatchCardItem(
                         )
                     } else {
                         Text(
-                            text = "Need ${status.starsNeeded} more★ in Batch ${status.prevBatchNumber} (${status.prevBatchStars}/${status.requiredPrevStars}★)",
+                            text = "Batch ${info.batchNumber}",
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 18.sp,
+                            color = ClayMutedInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Levels ${info.startLevel}–${info.endLevel} · Locked",
                             style = MaterialTheme.typography.bodySmall,
                             color = ClayMutedInk,
                             maxLines = 1,
@@ -366,7 +367,6 @@ internal fun BatchLockedDialog(
     onDismiss: () -> Unit
 ) {
     val prevNum = status.prevBatchNumber ?: (status.info.batchNumber - 1).coerceAtLeast(1)
-    val prevHeading = status.prevBatchHeading ?: BatchCatalog.batchHeadingForNumber(prevNum)
     val progress = (status.prevBatchStars.toFloat() / status.requiredPrevStars.coerceAtLeast(1).toFloat())
         .coerceIn(0f, 1f)
 
@@ -415,7 +415,7 @@ internal fun BatchLockedDialog(
                             color = ClayInk
                         )
                         Text(
-                            text = "${status.info.heading} · Levels ${status.info.startLevel}–${status.info.endLevel}",
+                            text = "Levels ${status.info.startLevel}–${status.info.endLevel}",
                             style = MaterialTheme.typography.bodySmall,
                             color = ClayMutedInk,
                             maxLines = 1,
@@ -425,7 +425,7 @@ internal fun BatchLockedDialog(
                 }
 
                 Text(
-                    text = "Earn ${status.starsNeeded} more★ in Batch $prevNum ($prevHeading) to unlock Batch ${status.info.batchNumber}.",
+                    text = "You need ${status.starsNeeded} stars to open this batch.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClayInk
                 )

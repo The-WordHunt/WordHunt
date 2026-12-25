@@ -480,7 +480,7 @@ fun GameScreen(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
-                .padding(start = 14.dp, top = 12.dp)
+                .padding(start = 12.dp, top = 10.dp)
                 .testTag("game_back_button")
         ) {
             Icon(

@@ -1,6 +1,7 @@
 package com.example
 
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -10,32 +11,31 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.local.ThemePrefs
 import com.example.ui.LexiHuntApp
 import com.example.ui.LexiHuntViewModel
 import com.example.ui.theme.LexiHuntTheme
+import com.example.ui.theme.updateClayPalette
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        val initialDark = ThemePrefs.isDarkThemeEnabled(this)
+        updateClayPalette(initialDark)
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-        )
+
+        window.setBackgroundDrawable(ColorDrawable(canvasColorFor(initialDark)))
+        applySystemBars(initialDark)
+        ThemePrefs.applyAppNightMode(this, initialDark)
+
         setContent {
             val viewModel: LexiHuntViewModel = viewModel()
             val preferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
             val isDark = preferences.darkThemeEnabled
 
             DisposableEffect(isDark) {
-                val barStyle = if (isDark) {
-                    SystemBarStyle.dark(Color.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                }
-                enableEdgeToEdge(
-                    statusBarStyle = barStyle,
-                    navigationBarStyle = barStyle
-                )
+                updateClayPalette(isDark)
+                window.setBackgroundDrawable(ColorDrawable(canvasColorFor(isDark)))
+                applySystemBars(isDark)
                 onDispose {}
             }
 
@@ -43,5 +43,26 @@ class MainActivity : ComponentActivity() {
                 LexiHuntApp(viewModel = viewModel)
             }
         }
+    }
+
+    private fun applySystemBars(isDark: Boolean) {
+        val barStyle = if (isDark) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(
+            statusBarStyle = barStyle,
+            navigationBarStyle = barStyle
+        )
+    }
+
+    private fun canvasColorFor(isDark: Boolean): Int {
+        return if (isDark) DARK_CANVAS_COLOR else LIGHT_CANVAS_COLOR
+    }
+
+    private companion object {
+        const val LIGHT_CANVAS_COLOR = 0xFFF3F7FF.toInt()
+        const val DARK_CANVAS_COLOR = 0xFF0E1420.toInt()
     }
 }

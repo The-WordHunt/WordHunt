@@ -259,7 +259,7 @@ fun HuntLevelArcDialCard(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = stringResource(R.string.hunt_dial_subtitle, activeLabel, activeLv),
+                    text = stringResource(R.string.hunt_dial_subtitle, activeLabel),
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClayMutedInk,
                     textAlign = TextAlign.Center,
@@ -419,17 +419,33 @@ fun HuntLevelArcDialCard(
                         val arcSize = Size(outerRadius * 2f, outerRadius * 2f)
                         val textRadius = innerRadius + bandThickness * 0.64f
 
-                        // Draw all visible color-blocked wedges around top center (270°)
-                        for (lv in 0..10) {
+                        // Draw full semicircular band including seamless blank continuation wedges
+                        // before LV 0 (-3..-1) and after LV 10 (11..13) so neither end looks cut off.
+                        val leftCapColor = androidx.compose.ui.graphics.lerp(
+                            dialColorsFor(0).wedge,
+                            CardSurfaceColor,
+                            0.42f
+                        )
+                        val rightCapColor = androidx.compose.ui.graphics.lerp(
+                            dialColorsFor(10).wedge,
+                            CardSurfaceColor,
+                            0.42f
+                        )
+                        for (lv in -3..13) {
                             val wedgeCenterAngle = 270f + (lv - visualPosition) * WEDGE_SWEEP_DEG
                             if (wedgeCenterAngle < 155f || wedgeCenterAngle > 385f) continue
 
-                            val colors = dialColorsFor(lv)
+                            val isExtension = lv < 0 || lv > 10
                             val startAngle = wedgeCenterAngle - (WEDGE_SWEEP_DEG / 2f) - 0.35f
                             val sweepAngle = WEDGE_SWEEP_DEG + 0.7f
+                            val wedgeColor = when {
+                                lv < 0 -> leftCapColor
+                                lv > 10 -> rightCapColor
+                                else -> dialColorsFor(lv).wedge
+                            }
 
                             drawArc(
-                                color = colors.wedge,
+                                color = wedgeColor,
                                 startAngle = startAngle,
                                 sweepAngle = sweepAngle,
                                 useCenter = true,
@@ -437,22 +453,25 @@ fun HuntLevelArcDialCard(
                                 size = arcSize
                             )
 
-                            // Subtle radial label inside each wedge matching rotated wheel feel
-                            val rad = Math.toRadians(wedgeCenterAngle.toDouble())
-                            val tx = arcCenter.x + (cos(rad) * textRadius).toFloat()
-                            val ty = arcCenter.y + (sin(rad) * textRadius).toFloat()
-                            val rotDeg = wedgeCenterAngle - 270f
+                            if (!isExtension) {
+                                val colors = dialColorsFor(lv)
+                                // Subtle radial label inside each selectable wedge
+                                val rad = Math.toRadians(wedgeCenterAngle.toDouble())
+                                val tx = arcCenter.x + (cos(rad) * textRadius).toFloat()
+                                val ty = arcCenter.y + (sin(rad) * textRadius).toFloat()
+                                val rotDeg = wedgeCenterAngle - 270f
 
-                            rotate(degrees = rotDeg, pivot = Offset(tx, ty)) {
-                                drawContext.canvas.nativeCanvas.apply {
-                                    captionPaint.color = colors.glyph.copy(alpha = 0.72f).toArgb()
-                                    captionPaint.textSize = 10.sp.toPx()
-                                    drawText(lvPrefix, tx, ty - 14.dp.toPx(), captionPaint)
+                                rotate(degrees = rotDeg, pivot = Offset(tx, ty)) {
+                                    drawContext.canvas.nativeCanvas.apply {
+                                        captionPaint.color = colors.glyph.copy(alpha = 0.72f).toArgb()
+                                        captionPaint.textSize = 10.sp.toPx()
+                                        drawText(lvPrefix, tx, ty - 14.dp.toPx(), captionPaint)
 
-                                    numberPaint.color = colors.glyph.toArgb()
-                                    numberPaint.textSize = 27.sp.toPx()
-                                    val baselineOffset = (numberPaint.descent() + numberPaint.ascent()) / 2f
-                                    drawText("$lv", tx, ty + 6.dp.toPx() - baselineOffset, numberPaint)
+                                        numberPaint.color = colors.glyph.toArgb()
+                                        numberPaint.textSize = 27.sp.toPx()
+                                        val baselineOffset = (numberPaint.descent() + numberPaint.ascent()) / 2f
+                                        drawText("$lv", tx, ty + 6.dp.toPx() - baselineOffset, numberPaint)
+                                    }
                                 }
                             }
                         }
@@ -562,7 +581,6 @@ private fun HuntLevelInfoDialog(
     val coinRange = remember(safeLv) { HuntDifficultyCatalog.coinRangeFor(safeLv) }
     val words = remember(safeLv) { HuntDifficultyCatalog.wordsFor(safeLv) }
     val targets = remember(safeLv) { HuntDifficultyCatalog.targetCountFor(safeLv) }
-    val minCustomWords = remember(safeLv) { HuntDifficultyCatalog.minCustomWordsFor(safeLv) }
     val numberFormat = remember { NumberFormat.getIntegerInstance(Locale.US) }
 
     Dialog(
@@ -627,29 +645,24 @@ private fun HuntLevelInfoDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Key specs row
+                    // Passage length & target word count
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         InfoStatPill(
                             label = stringResource(R.string.hunt_info_words_label),
-                            value = "${numberFormat.format(words)}w",
+                            value = "${numberFormat.format(words)} words",
                             modifier = Modifier.weight(1f)
                         )
                         InfoStatPill(
                             label = stringResource(R.string.hunt_info_targets_label),
-                            value = "$targets clues",
-                            modifier = Modifier.weight(1f)
-                        )
-                        InfoStatPill(
-                            label = stringResource(R.string.hunt_info_custom_min_label),
-                            value = "${minCustomWords}w+",
+                            value = "$targets",
                             modifier = Modifier.weight(1f)
                         )
                     }
 
-                    // Free assists breakdown
+                    // Free assists count
                     Text(
                         text = stringResource(R.string.hunt_info_free_assists_kicker).uppercase(),
                         fontFamily = FredokaFontFamily,
@@ -679,7 +692,7 @@ private fun HuntLevelInfoDialog(
                         )
                         InfoAssistPill(
                             label = "Reveal",
-                            value = if (quota.revealers > 0) "${quota.revealers}" else "LV 5+",
+                            value = "${quota.revealers}",
                             bg = if (quota.revealers > 0) ClayBlueContainer else ClaySoftTray,
                             border = if (quota.revealers > 0) ClayBlue.copy(alpha = 0.45f) else ClayBorder,
                             tint = if (quota.revealers > 0) OnClayBlueContainer else ClayMutedInk,
@@ -687,7 +700,7 @@ private fun HuntLevelInfoDialog(
                         )
                     }
 
-                    // Coin range card
+                    // Earning range card
                     Text(
                         text = stringResource(R.string.hunt_info_reward_kicker).uppercase(),
                         fontFamily = FredokaFontFamily,
@@ -701,26 +714,17 @@ private fun HuntLevelInfoDialog(
                         border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                ClayCoinIcon(size = 20.dp)
-                                Text(
-                                    text = "${coinRange.first}–${coinRange.second} Coins",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 16.sp,
-                                    color = OnClayYellowContainer
-                                )
-                            }
+                            ClayCoinIcon(size = 22.dp)
                             Text(
-                                text = stringResource(R.string.hunt_info_reward_formula),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = OnClayYellowContainer.copy(alpha = 0.88f)
+                                text = "${coinRange.first}–${coinRange.second} Coins",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 17.sp,
+                                color = OnClayYellowContainer
                             )
                         }
                     }
