@@ -25,7 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -42,6 +44,7 @@ import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCurrencyPill
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.HeaderBackButton
+import com.example.ui.components.LocalRewardFxController
 import com.example.ui.theme.ClayCanvas
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenLip
@@ -58,6 +61,15 @@ fun BatchLevelsScreen(
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+
+    val fxController = LocalRewardFxController.current
+    LaunchedEffect(Unit) {
+        delay(120L)
+        fxController.triggerPendingHudArrival(
+            currentCoins = preferences.coins,
+            currentDiamonds = preferences.diamonds
+        )
+    }
 
     val safeBatch = batchNumber.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
     val status = remember(
@@ -176,12 +188,14 @@ fun BatchLevelsScreen(
                                         amount = preferences.coins,
                                         isDiamond = false,
                                         compact = true,
+                                        registerFxAnchor = true,
                                         modifier = Modifier.testTag("batch_header_coins_pill")
                                     )
                                     ClayCurrencyPill(
                                         amount = preferences.diamonds,
                                         isDiamond = true,
                                         compact = true,
+                                        registerFxAnchor = true,
                                         modifier = Modifier.testTag("batch_header_diamonds_pill")
                                     )
                                 }
@@ -194,12 +208,14 @@ fun BatchLevelsScreen(
                                         amount = preferences.coins,
                                         isDiamond = false,
                                         compact = true,
+                                        registerFxAnchor = true,
                                         modifier = Modifier.testTag("batch_header_coins_pill")
                                     )
                                     ClayCurrencyPill(
                                         amount = preferences.diamonds,
                                         isDiamond = true,
                                         compact = true,
+                                        registerFxAnchor = true,
                                         modifier = Modifier.testTag("batch_header_diamonds_pill")
                                     )
                                 }

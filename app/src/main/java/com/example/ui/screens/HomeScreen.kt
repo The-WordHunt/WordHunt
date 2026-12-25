@@ -67,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -115,6 +116,7 @@ import com.example.ui.components.ClayThemePalette
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.FloatingNewspaperDock
 import com.example.ui.components.HuntLevelArcDialCard
+import com.example.ui.components.LocalRewardFxController
 import com.example.ui.components.MinimalHairlineSlider
 import com.example.ui.components.NewspaperDockItem
 import com.example.ui.components.NewspaperMasthead
@@ -201,6 +203,14 @@ fun HomeScreen(
 ) {
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
+    val fxController = LocalRewardFxController.current
+    LaunchedEffect(Unit) {
+        delay(120L)
+        fxController.triggerPendingHudArrival(
+            currentCoins = preferences.coins,
+            currentDiamonds = preferences.diamonds
+        )
+    }
     var pagerScrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val dockScrubFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<Float?>(null) }
     LaunchedEffect(pagerState) {

@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -46,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +83,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -565,11 +570,56 @@ fun ClayCurrencyPill(
     amount: Int,
     isDiamond: Boolean,
     modifier: Modifier = Modifier,
-    compact: Boolean = true
+    compact: Boolean = true,
+    registerFxAnchor: Boolean = false
 ) {
-    val exactLabel = NumberFormat.getIntegerInstance(Locale.US).format(amount.coerceAtLeast(0))
-    val displayText = if (compact) formatCompactCurrency(amount) else exactLabel
-    val semanticLabel = if (isDiamond) "$exactLabel Diamonds" else "$exactLabel Coins"
+    val fx = LocalRewardFxController.current
+    val context = LocalContext.current
+    val animationsDisabled = remember(context) { isSystemAnimationDisabled(context) }
+    val currencyType = if (isDiamond) RewardCurrencyType.DIAMOND else RewardCurrencyType.COIN
+    val countUpReq = if (registerFxAnchor) fx.countUpRequestFor(currencyType) else null
+
+    var lastSettledAmount by remember { mutableIntStateOf(amount) }
+    var displayedAmount by remember { mutableIntStateOf(amount) }
+
+    LaunchedEffect(amount, countUpReq?.id, animationsDisabled) {
+        if (animationsDisabled) {
+            displayedAmount = amount
+            lastSettledAmount = amount
+            if (countUpReq != null) fx.consumeCountUpRequest(currencyType, countUpReq.id)
+            return@LaunchedEffect
+        }
+        val fromAmount = countUpReq?.fromAmount ?: lastSettledAmount
+        val toAmount = countUpReq?.targetAmount ?: amount
+        if (fromAmount == toAmount) {
+            displayedAmount = amount
+            lastSettledAmount = amount
+            if (countUpReq != null) fx.consumeCountUpRequest(currencyType, countUpReq.id)
+            return@LaunchedEffect
+        }
+        if (countUpReq != null) {
+            displayedAmount = fromAmount
+            delay(240L)
+        }
+        val progress = Animatable(0f)
+        val durationMs = if (toAmount > fromAmount) 460 else 260
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+        ) {
+            displayedAmount = RewardFxMath.interpolateCountUp(fromAmount, toAmount, value)
+        }
+        displayedAmount = amount
+        lastSettledAmount = amount
+        if (countUpReq != null) {
+            fx.consumeCountUpRequest(currencyType, countUpReq.id)
+        }
+    }
+
+    val trueExactLabel = NumberFormat.getIntegerInstance(Locale.US).format(amount.coerceAtLeast(0))
+    val shownExactLabel = NumberFormat.getIntegerInstance(Locale.US).format(displayedAmount.coerceAtLeast(0))
+    val displayText = if (compact) formatCompactCurrency(displayedAmount) else shownExactLabel
+    val semanticLabel = if (isDiamond) "$trueExactLabel Diamonds" else "$trueExactLabel Coins"
     val containerTop = if (isDiamond) ClayDiamondPillTop else ClayCoinPillTop
     val containerBottom = if (isDiamond) ClayBlueContainer else ClayYellowContainer
     val borderTint = if (isDiamond) ClayBlue.copy(alpha = 0.28f) else ClayYellow.copy(alpha = 0.42f)
@@ -584,6 +634,14 @@ fun ClayCurrencyPill(
         border = BorderStroke(1.dp, borderTint),
         shadowElevation = 1.dp,
         modifier = modifier
+            .then(if (registerFxAnchor) Modifier.rewardFxAnchor(fx, currencyType) else Modifier)
+            .graphicsLayer {
+                if (registerFxAnchor) {
+                    val s = fx.pillScale(currencyType)
+                    scaleX = s
+                    scaleY = s
+                }
+            }
             .semantics(mergeDescendants = true) {
                 contentDescription = semanticLabel
             }
@@ -728,12 +786,14 @@ fun NewspaperMasthead(
                                 amount = coins,
                                 isDiamond = false,
                                 compact = true,
+                                registerFxAnchor = true,
                                 modifier = Modifier.testTag("header_coins_pill")
                             )
                             ClayCurrencyPill(
                                 amount = diamonds,
                                 isDiamond = true,
                                 compact = true,
+                                registerFxAnchor = true,
                                 modifier = Modifier.testTag("header_diamonds_pill")
                             )
                         }
@@ -746,12 +806,14 @@ fun NewspaperMasthead(
                                 amount = coins,
                                 isDiamond = false,
                                 compact = true,
+                                registerFxAnchor = true,
                                 modifier = Modifier.testTag("header_coins_pill")
                             )
                             ClayCurrencyPill(
                                 amount = diamonds,
                                 isDiamond = true,
                                 compact = true,
+                                registerFxAnchor = true,
                                 modifier = Modifier.testTag("header_diamonds_pill")
                             )
                         }

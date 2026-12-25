@@ -7,7 +7,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +20,7 @@ import com.example.data.local.ThemePrefs
 import com.example.ui.LexiHuntApp
 import com.example.ui.LexiHuntViewModel
 import com.example.ui.components.ClaySplashOverlay
+import com.example.ui.components.RewardFxHost
 import com.example.ui.theme.LexiHuntTheme
 import com.example.ui.theme.updateClayPalette
 
@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LexiHuntTheme(darkTheme = isDark) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                RewardFxHost(modifier = Modifier.fillMaxSize()) {
                     LexiHuntApp(viewModel = viewModel)
                     if (showColdStartSplash) {
                         ClaySplashOverlay(

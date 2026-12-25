@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -61,6 +62,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -96,11 +99,14 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -135,9 +141,16 @@ import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayCoinIcon
 import com.example.ui.components.ClayDialogPill
 import com.example.ui.components.ClayDiamondIcon
+import com.example.ui.components.LocalRewardFxController
 import com.example.ui.components.MinimalPxSlider
+import com.example.ui.components.RewardCurrencyType
+import com.example.ui.components.RewardFxEvent
+import com.example.ui.components.RewardFxHost
+import com.example.ui.components.RewardFxMath
+import com.example.ui.components.isSystemAnimationDisabled
 import com.example.ui.components.puffyInnerClayShading
 import com.example.ui.components.puffyOuterShadow
+import com.example.ui.components.rememberRewardFxController
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
@@ -175,6 +188,7 @@ import com.example.ui.theme.OnClayYellowContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -607,6 +621,8 @@ fun GameScreen(
         )
     }
 
+    val rootFxController = LocalRewardFxController.current
+
     if (showSettingsPopup && session != null) {
         val liveElapsedSeconds by elapsedSecondsFlow.collectAsStateWithLifecycle()
         GameSettingsGearDialog(
@@ -617,15 +633,35 @@ fun GameScreen(
             onDismiss = { showSettingsPopup = false },
             onUseHint = {
                 onUseHint { succeeded ->
-                    if (succeeded) showSettingsPopup = false
+                    if (succeeded) {
+                        if (session.gameMode == GameMode.LEVELS) {
+                            rootFxController.emit(
+                                RewardFxEvent.SpendTick(RewardCurrencyType.COIN, amount = 0)
+                            )
+                        }
+                        showSettingsPopup = false
+                    }
                 }
             },
             onUseClueHelper = {
-                onUseClueHelper { _ -> }
+                onUseClueHelper { succeeded ->
+                    if (succeeded && session.gameMode == GameMode.LEVELS) {
+                        rootFxController.emit(
+                            RewardFxEvent.SpendTick(RewardCurrencyType.COIN, amount = 0)
+                        )
+                    }
+                }
             },
             onExactReveal = {
                 onExactReveal { succeeded ->
-                    if (succeeded) showSettingsPopup = false
+                    if (succeeded) {
+                        if (session.gameMode == GameMode.LEVELS) {
+                            rootFxController.emit(
+                                RewardFxEvent.SpendTick(RewardCurrencyType.COIN, amount = 0)
+                            )
+                        }
+                        showSettingsPopup = false
+                    }
                 }
             },
             onNextPassage = {
@@ -1996,145 +2032,389 @@ private fun VictoryDialog(
     onReplay: () -> Unit,
     onBackToLibrary: () -> Unit
 ) {
+    val context = LocalContext.current
+    val animationsDisabled = remember(context) { isSystemAnimationDisabled(context) }
+    val rootFxController = LocalRewardFxController.current
+    val dialogFxController = rememberRewardFxController()
+
     val totalTaps = (session.targetWords.size + gameState.mistakes).coerceAtLeast(1)
     val accuracyPct = ((session.targetWords.size.toFloat() / totalTaps.toFloat()) * 100).toInt()
     val isLevels = session.gameMode == GameMode.LEVELS
     val isDaily = session.gameMode == GameMode.DAILY
     val isPureRead = gameState.isPureRead
+    val isCustomPlayground = session.gameMode == GameMode.HUNT && session.document.source == PassageSource.CUSTOM
     val hasAccBonus = accuracyPct >= LevelSpec.PURE_READ_ACCURACY_THRESHOLD
     val hasNoHintBonus = gameState.hintsUsed == 0
+    val earnedStars = gameState.lastLevelStarsEarned.coerceIn(0, 5)
+    val masteryTier = gameState.lastLevelMasteryTier
 
-    AlertDialog(
-        onDismissRequest = {},
-        containerColor = ClayWhite,
-        shape = RoundedCornerShape(28.dp),
-        title = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_clay_victory_trophy_1796890320756),
-                    contentDescription = "Victory clay trophy",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(RoundedCornerShape(20.dp))
+    val confettiConfig = remember(
+        isLevels,
+        gameState.lastLevelIsBestKept,
+        masteryTier,
+        gameState.unlockedNewBatch,
+        isCustomPlayground
+    ) {
+        RewardFxMath.victoryConfettiConfig(
+            isLevels = isLevels,
+            isBestKept = gameState.lastLevelIsBestKept,
+            isPerfect = masteryTier == LevelMasteryTier.PERFECT,
+            unlockedNewBatch = gameState.unlockedNewBatch,
+            isCustomPlayground = isCustomPlayground
+        )
+    }
+
+    val cardScale = remember { Animatable(if (animationsDisabled) 1f else 0.90f) }
+    val trophyScale = remember { Animatable(if (animationsDisabled) 1f else 0.48f) }
+    val trophyOffsetY = remember { Animatable(if (animationsDisabled) 0f else 18f) }
+    val masteryScale = remember { Animatable(if (animationsDisabled) 1f else 0.62f) }
+    val masteryAlpha = remember { Animatable(if (animationsDisabled) 1f else 0f) }
+    val starScales = remember { List(5) { Animatable(if (animationsDisabled) 1f else 0f) } }
+    val starRotations = remember { List(5) { Animatable(if (animationsDisabled) 0f else -14f) } }
+
+    var dialogWidthPx by remember { mutableFloatStateOf(0f) }
+    var dialogHeightPx by remember { mutableFloatStateOf(0f) }
+    var didFireConfetti by remember { mutableStateOf(false) }
+    var didQueueHudArrival by remember { mutableStateOf(false) }
+
+    LaunchedEffect(gameState.coinsEarned, gameState.diamondsEarned) {
+        if (didQueueHudArrival) return@LaunchedEffect
+        if (gameState.coinsEarned > 0 || gameState.diamondsEarned > 0) {
+            didQueueHudArrival = true
+            rootFxController.queueHudArrival(
+                coins = gameState.coinsEarned,
+                diamonds = gameState.diamondsEarned
+            )
+        }
+    }
+
+    LaunchedEffect(animationsDisabled) {
+        if (animationsDisabled) return@LaunchedEffect
+        launch {
+            cardScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = Spring.StiffnessMediumLow
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = if (isPureRead) ClayYellowContainer else ClayGreenContainer,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isPureRead) ClayYellow.copy(alpha = 0.7f) else ClayGreen.copy(alpha = 0.45f)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isPureRead) Icons.Rounded.WorkspacePremium else Icons.Rounded.Check,
-                            contentDescription = if (isPureRead) "Pure Read badge" else "Cleared badge",
-                            tint = if (isPureRead) ClayYellowLip else ClayGreen,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (isPureRead) "PURE READ" else "CLEARED",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isPureRead) OnClayYellowContainer else OnClayGreenContainer
+            )
+        }
+        launch {
+            trophyScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.50f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+        launch {
+            trophyOffsetY.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.62f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+        if (isLevels && earnedStars > 0) {
+            for (idx in 0 until earnedStars) {
+                launch {
+                    delay(RewardFxMath.STAR_POP_INITIAL_DELAY_MS + idx * RewardFxMath.STAR_POP_STAGGER_MS)
+                    launch {
+                        starScales[idx].animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.44f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
                         )
                     }
+                    starRotations[idx].animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.54f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
                 }
-                Text(
-                    text = when (session.gameMode) {
-                        GameMode.LEVELS -> "Level ${session.levelSpec.levelNumber} Cleared!"
-                        GameMode.DAILY -> "Daily Edition Complete!"
-                        GameMode.HUNT -> "Hunt Edition Completed!"
-                    },
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = ClayInk,
-                    textAlign = TextAlign.Center
-                )
             }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = when {
-                        isLevels && gameState.unlockedNewBatch ->
-                            "${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★ reached! The next ${LevelSpec.BATCH_SIZE} levels are now open."
-                        isLevels && gameState.lastLevelCappedByRevealer ->
-                            "Cleared! Using Revealer caps this level at 2★. Replay without Revealer to earn 5★."
-                        isLevels && gameState.lastLevelIsBestKept ->
-                            "Best Kept: ${gameState.lastLevelBestStars}★ (${gameState.lastLevelBestAccuracyPct}%) · Replay awarded 0 c / 0 💎."
-                        isLevels ->
-                            "Earn ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★/${LevelSpec.BATCH_MAX_STARS}★ in this batch to unlock the next ${LevelSpec.BATCH_SIZE} levels."
-                        isDaily ->
-                            "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
-                        session.document.source == PassageSource.CUSTOM ->
-                            "All ${session.targetWords.size} words found in \"${session.document.title}\". Custom pasted text doesn't award coins."
-                        else ->
-                            "All ${session.targetWords.size} words found in \"${session.document.title}\"."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ClayMutedInk
+            if (masteryTier != LevelMasteryTier.NONE) {
+                launch {
+                    delay(RewardFxMath.MASTERY_BADGE_DELAY_MS)
+                    launch {
+                        masteryAlpha.animateTo(1f, animationSpec = tween(durationMillis = 160))
+                    }
+                    masteryScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.52f,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(dialogWidthPx, dialogHeightPx, animationsDisabled) {
+        if (animationsDisabled || didFireConfetti || dialogWidthPx <= 0f || dialogHeightPx <= 0f) {
+            return@LaunchedEffect
+        }
+        didFireConfetti = true
+        val cx = dialogWidthPx * 0.5f
+        val cy = dialogHeightPx * 0.28f
+        dialogFxController.emit(
+            RewardFxEvent.BurstConfetti(
+                originX = cx,
+                originY = cy,
+                intensity = confettiConfig.intensity,
+                goldenTint = confettiConfig.goldenTint
+            )
+        )
+        if (gameState.coinsEarned > 0 || gameState.diamondsEarned > 0) {
+            launch {
+                delay(220L)
+                val flyStartY = dialogHeightPx * 0.56f
+                if (gameState.coinsEarned > 0) {
+                    dialogFxController.emit(
+                        RewardFxEvent.FlyCurrency(
+                            type = RewardCurrencyType.COIN,
+                            amount = gameState.coinsEarned,
+                            startX = cx - 24f,
+                            startY = flyStartY,
+                            endX = dialogWidthPx * 0.80f,
+                            endY = dialogHeightPx * 0.08f
+                        )
+                    )
+                }
+                if (gameState.diamondsEarned > 0) {
+                    dialogFxController.emit(
+                        RewardFxEvent.FlyCurrency(
+                            type = RewardCurrencyType.DIAMOND,
+                            amount = gameState.diamondsEarned,
+                            startX = cx + 24f,
+                            startY = flyStartY,
+                            endX = dialogWidthPx * 0.89f,
+                            endY = dialogHeightPx * 0.08f
+                        )
+                    )
+                }
+            }
+        }
+        if (confettiConfig.doubleBurst) {
+            delay(210L)
+            dialogFxController.emit(
+                RewardFxEvent.BurstConfetti(
+                    originX = dialogWidthPx * 0.34f,
+                    originY = dialogHeightPx * 0.24f,
+                    intensity = confettiConfig.intensity,
+                    goldenTint = true
                 )
-                if (isLevels && gameState.lastLevelStarsEarned > 0) {
-                    val starsStr = "★".repeat(gameState.lastLevelStarsEarned.coerceIn(1, 5)) +
-                        "☆".repeat((5 - gameState.lastLevelStarsEarned).coerceIn(0, 4))
-                    val masteryTier = gameState.lastLevelMasteryTier
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = ClayYellowContainer.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.55f)),
+            )
+            dialogFxController.emit(
+                RewardFxEvent.BurstConfetti(
+                    originX = dialogWidthPx * 0.66f,
+                    originY = dialogHeightPx * 0.24f,
+                    intensity = confettiConfig.intensity,
+                    goldenTint = true
+                )
+            )
+        }
+    }
+
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        )
+    ) {
+        RewardFxHost(
+            controller = dialogFxController,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.42f))
+                .onGloballyPositioned { coords ->
+                    dialogWidthPx = coords.size.width.toFloat()
+                    dialogHeightPx = coords.size.height.toFloat()
+                }
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = ClayWhite,
+                    shadowElevation = 12.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 420.dp)
+                        .graphicsLayer {
+                            scaleX = cardScale.value
+                            scaleY = cardScale.value
+                        }
+                ) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("victory_level_stars")
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 22.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp, horizontal = 10.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = starsStr,
-                                fontFamily = FredokaFontFamily,
-                                fontSize = 24.sp,
-                                color = ClayYellowLip,
-                                textAlign = TextAlign.Center
+                            Image(
+                                painter = painterResource(id = R.drawable.img_clay_victory_trophy_1796890320756),
+                                contentDescription = "Victory clay trophy",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(84.dp)
+                                    .graphicsLayer {
+                                        scaleX = trophyScale.value
+                                        scaleY = trophyScale.value
+                                        translationY = trophyOffsetY.value
+                                    }
+                                    .clip(RoundedCornerShape(20.dp))
                             )
-                            if (masteryTier != LevelMasteryTier.NONE) {
-                                val tierColor = when (masteryTier) {
-                                    LevelMasteryTier.PERFECT -> ClayGreen
-                                    LevelMasteryTier.CLEAN -> ClayBlue
-                                    LevelMasteryTier.SHARP -> ClayYellowLip
-                                    else -> OnClayYellowContainer
-                                }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = tierColor.copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, tierColor.copy(alpha = 0.45f)),
-                                    modifier = Modifier.testTag("victory_level_mastery_tier")
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isPureRead) ClayYellowContainer else ClayGreenContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isPureRead) ClayYellow.copy(alpha = 0.7f) else ClayGreen.copy(alpha = 0.45f)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
+                                    Icon(
+                                        imageVector = if (isPureRead) Icons.Rounded.WorkspacePremium else Icons.Rounded.Check,
+                                        contentDescription = if (isPureRead) "Pure Read badge" else "Cleared badge",
+                                        tint = if (isPureRead) ClayYellowLip else ClayGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                     Text(
-                                        text = masteryTier.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = tierColor,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        text = if (isPureRead) "PURE READ" else "CLEARED",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isPureRead) OnClayYellowContainer else OnClayGreenContainer
                                     )
                                 }
                             }
+                            Text(
+                                text = when (session.gameMode) {
+                                    GameMode.LEVELS -> "Level ${session.levelSpec.levelNumber} Cleared!"
+                                    GameMode.DAILY -> "Daily Edition Complete!"
+                                    GameMode.HUNT -> "Hunt Edition Completed!"
+                                },
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = ClayInk,
+                                textAlign = TextAlign.Center
+                            )
                         }
-                    }
-                }
-                HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
-                StatLine("Score", "${gameState.score} pts", ClayBlue)
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = when {
+                                    isLevels && gameState.unlockedNewBatch ->
+                                        "${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★ reached! The next ${LevelSpec.BATCH_SIZE} levels are now open."
+                                    isLevels && gameState.lastLevelCappedByRevealer ->
+                                        "Cleared! Using Revealer caps this level at 2★. Replay without Revealer to earn 5★."
+                                    isLevels && gameState.lastLevelIsBestKept ->
+                                        "Best Kept: ${gameState.lastLevelBestStars}★ (${gameState.lastLevelBestAccuracyPct}%) · Replay awarded 0 c / 0 💎."
+                                    isLevels ->
+                                        "Earn ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★/${LevelSpec.BATCH_MAX_STARS}★ in this batch to unlock the next ${LevelSpec.BATCH_SIZE} levels."
+                                    isDaily ->
+                                        "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
+                                    session.document.source == PassageSource.CUSTOM ->
+                                        "All ${session.targetWords.size} words found in \"${session.document.title}\". Custom pasted text doesn't award coins."
+                                    else ->
+                                        "All ${session.targetWords.size} words found in \"${session.document.title}\"."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ClayMutedInk
+                            )
+                            if (isLevels && earnedStars > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = ClayYellowContainer.copy(alpha = 0.72f),
+                                    border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("victory_level_stars")
+                                        .semantics { contentDescription = "$earnedStars out of 5 stars" }
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 10.dp, horizontal = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            for (idx in 0 until 5) {
+                                                val filled = idx < earnedStars
+                                                Icon(
+                                                    imageVector = if (filled) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                                    contentDescription = null,
+                                                    tint = if (filled) ClayYellow else ClayMutedInk.copy(alpha = 0.34f),
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .graphicsLayer {
+                                                            if (filled) {
+                                                                scaleX = starScales[idx].value
+                                                                scaleY = starScales[idx].value
+                                                                rotationZ = starRotations[idx].value
+                                                            }
+                                                        }
+                                                )
+                                            }
+                                        }
+                                        if (masteryTier != LevelMasteryTier.NONE) {
+                                            val tierColor = when (masteryTier) {
+                                                LevelMasteryTier.PERFECT -> ClayGreen
+                                                LevelMasteryTier.CLEAN -> ClayBlue
+                                                LevelMasteryTier.SHARP -> ClayYellowLip
+                                                else -> OnClayYellowContainer
+                                            }
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = tierColor.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, tierColor.copy(alpha = 0.45f)),
+                                                modifier = Modifier
+                                                    .graphicsLayer {
+                                                        scaleX = masteryScale.value
+                                                        scaleY = masteryScale.value
+                                                        alpha = masteryAlpha.value
+                                                    }
+                                                    .testTag("victory_level_mastery_tier")
+                                            ) {
+                                                Text(
+                                                    text = masteryTier.label,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = tierColor,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
+                            StatLine("Score", "${gameState.score} pts", ClayBlue)
                 val huntBreakdown = gameState.lastHuntRewardBreakdown
                 if (session.gameMode == GameMode.HUNT && session.document.source == PassageSource.CUSTOM) {
                     Surface(
@@ -2315,49 +2595,54 @@ private fun VictoryDialog(
                     StatLine("Accuracy", "$accuracyPct%", ClayGreen)
                     StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
                     StatLine("Hints Used", "${gameState.hintsUsed}", ClayRed)
-                }
-            }
-        },
-        confirmButton = {
-            val primaryAction = onNextPassage
-            val primaryLabel = when {
-                isLevels -> "Next Level"
-                isDaily -> "Replay Daily"
-                else -> "Next Passage"
-            }
-            ClayButton(
-                onClick = primaryAction,
-                topColor = ClayGreenTop,
-                baseColor = ClayGreen,
-                lipColor = ClayGreenLip,
-                cornerRadius = 16.dp,
-                lipHeight = 4.dp,
-                modifier = Modifier.testTag("victory_next_button")
-            ) {
-                Text(
-                    text = primaryLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White
-                )
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(
-                    onClick = onReplay,
-                    modifier = Modifier.testTag("victory_replay_button")
-                ) {
-                    Text(stringResource(R.string.action_play_again), color = ClayBlue)
-                }
-                TextButton(
-                    onClick = onBackToLibrary,
-                    modifier = Modifier.testTag("victory_library_button")
-                ) {
-                    Text("Home", color = ClayMutedInk)
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val primaryLabel = when {
+                            isLevels -> "Next Level"
+                            isDaily -> "Replay Daily"
+                            else -> "Next Passage"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                TextButton(
+                                    onClick = onReplay,
+                                    modifier = Modifier.testTag("victory_replay_button")
+                                ) {
+                                    Text(stringResource(R.string.action_play_again), color = ClayBlue)
+                                }
+                                TextButton(
+                                    onClick = onBackToLibrary,
+                                    modifier = Modifier.testTag("victory_library_button")
+                                ) {
+                                    Text("Home", color = ClayMutedInk)
+                                }
+                            }
+                            ClayButton(
+                                onClick = onNextPassage,
+                                topColor = ClayGreenTop,
+                                baseColor = ClayGreen,
+                                lipColor = ClayGreenLip,
+                                cornerRadius = 16.dp,
+                                lipHeight = 4.dp,
+                                modifier = Modifier.testTag("victory_next_button")
+                            ) {
+                                Text(
+                                    text = primaryLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-    )
+    }
+}
 }
 
 @Composable

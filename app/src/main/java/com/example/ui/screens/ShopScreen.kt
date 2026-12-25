@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,9 +58,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,7 +77,13 @@ import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.HeaderBackButton
+import com.example.ui.components.LocalRewardFxController
+import com.example.ui.components.RewardCurrencyType
+import com.example.ui.components.RewardFxEvent
+import com.example.ui.components.RewardFxMath
 import com.example.ui.components.SectionKicker
+import com.example.ui.components.isSystemAnimationDisabled
+import com.example.ui.components.rewardFxAnchor
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
@@ -119,6 +133,7 @@ fun ShopScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val fxController = LocalRewardFxController.current
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -277,6 +292,8 @@ fun ShopScreen(
                                 lipColor = ClayYellowTileLip,
                                 accentColor = ClayYellowLip,
                                 textColor = OnClayYellowContainer,
+                                fxCurrencyType = RewardCurrencyType.COIN,
+                                numericAmount = preferences.coins,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("shop_balance_coins")
@@ -291,6 +308,8 @@ fun ShopScreen(
                                 lipColor = ClayBlueTileLip,
                                 accentColor = ClayBlueLip,
                                 textColor = OnClayBlueContainer,
+                                fxCurrencyType = RewardCurrencyType.DIAMOND,
+                                numericAmount = preferences.diamonds,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("shop_balance_diamonds")
@@ -474,7 +493,27 @@ fun ShopScreen(
                             }
 
                             ClayButton(
-                                onClick = onClaimDailyCoins,
+                                onClick = {
+                                    if (canClaimDaily) {
+                                        if (nextCheckInCoins > 0) {
+                                            fxController.emit(
+                                                RewardFxEvent.FlyCurrency(
+                                                    type = RewardCurrencyType.COIN,
+                                                    amount = nextCheckInCoins
+                                                )
+                                            )
+                                        }
+                                        if (nextCheckInDiamonds > 0) {
+                                            fxController.emit(
+                                                RewardFxEvent.FlyCurrency(
+                                                    type = RewardCurrencyType.DIAMOND,
+                                                    amount = nextCheckInDiamonds
+                                                )
+                                            )
+                                        }
+                                    }
+                                    onClaimDailyCoins()
+                                },
                                 enabled = canClaimDaily,
                                 topColor = ClayGreenTop,
                                 baseColor = ClayGreen,
@@ -694,7 +733,23 @@ fun ShopScreen(
                                         topColor = ClayBlueTop,
                                         baseColor = ClayBlue,
                                         lipColor = ClayBlueLip,
-                                        onClick = { onBuyDiamonds(count) },
+                                        onClick = {
+                                            if (enabled) {
+                                                fxController.emit(
+                                                    RewardFxEvent.SpendTick(
+                                                        type = RewardCurrencyType.COIN,
+                                                        amount = cost
+                                                    )
+                                                )
+                                                fxController.emit(
+                                                    RewardFxEvent.FlyCurrency(
+                                                        type = RewardCurrencyType.DIAMOND,
+                                                        amount = count
+                                                    )
+                                                )
+                                            }
+                                            onBuyDiamonds(count)
+                                        },
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("shop_buy_diamond_$count")
@@ -820,8 +875,41 @@ private fun ShopBalanceTile(
     lipColor: Color,
     accentColor: Color,
     textColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fxCurrencyType: RewardCurrencyType? = null,
+    numericAmount: Int? = null
 ) {
+    val fx = LocalRewardFxController.current
+    val context = LocalContext.current
+    val animationsDisabled = remember(context) { isSystemAnimationDisabled(context) }
+    val numberFormat = remember { NumberFormat.getIntegerInstance(Locale.US) }
+
+    var lastSettled by remember { mutableIntStateOf(numericAmount ?: 0) }
+    var displayedInt by remember { mutableIntStateOf(numericAmount ?: 0) }
+
+    LaunchedEffect(numericAmount, animationsDisabled) {
+        if (numericAmount == null) return@LaunchedEffect
+        if (animationsDisabled || lastSettled == numericAmount) {
+            displayedInt = numericAmount
+            lastSettled = numericAmount
+            return@LaunchedEffect
+        }
+        val from = lastSettled
+        val to = numericAmount
+        val progress = Animatable(0f)
+        val durationMs = if (to > from) 420 else 260
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+        ) {
+            displayedInt = RewardFxMath.interpolateCountUp(from, to, this.value)
+        }
+        displayedInt = numericAmount
+        lastSettled = numericAmount
+    }
+
+    val shownValue = if (numericAmount != null) numberFormat.format(displayedInt.coerceAtLeast(0)) else value
+
     ClayCard(
         topColor = topColor,
         bottomColor = bottomColor,
@@ -829,6 +917,16 @@ private fun ShopBalanceTile(
         cornerRadius = 20.dp,
         lipHeight = 4.dp,
         modifier = modifier
+            .then(
+                if (fxCurrencyType != null) Modifier.rewardFxAnchor(fx, fxCurrencyType) else Modifier
+            )
+            .graphicsLayer {
+                if (fxCurrencyType != null) {
+                    val s = fx.pillScale(fxCurrencyType)
+                    scaleX = s
+                    scaleY = s
+                }
+            }
     ) {
         Column(
             modifier = Modifier
@@ -852,13 +950,16 @@ private fun ShopBalanceTile(
                 textAlign = TextAlign.Center
             )
             Text(
-                text = value,
+                text = shownValue,
                 fontFamily = FredokaFontFamily,
                 fontSize = 15.5.sp,
                 color = textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics {
+                    contentDescription = "$value $label"
+                }
             )
             Text(
                 text = subtitle,
