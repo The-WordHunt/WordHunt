@@ -57,6 +57,7 @@ import com.example.domain.model.PuzzleSession
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.ShrinkLevel
 import com.example.domain.model.TargetDisplayMode
+import com.example.domain.model.WordClueKind
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1707,6 +1708,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
      * Hunt consumes free quota at 0c; Levels/Daily charge Coin doubling cost (40 -> 80 -> ...).
      */
     fun onUseClueHelper(onResult: (Boolean) -> Unit = {}) {
+        onUseClueHelperForTarget(targetId = null, onResult = onResult)
+    }
+
+    fun onUseClueHelperForTarget(
+        targetId: String?,
+        onResult: (Boolean) -> Unit = {}
+    ) {
         val currentState = _gameState.value
         val session = currentState.session ?: run {
             onResult(false)
@@ -1717,6 +1725,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val isHuntMode = session.gameMode == GameMode.HUNT
+        if (isHuntMode && currentState.huntAssistQuota.clueHelpers <= 0) {
+            _gameState.update {
+                it.copy(statusBanner = "Clue Helper unlocks at Hunt LV 1+.")
+            }
+            onResult(false)
+            return
+        }
         if (isHuntMode && currentState.remainingFreeClueHelpers <= 0) {
             _gameState.update {
                 it.copy(statusBanner = "No free Clue Helpers left for this Hunt. Watch Ad option coming soon.")
@@ -1725,17 +1740,43 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        val activeTargetId = currentState.activeHintZones.keys.firstOrNull()
-        val target = session.targetWords.firstOrNull {
-            !it.found && it.id == activeTargetId && it.id !in currentState.clueHelperRevealedIds
-        } ?: session.targetWords.firstOrNull {
-            !it.found && it.id !in currentState.clueHelperRevealedIds
-        } ?: run {
-            _gameState.update {
-                it.copy(statusBanner = "All remaining words already have Clue Helper active.")
+        val eligibleTargets = session.targetWords.filter {
+            ClueHelperEngine.isEligibleTarget(it, currentState.clueHelperRevealedIds)
+        }
+        val target = if (targetId != null) {
+            val requested = session.targetWords.firstOrNull { it.id == targetId }
+            when {
+                requested == null || requested.found -> {
+                    onResult(false)
+                    return
+                }
+                requested.clueKind == WordClueKind.DIRECT -> {
+                    _gameState.update {
+                        it.copy(statusBanner = "Direct words are already shown.")
+                    }
+                    onResult(false)
+                    return
+                }
+                requested.id in currentState.clueHelperRevealedIds -> {
+                    _gameState.update {
+                        it.copy(statusBanner = "Clue Helper already solved this clue.")
+                    }
+                    onResult(false)
+                    return
+                }
+                else -> requested
             }
-            onResult(false)
-            return
+        } else {
+            val activeTargetId = currentState.activeHintZones.keys.firstOrNull()
+            eligibleTargets.firstOrNull { it.id == activeTargetId }
+                ?: eligibleTargets.firstOrNull()
+                ?: run {
+                    _gameState.update {
+                        it.copy(statusBanner = "No remaining clues need Clue Helper.")
+                    }
+                    onResult(false)
+                    return
+                }
         }
 
         val cost = when (session.gameMode) {
@@ -1747,7 +1788,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val latest = _gameState.value
             val latestSession = latest.session
             if (latestSession != null && !latest.isCompleted && target.id !in latest.clueHelperRevealedIds) {
-                val boostText = ClueHelperEngine.buildBoostHint(target, latestSession)
+                val solvedText = ClueHelperEngine.buildSolvedClueText(target)
                 _gameState.update {
                     val nextFreeLeft = (it.remainingFreeClueHelpers - 1).coerceAtLeast(0)
                     it.copy(
@@ -1757,9 +1798,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                         clueHelperRevealedIds = it.clueHelperRevealedIds + target.id,
                         score = (it.score - 25).coerceAtLeast(0),
                         statusBanner = if (isHuntMode) {
-                            "Clue Helper (Free · $nextFreeLeft left): $boostText"
+                            "Clue Solved (Free · $nextFreeLeft left): $solvedText"
                         } else {
-                            "Clue Helper (-$cost coins): $boostText"
+                            "Clue Solved (-$cost coins): $solvedText"
                         }
                     )
                 }

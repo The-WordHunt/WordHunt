@@ -90,6 +90,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -218,6 +219,7 @@ fun GameScreen(
     onDismissWordMeaning: () -> Unit,
     onUseHint: ((Boolean) -> Unit) -> Unit,
     onUseClueHelper: ((Boolean) -> Unit) -> Unit = { it(false) },
+    onUseClueHelperForTarget: (String?, (Boolean) -> Unit) -> Unit = { _, cb -> cb(false) },
     onExactReveal: ((Boolean) -> Unit) -> Unit,
     onNextPassage: () -> Unit,
     onReplayPassage: () -> Unit,
@@ -650,6 +652,16 @@ fun GameScreen(
                             RewardFxEvent.SpendTick(RewardCurrencyType.COIN, amount = 0)
                         )
                     }
+                }
+            },
+            onUseClueHelperForTarget = { targetId, onApplied ->
+                onUseClueHelperForTarget(targetId) { succeeded ->
+                    if (succeeded && session.gameMode == GameMode.LEVELS) {
+                        rootFxController.emit(
+                            RewardFxEvent.SpendTick(RewardCurrencyType.COIN, amount = 0)
+                        )
+                    }
+                    onApplied(succeeded)
                 }
             },
             onExactReveal = {
@@ -1228,6 +1240,7 @@ private fun GameSettingsGearDialog(
     onDismiss: () -> Unit,
     onUseHint: () -> Unit,
     onUseClueHelper: () -> Unit,
+    onUseClueHelperForTarget: (String?, (Boolean) -> Unit) -> Unit = { _, cb -> cb(false) },
     onExactReveal: () -> Unit,
     onNextPassage: () -> Unit,
     onFontSizeChange: (Float) -> Unit
@@ -1238,6 +1251,8 @@ private fun GameSettingsGearDialog(
         mutableFloatStateOf(preferences.fontSizeSp)
     }
     var showConfirmExactReveal by remember { mutableStateOf(false) }
+    var clueHelperSelectMode by remember { mutableStateOf(false) }
+    var clueSelectInfoMessage by remember { mutableStateOf<String?>(null) }
 
     val commitFontSizeIfNeeded = { targetSize: Float ->
         if (abs(targetSize - preferences.fontSizeSp) > 0.05f) {
@@ -1313,19 +1328,88 @@ private fun GameSettingsGearDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = ClayBlue
                 )
+                if (clueHelperSelectMode) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ClayGreenContainer,
+                        border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("clue_helper_select_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Psychology,
+                                contentDescription = null,
+                                tint = OnClayGreenContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Tap a highlighted clue below to reveal its word",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = OnClayGreenContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { clueHelperSelectMode = false },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("cancel_clue_select_button")
+                            ) {
+                                Text(
+                                    text = "Cancel",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = OnClayGreenContainer
+                                )
+                            }
+                        }
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     session.targetWords.forEachIndexed { idx, target ->
-                        val boost = if (!target.found && target.id in gameState.clueHelperRevealedIds) {
-                            remember(target.id, session.document.id) {
-                                ClueHelperEngine.buildBoostHint(target, session)
-                            }
+                        val isClueSolved = !target.found && target.id in gameState.clueHelperRevealedIds
+                        val isEligibleForClue = ClueHelperEngine.isEligibleTarget(
+                            target,
+                            gameState.clueHelperRevealedIds
+                        )
+                        val solvedWord = if (isClueSolved) {
+                            ClueHelperEngine.buildSolvedClueText(target)
                         } else {
                             null
                         }
                         TargetWordPopupRow(
                             target = target,
                             index = idx,
-                            clueHelperBoost = boost
+                            solvedClueWord = solvedWord,
+                            selectableForClue = clueHelperSelectMode && isEligibleForClue,
+                            dimmedForClueSelection = clueHelperSelectMode && !isEligibleForClue,
+                            onSelectForClue = when {
+                                clueHelperSelectMode && isEligibleForClue -> {
+                                    {
+                                        clueHelperSelectMode = false
+                                        onUseClueHelperForTarget(target.id) { _ -> }
+                                    }
+                                }
+                                clueHelperSelectMode && !target.found && target.clueKind == WordClueKind.DIRECT -> {
+                                    {
+                                        clueSelectInfoMessage =
+                                            "\"${target.word.uppercase()}\" is already a Direct word. Please tap a highlighted non-direct clue (like Jumbled, Blanks, Synonym, Antonym, Definition, or Context) to reveal its word."
+                                    }
+                                }
+                                clueHelperSelectMode && isClueSolved -> {
+                                    {
+                                        clueSelectInfoMessage =
+                                            "This clue is already solved. Please tap another highlighted non-direct clue."
+                                    }
+                                }
+                                else -> null
+                            }
                         )
                     }
                 }
@@ -1397,11 +1481,15 @@ private fun GameSettingsGearDialog(
                     val hintsLeft = gameState.remainingFreeHints
                     val cluesLeft = gameState.remainingFreeClueHelpers
                     val revealsLeft = gameState.remainingFreeRevealers
-                    val hasUnboostedTarget = session.targetWords.any {
-                        !it.found && it.id !in gameState.clueHelperRevealedIds
+                    val hasEligibleClueTarget = session.targetWords.any {
+                        ClueHelperEngine.isEligibleTarget(it, gameState.clueHelperRevealedIds)
                     }
+                    val clueLockedByLevel = quota.clueHelpers <= 0
                     val canHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && hintsLeft > 0
-                    val canClue = !gameState.isCompleted && hasUnboostedTarget && cluesLeft > 0
+                    val canClue = !gameState.isCompleted && (
+                        clueHelperSelectMode ||
+                            (hasEligibleClueTarget && !clueLockedByLevel && cluesLeft > 0)
+                        )
                     val revealLockedByLevel = quota.revealers <= 0
                     val canReveal = !gameState.isCompleted && hasUnfoundTarget && !revealLockedByLevel && revealsLeft > 0
 
@@ -1412,6 +1500,9 @@ private fun GameSettingsGearDialog(
                     }
                     val clueLabel = when {
                         !hasUnfoundTarget -> "Done"
+                        clueLockedByLevel -> "LV 1+"
+                        clueHelperSelectMode -> "Cancel"
+                        !hasEligibleClueTarget -> "No Clues"
                         else -> "Clue ($cluesLeft)"
                     }
                     val revealLabel = when {
@@ -1442,20 +1533,25 @@ private fun GameSettingsGearDialog(
                             lipColor = ClayYellowTileLip,
                             contentTint = OnClayYellowContainer,
                             enabled = canHint,
-                            onClick = onUseHint,
+                            onClick = {
+                                clueHelperSelectMode = false
+                                onUseHint()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("hint_button")
                         )
                         PopupClayActionTile(
-                            icon = Icons.Rounded.Psychology,
+                            icon = if (clueHelperSelectMode) Icons.Rounded.Close else Icons.Rounded.Psychology,
                             label = clueLabel,
                             topColor = ClayGreenContainer,
                             bottomColor = ClayGreenTileBottom,
                             lipColor = ClayGreenTileLip,
                             contentTint = OnClayGreenContainer,
                             enabled = canClue,
-                            onClick = onUseClueHelper,
+                            onClick = {
+                                clueHelperSelectMode = !clueHelperSelectMode
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("clue_helper_button")
@@ -1468,7 +1564,10 @@ private fun GameSettingsGearDialog(
                             lipColor = ClayBlueTileLip,
                             contentTint = OnClayBlueContainer,
                             enabled = canReveal,
-                            onClick = onExactReveal,
+                            onClick = {
+                                clueHelperSelectMode = false
+                                onExactReveal()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("exact_reveal_button")
@@ -1477,7 +1576,7 @@ private fun GameSettingsGearDialog(
 
                     val anyUnlockedExhausted = hasUnfoundTarget && (
                         hintsLeft == 0 ||
-                            cluesLeft == 0 ||
+                            (!clueLockedByLevel && cluesLeft == 0) ||
                             (!revealLockedByLevel && revealsLeft == 0)
                         )
                     if (anyUnlockedExhausted) {
@@ -1515,8 +1614,10 @@ private fun GameSettingsGearDialog(
                     }
 
                     val huntHelperNote = when {
+                        clueHelperSelectMode -> "Tap any highlighted clue above to reveal its exact word."
                         gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint."
-                        gameState.clueHelperRevealedIds.isNotEmpty() -> "Clue Helper boosts are highlighted on the target list above."
+                        gameState.clueHelperRevealedIds.isNotEmpty() -> "Solved clues are shown on the target list above."
+                        clueLockedByLevel -> "Clue Helper unlocks at Hunt LV 1+ when non-Direct clues appear."
                         else -> "Using fewer free assists keeps more of the 50/50 Assist Discipline score."
                     }
                     Text(
@@ -1528,15 +1629,18 @@ private fun GameSettingsGearDialog(
                     val nextHintCost = HuntCoinEconomy.nextLevelsHintCoinCost(gameState.highlighterCount)
                     val nextClueCost = HuntCoinEconomy.nextLevelsClueHelperCoinCost(gameState.clueHelperCount)
                     val nextRevealCost = HuntCoinEconomy.nextLevelsRevealerCoinCost(gameState.revealerCount)
-                    val hasUnboostedTarget = session.targetWords.any {
-                        !it.found && it.id !in gameState.clueHelperRevealedIds
+                    val hasEligibleClueTarget = session.targetWords.any {
+                        ClueHelperEngine.isEligibleTarget(it, gameState.clueHelperRevealedIds)
                     }
                     val canAffordHint = preferences.coins >= nextHintCost
                     val canAffordClue = preferences.coins >= nextClueCost
                     val canAffordReveal = preferences.coins >= nextRevealCost
 
                     val canUseHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && canAffordHint
-                    val canUseClue = !gameState.isCompleted && hasUnboostedTarget && canAffordClue
+                    val canUseClue = !gameState.isCompleted && (
+                        clueHelperSelectMode ||
+                            (hasEligibleClueTarget && canAffordClue)
+                        )
                     val canUseReveal = !gameState.isCompleted && hasUnfoundTarget && canAffordReveal
 
                     val hintTitle = when {
@@ -1546,7 +1650,8 @@ private fun GameSettingsGearDialog(
                     }
                     val clueTitle = when {
                         !hasUnfoundTarget -> "Done"
-                        !hasUnboostedTarget -> "All On"
+                        clueHelperSelectMode -> "Cancel"
+                        !hasEligibleClueTarget -> "No Clues"
                         else -> "Clue"
                     }
                     val revealTitle = if (!hasUnfoundTarget) "Done" else "Reveal"
@@ -1572,23 +1677,28 @@ private fun GameSettingsGearDialog(
                             lipColor = ClayYellowTileLip,
                             contentTint = OnClayYellowContainer,
                             enabled = canUseHint,
-                            onClick = onUseHint,
+                            onClick = {
+                                clueHelperSelectMode = false
+                                onUseHint()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("hint_button")
                         )
                         LevelsPaidAssistTile(
-                            icon = Icons.Rounded.Psychology,
+                            icon = if (clueHelperSelectMode) Icons.Rounded.Close else Icons.Rounded.Psychology,
                             title = clueTitle,
                             coinCost = nextClueCost,
-                            showPrice = hasUnboostedTarget,
+                            showPrice = hasEligibleClueTarget && !clueHelperSelectMode,
                             affordable = canAffordClue,
                             topColor = ClayGreenContainer,
                             bottomColor = ClayGreenTileBottom,
                             lipColor = ClayGreenTileLip,
                             contentTint = OnClayGreenContainer,
                             enabled = canUseClue,
-                            onClick = onUseClueHelper,
+                            onClick = {
+                                clueHelperSelectMode = !clueHelperSelectMode
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("clue_helper_button")
@@ -1604,7 +1714,10 @@ private fun GameSettingsGearDialog(
                             lipColor = ClayBlueTileLip,
                             contentTint = OnClayBlueContainer,
                             enabled = canUseReveal,
-                            onClick = onExactReveal,
+                            onClick = {
+                                clueHelperSelectMode = false
+                                onExactReveal()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("exact_reveal_button")
@@ -1614,20 +1727,21 @@ private fun GameSettingsGearDialog(
                     val insufficientHintMsg = when {
                         gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
                         hasUnfoundTarget && !canAffordReveal -> "Need $nextRevealCost c for Revealer (you have ${preferences.coins} c)."
-                        hasUnboostedTarget && !canAffordClue -> "Need $nextClueCost c for Clue Helper (you have ${preferences.coins} c)."
+                        hasEligibleClueTarget && !canAffordClue -> "Need $nextClueCost c for Clue Helper (you have ${preferences.coins} c)."
                         hasUnfoundTarget && !gameState.hasActiveHint && !canAffordHint -> "Need $nextHintCost c for Hint (you have ${preferences.coins} c)."
                         else -> null
                     }
                     val helperNote = when {
+                        clueHelperSelectMode -> "Tap any highlighted clue above to spend $nextClueCost c and reveal its word."
                         insufficientHintMsg != null -> insufficientHintMsg
                         gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint."
-                        gameState.clueHelperRevealedIds.isNotEmpty() -> "Clue Helper boosts are active on your target list above."
+                        gameState.clueHelperRevealedIds.isNotEmpty() -> "Solved clues are shown on your target list above."
                         else -> "Each assist doubles its own price independently."
                     }
                     Text(
                         text = helperNote,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (insufficientHintMsg != null) ClayRed else ClayMutedInk
+                        color = if (insufficientHintMsg != null && !clueHelperSelectMode) ClayRed else ClayMutedInk
                     )
                 } else {
                     val nextHintCost = HuntCoinEconomy.nextHintCoinCost(gameState.hintsUsed)
@@ -1791,13 +1905,53 @@ private fun GameSettingsGearDialog(
             modifier = Modifier.testTag("confirm_exact_reveal_dialog")
         )
     }
+
+    val activeClueInfoMessage = clueSelectInfoMessage
+    if (activeClueInfoMessage != null) {
+        AlertDialog(
+            onDismissRequest = { clueSelectInfoMessage = null },
+            containerColor = ClayWhite,
+            title = {
+                Text(
+                    text = "Pick a Non-Direct Clue",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ClayInk
+                )
+            },
+            text = {
+                Text(
+                    text = activeClueInfoMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayMutedInk
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { clueSelectInfoMessage = null },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("clue_select_info_ok_button")
+                ) {
+                    Text(
+                        text = "Got It",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ClayGreen
+                    )
+                }
+            },
+            modifier = Modifier.testTag("clue_select_info_dialog")
+        )
+    }
 }
 
 @Composable
 private fun TargetWordPopupRow(
     target: TargetWord,
     index: Int,
-    clueHelperBoost: String? = null
+    solvedClueWord: String? = null,
+    selectableForClue: Boolean = false,
+    dimmedForClueSelection: Boolean = false,
+    onSelectForClue: (() -> Unit)? = null
 ) {
     val badgeColor = when (index % 4) {
         0 -> ClayBlue
@@ -1807,23 +1961,39 @@ private fun TargetWordPopupRow(
     }
     val bg = when {
         target.found -> ClayGreenContainer
-        clueHelperBoost != null -> ClayYellowContainer.copy(alpha = 0.55f)
+        selectableForClue -> ClayGreenContainer.copy(alpha = 0.45f)
+        solvedClueWord != null -> ClayYellowContainer.copy(alpha = 0.55f)
         else -> ClaySoftTray
     }
     val textColor = if (target.found) OnClayGreenContainer else ClayInk
+    val borderStroke = BorderStroke(
+        width = if (selectableForClue) 2.dp else 1.dp,
+        color = when {
+            target.found -> ClayGreen.copy(alpha = 0.35f)
+            selectableForClue -> ClayGreen
+            solvedClueWord != null -> ClayYellow.copy(alpha = 0.55f)
+            else -> ClayBorder.copy(alpha = 0.5f)
+        }
+    )
 
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = bg,
-        border = BorderStroke(
-            1.dp,
-            when {
-                target.found -> ClayGreen.copy(alpha = 0.35f)
-                clueHelperBoost != null -> ClayYellow.copy(alpha = 0.55f)
-                else -> ClayBorder.copy(alpha = 0.5f)
-            }
-        ),
-        modifier = Modifier.fillMaxWidth()
+        border = borderStroke,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (onSelectForClue != null) 48.dp else 0.dp)
+            .alpha(if (dimmedForClueSelection) 0.55f else 1f)
+            .then(
+                if (onSelectForClue != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onSelectForClue)
+                        .testTag("select_clue_target_${target.id}")
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1868,13 +2038,28 @@ private fun TargetWordPopupRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+
+                if (selectableForClue) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ClayGreen
+                    ) {
+                        Text(
+                            text = "TAP",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ClayWhite,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
             }
 
-            if (clueHelperBoost != null && !target.found) {
+            if (solvedClueWord != null && !target.found) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = ClayYellowContainer,
-                    border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.5f)),
+                    border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("clue_helper_boost_${target.id}")
@@ -1886,15 +2071,16 @@ private fun TargetWordPopupRow(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Psychology,
-                            contentDescription = "Clue Helper boost",
+                            contentDescription = "Clue solved",
                             tint = ClayYellowLip,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "Clue Helper: $clueHelperBoost",
+                            text = "Solved: $solvedClueWord",
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
                             color = OnClayYellowContainer,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )

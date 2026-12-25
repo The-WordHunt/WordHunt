@@ -22,6 +22,17 @@ enum class HuntAssistKind {
 object ClueHelperEngine {
 
     /**
+     * Only unfound, non-DIRECT clues that have not already been solved by Clue Helper are eligible.
+     */
+    fun isEligibleTarget(target: TargetWord, revealedIds: Set<String>): Boolean =
+        !target.found && target.clueKind != WordClueKind.DIRECT && target.id !in revealedIds
+
+    /**
+     * Solved word text displayed when a player taps a clue in Clue Helper selection mode.
+     */
+    fun buildSolvedClueText(target: TargetWord): String = target.word.trim().uppercase()
+
+    /**
      * Builds a short, fair, progressive clue boost string for [target] inside [session].
      * Always deterministic for the same target so resumed Hunt checkpoints display the exact same boost.
      */

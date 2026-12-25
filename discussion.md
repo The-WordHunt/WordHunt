@@ -114,3 +114,159 @@
 
 - **`CDN News Cleanup` (Pending Online Tab Decision):**
   - Once Online Tab `Daily Edition` source is locked, remove unused 27 `news/news_*.json.gz` + `news/daily_deep_read.json.gz` (and their `manifest.json` `newsPacks[]` entries) from `wordhunt-cdn-data`, update/disable `sync-daily-news.yml`, and trim `tools/cdn_builder/sync_news_topics.py`. Keep `news/daily_edition.json.gz` intact until `PassageRepository.kt` & `MultiplayerModels.kt` stop referencing it.
+
+---
+
+## 6. Completed Steps Archive (Moved from `plan.md`)
+
+### Part I — Clay Icons, Pinned Header & Hunt Tab
+- [x] **Step 1 — Claymorphism Coin & Diamond Assets + Pinned Header Update (`res/drawable/`, `TactileComponents.kt`, `HomeScreen.kt`)**
+  - Generate/author reusable Claymorphism Coin & Diamond vector/drawable icons (`ic_clay_coin`, `ic_clay_diamond` — warm tactile 3D clay aesthetic matching `ClayYellow` & `ClayBlue` theme palette).
+  - Update `NewspaperMasthead`: remove top-right Shop button and replace with compact **Coins & Diamonds** balance pills using the new clay icons (accessible `contentDescription`, clean layout on `360dp` screens).
+  - Add a **full-width Clay Shop card/button** at the top of the **Hunt Tab** right above the `LV 0–10` slider card (`testTag("open_shop_button")`).
+
+- [x] **Step 2 — Hunt Rules, Quota & Reward Engine (`HuntDifficultyCatalog.kt`, `HuntAdaptiveEngine.kt`, `SavedHuntStore.kt`)**
+  - Add pure-Kotlin `LV 0..10` helpers:
+    - `freeAssistQuotaFor(level: Int): HuntAssistQuota(hints, clueHelpers, revealers)` (`1,1,0` → `5,4,2`; later updated to `1,0,0` at `LV 0` in Option A).
+    - `coinRangeFor(level: Int): Pair<Int, Int>` (`20 + 8*lv`, `60 + 24*lv`).
+    - `minCustomWordsFor(level: Int): Int` (`80 + 72*lv`, `80` at `LV 0` → `800` at `LV 10`).
+    - `calculateHuntReward(...)` implementing the locked `50/50` weighted formula + `-30 pts` per Ad assist + `0c` for Custom Paragraph.
+  - Raise `MAX_SAVED_HUNTS` from `5` to `10` (keep `SavedHuntStore` backward-compatible with existing files).
+  - Decouple Hunt payouts from the old hidden adaptive tier & mood multiplier while preserving backward-compatible snapshot deserialization.
+
+- [x] **Step 3 — Distinct `Clue Helper` Assist & Hunt Free-Assist Tracking (`GameModels.kt`, `SavedHuntStore.kt`, `LexiHuntViewModel.kt`, `PreferencesRepository.kt`)**
+  - Track `huntAssistQuota`, `freeHintsUsed`, `freeClueHelpersUsed`, `freeRevealersUsed`, `adAssistsUsed`, and `clueHelperRevealedIds` in `GameUiState` and `SavedHuntSnapshot`.
+  - Implement `onUseClueHelper(...)` (progressive clue boost for an unfound target word — works cleanly across Meaningful, Lorem Ipsum, Gibberish, Custom, and Levels modes).
+  - Update `GameMode.HUNT` `onUseHint(...)`, `onUseClueHelper(...)`, and `onExactReveal(...)` to consume free quota at **`0c`**, stopping cleanly at `0` remaining (with hook point for future AdMob `adAssistsUsed`).
+  - Pay Hunt Coins **only on `allDone == true`** (`0c` on discard/custom paragraph).
+
+- [x] **Step 4 — Hunt Gameplay Assist Bar & Reward Breakdown UI (`GameScreen.kt`)**
+  - Show 3 assist buttons in Hunt with remaining free counts (`Hint (X)`, `Clue (Y)`, `Reveal (Z)` — `"LV 5+"` when `quota.revealers == 0`), plus disabled **`Watch Ad (Soon)`** slot when count hits `0` (no fake click payout).
+  - Render `Clue Helper` boost cleanly on the active target clue card.
+  - Update Hunt `VictoryDialog` with clay coin icon + transparent breakdown (`Accuracy X/50`, `Assists Y/50`, optional `Ad Penalty`, `Range Worst–Best → +Net Coins`, or `Playground · 0 Coins`).
+
+- [x] **Step 5 — Hunt Tab Home UI & Paste Text Dynamic Validation (`HomeScreen.kt`, `PasteTextScreen.kt`, `LexiHuntApp.kt`)**
+  - Replace `Relax / Auto / Intense` card with manual **`LV 0–10` slider** showing selected `LV`, live free-assist chips (`H`, `C`, `R`), and live Coin range preview (`Worst–Best`).
+  - Convert the 4 Hunt mode cards (`Meaningful Words`, `Lorem Ipsum`, `Gibberish`, `Topics`) from `2×2` grid into compact **full-width stacked cards** (`>=48.dp` touch targets).
+  - Keep **Saved Games** section capped at `10` (`Saved Games (N/10)`) with `Resume` / `Delete`.
+  - Enforce dynamic **`minCustomWordsFor(customLevel)`** (`80w → 800w`) in both inline Your Own Paragraph card, `PasteTextScreen`, and `LexiHuntViewModel.startCustomTextPassage(...)`.
+
+### Part II — Levels Tab Redesign & Batch 1 Geography
+- [x] **Step 6 — Batch Headings Catalog & Batch 1 `Geography` Corpus (`BatchCatalog.kt`, `app/src/main/assets/levels/`)**
+  - Add batch heading metadata (`Batch 1 = "Geography"`, clean extensible naming for Batches `2..100`).
+  - Rebuild Batch 1 (`app/src/main/assets/levels/level_0001.txt` + `level_0002..0100.txt.gz`, `~1,000w` each) with curated, vivid **Geography** articles (islands, rivers, deserts, mountains, volcanoes, reefs, canyons, famous landscapes) — strip coordinates, IPA, and population tables so prose stays engaging and clue-friendly.
+  - Document corresponding `wordhunt-cdn-data` `levels_001_100` + `manifest.json` SHA-256 sync steps for the user's CDN repo.
+
+- [x] **Step 7 — Levels `1★–4★` / `5★+` Mastery Engine & Personal Best (`LevelStarRating.kt`, `GameModels.kt`, `PreferencesRepository.kt`, `CloudSyncRepository.kt`)**
+  - Add `LevelMasteryTier` enum: `NONE`, `BASE`, `SHARP`, `CLEAN`, `PERFECT` (ordered `0..4`).
+  - Update `LevelStarRating.calculate(...)` to match the locked table (`1★–4★` Stars only; `5★ Base = 20c`, `Sharp = 30c + 1💎`, `Clean = 40c + 2💎`, `Perfect = 50c + 3💎`; `Revealer` caps at `2★`; no timer penalty; `400★` batch gate kept).
+  - Implement Option A payout helper: award **full new sub-tier reward** only when `newTier.ordinal > savedBestTier.ordinal` (auto-locks lower tiers if jumped straight to `Perfect`!).
+  - Track per-level `bestAccuracyPct`, `bestAssistsUsed`, and `highestMasteryTier` locally (+ backward-compatible migration for existing saved levels and compact sync field in `CloudSyncRepository`).
+
+- [x] **Step 8 — Levels Paid Assists (`20 / 40 / 60` Uncapped Doubling) (`LexiHuntViewModel.kt`, `GameScreen.kt`)**
+  - In `GameMode.LEVELS`, wire independent uncapped doubling in **Coins only**:
+    - `Hint`: `20 * 2^hintCount` (`20 → 40 → 80 → ...`)
+    - `Clue Helper`: `40 * 2^clueHelperCount` (`40 → 80 → 160 → ...`)
+    - `Revealer`: `60 * 2^revealerCount` (`60 → 120 → 240 → ...` — remove old `1 💎` cost & `max 1` limit!)
+  - Show exact next Coin price directly on each assist button (with clay coin icon) and keep `Clue Helper` & `Revealer` cleanly disabled/messaged when Coins are insufficient.
+  - Update Levels `VictoryDialog` to display: Stars, `5★+` sub-tier badge, clay coin/diamond rewards earned, OR `"Best Kept: X★ (Y%)"` with `0` reward on worse/equal replays.
+
+- [x] **Step 9 — Default Levels Tab, First-Launch Level 1 & Batch Heading Display (`HomeScreen.kt`, `NativeLevelsGrid.kt`, `GameScreen.kt`, `LexiHuntApp.kt`)**
+  - Keep dock order **`Hunt | Levels | Online`**, set default `initialPage = 1` (**Levels**).
+  - On very first launch (`totalSolved == 0 && completedCampaignLevels.isEmpty()`), navigate straight into **Level 1** (showing the `Geography` batch heading). Guard against re-triggering on configuration change/rotation!
+  - Display the Batch heading prominently in `NativeLevelsGrid` / Levels tab header, and in `GameScreen` **only when `level % 100 == 1`** (first level of any batch).
+
+- [x] **Step 10 — Levels Back Save / Don't Save Dialog (`GameScreen.kt`, `LexiHuntApp.kt`, `LexiHuntViewModel.kt`)**
+  - On explicit Back press/arrow during an unfinished `GameMode.LEVELS` run:
+    - If `0` words found → exit directly to **Levels tab** without dialog.
+    - If `>= 1` word found → show **Save & Exit** (primary) | **Don't Save** (discards unfinished snapshot) | **Keep Playing** dialog, returning to **Levels tab**.
+  - Keep silent auto-save on OS lifecycle/background (`ON_STOP` / phone call / process death) so accidental interruptions never lose progress (suppress silent save only when user explicitly tapped **Don't Save**!).
+
+### Part III — Verification
+- [x] **Step 11 — Pure JVM Unit Tests & Build Check**
+  - Hunt tests: `LV 0..10` assist quotas, `20–60` → `100–300` Coin bounds, `50/50` weighted formula, `-30 pts` Ad penalty floor, `0c` Custom Paragraph, `minCustomWordsFor(0)=80` / `(10)=800`, `MAX_SAVED_HUNTS=10` eviction, legacy snapshot compat.
+  - Levels tests: `1★–4★` Stars-only rules, `Revealer` `2★` cap, `5★ Base/Sharp/Clean/Perfect` Option A (direct `Perfect` → `50c + 3💎` & lower tiers locked; `Base → Sharp` → `30c + 1💎`), PB worse/equal replay kept with `0` reward, `20/40/60` independent uncapped doubling math, `level % 100 == 1` batch heading flag, Batch 1 Geography asset validation (`100` files, `>= 900w` Level 1).
+  - Run `compile_applet` + all pure JVM unit test suites (no Robolectric offline).
+
+### Part IV — Animations & Reward FX Engine (Phase 1)
+> **Scope Locked:** Pure Jetpack Compose `Canvas` + `Animatable` / `graphicsLayer` (zero extra heavy libraries, R8-safe, 0% CPU when idle, respects system `ANIMATOR_DURATION_SCALE`).  
+> **Deferred:** Sound effects (SFX) & Haptics tuning (will be discussed/configured later).  
+> **Future-Ready Hooks:** Controller supports reusable event triggers (`BurstConfetti`, `FlyCurrency`, `ClaimShowcase`, `BadgeUnlock`) so future Events, Gadgets, Daily Claims, and Milestones plug in with a single call.
+
+- [x] **Step 12 — Centralized `RewardFxHost` & `RewardFxController` (`ui/components/RewardFx.kt`, `MainActivity.kt` / `LexiHuntApp.kt`)**
+  - Create a lightweight, state-free-when-idle `RewardFxController` (via `CompositionLocalProvider`) and root `RewardFxHost` overlay above `Scaffold`.
+  - Pre-allocate particle/coin data structures and keep animation ticking strictly in the `drawScope` / `graphicsLayer` phase (zero per-frame recomposition).
+  - Define typed `RewardFxEvent` sealed hierarchy covering Phase 1 (`BurstConfetti`, `FlyCurrency`) plus ready hooks for future Phase 2 (`ClaimShowcase`, `BadgeUnlock`, `SpendTick`).
+  - Automatically bypass/fast-forward animations when Android system animation scale is `0f` (accessibility safe).
+
+- [x] **Step 13 — Snappy Clay Tile Splash Animation (`~1.18s`) (`ClaySplashOverlay.kt`)**
+  - Keep the user's exact concept (**blue rounded clay box + letter tiles flying in from multiple directions + magnifying glass landing last**) compressed into a punchy, ultra-fast **`~1.18s` choreography**.
+
+- [x] **Step 14 — Victory Confetti Burst & Sequential Star Pop (`GameScreen.kt`, `RewardFx.kt`)**
+  - Trigger `BurstConfetti` on `VictoryDialog` appear across **Levels**, **Hunt**, and **Daily** modes using the warm Clay palette (`ClayBlue`, `ClayYellow`, `ClayGreen`, coral accent).
+  - Scale intensity meaningfully (normal burst / golden double-burst for `5★ Perfect` or `Batch Unlock` / subtle puff for `Best Kept` & Custom Playground).
+  - Animate `VictoryDialog` trophy with elastic pop-in and **sequential star pops** (`1★ → 2★ → ... → 5★`), plus mastery badge spring reveal.
+
+- [x] **Step 15 — Coins & Diamonds Fly-to-HUD + Balance Count-Up (`TactileComponents.kt`, `BatchLevelsScreen.kt`, `GameScreen.kt`, `LexiHuntApp.kt`)**
+  - Register live HUD anchor coordinates for Coins & Diamonds pills inside `NewspaperMasthead` (and `BatchLevelsScreen` header).
+  - Spawn `5–8` curved bezier flying **`ic_clay_coin` / `ic_clay_diamond`** sprites on reward, pulse destination pill (`1.0f → 1.14f → 1.0f`), animate integer count-up (`old → new`), and add spend tick/pop helper.
+
+- [x] **Step 16 — Animation Bounds Check & Build Verification**
+  - Pure JVM unit tests (`RewardFxAndSplashTest`) covering `RewardFx` math/config helpers and `SplashTimeline` phase ordering/clamping.
+  - Run `compile_applet` + pure JVM unit tests.
+
+### Part V — Scroll & Rendering Performance Fixes
+- [x] **Step 17 — Quick Wins (High Impact): Cached `ClayThemeBadgeIcon`, Remembered `NumberFormat` & Safe `ShopBalanceTile` Anchor (`TactileComponents.kt`, `RewardFx.kt`, `ShopScreen.kt`)**
+  - Rewrite `ClayThemeBadgeIcon` in a single cached `drawWithCache` pass.
+  - Add thread-local `formatIntegerUs` reused across `formatCompactCurrency`, `ClayCurrencyPill`, and `ShopBalanceTile`.
+  - Defer `ShopBalanceTile` `positionInWindow()` anchor math via `RewardFxLazyAnchor`, and isolate the 30s daily check-in cooldown ticker inside `ShopDailyCheckInSection`.
+
+- [x] **Step 18 — Smooth Scrolling & Tab Isolation: `beyondViewportPageCount = 1`, Lighter `LevelsBatchesList`, Isolated `HuntLevelArcDial` & `contentType` Coverage (`HomeScreen.kt`, `LevelsBatchesList.kt`, `OnlineScreen.kt`, `ShopScreen.kt`, `MultiplayerLobbyScreen.kt`, `MultiplayerResultScreen.kt`)**
+  - Lower `HomeScreen` `HorizontalPager` `beyondViewportPageCount` from `2` to `1` and narrow state reads per tab.
+  - Add `rememberLazyListState()` to `LevelsBatchesList` and lighten `BatchCardItem` inner node/clip depth.
+  - Isolate `HuntLevelArcDial` preview level callback inside `HuntCustomParagraphCard`.
+  - Add missing `contentType` labels across `OnlineScreen`, `ShopScreen`, `MultiplayerLobbyScreen`, and `MultiplayerResultScreen`.
+
+- [x] **Step 19 — Uniform Scroll Feel & Background Word Count (`VerticalSpringBounce.kt`, `ShopScreen.kt`, `TopicsScreen.kt`, `SettingsScreen.kt`, `PasteTextScreen.kt`, `HomeScreen.kt`, `NativeLevelsGrid.kt`, `MultiplayerLobbyScreen.kt`, `MultiplayerResultScreen.kt`)**
+  - Apply consistent `NoOverscroll` + `verticalSpringBounce()` / `createSpringBounceEdgeEffectFactory` across secondary scrollable screens.
+  - Rewrite `TextCleaner.countWords` as a zero-allocation loop and run live word counting on debounced `Dispatchers.Default` coroutines in `PasteTextScreen` and `HomeScreen`'s inline custom paragraph editor.
+
+---
+
+## 7. Progress Log Archive
+- **2026-12-23:** Updated `plan.md` to include the full locked specs for **Pinned Header / Shop Card / Claymorphism Coin & Diamond Icons**, **Hunt Tab** (`LV 0–10` slider, full-width cards, locked assist/coin table, `50/50` formula, `80w→800w` custom paragraph, `10` saved games), and **Levels Tab** (`Geography` Batch 1, batch heading on first level only, first-launch Level 1, Back Save/Discard → Levels tab, `20/40/60` uncapped doubling assists, `1★–4★` Stars-only, `5★` Base/Sharp/Clean/Perfect Option A rewards, PB only moves up, `Hunt | Levels | Online` dock with Levels default). Pending: **Online Tab** (Daily Edition & Multiplayer Diamond spend) discussion before coding.
+- **2026-12-23:** Completed **Step 1** — added `ic_clay_coin.xml` & `ic_clay_diamond.xml` vector drawables, reusable `ClayCoinIcon`/`ClayDiamondIcon`/`ClayCurrencyPill` helpers, updated `NewspaperMasthead` to show compact Coins & Diamonds corner pills, and moved the full-width Clay Shop card to the top of the Hunt tab.
+- **2026-12-23:** Completed **Step 2** — added pure-Kotlin `LV 0..10` `freeAssistQuotaFor`, `coinRangeFor`, `minCustomWordsFor`, and locked `50/50` weighted `calculateHuntReward` in `HuntDifficultyCatalog`, decoupled `HuntAdaptiveEngine` from mood multipliers & slip penalties while preserving backward compatibility, raised `MAX_SAVED_HUNTS` to `10`, and added backward-compatible v2 assist-tracking fields in `SavedHuntStore`.
+- **2026-12-23:** Completed **Step 3** — created pure-Kotlin `ClueHelperEngine` (working across Meaningful, Topics, Lorem Ipsum, Gibberish, Custom, and Levels), added Hunt quota/free-assist tracking fields to `GameUiState` & `SavedHuntSnapshot` round-trip, implemented `onUseClueHelper(...)`, wired `0c` free Hunt quotas for Hint / Clue Helper / Revealer, and switched Hunt completion payout to the locked `50/50` formula paid only on `allDone`.
+- **2026-12-23:** Completed **Step 4** — added the Hunt 3-assist bar (`Hint (X)`, `Clue (Y)`, `Reveal (Z)` / `LV 5+`) with a disabled `Watch Ad (Soon)` slot when any unlocked assist hits `0`, rendered `Clue Helper` boost pills directly on target rows, and updated Hunt `VictoryDialog` with `ClayCoinIcon` + transparent `50/50` reward breakdown (or `Playground · 0 Coins`).
+- **2026-12-23:** Completed **Step 5** — replaced `Relax / Auto / Intense` with the manual `LV 0–10` slider card (live `H / C / R` free-assist chips and `Worst–Best` Coin range preview), converted the 4 Hunt modes into compact full-width stacked cards, kept `Saved Games (N/10)`, and enforced dynamic `80w → 800w` custom paragraph minimums across the inline editor, `PasteTextScreen`, and `LexiHuntViewModel`.
+- **2026-12-23:** Completed **Step 6** — added pure-Kotlin `BatchCatalog` (`Batch 1 = "Geography"` + extensible headings for Batches `2..100` and `isFirstLevelOfBatch`), rebuilt all 100 bundled Batch 1 assets (`level_0001.txt` = `Grand Canyon` + `level_0002..0100.txt.gz`, `1,072–1,140w` each, `307.5 KB` total, zero IPA/coordinates/table noise), aligned `fetch_levels_corpus.py`, and documented `wordhunt-cdn-data` `levels_0001_0100.json.gz` + `manifest.json` SHA-256 sync steps.
+- **2026-12-23:** Completed **Step 7** — added `LevelMasteryTier` (`NONE / BASE / SHARP / CLEAN / PERFECT`), updated `LevelStarRating.calculate` to the locked `1★–4★` / `5★+` table (`Base 20c`, `Sharp 30c+1💎`, `Clean 40c+2💎`, `Perfect 50c+3💎`, `Revealer` capped at `2★`, `400★` batch gate preserved), added Option A payout + Personal Best comparator, persisted `masteryTier` / `bestAccuracy` / `bestAssists` with backward-compatible legacy migration, added `LevelBitsetCodec` mastery tier packing + `CloudSyncMerger` max-merge + safe `CloudSyncRepository` decode (without altering deployed `firestore.rules` write keys), and verified `HuntAndLevelsStep2Test` + `CloudSyncAndBitsetTest` green.
+- **2026-12-23:** Completed **Step 8** — wired independent uncapped Coins-only doubling for Campaign Levels assists (`Hint 20→40→80`, `Clue Helper 40→80→160`, `Revealer 60→120→240`, old `1 💎` / `max 1` limit removed), added `LevelsPaidAssistTile` controls displaying exact live Coin prices and disabled insufficient-coin states, and updated Levels `VictoryDialog` with Stars, `5★+` sub-tier badge, clay Coin/Diamond reward banner, and `"Best Kept: X★ (Y%)"` `0 c · 0 💎` state.
+- **2026-12-23:** Completed **Step 9** — kept dock order `Hunt | Levels | Online` with **Levels** as default tab (`initialPage = 1` and `BackHandler` returning to Levels), added a DataStore-gated & rotation-safe one-shot first-launch redirect straight into **Level 1** (`totalSolved == 0 && completedCampaignLevels.isEmpty()`), and displayed the Batch heading (`Batch 1 · Geography`, etc.) prominently in the Levels tab masthead/hero card and inside `GameScreen` + intro popup only on each batch's first level (`level % 100 == 1`). Verified with `compile_applet`.
+- **2026-12-23:** Completed **Step 10** — added the `GameMode.LEVELS` explicit Back exit dialog (**Save & Exit** primary, **Don't Save** discarding snapshot, **Keep Playing**) shown only when `>= 1` word is found (exiting directly to Levels tab on `0` words found), added `ON_STOP` silent auto-save observer alongside `onDispose`, and guarded silent auto-save with `suppressAutoSaveForActiveLevel` so tapping **Don't Save** never re-saves on dispose. Verified with `compile_applet`.
+- **2026-12-23:** Completed **Step 11** — added `Step11VerificationTest` covering Levels `20/40/60` independent uncapped doubling costs, `BatchCatalog.isFirstLevelOfBatch` & `Geography` heading checks, full Batch 1 asset validation (`100` files, all `>= 900` words including Level 1 `Grand Canyon`), equal/worse PB replays with `0` reward & legacy mastery migration, and legacy v1 `SavedHuntSnapshot` defaults. All 8 pure JVM unit test suites passed (`BUILD SUCCESSFUL`) and `compile_applet` succeeded.
+- **2026-12-23:** Fixed 2 HIGH audit bugs — (1) persisted `clueHelperCount` & `clueHelperRevealedIds` in `SavedLevelSnapshot` / `UnfinishedLevelStore` (backward-compatible defaults) and wired them in `LexiHuntViewModel.resumeCampaignLevel` + `buildLevelSnapshot`; (2) encoded & wrote `campaignLevelMasteryPacked` in `CloudSyncRepository.buildUserProfilePayload`, added rule allowlist/size validation in `firestore.rules` + `firebase-blueprint.json` + `firestore.test.js`. Verified `firestore.test.js` (7/7 pass), all 8 pure JVM unit test suites green, and `compile_applet` passed.
+- **2026-12-23:** Cleaned up MEDIUM audit items — removed dead/contradictory `MAX_REVEALERS_PER_LEVEL` from `LevelSpec` & `LevelStarRating`, marked legacy `MIN_REWARD_COINS` / `MAX_REWARD_COINS` / `rewardForHuntDifficulty` as `@Deprecated` while preserving `DAILY` economy constants, and removed the `LexiHuntViewModel` unnecessary safe-call warning. Verified all 8 pure JVM unit test suites green and `compile_applet` passed.
+- **2026-12-23:** Moved the **Daily Edition** card and the 3-tile stats row from the **Hunt** tab (`HomeScreen.kt`) into the **Online** tab (`OnlineScreen.kt`), keeping all existing Daily rules/rewards intact pending Online Tab rule lock.
+- **2026-12-24:** Fixed Online/Multiplayer server-side audit issues — hardened `firestore.rules` (parameterized `isAllowedRoomUpdate` helper, `roomCodes` create ownership verification, safe `acceptInvite`/`decline`, non-host restrictions, monotonic `stakeLocked`/`stakeSettled`), fixed `MultiplayerRepository.kt` (3-attempt collision-safe transaction, transactional `sendInvite` cap check, safe `invitedUids` cleanup, `uid == requireUid()` guards), and fixed `MultiplayerModels.kt` pack ID `"levels_batch_001"` → `"levels_0001_0100"`. Verified `firestore.test.js` (8/8 pass), auth audit clean, all 8 pure JVM unit test suites green, and `compile_applet` succeeded. (Manual publish of `firestore.rules` to `gen-lang-client-0530616075` DB `ai-studio-android-wordhunt-4951a574-4d26-4e91-ad65-88b2346e90ef` still required once.)
+- **2026-12-24:** Updated pinned header (`NewspaperMasthead`), added minimal `SettingsScreen` (`ROUTE_SETTINGS`), and replaced the Hunt `LV 0–10` slider card with the uncluttered `HuntLevelArcDialCard` matching the attached arc dial reference + top-right `i` button opening `HuntLevelInfoDialog`. Verified `compile_applet` succeeded.
+- **2026-12-24:** Simplified `HuntLevelInfoDialog` to show only the selected level's details. Updated `TopicsScreen` by removing the search box and quick category pills, and switching topics from a 2x2 grid to full-width stacked row cards (`HuntTopicRowCard`). Verified `compile_applet` succeeded.
+- **2026-12-24:** Redesigned the Claymorphism app icon (`THE / WORD / HUNT` tiles + magnifying glass), updated adaptive layers & mipmaps, added rounded-squircle `img_splash_badge.png`, wired native splash screens across API 24–36, and added `ClaySplashOverlay` in `MainActivity.kt`.
+- **2026-12-24:** Updated the Claymorphism app icon & splash badge to v2 — all 3 words **`THE / WORD / HUNT`** visible across 3 crisp unobstructed rows with upright magnifying glass, matched `ic_launcher_background.xml` to `#2B6EDF`, and regenerated `img_launcher_fg.png`, `img_splash_badge.png`, and all `mdpi..xxxhdpi` mipmaps. Verified `compile_applet` succeeded.
+- **2026-12-24:** Improved tab switching smoothness and extracted opened batch levels into dedicated full-page `BatchLevelsScreen` (`ROUTE_BATCH_LEVELS/{batchNumber}`) with aligned pinned top header, Coins & Diamonds pills, and dockless bottom-centered `Play Level X` button.
+- **2026-12-24:** Fixed Release APK tab switching lag, page scrolling jank, and adaptive launcher icon white edges (`ic_launcher_background.xml` `108dp`, downscaled oversized JPGs, single-pass `BatchCatalog.allUnlockStatuses`, cached `HuntLevelArcDial` geometry/paints, GPU layer isolation, keyed Hunt mode items, unified `pressProgress` animation, `contentType` coverage).
+- **2026-12-24:** Completed round-2 scroll smoothness & icon polish (seamless `#2B6EDF` `img_launcher_fg.png`, lazy `OfflineLexicon` loading, unified `Modifier.claySurface(...)`, `@Immutable` annotations + scoped state collectors, R8 keep rules + `isMinifyEnabled = true`). Verified `:app:minifyReleaseWithR8`, `:app:testDebugUnitTest`, and `compile_applet`.
+- **2026-12-24:** Fixed dark-mode stale launcher icon (`ic_wordhunt_fg_v2.png` / `ic_wordhunt_bg_v2.xml`) and Option A tab fling blink (`LocalOverscrollConfiguration provides null` on `HomeScreen`'s `HorizontalPager`, aligned bottom padding, split `OnlineScreen` items with `contentType`). Verified `compile_applet`.
+- **2026-12-24:** Added **Part IV — Animations & Reward FX Engine (Phase 1)** (Steps 12–16) to `plan.md`.
+- **2026-12-24:** Completed **Step 12** — created centralized pure-Compose `RewardFxHost` & `RewardFxController` (`ui/components/RewardFx.kt`) with pre-allocated pools, draw-phase-only frame ticking, typed `RewardFxEvent`, HUD anchor registry, `ANIMATOR_DURATION_SCALE == 0f` bypass, and root `RewardFxHost` wiring in `MainActivity.kt`. Verified `compile_applet`.
+- **2026-12-24:** Completed **Step 13** — rebuilt `ClaySplashOverlay.kt` with snappy `~1.18s` draw-phase-only choreography matching the launcher icon + `SplashTimeline` for unit tests. Verified `compile_applet`.
+- **2026-12-25:** Completed **Step 14** — upgraded `VictoryDialog` in `GameScreen.kt` with dialog-window `RewardFxHost` confetti burst, elastic trophy pop-in, 5 sequential popping vector stars, and mastery badge spring reveal. Verified `compile_applet`.
+- **2026-12-25:** Completed **Step 15** — added pending HUD arrival & `BalanceCountUpRequest` coordination, live `rewardFxAnchor` registration & pill pulse/count-up across `ClayCurrencyPill`, `NewspaperMasthead`, `BatchLevelsScreen`, and `ShopBalanceTile`, Victory flying sprites, and `SpendTick` FX on paid assists/Shop exchange. Verified `compile_applet`.
+- **2026-12-25:** Completed **Step 16** — added pure JVM unit test suite `RewardFxAndSplashTest`; all 9 pure JVM unit test suites passed and `compile_applet` succeeded.
+- **2026-12-25:** Added **Part V — Scroll & Rendering Performance Fixes** (Steps 17–19) and completed **Step 17** — cached `ClayThemeBadgeIcon` (`drawWithCache`), thread-local `formatIntegerUs`, `RewardFxLazyAnchor` for `ShopBalanceTile`, and isolated 30s check-in cooldown ticker inside `ShopDailyCheckInSection`. Verified `compile_applet`.
+- **2026-12-25:** Completed **Step 18** — lowered `HomeScreen` `HorizontalPager` `beyondViewportPageCount` from `2` to `1`, narrowed state parameters across all 3 tabs, isolated `HuntLevelArcDial` preview state inside `HuntCustomParagraphCard`, added `rememberLazyListState()` and lightened `BatchCardItem` in `LevelsBatchesList`, and completed `contentType` coverage across scrollable lists. Verified `compile_applet`.
+- **2026-12-25:** Completed **Step 19** — added shared `NoOverscroll` wrapper, replaced deprecated `Modifier.composed` on `verticalSpringBounce()`, added `createSpringBounceEdgeEffectFactory`, applied uniform spring bounce across all secondary scrollable screens & `NativeLevelsGrid`, rewrote `TextCleaner.countWords` as a zero-allocation loop, and moved live word counting to debounced (`90ms`) `Dispatchers.Default` coroutines. Verified `compile_applet` and all 106 pure JVM unit tests passed (only pre-existing template `ExampleRobolectricTest` failed).
+- **2026-12-25:** Implemented **Option A Interactive Clue Helper** — set Hunt **LV 0** free Clue Helper quota to `0` (`LV 1+` lock badge, muted pill in `HuntLevelInfoDialog`, and excluded from LV 0 `Watch Ad` slot), added `ClueHelperEngine.isEligibleTarget` & `buildSolvedClueText`, added `LexiHuntViewModel.onUseClueHelperForTarget` rejecting `DIRECT` / already-solved / found words, wired interactive **tap-to-solve Clue Helper selection mode** in `GameScreen`'s `GameSettingsGearDialog` (`TAP` badge, dimmed non-eligible rows, cancelable without spending quota/coins, `Solved: WORD` chip across Hunt & Levels), and updated `HuntAndLevelsStep2Test`. Verified `compile_applet` and `HuntAndLevelsStep2Test` + `Step11VerificationTest` passed (`BUILD SUCCESSFUL`).
+- **2026-12-25:** Added clay **"Pick a Non-Direct Clue"** info pop-up in `GameScreen` (`GameSettingsGearDialog`) when a player taps a `DIRECT` word or an already-solved clue during Clue Helper selection mode (keeping selection mode active after dismissing, `48.dp` touch target enforced). Verified `compile_applet` succeeded.
+

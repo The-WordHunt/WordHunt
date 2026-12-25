@@ -276,6 +276,9 @@ fun LexiHuntApp(
                 onDismissWordMeaning = viewModel::dismissWordMeaning,
                 onUseHint = { onResult -> viewModel.onUseHint(onResult) },
                 onUseClueHelper = { onResult -> viewModel.onUseClueHelper(onResult) },
+                onUseClueHelperForTarget = { targetId, onResult ->
+                    viewModel.onUseClueHelperForTarget(targetId, onResult)
+                },
                 onExactReveal = { onResult -> viewModel.onExactReveal(onResult) },
                 onNextPassage = viewModel::loadNextPassage,
                 onReplayPassage = viewModel::replayCurrentPassage,

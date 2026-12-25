@@ -132,7 +132,7 @@ object HuntDifficultyCatalog {
 
     // Locked free-assist quotas (Hints · Clue Helpers · Revealers) for LV 0..10
     private val freeAssistQuotaTable = arrayOf(
-        HuntAssistQuota(hints = 1, clueHelpers = 1, revealers = 0), // Lv 0
+        HuntAssistQuota(hints = 1, clueHelpers = 0, revealers = 0), // Lv 0 (all Direct words; Clue Helper unlocks LV 1+)
         HuntAssistQuota(hints = 1, clueHelpers = 1, revealers = 0), // Lv 1
         HuntAssistQuota(hints = 2, clueHelpers = 1, revealers = 0), // Lv 2
         HuntAssistQuota(hints = 2, clueHelpers = 1, revealers = 0), // Lv 3

@@ -61,7 +61,7 @@ class HuntAndLevelsStep2Test {
     @Test
     fun huntDifficultyCatalog_lockedQuotasCoinBoundsAndCustomMinWords() {
         val expectedQuotas = listOf(
-            HuntAssistQuota(1, 1, 0), // LV 0
+            HuntAssistQuota(1, 0, 0), // LV 0 (all Direct; Clue Helper unlocks LV 1+)
             HuntAssistQuota(1, 1, 0), // LV 1
             HuntAssistQuota(2, 1, 0), // LV 2
             HuntAssistQuota(2, 1, 0), // LV 3
@@ -86,13 +86,13 @@ class HuntAndLevelsStep2Test {
 
     @Test
     fun huntDifficultyCatalog_weighted5050RewardFormulaAndAdPenalty() {
-        // Sanity check from plan.md: LV 0, 100% acc, 2 free assists (1H + 1C) -> 40c
+        // LV 0 has quota (1H, 0C, 0R): 100% acc + 1 Hint -> 40c (50/50)
         val lv0FullAssists = HuntDifficultyCatalog.calculateHuntReward(
             source = PassageSource.CURATED,
             level = 0,
             accuracyPct = 100,
             freeHintsUsed = 1,
-            freeClueHelpersUsed = 1,
+            freeClueHelpersUsed = 0,
             freeRevealersUsed = 0,
             adAssistsUsed = 0
         )
@@ -100,11 +100,25 @@ class HuntAndLevelsStep2Test {
         assertEquals(0.0, lv0FullAssists.assistPts, 0.001)
         assertEquals(40, lv0FullAssists.netCoins)
 
+        // LV 1 has quota (1H, 1C, 0R): 100% acc + all assists (1H + 1C) -> 56c (halfway between 28..84)
+        val lv1FullAssists = HuntDifficultyCatalog.calculateHuntReward(
+            source = PassageSource.CURATED,
+            level = 1,
+            accuracyPct = 100,
+            freeHintsUsed = 1,
+            freeClueHelpersUsed = 1,
+            freeRevealersUsed = 0,
+            adAssistsUsed = 0
+        )
+        assertEquals(50.0, lv1FullAssists.accuracyPts, 0.001)
+        assertEquals(0.0, lv1FullAssists.assistPts, 0.001)
+        assertEquals(56, lv1FullAssists.netCoins)
+
         // LV 0 perfect clean -> 60c; worst (<=50% acc + all assists) -> 20c
         val lv0Best = HuntDifficultyCatalog.calculateHuntReward(PassageSource.CURATED, level = 0, accuracyPct = 100)
         assertEquals(60, lv0Best.netCoins)
         val lv0Worst = HuntDifficultyCatalog.calculateHuntReward(
-            PassageSource.CURATED, level = 0, accuracyPct = 40, freeHintsUsed = 1, freeClueHelpersUsed = 1
+            PassageSource.CURATED, level = 0, accuracyPct = 40, freeHintsUsed = 1, freeClueHelpersUsed = 0
         )
         assertEquals(20, lv0Worst.netCoins)
 
@@ -338,5 +352,28 @@ class HuntAndLevelsStep2Test {
         assertEquals(40, HuntCoinEconomy.nextClueHelperCoinCost(0))
         assertEquals(80, HuntCoinEconomy.nextClueHelperCoinCost(1))
         assertEquals(160, HuntCoinEconomy.nextClueHelperCoinCost(2))
+    }
+
+    @Test
+    fun clueHelperEngine_optionAEligibilityAndSolvedText() {
+        val direct = TargetWord(
+            id = "d1", word = "river", normalizedWord = "river",
+            blankedDisplay = "r___r", jumbledDisplay = "verri",
+            contextClue = "___", clueKind = WordClueKind.DIRECT,
+            clueDisplay = "river", sentenceIndices = setOf(0)
+        )
+        val jumbled = TargetWord(
+            id = "j1", word = "canyon", normalizedWord = "canyon",
+            blankedDisplay = "c____n", jumbledDisplay = "nonyac",
+            contextClue = "___", clueKind = WordClueKind.JUMBLED,
+            clueDisplay = "nonyac", sentenceIndices = setOf(0)
+        )
+        val foundJumbled = jumbled.copy(id = "j2", found = true)
+
+        assertFalse(ClueHelperEngine.isEligibleTarget(direct, emptySet()))
+        assertFalse(ClueHelperEngine.isEligibleTarget(foundJumbled, emptySet()))
+        assertFalse(ClueHelperEngine.isEligibleTarget(jumbled, setOf("j1")))
+        assertTrue(ClueHelperEngine.isEligibleTarget(jumbled, emptySet()))
+        assertEquals("CANYON", ClueHelperEngine.buildSolvedClueText(jumbled))
     }
 }

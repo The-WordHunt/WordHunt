@@ -704,9 +704,9 @@ private fun HuntLevelInfoDialog(
                         InfoAssistPill(
                             label = "Clue",
                             value = "${quota.clueHelpers}",
-                            bg = ClayGreenContainer,
-                            border = ClayGreen.copy(alpha = 0.45f),
-                            tint = OnClayGreenContainer,
+                            bg = if (quota.clueHelpers > 0) ClayGreenContainer else ClaySoftTray,
+                            border = if (quota.clueHelpers > 0) ClayGreen.copy(alpha = 0.45f) else ClayBorder,
+                            tint = if (quota.clueHelpers > 0) OnClayGreenContainer else ClayMutedInk,
                             modifier = Modifier.weight(1f)
                         )
                         InfoAssistPill(
