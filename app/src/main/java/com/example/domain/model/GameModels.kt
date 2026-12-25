@@ -228,6 +228,7 @@ object MultiplayerSpec {
     fun tvtRakePercent(stakeCoins: Int): Int = if (stakeCoins <= 50) 0 else 5
 }
 
+@androidx.compose.runtime.Immutable
 data class PassageDocument(
     val id: String,
     val title: String,
@@ -473,6 +474,7 @@ object HuntCoinEconomy {
     }
 }
 
+@androidx.compose.runtime.Immutable
 data class ReadingPreferences(
     val fontSizeSp: Float = 18f,
     val customLevel: Int = 4,

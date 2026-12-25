@@ -20,6 +20,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+@androidx.compose.runtime.Immutable
 data class SavedHuntSummary(
     val id: String,
     val title: String,

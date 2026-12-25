@@ -5,6 +5,7 @@ import com.example.domain.model.LevelSpec
 /**
  * Metadata for a single 100-level campaign batch (Batches 1..100 covering Levels 1..10,000).
  */
+@androidx.compose.runtime.Immutable
 data class CampaignBatchInfo(
     val batchNumber: Int,
     val heading: String,
@@ -15,6 +16,7 @@ data class CampaignBatchInfo(
 /**
  * Pure-Kotlin unlock and star-progress snapshot for a campaign batch.
  */
+@androidx.compose.runtime.Immutable
 data class BatchUnlockStatus(
     val info: CampaignBatchInfo,
     val isUnlocked: Boolean,

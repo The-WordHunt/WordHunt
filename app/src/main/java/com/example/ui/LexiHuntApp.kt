@@ -88,27 +88,6 @@ fun LexiHuntApp(
 ) {
     val navController = rememberNavController()
     val preferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
-    val gameState by viewModel.gameState.collectAsStateWithLifecycle()
-    val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
-    val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
-    val shopFeedbackMessage by viewModel.shopFeedbackMessage.collectAsStateWithLifecycle()
-    val savedHuntSummaries by viewModel.savedHuntSummaries.collectAsStateWithLifecycle()
-    val authUser by viewModel.authUser.collectAsStateWithLifecycle()
-    val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
-    val friendSearchResults by viewModel.friendSearchResults.collectAsStateWithLifecycle()
-    val isSearchingFriends by viewModel.isSearchingFriends.collectAsStateWithLifecycle()
-    val friendSearchError by viewModel.friendSearchError.collectAsStateWithLifecycle()
-    val mpPendingInvites by viewModel.mpPendingInvites.collectAsStateWithLifecycle()
-    val mpActiveRoom by viewModel.mpActiveRoom.collectAsStateWithLifecycle()
-    val mpActiveRoomPlayers by viewModel.mpActiveRoomPlayers.collectAsStateWithLifecycle()
-    val mpRoomConfig by viewModel.mpRoomConfig.collectAsStateWithLifecycle()
-    val mpLoadingMessage by viewModel.mpLoadingMessage.collectAsStateWithLifecycle()
-    val mpErrorMessage by viewModel.mpErrorMessage.collectAsStateWithLifecycle()
-    val mpCountdownSeconds by viewModel.mpCountdownSeconds.collectAsStateWithLifecycle()
-    val mpLiveHud by viewModel.mpLiveHud.collectAsStateWithLifecycle()
-    val mpResultSummary by viewModel.mpResultSummary.collectAsStateWithLifecycle()
-    val mpIsBusy by viewModel.mpIsBusy.collectAsStateWithLifecycle()
-    val mpInviteFeedback by viewModel.mpInviteFeedback.collectAsStateWithLifecycle()
     val mpNavigationEvent by viewModel.mpNavigationEvent.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var offlineGateState by remember { mutableStateOf<OfflineGateDialogState?>(null) }
@@ -135,6 +114,16 @@ fun LexiHuntApp(
         startDestination = ROUTE_HOME
     ) {
         composable(ROUTE_HOME) {
+            val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
+            val savedHuntSummaries by viewModel.savedHuntSummaries.collectAsStateWithLifecycle()
+            val authUser by viewModel.authUser.collectAsStateWithLifecycle()
+            val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
+            val friendSearchResults by viewModel.friendSearchResults.collectAsStateWithLifecycle()
+            val isSearchingFriends by viewModel.isSearchingFriends.collectAsStateWithLifecycle()
+            val friendSearchError by viewModel.friendSearchError.collectAsStateWithLifecycle()
+            val mpPendingInvites by viewModel.mpPendingInvites.collectAsStateWithLifecycle()
+            val mpErrorMessage by viewModel.mpErrorMessage.collectAsStateWithLifecycle()
+            val mpIsBusy by viewModel.mpIsBusy.collectAsStateWithLifecycle()
             HomeScreen(
                 curatedPassages = viewModel.curatedPassages,
                 preferences = preferences,
@@ -230,6 +219,7 @@ fun LexiHuntApp(
         }
 
         composable(ROUTE_TOPICS) {
+            val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
             TopicsScreen(
                 customLevel = preferences.customLevel,
                 loadingState = loadingState,
@@ -246,6 +236,10 @@ fun LexiHuntApp(
         }
 
         composable(ROUTE_GAME) {
+            val gameState by viewModel.gameState.collectAsStateWithLifecycle()
+            val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
+            val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
+            val mpLiveHud by viewModel.mpLiveHud.collectAsStateWithLifecycle()
             GameScreen(
                 gameState = gameState,
                 elapsedSecondsFlow = viewModel.elapsedSeconds,
@@ -293,6 +287,17 @@ fun LexiHuntApp(
         }
 
         composable(ROUTE_MP_LOBBY) {
+            val authUser by viewModel.authUser.collectAsStateWithLifecycle()
+            val mpActiveRoom by viewModel.mpActiveRoom.collectAsStateWithLifecycle()
+            val mpActiveRoomPlayers by viewModel.mpActiveRoomPlayers.collectAsStateWithLifecycle()
+            val mpRoomConfig by viewModel.mpRoomConfig.collectAsStateWithLifecycle()
+            val mpLoadingMessage by viewModel.mpLoadingMessage.collectAsStateWithLifecycle()
+            val mpErrorMessage by viewModel.mpErrorMessage.collectAsStateWithLifecycle()
+            val mpInviteFeedback by viewModel.mpInviteFeedback.collectAsStateWithLifecycle()
+            val mpCountdownSeconds by viewModel.mpCountdownSeconds.collectAsStateWithLifecycle()
+            val mpIsBusy by viewModel.mpIsBusy.collectAsStateWithLifecycle()
+            val friendSearchResults by viewModel.friendSearchResults.collectAsStateWithLifecycle()
+            val isSearchingFriends by viewModel.isSearchingFriends.collectAsStateWithLifecycle()
             MultiplayerLobbyScreen(
                 room = mpActiveRoom,
                 players = mpActiveRoomPlayers,
@@ -323,6 +328,7 @@ fun LexiHuntApp(
         }
 
         composable(ROUTE_MP_RESULT) {
+            val mpResultSummary by viewModel.mpResultSummary.collectAsStateWithLifecycle()
             MultiplayerResultScreen(
                 summary = mpResultSummary,
                 onRematch = { viewModel.requestMpRematch() },
@@ -353,6 +359,7 @@ fun LexiHuntApp(
         }
 
         composable(ROUTE_SHOP) {
+            val shopFeedbackMessage by viewModel.shopFeedbackMessage.collectAsStateWithLifecycle()
             ShopScreen(
                 preferences = preferences,
                 feedbackMessage = shopFeedbackMessage,

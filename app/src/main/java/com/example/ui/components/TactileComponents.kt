@@ -239,6 +239,122 @@ fun Modifier.puffyInnerClayShading(
 }
 
 /**
+ * Single-pass GPU clay surface combining outer soft bloom, vertical gradient fill,
+ * inner top-left highlight + bottom cushion, rim highlight, and border stroke inside
+ * ONE drawWithCache node with NO expensive rounded-rect clip stencil layer.
+ */
+private fun Modifier.claySurface(
+    cornerRadius: Dp,
+    topColor: Color,
+    bottomColor: Color,
+    shadowColor: Color,
+    borderColor: Color,
+    shadowBlurRadius: Dp,
+    shadowOffsetY: Dp,
+    shadowAlpha: Float,
+    bottomShadeAlpha: Float,
+    topHighlightAlpha: Float,
+    isLightFill: Boolean = true,
+    borderWidth: Dp = 1.1.dp
+): Modifier = this.drawWithCache {
+    val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+    val cardCorner = CornerRadius(radiusPx, radiusPx)
+    val dy = shadowOffsetY.toPx()
+    val blurScale = (shadowBlurRadius.toPx() / 14.dp.toPx()).coerceIn(0.6f, 1.4f)
+    val haloColor = shadowColor.copy(alpha = (shadowAlpha * 0.28f).coerceIn(0f, 1f))
+    val coreColor = shadowColor.copy(alpha = (shadowAlpha * 0.50f).coerceIn(0f, 1f))
+    val haloPad = 4.dp.toPx() * blurScale
+    val coreInset = 0.5.dp.toPx() * blurScale
+    val haloTopLeft = Offset(-haloPad * 0.3f, dy * 0.95f)
+    val haloSize = Size(size.width + haloPad * 0.6f, size.height + haloPad * 0.3f)
+    val haloCorner = CornerRadius(radiusPx + haloPad * 0.3f)
+    val coreTopLeft = Offset(coreInset, dy * 0.65f)
+    val coreSize = Size((size.width - coreInset * 2f).coerceAtLeast(1f), size.height)
+
+    val fillBrush = Brush.verticalGradient(
+        listOf(
+            topColor.copy(alpha = if (isLightFill) 0.96f else 0.98f),
+            bottomColor.copy(alpha = if (isLightFill) 0.95f else 0.98f)
+        )
+    )
+
+    val highlightScale = activeClayPalette.highlightAlphaScale
+    val effectiveTopHighlight = topHighlightAlpha * highlightScale
+    val verticalCushionBrush = Brush.verticalGradient(
+        0.0f to Color.White.copy(alpha = (effectiveTopHighlight * 0.58f).coerceIn(0f, 1f)),
+        0.18f to Color.White.copy(alpha = (effectiveTopHighlight * 0.14f).coerceIn(0f, 1f)),
+        0.34f to Color.Transparent,
+        0.74f to Color.Transparent,
+        0.92f to shadowColor.copy(alpha = (bottomShadeAlpha * 0.36f).coerceIn(0f, 1f)),
+        1.0f to shadowColor.copy(alpha = (bottomShadeAlpha * 0.72f).coerceIn(0f, 1f))
+    )
+
+    val rimWidth = 3.2.dp.toPx()
+    val rimInset = rimWidth * 0.5f
+    val rimStroke = Stroke(width = rimWidth)
+    val rimTopLeft = Offset(rimInset, rimInset)
+    val rimSize = Size(
+        (size.width - rimInset * 2f).coerceAtLeast(1f),
+        (size.height - rimInset * 2f).coerceAtLeast(1f)
+    )
+    val rimCorner = CornerRadius((radiusPx - rimInset).coerceAtLeast(0f))
+    val rimBrush = Brush.verticalGradient(
+        0.0f to Color.White.copy(alpha = (effectiveTopHighlight * 0.76f).coerceIn(0f, 1f)),
+        0.32f to Color.Transparent,
+        0.68f to Color.Transparent,
+        1.0f to shadowColor.copy(alpha = (bottomShadeAlpha * 0.66f).coerceIn(0f, 1f))
+    )
+
+    val borderPx = borderWidth.toPx()
+    val borderHalf = borderPx * 0.5f
+    val borderStroke = Stroke(width = borderPx)
+    val borderTopLeft = Offset(borderHalf, borderHalf)
+    val borderSize = Size(
+        (size.width - borderPx).coerceAtLeast(1f),
+        (size.height - borderPx).coerceAtLeast(1f)
+    )
+    val borderCorner = CornerRadius((radiusPx - borderHalf).coerceAtLeast(0f))
+
+    onDrawWithContent {
+        drawRoundRect(
+            color = haloColor,
+            topLeft = haloTopLeft,
+            size = haloSize,
+            cornerRadius = haloCorner
+        )
+        drawRoundRect(
+            color = coreColor,
+            topLeft = coreTopLeft,
+            size = coreSize,
+            cornerRadius = cardCorner
+        )
+        drawRoundRect(
+            brush = fillBrush,
+            cornerRadius = cardCorner
+        )
+        drawContent()
+        drawRoundRect(
+            brush = verticalCushionBrush,
+            cornerRadius = cardCorner
+        )
+        drawRoundRect(
+            brush = rimBrush,
+            topLeft = rimTopLeft,
+            size = rimSize,
+            cornerRadius = rimCorner,
+            style = rimStroke
+        )
+        drawRoundRect(
+            color = borderColor,
+            topLeft = borderTopLeft,
+            size = borderSize,
+            cornerRadius = borderCorner,
+            style = borderStroke
+        )
+    }
+}
+
+/**
  * Tactile 3D Claymorphism Card with soft tinted outer bloom, milky top-left inner glow,
  * and curved bottom inner clay cushion.
  */
@@ -255,21 +371,11 @@ fun ClayCard(
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val isLightSurface = remember(topColor) { (topColor.red + topColor.green + topColor.blue) / 3f > 0.72f }
     val outerGlowTint = if (lipColor == ClayWhiteLip) DefaultClaySkyTint else lipColor
     val bottomPadding = (lipHeight * 0.7f).coerceAtLeast(3.dp)
-    val backgroundBrush = remember(topColor, bottomColor, isLightSurface) {
-        Brush.verticalGradient(
-            listOf(
-                topColor.copy(alpha = if (isLightSurface) 0.96f else 0.98f),
-                bottomColor.copy(alpha = if (isLightSurface) 0.95f else 0.98f)
-            )
-        )
-    }
-    val borderStroke = remember(borderColor) { BorderStroke(1.1.dp, borderColor) }
 
-    val cardModifier = if (onClick != null) {
+    if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         val isPressed by interactionSource.collectIsPressedAsState()
         val pressProgress by animateFloatAsState(
@@ -287,22 +393,19 @@ fun ClayCard(
                 }
                 .padding(bottom = bottomPadding)
                 .fillMaxWidth()
-                .puffyOuterShadow(
+                .claySurface(
                     cornerRadius = cornerRadius,
+                    topColor = topColor,
+                    bottomColor = bottomColor,
                     shadowColor = outerGlowTint,
-                    blurRadius = 14.dp,
-                    offsetY = 6.dp,
-                    alpha = if (isLightSurface) 0.36f else 0.30f
-                )
-                .clip(shape)
-                .background(backgroundBrush)
-                .puffyInnerClayShading(
-                    cornerRadius = cornerRadius,
-                    bottomShadeColor = outerGlowTint,
+                    borderColor = borderColor,
+                    shadowBlurRadius = 14.dp,
+                    shadowOffsetY = 6.dp,
+                    shadowAlpha = if (isLightSurface) 0.36f else 0.30f,
                     bottomShadeAlpha = if (isLightSurface) 0.44f else 0.52f,
-                    topHighlightAlpha = if (isLightSurface) 0.92f else 0.42f
+                    topHighlightAlpha = if (isLightSurface) 0.92f else 0.42f,
+                    isLightFill = isLightSurface
                 )
-                .border(borderStroke, shape)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -311,33 +414,27 @@ fun ClayCard(
                 ),
             content = content
         )
-        return
     } else {
-        modifier
-            .padding(bottom = bottomPadding)
-            .fillMaxWidth()
-            .puffyOuterShadow(
-                cornerRadius = cornerRadius,
-                shadowColor = outerGlowTint,
-                blurRadius = 14.dp,
-                offsetY = 6.dp,
-                alpha = if (isLightSurface) 0.36f else 0.30f
-            )
-            .clip(shape)
-            .background(backgroundBrush)
-            .puffyInnerClayShading(
-                cornerRadius = cornerRadius,
-                bottomShadeColor = outerGlowTint,
-                bottomShadeAlpha = if (isLightSurface) 0.44f else 0.52f,
-                topHighlightAlpha = if (isLightSurface) 0.92f else 0.42f
-            )
-            .border(borderStroke, shape)
+        Column(
+            modifier = modifier
+                .padding(bottom = bottomPadding)
+                .fillMaxWidth()
+                .claySurface(
+                    cornerRadius = cornerRadius,
+                    topColor = topColor,
+                    bottomColor = bottomColor,
+                    shadowColor = outerGlowTint,
+                    borderColor = borderColor,
+                    shadowBlurRadius = 14.dp,
+                    shadowOffsetY = 6.dp,
+                    shadowAlpha = if (isLightSurface) 0.36f else 0.30f,
+                    bottomShadeAlpha = if (isLightSurface) 0.44f else 0.52f,
+                    topHighlightAlpha = if (isLightSurface) 0.92f else 0.42f,
+                    isLightFill = isLightSurface
+                ),
+            content = content
+        )
     }
-
-    Column(
-        modifier = cardModifier,
-        content = content
-    )
 }
 
 /**
@@ -367,14 +464,8 @@ fun ClayButton(
     val actualTop = if (enabled) topColor else ClaySoftTray
     val actualBase = if (enabled) baseColor else ClayBorder
     val actualLip = if (enabled) lipColor else ClayWhiteLip
-    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val bottomPadding = (lipHeight * 0.6f).coerceAtLeast(3.dp)
-    val backgroundBrush = remember(actualTop, actualBase) {
-        Brush.verticalGradient(listOf(actualTop, actualBase))
-    }
-    val borderStroke = remember(enabled) {
-        BorderStroke(1.1.dp, Color.White.copy(alpha = if (enabled) 0.55f else 0.75f))
-    }
+    val buttonBorderColor = if (enabled) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.75f)
 
     Box(
         contentAlignment = Alignment.Center,
@@ -389,22 +480,19 @@ fun ClayButton(
             .padding(bottom = bottomPadding)
             .fillMaxWidth()
             .heightIn(min = 50.dp)
-            .puffyOuterShadow(
+            .claySurface(
                 cornerRadius = cornerRadius,
+                topColor = actualTop,
+                bottomColor = actualBase,
                 shadowColor = actualLip,
-                blurRadius = 13.dp,
-                offsetY = 6.dp,
-                alpha = if (enabled) 0.38f else 0.20f
-            )
-            .clip(shape)
-            .background(backgroundBrush)
-            .puffyInnerClayShading(
-                cornerRadius = cornerRadius,
-                bottomShadeColor = actualLip,
+                borderColor = buttonBorderColor,
+                shadowBlurRadius = 13.dp,
+                shadowOffsetY = 6.dp,
+                shadowAlpha = if (enabled) 0.38f else 0.20f,
                 bottomShadeAlpha = if (enabled) 0.65f else 0.35f,
-                topHighlightAlpha = if (enabled) 0.48f else 0.72f
+                topHighlightAlpha = if (enabled) 0.48f else 0.72f,
+                isLightFill = false
             )
-            .border(borderStroke, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -961,6 +1049,7 @@ fun SectionKicker(
     )
 }
 
+@androidx.compose.runtime.Immutable
 data class NewspaperDockItem(
     val index: Int,
     val label: String,

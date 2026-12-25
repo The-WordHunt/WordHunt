@@ -12,6 +12,7 @@ enum class TopicSourceBias {
     MIXED
 }
 
+@androidx.compose.runtime.Immutable
 data class HuntTopic(
     val id: String,
     val title: String,

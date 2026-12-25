@@ -352,16 +352,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             }
         }
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            // 1. Let initial UI frames settle smoothly before loading assets
-            delay(350L)
-            com.example.domain.engine.OfflineLexicon.ensureCoreLoaded(application)
-
-            // 2. Yield briefly, then load CMUdict rhyme index on its own lock
-            delay(450L)
-            com.example.domain.engine.OfflineLexicon.ensureRhymeLoaded(application)
-
-            // 3. Lastly check manifest and cache active/upcoming batch .json.gz to disk without RAM parsing
-            delay(500L)
+            // Dictionary/rhyme assets load lazily inside PassageRepository when a puzzle starts
+            // to keep cold start and tab scrolling free of 250k-entry HashMap GC pauses.
+            delay(1_500L)
             runCatching {
                 val manifest = cdnPackManager.refreshManifest(force = false)
                 if (manifest != null) {
