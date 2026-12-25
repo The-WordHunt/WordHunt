@@ -503,7 +503,8 @@ data class ReadingPreferences(
     val dailyBestAccuracyPct: Int = 0,
     val dailyBestSeconds: Int = 0,
     val weeklyDiamondConversionsUsed: Int = 0,
-    val diamondConversionWeekKey: String = ""
+    val diamondConversionWeekKey: String = "",
+    val darkThemeEnabled: Boolean = false
 ) {
     val visibleCampaignLevelEnd: Int
         get() = (unlockedCampaignBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES) * LevelSpec.BATCH_SIZE)

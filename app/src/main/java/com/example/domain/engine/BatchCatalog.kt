@@ -13,6 +13,22 @@ data class CampaignBatchInfo(
 )
 
 /**
+ * Pure-Kotlin unlock and star-progress snapshot for a campaign batch.
+ */
+data class BatchUnlockStatus(
+    val info: CampaignBatchInfo,
+    val isUnlocked: Boolean,
+    val starsInBatch: Int,
+    val clearedInBatch: Int,
+    val pureReadsInBatch: Int,
+    val prevBatchNumber: Int?,
+    val prevBatchHeading: String?,
+    val prevBatchStars: Int,
+    val requiredPrevStars: Int,
+    val starsNeeded: Int
+)
+
+/**
  * Pure-Kotlin catalog of campaign batch headings and boundary helpers.
  *
  * Batch 1 is locked to "Geography". Headings for Batches 2..100 provide clean,
@@ -171,5 +187,81 @@ object BatchCatalog {
 
     fun allBatches(): List<CampaignBatchInfo> {
         return (1..LevelSpec.MAX_CAMPAIGN_BATCHES).map { infoForBatch(it) }
+    }
+
+    fun unlockStatus(
+        batchNumber: Int,
+        unlockedCampaignBatches: Int,
+        storedStars: Map<Int, Int>,
+        completedLevels: Set<Int>,
+        pureReadLevels: Set<Int>
+    ): BatchUnlockStatus {
+        val info = infoForBatch(batchNumber)
+        val safeBatch = info.batchNumber
+        val required = LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD
+        val starsInBatch = LevelStarRating.starsInBatch(
+            batchNumber = safeBatch,
+            storedStars = storedStars,
+            completedLevels = completedLevels,
+            pureReadLevels = pureReadLevels
+        )
+        var clearedInBatch = 0
+        var pureInBatch = 0
+        for (lvl in info.startLevel..info.endLevel) {
+            if (lvl in completedLevels) clearedInBatch++
+            if (lvl in pureReadLevels) pureInBatch++
+        }
+
+        if (safeBatch == 1) {
+            return BatchUnlockStatus(
+                info = info,
+                isUnlocked = true,
+                starsInBatch = starsInBatch,
+                clearedInBatch = clearedInBatch,
+                pureReadsInBatch = pureInBatch,
+                prevBatchNumber = null,
+                prevBatchHeading = null,
+                prevBatchStars = 0,
+                requiredPrevStars = 0,
+                starsNeeded = 0
+            )
+        }
+
+        val prevNumber = safeBatch - 1
+        val prevHeading = batchHeadingForNumber(prevNumber)
+        val prevStars = LevelStarRating.starsInBatch(
+            batchNumber = prevNumber,
+            storedStars = storedStars,
+            completedLevels = completedLevels,
+            pureReadLevels = pureReadLevels
+        )
+        val starsNeeded = (required - prevStars).coerceAtLeast(0)
+        val isUnlocked = safeBatch <= unlockedCampaignBatches || prevStars >= required
+
+        return BatchUnlockStatus(
+            info = info,
+            isUnlocked = isUnlocked,
+            starsInBatch = starsInBatch,
+            clearedInBatch = clearedInBatch,
+            pureReadsInBatch = pureInBatch,
+            prevBatchNumber = prevNumber,
+            prevBatchHeading = prevHeading,
+            prevBatchStars = prevStars,
+            requiredPrevStars = required,
+            starsNeeded = starsNeeded
+        )
+    }
+
+    fun focusLevelForBatch(
+        batchNumber: Int,
+        completedLevels: Set<Int>,
+        globalNextLevel: Int
+    ): Int {
+        val info = infoForBatch(batchNumber)
+        if (globalNextLevel in info.startLevel..info.endLevel) return globalNextLevel
+        for (lvl in info.startLevel..info.endLevel) {
+            if (lvl !in completedLevels) return lvl
+        }
+        return info.startLevel
     }
 }

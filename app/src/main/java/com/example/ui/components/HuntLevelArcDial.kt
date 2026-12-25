@@ -80,6 +80,8 @@ import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBorder
+import com.example.ui.theme.ClayDialCardSurface
+import com.example.ui.theme.ClayDialPointerBody
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
 import com.example.ui.theme.ClayInk
@@ -130,8 +132,8 @@ private fun dialColorsFor(level: Int): DialLevelColors =
     HuntLevelDialPalette[level.coerceIn(0, HuntDifficultyCatalog.MAX_HUNT_LEVEL)]
 
 private const val WEDGE_SWEEP_DEG = 36f
-private val CardSurfaceColor = Color(0xFFFFFDF9)
-private val PointerBodyColor = Color(0xFF4A342A)
+private val CardSurfaceColor: Color get() = ClayDialCardSurface
+private val PointerBodyColor: Color get() = ClayDialPointerBody
 
 @Composable
 fun HuntLevelArcDialCard(

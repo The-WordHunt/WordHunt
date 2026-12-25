@@ -73,12 +73,17 @@ import com.example.ui.components.SectionKicker
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
+import com.example.ui.theme.ClayBlueTileBottom
+import com.example.ui.theme.ClayBlueTileLip
 import com.example.ui.theme.ClayBlueTop
 import com.example.ui.theme.ClayBorder
 import com.example.ui.theme.ClayCanvas
+import com.example.ui.theme.ClayCardBorder
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
 import com.example.ui.theme.ClayGreenLip
+import com.example.ui.theme.ClayGreenTileBottom
+import com.example.ui.theme.ClayGreenTileLip
 import com.example.ui.theme.ClayGreenTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
@@ -89,6 +94,8 @@ import com.example.ui.theme.ClayWhiteLip
 import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
+import com.example.ui.theme.ClayYellowTileBottom
+import com.example.ui.theme.ClayYellowTileLip
 import com.example.ui.theme.ClayYellowTop
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
@@ -228,7 +235,7 @@ fun ShopScreen(
                         .size(46.dp)
                         .clip(RoundedCornerShape(15.dp))
                         .background(Brush.verticalGradient(listOf(ClayYellowTop, ClayYellow)))
-                        .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(15.dp)),
+                        .border(1.dp, ClayCardBorder, RoundedCornerShape(15.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -266,8 +273,8 @@ fun ShopScreen(
                                 value = formatCount(preferences.coins),
                                 subtitle = stringResource(R.string.shop_balance_coins_hint),
                                 topColor = ClayYellowContainer,
-                                bottomColor = Color(0xFFFFF0C2),
-                                lipColor = Color(0xFFEBD07A),
+                                bottomColor = ClayYellowTileBottom,
+                                lipColor = ClayYellowTileLip,
                                 accentColor = ClayYellowLip,
                                 textColor = OnClayYellowContainer,
                                 modifier = Modifier
@@ -280,8 +287,8 @@ fun ShopScreen(
                                 value = formatCount(preferences.diamonds),
                                 subtitle = stringResource(R.string.shop_balance_diamonds_hint),
                                 topColor = ClayBlueContainer,
-                                bottomColor = Color(0xFFD6E6FE),
-                                lipColor = Color(0xFFA9C7F5),
+                                bottomColor = ClayBlueTileBottom,
+                                lipColor = ClayBlueTileLip,
                                 accentColor = ClayBlueLip,
                                 textColor = OnClayBlueContainer,
                                 modifier = Modifier
@@ -297,8 +304,8 @@ fun ShopScreen(
                                     HuntCoinEconomy.PURE_READ_MILESTONE_INTERVAL
                                 ),
                                 topColor = ClayGreenContainer,
-                                bottomColor = Color(0xFFD2EEDB),
-                                lipColor = Color(0xFFA4D8B4),
+                                bottomColor = ClayGreenTileBottom,
+                                lipColor = ClayGreenTileLip,
                                 accentColor = ClayGreenLip,
                                 textColor = OnClayGreenContainer,
                                 modifier = Modifier
@@ -313,8 +320,8 @@ fun ShopScreen(
                 item(key = "shop_daily_reward") {
                     ClayCard(
                         topColor = ClayWhite,
-                        bottomColor = Color(0xFFFFF4D1),
-                        lipColor = Color(0xFFEBD07A),
+                        bottomColor = ClayYellowTileBottom,
+                        lipColor = ClayYellowTileLip,
                         cornerRadius = 26.dp,
                         lipHeight = 6.dp
                     ) {
@@ -362,7 +369,7 @@ fun ShopScreen(
                                         .background(
                                             Brush.verticalGradient(listOf(ClayYellowTop, ClayYellow))
                                         )
-                                        .border(1.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(16.dp)),
+                                        .border(1.dp, ClayCardBorder, RoundedCornerShape(16.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(

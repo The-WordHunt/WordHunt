@@ -73,6 +73,9 @@
     <string name="settings_title">Settings</string>
     <string name="settings_back_content_description">Back to Home</string>
     <string name="settings_app_version">Version %1$s</string>
+    <string name="settings_dark_theme_title">Dark Theme</string>
+    <string name="settings_dark_theme_on_desc">Midnight slate mode is on</string>
+    <string name="settings_dark_theme_off_desc">Switch to easy-on-eyes dark mode</string>
     <string name="settings_placeholder_title">More settings coming soon</string>
     <string name="settings_placeholder_desc">Audio, notifications, and gameplay preferences will be added here in an upcoming update.</string>
     <string name="hunt_dial_title">Pick your Hunt level</string>

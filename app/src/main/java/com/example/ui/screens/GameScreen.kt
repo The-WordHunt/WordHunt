@@ -49,12 +49,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.OndemandVideo
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
@@ -130,6 +133,7 @@ import com.example.ui.LoadingUiState
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayCoinIcon
+import com.example.ui.components.ClayDialogPill
 import com.example.ui.components.ClayDiamondIcon
 import com.example.ui.components.MinimalPxSlider
 import com.example.ui.components.puffyInnerClayShading
@@ -137,11 +141,17 @@ import com.example.ui.components.puffyOuterShadow
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
+import com.example.ui.theme.ClayBlueTileBottom
+import com.example.ui.theme.ClayBlueTileLip
 import com.example.ui.theme.ClayBlueTop
 import com.example.ui.theme.ClayBorder
+import com.example.ui.theme.ClayCanvas
+import com.example.ui.theme.ClayCardBorder
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
 import com.example.ui.theme.ClayGreenLip
+import com.example.ui.theme.ClayGreenTileBottom
+import com.example.ui.theme.ClayGreenTileLip
 import com.example.ui.theme.ClayGreenTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
@@ -154,6 +164,8 @@ import com.example.ui.theme.ClayWhiteLip
 import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
+import com.example.ui.theme.ClayYellowTileBottom
+import com.example.ui.theme.ClayYellowTileLip
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.NunitoFontFamily
 import com.example.ui.theme.OnClayBlueContainer
@@ -166,7 +178,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val PdfViewerCanvasBg = Color(0xFFE8EEF9)
+private val PdfViewerCanvasBg: Color get() = ClaySoftTray
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -645,173 +657,294 @@ fun GameScreen(
     }
 
     if (showMpForfeitDialog && isLiveDuel && !gameState.isCompleted) {
-        AlertDialog(
-            onDismissRequest = { showMpForfeitDialog = false },
-            containerColor = ClayWhite,
-            shape = RoundedCornerShape(26.dp),
-            title = {
-                Text(
-                    text = if (multiplayerHud?.isTvT == true) "Forfeit 2v2 Match?" else "Forfeit Duel?",
-                    color = ClayInk,
-                    fontFamily = FredokaFontFamily
-                )
-            },
-            text = {
-                Text(
-                    text = if (multiplayerHud?.isTvT == true) {
-                        "Leaving a live 2v2 match forfeits your ${multiplayerHud.stakeCoins} Coins stake and hurts your team's total score."
-                    } else {
-                        "Leaving a live 1v1 duel counts as a forfeit and awards the match to your friend."
-                    },
-                    color = ClayMutedInk
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showMpForfeitDialog = false
-                        onForfeitMultiplayer()
-                    },
-                    modifier = Modifier.testTag("mp_forfeit_confirm_button")
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showMpForfeitDialog = false }
+        ) {
+            ClayCard(
+                topColor = ClayWhite,
+                bottomColor = ClayWhite,
+                lipColor = ClayWhiteLip,
+                cornerRadius = 26.dp,
+                lipHeight = 5.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mp_forfeit_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text("Forfeit", color = ClayRed)
+                    Text(
+                        text = if (multiplayerHud?.isTvT == true) "Forfeit 2v2 Match?" else "Forfeit Duel?",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ClayInk,
+                        fontFamily = FredokaFontFamily
+                    )
+                    Text(
+                        text = if (multiplayerHud?.isTvT == true) {
+                            "Leaving a live 2v2 match forfeits your ${multiplayerHud.stakeCoins} Coins stake and hurts your team's total score."
+                        } else {
+                            "Leaving a live 1v1 duel counts as a forfeit and awards the match to your friend."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClayMutedInk
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ClayDialogPill(
+                            label = "Forfeit",
+                            onClick = {
+                                showMpForfeitDialog = false
+                                onForfeitMultiplayer()
+                            },
+                            containerColor = ClayRedContainer,
+                            contentColor = OnClayRedContainer,
+                            borderColor = ClayRed.copy(alpha = 0.45f),
+                            icon = Icons.Rounded.DeleteOutline,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("mp_forfeit_confirm_button")
+                        )
+                        ClayButton(
+                            onClick = { showMpForfeitDialog = false },
+                            topColor = ClayBlueTop,
+                            baseColor = ClayBlue,
+                            lipColor = ClayBlueLip,
+                            cornerRadius = 999.dp,
+                            lipHeight = 4.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("mp_forfeit_cancel_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Keep Playing",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 14.5.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showMpForfeitDialog = false },
-                    modifier = Modifier.testTag("mp_forfeit_cancel_button")
-                ) {
-                    Text("Keep Playing", color = ClayBlue)
-                }
-            },
-            modifier = Modifier.testTag("mp_forfeit_dialog")
-        )
+            }
+        }
     }
 
     if (showHuntExitDialog && session != null && !gameState.isCompleted) {
-        AlertDialog(
-            onDismissRequest = { showHuntExitDialog = false },
-            containerColor = ClayWhite,
-            shape = RoundedCornerShape(26.dp),
-            title = {
-                Text(
-                    text = "Leave Hunt?",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ClayInk
-                )
-            },
-            text = {
-                Text(
-                    text = "Save your progress to continue later (up to 5 saved games), or discard this run. Discarding lowers your adaptive pace for this topic.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ClayMutedInk
-                )
-            },
-            confirmButton = {
-                ClayButton(
-                    onClick = {
-                        showHuntExitDialog = false
-                        onSaveAndExitHunt()
-                    },
-                    topColor = ClayBlueTop,
-                    baseColor = ClayBlue,
-                    lipColor = ClayBlueLip,
-                    cornerRadius = 14.dp,
-                    lipHeight = 4.dp,
-                    modifier = Modifier.testTag("hunt_exit_save_button")
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showHuntExitDialog = false }
+        ) {
+            ClayCard(
+                topColor = ClayWhite,
+                bottomColor = ClayWhite,
+                lipColor = ClayWhiteLip,
+                cornerRadius = 26.dp,
+                lipHeight = 5.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hunt_exit_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Save & Exit",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
+                        text = "Leave Hunt?",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ClayInk
                     )
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = {
-                            showHuntExitDialog = false
-                            onDiscardAndExitHunt()
-                        },
-                        modifier = Modifier.testTag("hunt_exit_discard_button")
+                    Text(
+                        text = "Save your progress to continue later (up to ${com.example.domain.engine.HuntAdaptiveEngine.MAX_SAVED_HUNTS} saved games), or discard this run.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClayMutedInk
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Discard & Exit", color = ClayRed)
-                    }
-                    TextButton(
-                        onClick = { showHuntExitDialog = false },
-                        modifier = Modifier.testTag("hunt_exit_keep_playing_button")
-                    ) {
-                        Text("Keep Playing", color = ClayMutedInk)
+                        ClayButton(
+                            onClick = {
+                                showHuntExitDialog = false
+                                onSaveAndExitHunt()
+                            },
+                            topColor = ClayGreenTop,
+                            baseColor = ClayGreen,
+                            lipColor = ClayGreenLip,
+                            cornerRadius = 999.dp,
+                            lipHeight = 4.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hunt_exit_save_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BookmarkAdded,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Save & Exit",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 15.5.sp,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        ClayDialogPill(
+                            label = "Keep Playing",
+                            onClick = { showHuntExitDialog = false },
+                            containerColor = ClayBlueContainer,
+                            contentColor = OnClayBlueContainer,
+                            borderColor = ClayBlue.copy(alpha = 0.45f),
+                            icon = Icons.Rounded.PlayArrow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hunt_exit_keep_playing_button")
+                        )
+                        ClayDialogPill(
+                            label = "Discard & Exit",
+                            onClick = {
+                                showHuntExitDialog = false
+                                onDiscardAndExitHunt()
+                            },
+                            containerColor = ClayRedContainer,
+                            contentColor = OnClayRedContainer,
+                            borderColor = ClayRed.copy(alpha = 0.45f),
+                            icon = Icons.Rounded.DeleteOutline,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hunt_exit_discard_button")
+                        )
                     }
                 }
-            },
-            modifier = Modifier.testTag("hunt_exit_dialog")
-        )
+            }
+        }
     }
 
     if (showLevelsExitDialog && session != null && !gameState.isCompleted) {
-        AlertDialog(
-            onDismissRequest = { showLevelsExitDialog = false },
-            containerColor = ClayWhite,
-            shape = RoundedCornerShape(26.dp),
-            title = {
-                Text(
-                    text = "Leave Level ${session.levelSpec.levelNumber}?",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ClayInk
-                )
-            },
-            text = {
-                val totalTargets = session.targetWords.size
-                Text(
-                    text = "You found $levelsFoundCount of $totalTargets words. Save your progress to pick up right here later, or exit without saving.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ClayMutedInk
-                )
-            },
-            confirmButton = {
-                ClayButton(
-                    onClick = {
-                        showLevelsExitDialog = false
-                        onSaveAndExitLevels()
-                    },
-                    topColor = ClayGreenTop,
-                    baseColor = ClayGreen,
-                    lipColor = ClayGreenLip,
-                    cornerRadius = 14.dp,
-                    lipHeight = 4.dp,
-                    modifier = Modifier.testTag("levels_exit_save_button")
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showLevelsExitDialog = false }
+        ) {
+            ClayCard(
+                topColor = ClayWhite,
+                bottomColor = ClayWhite,
+                lipColor = ClayWhiteLip,
+                cornerRadius = 26.dp,
+                lipHeight = 5.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("levels_exit_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Save & Exit",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
+                        text = "Leave Level ${session.levelSpec.levelNumber}?",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ClayInk
                     )
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = {
-                            showLevelsExitDialog = false
-                            onDiscardAndExitLevels()
-                        },
-                        modifier = Modifier.testTag("levels_exit_dont_save_button")
+                    val totalTargets = session.targetWords.size
+                    Text(
+                        text = "You found $levelsFoundCount of $totalTargets words. Save your progress to pick up right here later, or exit without saving.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClayMutedInk
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Don't Save", color = ClayRed)
-                    }
-                    TextButton(
-                        onClick = { showLevelsExitDialog = false },
-                        modifier = Modifier.testTag("levels_exit_keep_playing_button")
-                    ) {
-                        Text("Keep Playing", color = ClayMutedInk)
+                        ClayButton(
+                            onClick = {
+                                showLevelsExitDialog = false
+                                onSaveAndExitLevels()
+                            },
+                            topColor = ClayGreenTop,
+                            baseColor = ClayGreen,
+                            lipColor = ClayGreenLip,
+                            cornerRadius = 999.dp,
+                            lipHeight = 4.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("levels_exit_save_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BookmarkAdded,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Save & Exit",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 15.5.sp,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        ClayDialogPill(
+                            label = "Keep Playing",
+                            onClick = { showLevelsExitDialog = false },
+                            containerColor = ClayBlueContainer,
+                            contentColor = OnClayBlueContainer,
+                            borderColor = ClayBlue.copy(alpha = 0.45f),
+                            icon = Icons.Rounded.PlayArrow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("levels_exit_keep_playing_button")
+                        )
+                        ClayDialogPill(
+                            label = "Don't Save",
+                            onClick = {
+                                showLevelsExitDialog = false
+                                onDiscardAndExitLevels()
+                            },
+                            containerColor = ClayRedContainer,
+                            contentColor = OnClayRedContainer,
+                            borderColor = ClayRed.copy(alpha = 0.45f),
+                            icon = Icons.Rounded.DeleteOutline,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("levels_exit_dont_save_button")
+                        )
                     }
                 }
-            },
-            modifier = Modifier.testTag("levels_exit_dialog")
-        )
+            }
+        }
     }
 }
 
@@ -858,7 +991,7 @@ private fun FloatingCornerCircleButton(
                 Brush.verticalGradient(
                     listOf(
                         ClayWhite.copy(alpha = 0.96f),
-                        Color(0xFFF3F7FF).copy(alpha = 0.94f)
+                        ClayCanvas.copy(alpha = 0.94f)
                     )
                 )
             )
@@ -868,7 +1001,7 @@ private fun FloatingCornerCircleButton(
                 bottomShadeAlpha = 0.46f,
                 topHighlightAlpha = 0.92f
             )
-            .border(1.1.dp, Color.White.copy(alpha = 0.92f), CircleShape)
+            .border(1.1.dp, ClayCardBorder, CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1269,8 +1402,8 @@ private fun GameSettingsGearDialog(
                             icon = Icons.Rounded.Lightbulb,
                             label = hintLabel,
                             topColor = ClayYellowContainer,
-                            bottomColor = Color(0xFFFFEEBD),
-                            lipColor = Color(0xFFE7CA74),
+                            bottomColor = ClayYellowTileBottom,
+                            lipColor = ClayYellowTileLip,
                             contentTint = OnClayYellowContainer,
                             enabled = canHint,
                             onClick = onUseHint,
@@ -1282,8 +1415,8 @@ private fun GameSettingsGearDialog(
                             icon = Icons.Rounded.Psychology,
                             label = clueLabel,
                             topColor = ClayGreenContainer,
-                            bottomColor = Color(0xFFD2EEDB),
-                            lipColor = Color(0xFFA4D8B4),
+                            bottomColor = ClayGreenTileBottom,
+                            lipColor = ClayGreenTileLip,
                             contentTint = OnClayGreenContainer,
                             enabled = canClue,
                             onClick = onUseClueHelper,
@@ -1295,8 +1428,8 @@ private fun GameSettingsGearDialog(
                             icon = Icons.Rounded.Visibility,
                             label = revealLabel,
                             topColor = ClayBlueContainer,
-                            bottomColor = Color(0xFFD5E5FE),
-                            lipColor = Color(0xFFA7C5F5),
+                            bottomColor = ClayBlueTileBottom,
+                            lipColor = ClayBlueTileLip,
                             contentTint = OnClayBlueContainer,
                             enabled = canReveal,
                             onClick = onExactReveal,
@@ -1399,8 +1532,8 @@ private fun GameSettingsGearDialog(
                             showPrice = hasUnfoundTarget && !gameState.hasActiveHint,
                             affordable = canAffordHint,
                             topColor = ClayYellowContainer,
-                            bottomColor = Color(0xFFFFEEBD),
-                            lipColor = Color(0xFFE7CA74),
+                            bottomColor = ClayYellowTileBottom,
+                            lipColor = ClayYellowTileLip,
                             contentTint = OnClayYellowContainer,
                             enabled = canUseHint,
                             onClick = onUseHint,
@@ -1415,8 +1548,8 @@ private fun GameSettingsGearDialog(
                             showPrice = hasUnboostedTarget,
                             affordable = canAffordClue,
                             topColor = ClayGreenContainer,
-                            bottomColor = Color(0xFFD2EEDB),
-                            lipColor = Color(0xFFA4D8B4),
+                            bottomColor = ClayGreenTileBottom,
+                            lipColor = ClayGreenTileLip,
                             contentTint = OnClayGreenContainer,
                             enabled = canUseClue,
                             onClick = onUseClueHelper,
@@ -1431,8 +1564,8 @@ private fun GameSettingsGearDialog(
                             showPrice = hasUnfoundTarget,
                             affordable = canAffordReveal,
                             topColor = ClayBlueContainer,
-                            bottomColor = Color(0xFFD5E5FE),
-                            lipColor = Color(0xFFA7C5F5),
+                            bottomColor = ClayBlueTileBottom,
+                            lipColor = ClayBlueTileLip,
                             contentTint = OnClayBlueContainer,
                             enabled = canUseReveal,
                             onClick = onExactReveal,
@@ -1487,8 +1620,8 @@ private fun GameSettingsGearDialog(
                             icon = if (canUseHint) Icons.Rounded.MonetizationOn else Icons.Rounded.Lightbulb,
                             label = hintLabel,
                             topColor = ClayYellowContainer,
-                            bottomColor = Color(0xFFFFEEBD),
-                            lipColor = Color(0xFFE7CA74),
+                            bottomColor = ClayYellowTileBottom,
+                            lipColor = ClayYellowTileLip,
                             contentTint = OnClayYellowContainer,
                             enabled = canUseHint,
                             onClick = onUseHint,
@@ -1501,8 +1634,8 @@ private fun GameSettingsGearDialog(
                             icon = Icons.Rounded.Diamond,
                             label = revealLabel,
                             topColor = ClayBlueContainer,
-                            bottomColor = Color(0xFFD5E5FE),
-                            lipColor = Color(0xFFA7C5F5),
+                            bottomColor = ClayBlueTileBottom,
+                            lipColor = ClayBlueTileLip,
                             contentTint = OnClayBlueContainer,
                             enabled = canExactReveal,
                             onClick = { showConfirmExactReveal = true },
@@ -1533,8 +1666,8 @@ private fun GameSettingsGearDialog(
                             icon = Icons.Rounded.RestartAlt,
                             label = "Default 18px",
                             topColor = ClayBlueContainer,
-                            bottomColor = Color(0xFFD5E5FE),
-                            lipColor = Color(0xFFA7C5F5),
+                            bottomColor = ClayBlueTileBottom,
+                            lipColor = ClayBlueTileLip,
                             contentTint = ClayBlue,
                             onClick = {
                                 sliderFontSize = 18f
@@ -1550,8 +1683,8 @@ private fun GameSettingsGearDialog(
                         icon = Icons.AutoMirrored.Rounded.ArrowForward,
                         label = "Next Passage",
                         topColor = ClayGreenContainer,
-                        bottomColor = Color(0xFFD2EEDB),
-                        lipColor = Color(0xFFA4D8B4),
+                        bottomColor = ClayGreenTileBottom,
+                        lipColor = ClayGreenTileLip,
                         contentTint = OnClayGreenContainer,
                         onClick = onNextPassage,
                         modifier = Modifier
@@ -1704,7 +1837,7 @@ private fun TargetWordPopupRow(
             if (clueHelperBoost != null && !target.found) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFFFFFBF0),
+                    color = ClayYellowContainer,
                     border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.5f)),
                     modifier = Modifier
                         .fillMaxWidth()

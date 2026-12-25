@@ -405,6 +405,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepository.setHuntMood(mood) }
     }
 
+    fun setDarkThemeEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setDarkThemeEnabled(enabled) }
+    }
+
     fun refreshSavedHunts() {
         viewModelScope.launch {
             _savedHuntSummaries.value = runCatching { savedHuntStore.loadAllSummaries() }

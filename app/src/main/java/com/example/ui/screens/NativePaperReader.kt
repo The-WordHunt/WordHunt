@@ -52,9 +52,11 @@ import com.example.domain.model.GameMode
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.ui.theme.ClayBlue
+import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenLip
 import com.example.ui.theme.ClayRed
 import com.example.ui.theme.ClayYellowContainer
+import com.example.ui.theme.LocalClayDarkTheme
 import com.example.ui.theme.ReadingCharcoalInk
 import com.example.ui.theme.ReadingPaperEdge
 import com.example.ui.theme.ReadingPaperWarm
@@ -235,15 +237,16 @@ internal fun NativePaperPassageReader(
     val statusTopPx = WindowInsets.statusBars.getTop(density)
     val navBottomPx = WindowInsets.navigationBars.getBottom(density)
 
-    val colors = remember {
+    val isDarkTheme = LocalClayDarkTheme.current
+    val colors = remember(isDarkTheme) {
         NativeChunkColors(
             paperWarm = ReadingPaperWarm.toArgb(),
             paperEdge = ReadingPaperEdge.toArgb(),
             charcoalInk = ReadingCharcoalInk.toArgb(),
-            foundFg = ClayGreenLip.toArgb(),
+            foundFg = if (isDarkTheme) ClayGreen.toArgb() else ClayGreenLip.toArgb(),
             wrongFg = ClayRed.toArgb(),
             hintBg = ClayYellowContainer.toArgb(),
-            gapMarkerFg = ClayBlue.copy(alpha = 0.78f).toArgb()
+            gapMarkerFg = ClayBlue.copy(alpha = if (isDarkTheme) 0.90f else 0.78f).toArgb()
         )
     }
 
@@ -256,7 +259,7 @@ internal fun NativePaperPassageReader(
         splitSentencesIntoReadingChunks(session.visibleSentences, maxSentencesPerChunk = 5)
     }
 
-    val preparedChunks = remember(readingChunks, session.document.title) {
+    val preparedChunks = remember(readingChunks, session.document.title, colors) {
         buildNativePreparedChunks(
             chunks = readingChunks,
             title = session.document.title,
@@ -361,6 +364,9 @@ internal fun NativePaperPassageReader(
                 val padBottom = navBottomPx + with(density) { 28.dp.roundToPx() }
                 if (recyclerView.paddingTop != padTop || recyclerView.paddingBottom != padBottom) {
                     recyclerView.setPadding(0, padTop, 0, padBottom)
+                }
+                if (recyclerView.adapter !== controller.adapter) {
+                    recyclerView.adapter = controller.adapter
                 }
                 controller.bindState(
                     recyclerView = recyclerView,

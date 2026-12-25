@@ -2,6 +2,10 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +63,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -81,6 +87,7 @@ import com.example.data.remote.firebase.AuthUser
 import com.example.data.remote.firebase.MultiplayerInviteDoc
 import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.domain.engine.BatchCatalog
+import com.example.domain.engine.BatchUnlockStatus
 import com.example.domain.engine.HuntAdaptiveEngine
 import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.domain.engine.HuntMasteryBadge
@@ -115,6 +122,8 @@ import com.example.ui.theme.ClayBlueLip
 import com.example.ui.theme.ClayBlueTop
 import com.example.ui.theme.ClayBorder
 import com.example.ui.theme.ClayCanvas
+import com.example.ui.theme.ClayCardBorder
+import com.example.ui.theme.ClayCoinPillTop
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
 import com.example.ui.theme.ClayGreenLip
@@ -196,6 +205,12 @@ fun HomeScreen(
         }
     }
     val selectedTab by remember { androidx.compose.runtime.derivedStateOf { pagerState.targetPage } }
+    var openedBatchNumber by rememberSaveable { mutableStateOf<Int?>(null) }
+    var lockedBatchDialogStatus by remember { mutableStateOf<BatchUnlockStatus?>(null) }
+
+    BackHandler(enabled = selectedTab == 1 && openedBatchNumber != null) {
+        openedBatchNumber = null
+    }
 
     BackHandler(enabled = pagerState.currentPage != 1) {
         dockScrubFlow.value = null
@@ -275,8 +290,11 @@ fun HomeScreen(
                     onDeleteSavedHunt = onDeleteSavedHunt
                 )
                 1 -> LevelsTabContent(
-                    sectionSubtitle = "Stage Challenge · Spot & Advance",
                     preferences = preferences,
+                    openedBatchNumber = openedBatchNumber,
+                    onOpenBatch = { batchNum -> openedBatchNumber = batchNum },
+                    onBackToBatches = { openedBatchNumber = null },
+                    onLockedBatchClick = { status -> lockedBatchDialogStatus = status },
                     onPlayLevel = onPlayCampaignLevel
                 )
                 else -> OnlineTabContent(
@@ -310,6 +328,72 @@ fun HomeScreen(
             }
         }
 
+        val floatingPlayLevel = remember(
+            openedBatchNumber,
+            preferences.nextRecommendedCampaignLevel,
+            preferences.completedCampaignLevels
+        ) {
+            val openBatch = openedBatchNumber
+            if (openBatch != null) {
+                BatchCatalog.focusLevelForBatch(
+                    batchNumber = openBatch,
+                    completedLevels = preferences.completedCampaignLevels,
+                    globalNextLevel = preferences.nextRecommendedCampaignLevel
+                )
+            } else {
+                preferences.nextRecommendedCampaignLevel
+            }
+        }
+
+        // Floating green Play Level pill above the bottom dock on the Levels tab
+        AnimatedVisibility(
+            visible = selectedTab == 1,
+            enter = fadeIn() + scaleIn(initialScale = 0.9f),
+            exit = fadeOut() + scaleOut(targetScale = 0.9f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 94.dp)
+        ) {
+            Box(modifier = Modifier.widthIn(max = 260.dp)) {
+                ClayButton(
+                    onClick = { onPlayCampaignLevel(floatingPlayLevel) },
+                    topColor = ClayGreenTop,
+                    baseColor = ClayGreen,
+                    lipColor = ClayGreenLip,
+                    cornerRadius = 999.dp,
+                    lipHeight = 5.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("play_current_level_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Play Level $floatingPlayLevel",
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 16.5.sp,
+                            letterSpacing = 0.2.sp,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
         // Floating 3-button Google-color puffy clay navigation dock (supports tap + hold-and-drag + swipe)
         FloatingNewspaperDock(
             items = dockItems,
@@ -328,6 +412,34 @@ fun HomeScreen(
             },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
+
+        lockedBatchDialogStatus?.let { lockedStatus ->
+            val prevBatchNum = lockedStatus.prevBatchNumber ?: 1
+            val prevStatus = remember(
+                prevBatchNum,
+                preferences.unlockedCampaignBatches,
+                preferences.campaignLevelStars,
+                preferences.completedCampaignLevels,
+                preferences.pureReadCampaignLevels
+            ) {
+                BatchCatalog.unlockStatus(
+                    batchNumber = prevBatchNum,
+                    unlockedCampaignBatches = preferences.unlockedCampaignBatches,
+                    storedStars = preferences.campaignLevelStars,
+                    completedLevels = preferences.completedCampaignLevels,
+                    pureReadLevels = preferences.pureReadCampaignLevels
+                )
+            }
+            BatchLockedDialog(
+                status = lockedStatus,
+                prevBatchUnlocked = prevStatus.isUnlocked,
+                onOpenPrevBatch = {
+                    lockedBatchDialogStatus = null
+                    openedBatchNumber = prevBatchNum
+                },
+                onDismiss = { lockedBatchDialogStatus = null }
+            )
+        }
 
         if (loadingState.isLoading) {
             Box(
@@ -422,7 +534,7 @@ private fun HuntTabContent(
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 ClayCard(
                     onClick = onOpenShop,
-                    topColor = Color(0xFFFFFBF0),
+                    topColor = ClayCoinPillTop,
                     bottomColor = ClayYellowContainer,
                     lipColor = ClayYellowLip.copy(alpha = 0.55f),
                     borderColor = ClayYellow.copy(alpha = 0.45f),
@@ -445,7 +557,7 @@ private fun HuntTabContent(
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Brush.verticalGradient(listOf(ClayYellowTop, ClayYellow)))
-                                .border(1.2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(14.dp)),
+                                .border(1.2.dp, ClayCardBorder, RoundedCornerShape(14.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -828,34 +940,70 @@ private fun HuntTabContent(
 
 @Composable
 private fun LevelsTabContent(
-    sectionSubtitle: String,
     preferences: ReadingPreferences,
+    openedBatchNumber: Int?,
+    onOpenBatch: (Int) -> Unit,
+    onBackToBatches: () -> Unit,
+    onLockedBatchClick: (BatchUnlockStatus) -> Unit,
     onPlayLevel: (Int) -> Unit
 ) {
-    val visibleLevelEnd = preferences.visibleCampaignLevelEnd
-    val currentFocusLevel = preferences.nextRecommendedCampaignLevel
-    val clearedInBatch = preferences.clearedInActiveBatch
-    val pureReadsInBatch = preferences.pureReadsInActiveBatch
-    val starsInBatch = preferences.starsInActiveBatch
-    val focusSpec = remember(currentFocusLevel) { LevelSpec.forCampaignLevel(currentFocusLevel) }
-    val batchInfo = remember(currentFocusLevel) { BatchCatalog.infoForLevel(currentFocusLevel) }
+    if (openedBatchNumber == null) {
+        LevelsBatchesList(
+            preferences = preferences,
+            onBatchClick = { status ->
+                if (status.isUnlocked) {
+                    onOpenBatch(status.info.batchNumber)
+                } else {
+                    onLockedBatchClick(status)
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    } else {
+        val status = remember(
+            openedBatchNumber,
+            preferences.unlockedCampaignBatches,
+            preferences.campaignLevelStars,
+            preferences.completedCampaignLevels,
+            preferences.pureReadCampaignLevels
+        ) {
+            BatchCatalog.unlockStatus(
+                batchNumber = openedBatchNumber,
+                unlockedCampaignBatches = preferences.unlockedCampaignBatches,
+                storedStars = preferences.campaignLevelStars,
+                completedLevels = preferences.completedCampaignLevels,
+                pureReadLevels = preferences.pureReadCampaignLevels
+            )
+        }
+        val focusLevel = remember(
+            openedBatchNumber,
+            preferences.completedCampaignLevels,
+            preferences.nextRecommendedCampaignLevel
+        ) {
+            BatchCatalog.focusLevelForBatch(
+                batchNumber = openedBatchNumber,
+                completedLevels = preferences.completedCampaignLevels,
+                globalNextLevel = preferences.nextRecommendedCampaignLevel
+            )
+        }
 
-    NativeLevelsGrid(
-        sectionSubtitle = sectionSubtitle,
-        visibleLevelEnd = visibleLevelEnd,
-        currentFocusLevel = currentFocusLevel,
-        targetWordCount = focusSpec.targetWordCount,
-        clearedInBatch = clearedInBatch,
-        pureReadsInBatch = pureReadsInBatch,
-        starsInBatch = starsInBatch,
-        batchNumber = batchInfo.batchNumber,
-        batchHeading = batchInfo.heading,
-        completedLevels = preferences.completedCampaignLevels,
-        pureReadLevels = preferences.pureReadCampaignLevels,
-        levelStars = preferences.campaignLevelStars,
-        onPlayLevel = onPlayLevel,
-        modifier = Modifier.fillMaxSize()
-    )
+        NativeLevelsGrid(
+            batchStartLevel = status.info.startLevel,
+            batchEndLevel = status.info.endLevel,
+            currentFocusLevel = focusLevel,
+            clearedInBatch = status.clearedInBatch,
+            pureReadsInBatch = status.pureReadsInBatch,
+            starsInBatch = status.starsInBatch,
+            batchNumber = status.info.batchNumber,
+            batchHeading = status.info.heading,
+            completedLevels = preferences.completedCampaignLevels,
+            pureReadLevels = preferences.pureReadCampaignLevels,
+            levelStars = preferences.campaignLevelStars,
+            onBackToBatches = onBackToBatches,
+            onPlayLevel = onPlayLevel,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
 }
 
 @Composable

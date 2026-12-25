@@ -122,11 +122,17 @@ import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
 import com.example.ui.theme.ClayYellowTop
+import com.example.ui.theme.ClayCardBorder
+import com.example.ui.theme.ClayCardBottom
+import com.example.ui.theme.ClayCoinPillTop
+import com.example.ui.theme.ClayDefaultShadowTint
+import com.example.ui.theme.ClayDiamondPillTop
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
+import com.example.ui.theme.activeClayPalette
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -134,7 +140,7 @@ import kotlin.math.roundToInt
 import java.text.NumberFormat
 import java.util.Locale
 
-private val DefaultClaySkyTint = Color(0xFF91C0FF)
+private val DefaultClaySkyTint: Color get() = ClayDefaultShadowTint
 
 /**
  * Draws soft tinted outer bloom drop-shadow using 2 hardware-accelerated layered round-rects
@@ -189,9 +195,11 @@ fun Modifier.puffyInnerClayShading(
 ): Modifier = this.drawWithCache {
     val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
     val pillCorner = CornerRadius(radiusPx, radiusPx)
+    val highlightScale = activeClayPalette.highlightAlphaScale
+    val effectiveTopHighlight = topHighlightAlpha * highlightScale
     val verticalCushionBrush = Brush.verticalGradient(
-        0.0f to Color.White.copy(alpha = (topHighlightAlpha * 0.58f).coerceIn(0f, 1f)),
-        0.18f to Color.White.copy(alpha = (topHighlightAlpha * 0.14f).coerceIn(0f, 1f)),
+        0.0f to Color.White.copy(alpha = (effectiveTopHighlight * 0.58f).coerceIn(0f, 1f)),
+        0.18f to Color.White.copy(alpha = (effectiveTopHighlight * 0.14f).coerceIn(0f, 1f)),
         0.34f to Color.Transparent,
         0.74f to Color.Transparent,
         0.92f to bottomShadeColor.copy(alpha = (bottomShadeAlpha * 0.36f).coerceIn(0f, 1f)),
@@ -207,7 +215,7 @@ fun Modifier.puffyInnerClayShading(
     )
     val rimCorner = CornerRadius((radiusPx - rimInset).coerceAtLeast(0f))
     val rimBrush = Brush.verticalGradient(
-        0.0f to Color.White.copy(alpha = (topHighlightAlpha * 0.76f).coerceIn(0f, 1f)),
+        0.0f to Color.White.copy(alpha = (effectiveTopHighlight * 0.76f).coerceIn(0f, 1f)),
         0.32f to Color.Transparent,
         0.68f to Color.Transparent,
         1.0f to bottomShadeColor.copy(alpha = (bottomShadeAlpha * 0.66f).coerceIn(0f, 1f))
@@ -237,11 +245,11 @@ fun Modifier.puffyInnerClayShading(
 fun ClayCard(
     modifier: Modifier = Modifier,
     topColor: Color = ClayWhite,
-    bottomColor: Color = Color(0xFFF6F9FF),
+    bottomColor: Color = ClayCardBottom,
     lipColor: Color = ClayWhiteLip,
     cornerRadius: Dp = 26.dp,
     lipHeight: Dp = 5.dp,
-    borderColor: Color = Color.White.copy(alpha = 0.92f),
+    borderColor: Color = ClayCardBorder,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
@@ -481,7 +489,7 @@ fun ClayCurrencyPill(
     val exactLabel = NumberFormat.getIntegerInstance(Locale.US).format(amount.coerceAtLeast(0))
     val displayText = if (compact) formatCompactCurrency(amount) else exactLabel
     val semanticLabel = if (isDiamond) "$exactLabel Diamonds" else "$exactLabel Coins"
-    val containerTop = if (isDiamond) Color(0xFFF0F6FF) else Color(0xFFFFFBF0)
+    val containerTop = if (isDiamond) ClayDiamondPillTop else ClayCoinPillTop
     val containerBottom = if (isDiamond) ClayBlueContainer else ClayYellowContainer
     val borderTint = if (isDiamond) ClayBlue.copy(alpha = 0.28f) else ClayYellow.copy(alpha = 0.42f)
     val lipTint = if (isDiamond) ClayBlueLip.copy(alpha = 0.22f) else ClayYellowLip.copy(alpha = 0.24f)
@@ -1060,7 +1068,7 @@ fun FloatingNewspaperDock(
                     bottomShadeAlpha = 0.46f,
                     topHighlightAlpha = 0.95f
                 )
-                .border(1.2.dp, Color.White.copy(alpha = 0.95f), dockShape)
+                .border(1.2.dp, ClayCardBorder, dockShape)
                 .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
             Box(
@@ -1596,7 +1604,7 @@ fun HeaderBackButton(
                 bottomShadeAlpha = 0.42f,
                 topHighlightAlpha = 0.90f
             )
-            .border(1.dp, Color.White.copy(alpha = 0.9f), shape)
+            .border(1.dp, ClayCardBorder, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1604,4 +1612,65 @@ fun HeaderBackButton(
             ),
         content = content
     )
+}
+
+/**
+ * Tactile pill-shaped button for confirmation dialogs (secondary/keep-playing/destructive actions).
+ * Uses theme tokens, minimum 48.dp touch target, and subtle spring press scaling.
+ */
+@Composable
+fun ClayDialogPill(
+    label: String,
+    onClick: () -> Unit,
+    containerColor: Color,
+    contentColor: Color,
+    borderColor: Color,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "dialog_pill_scale"
+    )
+
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = CircleShape,
+        color = containerColor,
+        border = BorderStroke(1.2.dp, borderColor),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = label,
+                fontFamily = FredokaFontFamily,
+                fontSize = 15.sp,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }

@@ -136,6 +136,7 @@ class PreferencesRepository(private val context: Context) {
         val CACHED_USERNAME = stringPreferencesKey("cached_username")
         val DAILY_FREE_DUEL_REWARDS_DATE = stringPreferencesKey("daily_free_duel_rewards_date")
         val DAILY_FREE_DUEL_REWARDS_COUNT = intPreferencesKey("daily_free_duel_rewards_count")
+        val DARK_THEME_ENABLED = booleanPreferencesKey("dark_theme_enabled")
     }
 
     val preferences: Flow<ReadingPreferences> = context.readingPrefsDataStore.data.map { prefs ->
@@ -195,6 +196,7 @@ class PreferencesRepository(private val context: Context) {
         val dailyBestSeconds = (prefs[Keys.DAILY_BEST_SECONDS] ?: 0).coerceAtLeast(0)
         val weeklyDiamondUsed = (prefs[Keys.WEEKLY_DIAMOND_CONVERSIONS_USED] ?: 0).coerceAtLeast(0)
         val diamondWeekKey = prefs[Keys.DIAMOND_CONVERSION_WEEK_KEY] ?: ""
+        val darkThemeEnabled = prefs[Keys.DARK_THEME_ENABLED] ?: false
 
         ReadingPreferences(
             fontSizeSp = fontSize,
@@ -226,7 +228,8 @@ class PreferencesRepository(private val context: Context) {
             dailyBestAccuracyPct = dailyBestAccuracy,
             dailyBestSeconds = dailyBestSeconds,
             weeklyDiamondConversionsUsed = weeklyDiamondUsed,
-            diamondConversionWeekKey = diamondWeekKey
+            diamondConversionWeekKey = diamondWeekKey,
+            darkThemeEnabled = darkThemeEnabled
         )
     }
 
@@ -276,6 +279,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDisplayMode(mode: TargetDisplayMode) {
         context.readingPrefsDataStore.edit { it[Keys.DISPLAY_MODE] = mode.name }
+    }
+
+    suspend fun setDarkThemeEnabled(enabled: Boolean) {
+        context.readingPrefsDataStore.edit { it[Keys.DARK_THEME_ENABLED] = enabled }
     }
 
     suspend fun recordHuntSolved(

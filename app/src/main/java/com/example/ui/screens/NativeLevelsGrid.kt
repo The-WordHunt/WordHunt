@@ -32,11 +32,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -48,17 +46,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -71,17 +66,19 @@ import com.example.R
 import com.example.domain.engine.BatchCatalog
 import com.example.domain.engine.LevelStarRating
 import com.example.domain.model.LevelSpec
-import com.example.ui.components.ClayButton
-import com.example.ui.components.ClayCard
-import com.example.ui.components.NewspaperMasthead
+import com.example.ui.components.HeaderBackButton
 import com.example.ui.components.SectionKicker
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueLip
 import com.example.ui.theme.ClayBlueTop
 import com.example.ui.theme.ClayBorder
+import com.example.ui.theme.ClayCardBorder
+import com.example.ui.theme.ClayDefaultShadowTint
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
 import com.example.ui.theme.ClayGreenLip
+import com.example.ui.theme.ClayGreenTileBottom
+import com.example.ui.theme.ClayGreenTileLip
 import com.example.ui.theme.ClayGreenTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
@@ -89,11 +86,14 @@ import com.example.ui.theme.ClayWhite
 import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
+import com.example.ui.theme.ClayYellowTileBottom
 import com.example.ui.theme.ClayYellowTop
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.LexiHuntTheme
+import com.example.ui.theme.LocalClayDarkTheme
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayYellowContainer
+import com.example.ui.theme.activeClayPalette
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -106,20 +106,20 @@ private const val GRID_SPAN_COUNT = 4
 
 @Immutable
 internal data class LevelsHeaderUiState(
-    val sectionSubtitle: String,
-    val currentFocusLevel: Int,
-    val targetWordCount: Int,
-    val clearedInBatch: Int,
-    val pureReadsInBatch: Int,
-    val starsInBatch: Int,
-    val showBatchProgress: Boolean,
     val batchNumber: Int = 1,
-    val batchHeading: String = BatchCatalog.BATCH_ONE_HEADING
+    val batchHeading: String = BatchCatalog.BATCH_ONE_HEADING,
+    val batchStartLevel: Int = 1,
+    val batchEndLevel: Int = LevelSpec.BATCH_SIZE,
+    val clearedInBatch: Int = 0,
+    val pureReadsInBatch: Int = 0,
+    val starsInBatch: Int = 0,
+    val showBatchProgress: Boolean = true
 )
 
 @Immutable
 internal data class LevelsFooterUiState(
-    val visibleLevelEnd: Int,
+    val batchNumber: Int,
+    val batchEndLevel: Int,
     val clearedInBatch: Int,
     val pureReadsInBatch: Int,
     val starsInBatch: Int
@@ -134,10 +134,9 @@ private enum class LevelCellVisualState {
 
 @Composable
 internal fun NativeLevelsGrid(
-    sectionSubtitle: String,
-    visibleLevelEnd: Int,
+    batchStartLevel: Int = 1,
+    batchEndLevel: Int = LevelSpec.BATCH_SIZE,
     currentFocusLevel: Int,
-    targetWordCount: Int,
     clearedInBatch: Int,
     pureReadsInBatch: Int,
     starsInBatch: Int = 0,
@@ -146,6 +145,7 @@ internal fun NativeLevelsGrid(
     completedLevels: Set<Int>,
     pureReadLevels: Set<Int>,
     levelStars: Map<Int, Int> = emptyMap(),
+    onBackToBatches: (() -> Unit)? = null,
     onPlayLevel: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -153,6 +153,7 @@ internal fun NativeLevelsGrid(
     val density = LocalDensity.current
     val navBottomPx = WindowInsets.navigationBars.getBottom(density)
     val latestOnPlayLevel by rememberUpdatedState(onPlayLevel)
+    val latestOnBackToBatches by rememberUpdatedState(onBackToBatches)
 
     val fredokaTypeface = remember(context) {
         runCatching { ResourcesCompat.getFont(context, R.font.fredoka) }.getOrNull()
@@ -163,6 +164,7 @@ internal fun NativeLevelsGrid(
         NativeLevelsGridController(
             context = context,
             fredokaTypeface = fredokaTypeface,
+            onBackToBatches = { latestOnBackToBatches?.invoke() },
             onPlayLevel = { level -> latestOnPlayLevel(level) }
         )
     }
@@ -171,35 +173,34 @@ internal fun NativeLevelsGrid(
         onDispose { controller.dispose() }
     }
 
-    val showBatchProgress = visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL
+    val showBatchProgress = batchEndLevel < LevelSpec.MAX_CAMPAIGN_LEVEL
     val headerState = remember(
-        sectionSubtitle,
-        currentFocusLevel,
-        targetWordCount,
+        batchNumber,
+        batchHeading,
+        batchStartLevel,
+        batchEndLevel,
         clearedInBatch,
         pureReadsInBatch,
         starsInBatch,
-        showBatchProgress,
-        batchNumber,
-        batchHeading
+        showBatchProgress
     ) {
         LevelsHeaderUiState(
-            sectionSubtitle = sectionSubtitle,
-            currentFocusLevel = currentFocusLevel,
-            targetWordCount = targetWordCount,
+            batchNumber = batchNumber,
+            batchHeading = batchHeading,
+            batchStartLevel = batchStartLevel,
+            batchEndLevel = batchEndLevel,
             clearedInBatch = clearedInBatch,
             pureReadsInBatch = pureReadsInBatch,
             starsInBatch = starsInBatch,
-            showBatchProgress = showBatchProgress,
-            batchNumber = batchNumber,
-            batchHeading = batchHeading
+            showBatchProgress = showBatchProgress
         )
     }
 
-    val footerState = remember(visibleLevelEnd, clearedInBatch, pureReadsInBatch, starsInBatch) {
-        if (visibleLevelEnd < LevelSpec.MAX_CAMPAIGN_LEVEL) {
+    val footerState = remember(batchNumber, batchEndLevel, clearedInBatch, pureReadsInBatch, starsInBatch) {
+        if (batchEndLevel < LevelSpec.MAX_CAMPAIGN_LEVEL) {
             LevelsFooterUiState(
-                visibleLevelEnd = visibleLevelEnd,
+                batchNumber = batchNumber,
+                batchEndLevel = batchEndLevel,
                 clearedInBatch = clearedInBatch,
                 pureReadsInBatch = pureReadsInBatch,
                 starsInBatch = starsInBatch
@@ -209,7 +210,9 @@ internal fun NativeLevelsGrid(
         }
     }
 
-    val bottomPadPx = navBottomPx + with(density) { 136.dp.roundToPx() }
+    // Reserve clearance for both the floating Play Level pill and the bottom navigation dock.
+    val bottomPadPx = navBottomPx + with(density) { 216.dp.roundToPx() }
+    val isDarkTheme = LocalClayDarkTheme.current
 
     AndroidView(
         modifier = modifier.clipToBounds(),
@@ -253,11 +256,13 @@ internal fun NativeLevelsGrid(
             controller.bindState(
                 headerState = headerState,
                 footerState = footerState,
-                visibleLevelEnd = visibleLevelEnd,
+                batchStartLevel = batchStartLevel,
+                batchEndLevel = batchEndLevel,
                 currentFocusLevel = currentFocusLevel,
                 completedLevels = completedLevels,
                 pureReadLevels = pureReadLevels,
-                levelStars = levelStars
+                levelStars = levelStars,
+                isDarkTheme = isDarkTheme
             )
         }
     )
@@ -304,6 +309,7 @@ private class PagerFriendlyGridRecyclerView(context: Context) : RecyclerView(con
 private class NativeLevelsGridController(
     context: Context,
     fredokaTypeface: Typeface,
+    private val onBackToBatches: () -> Unit,
     private val onPlayLevel: (Int) -> Unit
 ) {
     private val metrics = context.resources.displayMetrics
@@ -322,11 +328,21 @@ private class NativeLevelsGridController(
     var footerState by mutableStateOf<LevelsFooterUiState?>(null)
         private set
 
-    private var visibleLevelEnd: Int = 0
+    private var batchStartLevel: Int = 1
+    private var batchEndLevel: Int = LevelSpec.BATCH_SIZE
     private var currentFocusLevel: Int = 1
     private var completedLevels: Set<Int> = emptySet()
     private var pureReadLevels: Set<Int> = emptySet()
     private var levelStars: Map<Int, Int> = emptyMap()
+
+    private val levelCount: Int
+        get() = (batchEndLevel - batchStartLevel + 1).coerceAtLeast(0)
+
+    private fun levelForAdapterPosition(position: Int): Int =
+        batchStartLevel + (position - 1)
+
+    private fun adapterPositionForLevel(level: Int): Int =
+        (level - batchStartLevel) + 1
 
     val adapter = LevelsGridAdapter()
 
@@ -382,16 +398,22 @@ private class NativeLevelsGridController(
     fun bindState(
         headerState: LevelsHeaderUiState,
         footerState: LevelsFooterUiState?,
-        visibleLevelEnd: Int,
+        batchStartLevel: Int,
+        batchEndLevel: Int,
         currentFocusLevel: Int,
         completedLevels: Set<Int>,
         pureReadLevels: Set<Int>,
-        levelStars: Map<Int, Int>
+        levelStars: Map<Int, Int>,
+        isDarkTheme: Boolean
     ) {
+        val themeChanged = styleCache.updateTheme(isDarkTheme)
         val hadFooter = this.footerState != null
         val hasFooter = footerState != null
         val structureChanged =
-            this.visibleLevelEnd != visibleLevelEnd || hadFooter != hasFooter
+            themeChanged ||
+                this.batchStartLevel != batchStartLevel ||
+                this.batchEndLevel != batchEndLevel ||
+                hadFooter != hasFooter
 
         val prevHeader = this.headerState
         val prevFocus = this.currentFocusLevel
@@ -401,7 +423,8 @@ private class NativeLevelsGridController(
 
         this.headerState = headerState
         this.footerState = footerState
-        this.visibleLevelEnd = visibleLevelEnd
+        this.batchStartLevel = batchStartLevel
+        this.batchEndLevel = batchEndLevel
         this.currentFocusLevel = currentFocusLevel
         this.completedLevels = completedLevels
         this.pureReadLevels = pureReadLevels
@@ -417,19 +440,19 @@ private class NativeLevelsGridController(
         }
 
         if (prevFocus != currentFocusLevel) {
-            if (prevFocus in 1..visibleLevelEnd) {
-                adapter.notifyItemChanged(prevFocus)
+            if (prevFocus in batchStartLevel..batchEndLevel) {
+                adapter.notifyItemChanged(adapterPositionForLevel(prevFocus))
             }
-            if (currentFocusLevel in 1..visibleLevelEnd) {
-                adapter.notifyItemChanged(currentFocusLevel)
+            if (currentFocusLevel in batchStartLevel..batchEndLevel) {
+                adapter.notifyItemChanged(adapterPositionForLevel(currentFocusLevel))
             }
         }
 
         if (prevCompleted != completedLevels) {
             val changed = (prevCompleted - completedLevels) + (completedLevels - prevCompleted)
             changed.forEach { lvl ->
-                if (lvl in 1..visibleLevelEnd) {
-                    adapter.notifyItemChanged(lvl)
+                if (lvl in batchStartLevel..batchEndLevel) {
+                    adapter.notifyItemChanged(adapterPositionForLevel(lvl))
                 }
             }
         }
@@ -437,8 +460,8 @@ private class NativeLevelsGridController(
         if (prevPure != pureReadLevels) {
             val changed = (prevPure - pureReadLevels) + (pureReadLevels - prevPure)
             changed.forEach { lvl ->
-                if (lvl in 1..visibleLevelEnd) {
-                    adapter.notifyItemChanged(lvl)
+                if (lvl in batchStartLevel..batchEndLevel) {
+                    adapter.notifyItemChanged(adapterPositionForLevel(lvl))
                 }
             }
         }
@@ -446,8 +469,8 @@ private class NativeLevelsGridController(
         if (prevStars != levelStars) {
             val allKeys = prevStars.keys + levelStars.keys
             allKeys.forEach { lvl ->
-                if (prevStars[lvl] != levelStars[lvl] && lvl in 1..visibleLevelEnd) {
-                    adapter.notifyItemChanged(lvl)
+                if (prevStars[lvl] != levelStars[lvl] && lvl in batchStartLevel..batchEndLevel) {
+                    adapter.notifyItemChanged(adapterPositionForLevel(lvl))
                 }
             }
         }
@@ -466,13 +489,13 @@ private class NativeLevelsGridController(
         }
 
         override fun getItemCount(): Int {
-            return 1 + visibleLevelEnd + if (footerState != null) 1 else 0
+            return 1 + levelCount + if (footerState != null) 1 else 0
         }
 
         override fun getItemViewType(position: Int): Int {
             return when {
                 position == 0 -> VIEW_TYPE_HEADER
-                position <= visibleLevelEnd -> VIEW_TYPE_LEVEL
+                position <= levelCount -> VIEW_TYPE_LEVEL
                 else -> VIEW_TYPE_FOOTER
             }
         }
@@ -481,7 +504,7 @@ private class NativeLevelsGridController(
             return when (getItemViewType(position)) {
                 VIEW_TYPE_HEADER -> -1L
                 VIEW_TYPE_FOOTER -> -2L
-                else -> position.toLong()
+                else -> levelForAdapterPosition(position).toLong()
             }
         }
 
@@ -499,7 +522,7 @@ private class NativeLevelsGridController(
                                 LexiHuntTheme {
                                     LevelsHeaderBlock(
                                         state = state,
-                                        onPlayCurrent = { onPlayLevel(state.currentFocusLevel) }
+                                        onBackToBatches = onBackToBatches
                                     )
                                 }
                             }
@@ -538,7 +561,7 @@ private class NativeLevelsGridController(
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             if (holder is LevelCellViewHolder) {
-                val lvl = position
+                val lvl = levelForAdapterPosition(position)
                 val stars = LevelStarRating.effectiveStarsForLevel(
                     levelNumber = lvl,
                     storedStars = levelStars,
@@ -595,125 +618,69 @@ private class NativeLevelsGridController(
 @Composable
 private fun LevelsHeaderBlock(
     state: LevelsHeaderUiState,
-    onPlayCurrent: () -> Unit
+    onBackToBatches: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 2.dp, end = 2.dp, top = 14.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(start = 2.dp, end = 2.dp, top = 12.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ClayCard(
-                topColor = ClayWhite,
-                bottomColor = androidx.compose.ui.graphics.Color(0xFFEAF7EE),
-                lipColor = androidx.compose.ui.graphics.Color(0xFFB3DCBE),
-                cornerRadius = 26.dp,
-                lipHeight = 6.dp
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            HeaderBackButton(
+                onClick = onBackToBatches,
+                modifier = Modifier.testTag("batch_grid_back_button")
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = ClayGreenContainer,
-                                border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.35f)),
-                                modifier = Modifier.testTag("levels_batch_heading")
-                            ) {
-                                Text(
-                                    text = "Batch ${state.batchNumber} · ${state.batchHeading}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = OnClayGreenContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                            Text(
-                                text = "Level ${state.currentFocusLevel}",
-                                fontFamily = FredokaFontFamily,
-                                fontSize = 28.sp,
-                                color = ClayInk
-                            )
-                            Text(
-                                text = "Spot ${state.targetWordCount} hidden words to clear this level.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ClayMutedInk
-                            )
-                        }
-
-                        Image(
-                            painter = painterResource(id = R.drawable.img_clay_hero_levels_1796890319371),
-                            contentDescription = "Levels 3D clay staircase",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(98.dp)
-                                .shadow(4.dp, RoundedCornerShape(20.dp))
-                                .clip(RoundedCornerShape(20.dp))
-                                .border(1.5.dp, androidx.compose.ui.graphics.Color.White, RoundedCornerShape(20.dp))
-                        )
-                    }
-
-                    ClayButton(
-                        onClick = onPlayCurrent,
-                        topColor = ClayGreenTop,
-                        baseColor = ClayGreen,
-                        lipColor = ClayGreenLip,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("play_current_level_button")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = androidx.compose.ui.graphics.Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Play Level ${state.currentFocusLevel}",
-                                fontFamily = FredokaFontFamily,
-                                fontSize = 17.5.sp,
-                                letterSpacing = 0.3.sp,
-                                color = androidx.compose.ui.graphics.Color.White
-                            )
-                        }
-                    }
-
-                    if (state.showBatchProgress) {
-                        HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.5f))
-                        val pureText = if (state.pureReadsInBatch > 0) " · ${state.pureReadsInBatch} Pure" else ""
-                        Text(
-                            text = "★ ${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★ to unlock next ${LevelSpec.BATCH_SIZE}$pureText · Replay to improve ★",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ClayMutedInk,
-                            modifier = Modifier.testTag("levels_batch_progress")
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back to all batches",
+                    tint = ClayInk,
+                    modifier = Modifier.size(22.dp)
+                )
             }
 
-        SectionKicker(text = "Levels", accentColor = ClayGreen)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Batch ${state.batchNumber} · ${state.batchHeading}",
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 20.sp,
+                    color = ClayInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("levels_batch_heading")
+                )
+                val pureText = if (state.pureReadsInBatch > 0) " · ${state.pureReadsInBatch} Pure" else ""
+                val progressText = if (state.showBatchProgress) {
+                    "Levels ${state.batchStartLevel}–${state.batchEndLevel} · ★ ${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★$pureText"
+                } else {
+                    "Levels ${state.batchStartLevel}–${state.batchEndLevel} · ★ ${state.starsInBatch}/${LevelSpec.BATCH_MAX_STARS}★$pureText"
+                }
+                Text(
+                    text = progressText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayMutedInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("levels_batch_progress")
+                )
+            }
+        }
+
+        SectionKicker(text = "Levels ${state.batchStartLevel}–${state.batchEndLevel}", accentColor = ClayGreen)
     }
 }
 
 @Composable
 private fun LevelsFooterNote(state: LevelsFooterUiState) {
     Text(
-        text = "Earn ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★ of ${LevelSpec.BATCH_MAX_STARS}★ in this batch to unlock the next ${LevelSpec.BATCH_SIZE} levels (${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★). Replay any level to improve ★.",
+        text = "Earn ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★ of ${LevelSpec.BATCH_MAX_STARS}★ in Batch ${state.batchNumber} to unlock Batch ${state.batchNumber + 1} (${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★). Replay any level to improve ★.",
         style = MaterialTheme.typography.bodySmall,
         color = ClayMutedInk,
         textAlign = TextAlign.Center,
@@ -795,10 +762,25 @@ private class LevelCellStyleCache(
         textAlign = Paint.Align.CENTER
     }
 
-    val inkDefaultColor = ClayInk.toArgb()
-    val inkClearedColor = OnClayGreenContainer.toArgb()
-    val inkPureColor = OnClayYellowContainer.toArgb()
+    var inkDefaultColor = ClayInk.toArgb()
+        private set
+    var inkClearedColor = OnClayGreenContainer.toArgb()
+        private set
+    var inkPureColor = OnClayYellowContainer.toArgb()
+        private set
     val inkCurrentColor = Color.WHITE
+    private var cachedIsDark: Boolean = activeClayPalette.isDark
+
+    fun updateTheme(isDark: Boolean): Boolean {
+        if (cachedIsDark == isDark) return false
+        cachedIsDark = isDark
+        inkDefaultColor = ClayInk.toArgb()
+        inkClearedColor = OnClayGreenContainer.toArgb()
+        inkPureColor = OnClayYellowContainer.toArgb()
+        pureGoldPaint.color = if (isDark) ClayYellow.toArgb() else ClayYellowLip.toArgb()
+        clear()
+        return true
+    }
 
     private data class CellDrawStyle(
         val fillPaint: Paint,
@@ -888,7 +870,9 @@ private class LevelCellStyleCache(
         top: Float,
         bottom: Float
     ): CellDrawStyle {
-        val skyTint = Color.rgb(0x91, 0xC0, 0xFF)
+        val isDark = cachedIsDark
+        val highlightScale = activeClayPalette.highlightAlphaScale
+        val skyTint = ClayDefaultShadowTint.toArgb()
         val topFillColor: Int
         val bottomFillColor: Int
         val outerGlowColor: Int
@@ -901,38 +885,38 @@ private class LevelCellStyleCache(
             LevelCellVisualState.CURRENT -> {
                 topFillColor = ClayBlueTop.toArgb()
                 bottomFillColor = ClayBlue.toArgb()
-                outerGlowColor = ClayBlueLip.toArgb()
+                outerGlowColor = if (isDark) Color.rgb(0x04, 0x07, 0x0D) else ClayBlueLip.toArgb()
                 outerGlowAlpha = 0.42f
                 bottomShadeColor = ClayBlueLip.toArgb()
                 bottomShadeAlpha = 0.65f
-                topHighlightAlpha = 0.48f
+                topHighlightAlpha = 0.48f * highlightScale.coerceAtLeast(0.45f)
             }
             LevelCellVisualState.PURE -> {
                 topFillColor = withAlpha(ClayYellowContainer.toArgb(), 0.98f)
-                bottomFillColor = withAlpha(Color.rgb(0xFF, 0xE6, 0x99), 0.98f)
-                outerGlowColor = ClayYellowLip.toArgb()
+                bottomFillColor = withAlpha(ClayYellowTileBottom.toArgb(), 0.98f)
+                outerGlowColor = if (isDark) Color.rgb(0x04, 0x07, 0x0D) else ClayYellowLip.toArgb()
                 outerGlowAlpha = 0.42f
-                bottomShadeColor = ClayYellowLip.toArgb()
+                bottomShadeColor = if (isDark) Color.rgb(0x5D, 0x46, 0x14) else ClayYellowLip.toArgb()
                 bottomShadeAlpha = 0.48f
-                topHighlightAlpha = 0.92f
+                topHighlightAlpha = 0.92f * highlightScale
             }
             LevelCellVisualState.CLEARED -> {
                 topFillColor = withAlpha(ClayGreenContainer.toArgb(), 0.96f)
-                bottomFillColor = withAlpha(Color.rgb(0xCE, 0xEC, 0xD7), 0.96f)
-                outerGlowColor = ClayGreenLip.toArgb()
+                bottomFillColor = withAlpha(ClayGreenTileBottom.toArgb(), 0.96f)
+                outerGlowColor = if (isDark) Color.rgb(0x04, 0x07, 0x0D) else ClayGreenLip.toArgb()
                 outerGlowAlpha = 0.34f
-                bottomShadeColor = Color.rgb(0x74, 0xC6, 0x8C)
+                bottomShadeColor = if (isDark) Color.rgb(0x1A, 0x52, 0x33) else Color.rgb(0x74, 0xC6, 0x8C)
                 bottomShadeAlpha = 0.46f
-                topHighlightAlpha = 0.88f
+                topHighlightAlpha = 0.88f * highlightScale
             }
             LevelCellVisualState.DEFAULT -> {
                 topFillColor = withAlpha(ClayWhite.toArgb(), 0.97f)
-                bottomFillColor = withAlpha(Color.rgb(0xF2, 0xF7, 0xFF), 0.96f)
+                bottomFillColor = withAlpha(if (isDark) Color.rgb(0x15, 0x1D, 0x2B) else Color.rgb(0xF2, 0xF7, 0xFF), 0.96f)
                 outerGlowColor = skyTint
                 outerGlowAlpha = 0.36f
-                bottomShadeColor = skyTint
+                bottomShadeColor = if (isDark) Color.rgb(0x0A, 0x10, 0x1A) else skyTint
                 bottomShadeAlpha = 0.44f
-                topHighlightAlpha = 0.92f
+                topHighlightAlpha = 0.92f * highlightScale
             }
         }
 
@@ -954,13 +938,14 @@ private class LevelCellStyleCache(
                 Shader.TileMode.CLAMP
             )
         }
+        val rimHighlightColor = if (isDark && state != LevelCellVisualState.CURRENT) ClayCardBorder.toArgb() else Color.WHITE
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2.4f * density
             shader = LinearGradient(
                 0f, top, 0f, bottom,
                 intArrayOf(
-                    withAlpha(Color.WHITE, topHighlightAlpha * 0.82f),
+                    withAlpha(rimHighlightColor, if (isDark && state != LevelCellVisualState.CURRENT) 0.85f else topHighlightAlpha * 0.82f),
                     Color.TRANSPARENT,
                     Color.TRANSPARENT,
                     withAlpha(bottomShadeColor, bottomShadeAlpha * 0.62f)

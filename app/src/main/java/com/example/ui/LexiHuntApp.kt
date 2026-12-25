@@ -1,6 +1,18 @@
 package com.example.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -10,15 +22,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.data.local.SavedLevelSummary
+import com.example.ui.components.ClayButton
+import com.example.ui.components.ClayCard
+import com.example.ui.components.ClayDialogPill
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MultiplayerLobbyScreen
@@ -28,9 +49,16 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.TopicsScreen
 import com.example.ui.theme.ClayBlue
+import com.example.ui.theme.ClayBlueLip
+import com.example.ui.theme.ClayBlueTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
+import com.example.ui.theme.ClayRed
+import com.example.ui.theme.ClayRedContainer
 import com.example.ui.theme.ClayWhite
+import com.example.ui.theme.ClayWhiteLip
+import com.example.ui.theme.FredokaFontFamily
+import com.example.ui.theme.OnClayRedContainer
 
 const val ROUTE_HOME = "home"
 const val ROUTE_GAME = "game"
@@ -345,6 +373,8 @@ fun LexiHuntApp(
 
         composable(ROUTE_SETTINGS) {
             SettingsScreen(
+                isDarkTheme = preferences.darkThemeEnabled,
+                onToggleDarkTheme = viewModel::setDarkThemeEnabled,
                 onBack = {
                     navController.popBackStack()
                 }
@@ -390,60 +420,98 @@ fun LexiHuntApp(
         val mins = summary.elapsedSeconds / 60
         val secs = summary.elapsedSeconds % 60
         val formattedTime = String.format(java.util.Locale.US, "%d:%02d", mins, secs)
-        AlertDialog(
-            onDismissRequest = { pendingResumeLevel = null },
-            containerColor = ClayWhite,
-            title = {
-                Text(
-                    text = "Unfinished Level ${summary.levelNumber}",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ClayInk
-                )
-            },
-            text = {
-                Text(
-                    text = "Found ${summary.foundCount}/${summary.totalCount} words · $formattedTime elapsed · ${summary.hintsUsed} hints.\n\nRestarting gives new words and resets progress.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ClayMutedInk
-                )
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        val level = summary.levelNumber
-                        pendingResumeLevel = null
-                        viewModel.restartCampaignLevel(level) {
-                            navController.navigate(ROUTE_GAME)
-                        }
-                    },
-                    modifier = Modifier.testTag("resume_dialog_restart_button")
+        Dialog(
+            onDismissRequest = { pendingResumeLevel = null }
+        ) {
+            ClayCard(
+                topColor = ClayWhite,
+                bottomColor = ClayWhite,
+                lipColor = ClayWhiteLip,
+                cornerRadius = 26.dp,
+                lipHeight = 5.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("resume_or_restart_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "Restart",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = com.example.ui.theme.ClayRed
+                        text = "Unfinished Level ${summary.levelNumber}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ClayInk
                     )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val level = summary.levelNumber
-                        pendingResumeLevel = null
-                        viewModel.resumeCampaignLevel(level) {
-                            navController.navigate(ROUTE_GAME)
-                        }
-                    },
-                    modifier = Modifier.testTag("resume_dialog_resume_button")
-                ) {
                     Text(
-                        text = "Resume",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ClayBlue
+                        text = "Found ${summary.foundCount}/${summary.totalCount} words · $formattedTime elapsed · ${summary.hintsUsed} hints.\n\nRestarting gives new words and resets progress.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClayMutedInk
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ClayDialogPill(
+                            label = "Restart",
+                            onClick = {
+                                val level = summary.levelNumber
+                                pendingResumeLevel = null
+                                viewModel.restartCampaignLevel(level) {
+                                    navController.navigate(ROUTE_GAME)
+                                }
+                            },
+                            containerColor = ClayRedContainer,
+                            contentColor = OnClayRedContainer,
+                            borderColor = ClayRed.copy(alpha = 0.45f),
+                            icon = Icons.Rounded.RestartAlt,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("resume_dialog_restart_button")
+                        )
+                        ClayButton(
+                            onClick = {
+                                val level = summary.levelNumber
+                                pendingResumeLevel = null
+                                viewModel.resumeCampaignLevel(level) {
+                                    navController.navigate(ROUTE_GAME)
+                                }
+                            },
+                            topColor = ClayBlueTop,
+                            baseColor = ClayBlue,
+                            lipColor = ClayBlueLip,
+                            cornerRadius = 999.dp,
+                            lipHeight = 4.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("resume_dialog_resume_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Resume",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 15.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
-            },
-            modifier = Modifier.testTag("resume_or_restart_dialog")
-        )
+            }
+        }
     }
 }
