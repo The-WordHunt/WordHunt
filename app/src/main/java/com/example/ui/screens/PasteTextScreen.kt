@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,6 +66,8 @@ fun PasteTextScreen(
     onBack: () -> Unit,
     onStartCustomPuzzle: (title: String, rawText: String, onError: (String) -> Unit) -> Unit
 ) {
+    BackHandler(onBack = onBack)
+
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -84,37 +87,32 @@ fun PasteTextScreen(
                 .imePadding()
                 .verticalScroll(rememberScrollState())
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                HeaderBackButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("paste_back_button")
                 ) {
-                    HeaderBackButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("paste_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = ClayInk,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        SectionKicker(text = "LV $safeLevel · Playground (0 Coins)", accentColor = ClayBlue)
-                        Text(
-                            text = stringResource(R.string.action_paste_text),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = ClayInk
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = ClayInk,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    SectionKicker(text = "LV $safeLevel · Playground (0 Coins)", accentColor = ClayBlue)
+                    Text(
+                        text = stringResource(R.string.action_paste_text),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = ClayInk
+                    )
                 }
             }
 

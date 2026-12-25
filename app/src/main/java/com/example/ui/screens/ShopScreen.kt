@@ -201,16 +201,14 @@ fun ShopScreen(
                 .padding(bottom = innerPadding.calculateBottomPadding())
                 .navigationBarsPadding()
         ) {
-            // Top bar
+            // Top bar (aligned pixel-for-pixel with Settings gear in NewspaperMasthead)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 720.dp)
-                    .align(Alignment.CenterHorizontally)
                     .statusBarsPadding()
-                    .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 HeaderBackButton(
                     onClick = onBack,

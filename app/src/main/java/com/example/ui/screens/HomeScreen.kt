@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -79,6 +81,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -86,6 +89,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.R
 import com.example.data.local.SavedHuntSummary
 import com.example.data.remote.firebase.AuthUser
@@ -226,7 +230,14 @@ fun HomeScreen(
     val selectedTab by remember { androidx.compose.runtime.derivedStateOf { pagerState.targetPage } }
     var lockedBatchDialogStatus by remember { mutableStateOf<BatchUnlockStatus?>(null) }
 
-    val smoothAnimateToTab: (Int) -> Unit = remember(pagerState, coroutineScope) {
+    val tabSpringSpec = remember {
+        spring<Float>(
+            dampingRatio = 0.78f,
+            stiffness = 380f
+        )
+    }
+
+    val smoothAnimateToTab: (Int) -> Unit = remember(pagerState, coroutineScope, tabSpringSpec) {
         { target ->
             val clamped = target.coerceIn(0, 2)
             dockScrubFlow.value = null
@@ -234,14 +245,21 @@ fun HomeScreen(
             pagerScrollJob = coroutineScope.launch {
                 pagerState.animateScrollToPage(
                     page = clamped,
-                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                    animationSpec = tabSpringSpec
                 )
             }
         }
     }
 
-    BackHandler(enabled = pagerState.currentPage != 1) {
-        smoothAnimateToTab(1)
+    val context = LocalContext.current
+    var showExitDialog by remember { mutableStateOf(false) }
+
+    BackHandler {
+        if (pagerState.currentPage != 1) {
+            smoothAnimateToTab(1)
+        } else {
+            showExitDialog = true
+        }
     }
 
     val onlineTabLabel = stringResource(id = R.string.online_tab_label)
@@ -257,7 +275,7 @@ fun HomeScreen(
     val pagerFlingBehavior = PagerDefaults.flingBehavior(
         state = pagerState,
         snapPositionalThreshold = 0.32f,
-        snapAnimationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+        snapAnimationSpec = tabSpringSpec
     )
 
     Box(
@@ -347,8 +365,8 @@ fun HomeScreen(
             androidx.compose.runtime.derivedStateOf {
                 pagerState.currentPage == 1 ||
                     pagerState.targetPage == 1 ||
-                    (pagerState.currentPage == 0 && pagerState.currentPageOffsetFraction > 0.02f) ||
-                    (pagerState.currentPage == 2 && pagerState.currentPageOffsetFraction < -0.02f)
+                    (pagerState.currentPage == 0 && pagerState.currentPageOffsetFraction > 0.04f) ||
+                    (pagerState.currentPage == 2 && pagerState.currentPageOffsetFraction < -0.04f)
             }
         }
 
@@ -454,6 +472,16 @@ fun HomeScreen(
             )
         }
 
+        if (showExitDialog) {
+            ExitAppConfirmDialog(
+                onCancel = { showExitDialog = false },
+                onExit = {
+                    showExitDialog = false
+                    context.findHostActivity()?.finish()
+                }
+            )
+        }
+
         if (loadingState.isLoading) {
             Box(
                 modifier = Modifier
@@ -480,6 +508,94 @@ fun HomeScreen(
                             text = loadingState.statusText,
                             style = MaterialTheme.typography.titleSmall,
                             color = ClayInk
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
+
+@Composable
+private fun ExitAppConfirmDialog(
+    onCancel: () -> Unit,
+    onExit: () -> Unit
+) {
+    Dialog(onDismissRequest = onCancel) {
+        ClayCard(
+            topColor = ClayWhite,
+            bottomColor = ClaySoftTray,
+            lipColor = ClayWhiteLip,
+            cornerRadius = 26.dp,
+            lipHeight = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("exit_app_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.exit_dialog_title),
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 22.sp,
+                    color = ClayInk,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = stringResource(R.string.exit_dialog_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayMutedInk,
+                    textAlign = TextAlign.Center
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ClayButton(
+                        onClick = onCancel,
+                        topColor = ClayWhite,
+                        baseColor = ClaySoftTray,
+                        lipColor = ClayBorder,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("exit_dialog_cancel_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.exit_dialog_cancel),
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 15.5.sp,
+                            color = ClayInk
+                        )
+                    }
+                    ClayButton(
+                        onClick = onExit,
+                        topColor = ClayRedTop,
+                        baseColor = ClayRed,
+                        lipColor = ClayRedLip,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("exit_dialog_confirm_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.exit_dialog_confirm),
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 15.5.sp,
+                            color = Color.White
                         )
                     }
                 }
@@ -610,13 +726,6 @@ private fun HuntTabContent(
                         ) {
                             ClayCoinIcon(size = 22.dp)
                             ClayDiamondIcon(size = 20.dp)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = "Open Shop",
-                                tint = OnClayYellowContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
                         }
                     }
                 }
@@ -679,19 +788,12 @@ private fun HuntTabContent(
                                         .size(48.dp)
                                         .clip(RoundedCornerShape(14.dp))
                                 )
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = "Play Your Own Paragraph",
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 17.5.sp,
-                                        color = ClayInk
-                                    )
-                                    Text(
-                                        text = "Playground (0 c) · $minCustomWords words min at LV $selectedLv",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ClayMutedInk
-                                    )
-                                }
+                                Text(
+                                    text = "Play Your Own Paragraph",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 17.5.sp,
+                                    color = ClayInk
+                                )
                             }
                             Icon(
                                 imageVector = if (pasteExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,

@@ -252,12 +252,12 @@ fun LexiHuntApp(
                 },
                 onSaveAndExitHunt = {
                     viewModel.saveActiveHuntAndExit {
-                        navController.popBackStack()
+                        navController.popBackStack(ROUTE_HOME, inclusive = false)
                     }
                 },
                 onDiscardAndExitHunt = {
                     viewModel.discardActiveHuntAndExit {
-                        navController.popBackStack()
+                        navController.popBackStack(ROUTE_HOME, inclusive = false)
                     }
                 },
                 onSaveAndExitLevels = {

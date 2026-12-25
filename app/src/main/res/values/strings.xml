@@ -89,4 +89,8 @@
     <string name="hunt_info_free_assists_kicker">Free Assists</string>
     <string name="hunt_info_reward_kicker">Earning Range</string>
     <string name="hunt_info_close">Got it</string>
+    <string name="exit_dialog_title">Exit App?</string>
+    <string name="exit_dialog_message">Do you want to exit The WordHunt?</string>
+    <string name="exit_dialog_confirm">Exit</string>
+    <string name="exit_dialog_cancel">Cancel</string>
 </resources>
