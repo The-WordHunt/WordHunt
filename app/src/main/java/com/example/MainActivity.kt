@@ -7,13 +7,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.ThemePrefs
 import com.example.ui.LexiHuntApp
 import com.example.ui.LexiHuntViewModel
+import com.example.ui.components.ClaySplashOverlay
 import com.example.ui.theme.LexiHuntTheme
 import com.example.ui.theme.updateClayPalette
 
@@ -31,6 +38,7 @@ class MainActivity : ComponentActivity() {
             val viewModel: LexiHuntViewModel = viewModel()
             val preferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
             val isDark = preferences.darkThemeEnabled
+            var showColdStartSplash by rememberSaveable { mutableStateOf(true) }
 
             DisposableEffect(isDark) {
                 updateClayPalette(isDark)
@@ -40,7 +48,14 @@ class MainActivity : ComponentActivity() {
             }
 
             LexiHuntTheme(darkTheme = isDark) {
-                LexiHuntApp(viewModel = viewModel)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LexiHuntApp(viewModel = viewModel)
+                    if (showColdStartSplash) {
+                        ClaySplashOverlay(
+                            onFinished = { showColdStartSplash = false }
+                        )
+                    }
+                }
             }
         }
     }

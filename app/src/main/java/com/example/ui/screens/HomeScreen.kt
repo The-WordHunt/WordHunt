@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +68,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -158,6 +162,7 @@ fun HomeScreen(
     onPlayHuntMode: (PassageTheme) -> Unit,
     onOpenTopics: () -> Unit,
     onPlayCampaignLevel: (Int) -> Unit,
+    onOpenBatchLevels: (Int) -> Unit = {},
     onPlayDailyChallenge: () -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
@@ -194,10 +199,12 @@ fun HomeScreen(
 ) {
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
+    var pagerScrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val dockScrubFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<Float?>(null) }
     LaunchedEffect(pagerState) {
-        dockScrubFlow.collect { fraction ->
+        dockScrubFlow.collectLatest { fraction ->
             if (fraction != null) {
+                pagerScrollJob?.cancel()
                 val targetPage = fraction.roundToInt().coerceIn(0, 2)
                 val offsetFraction = (fraction - targetPage).coerceIn(-0.5f, 0.5f)
                 pagerState.scrollToPage(targetPage, offsetFraction)
@@ -205,22 +212,27 @@ fun HomeScreen(
         }
     }
     val selectedTab by remember { androidx.compose.runtime.derivedStateOf { pagerState.targetPage } }
-    var openedBatchNumber by rememberSaveable { mutableStateOf<Int?>(null) }
     var lockedBatchDialogStatus by remember { mutableStateOf<BatchUnlockStatus?>(null) }
 
-    BackHandler(enabled = selectedTab == 1 && openedBatchNumber != null) {
-        openedBatchNumber = null
-    }
-
-    BackHandler(enabled = pagerState.currentPage != 1) {
-        dockScrubFlow.value = null
-        coroutineScope.launch {
-            pagerState.animateScrollToPage(1)
+    val smoothAnimateToTab: (Int) -> Unit = remember(pagerState, coroutineScope) {
+        { target ->
+            val clamped = target.coerceIn(0, 2)
+            dockScrubFlow.value = null
+            pagerScrollJob?.cancel()
+            pagerScrollJob = coroutineScope.launch {
+                pagerState.animateScrollToPage(
+                    page = clamped,
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                )
+            }
         }
     }
 
+    BackHandler(enabled = pagerState.currentPage != 1) {
+        smoothAnimateToTab(1)
+    }
+
     val onlineTabLabel = stringResource(id = R.string.online_tab_label)
-    val onlineTabSubtitle = stringResource(id = R.string.online_tab_subtitle)
 
     val dockItems = remember(onlineTabLabel) {
         listOf(
@@ -230,27 +242,11 @@ fun HomeScreen(
         )
     }
 
-    val activeBatchInfo = remember(preferences.nextRecommendedCampaignLevel) {
-        BatchCatalog.infoForLevel(preferences.nextRecommendedCampaignLevel)
-    }
-
-    val (activeSubtitle, activeAccent, activeContainerPair) = when (selectedTab) {
-        1 -> Triple(
-            "Batch ${activeBatchInfo.batchNumber} · ${activeBatchInfo.heading}",
-            ClayGreen,
-            ClayGreenContainer to OnClayGreenContainer
-        )
-        2 -> Triple(
-            onlineTabSubtitle,
-            ClayRed,
-            ClayRedContainer to OnClayRedContainer
-        )
-        else -> Triple(
-            "Unlimited Word Hunt · Custom & Live",
-            ClayBlue,
-            ClayBlueContainer to OnClayBlueContainer
-        )
-    }
+    val pagerFlingBehavior = PagerDefaults.flingBehavior(
+        state = pagerState,
+        snapPositionalThreshold = 0.32f,
+        snapAnimationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+    )
 
     Box(
         modifier = Modifier
@@ -266,7 +262,8 @@ fun HomeScreen(
 
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = 2,
+                flingBehavior = pagerFlingBehavior,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -289,13 +286,16 @@ fun HomeScreen(
                     onResumeSavedHunt = onResumeSavedHunt,
                     onDeleteSavedHunt = onDeleteSavedHunt
                 )
-                1 -> LevelsTabContent(
+                1 -> LevelsBatchesList(
                     preferences = preferences,
-                    openedBatchNumber = openedBatchNumber,
-                    onOpenBatch = { batchNum -> openedBatchNumber = batchNum },
-                    onBackToBatches = { openedBatchNumber = null },
-                    onLockedBatchClick = { status -> lockedBatchDialogStatus = status },
-                    onPlayLevel = onPlayCampaignLevel
+                    onBatchClick = { status ->
+                        if (status.isUnlocked) {
+                            onOpenBatchLevels(status.info.batchNumber)
+                        } else {
+                            lockedBatchDialogStatus = status
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
                 )
                 else -> OnlineTabContent(
                     preferences = preferences,
@@ -328,22 +328,7 @@ fun HomeScreen(
             }
         }
 
-        val floatingPlayLevel = remember(
-            openedBatchNumber,
-            preferences.nextRecommendedCampaignLevel,
-            preferences.completedCampaignLevels
-        ) {
-            val openBatch = openedBatchNumber
-            if (openBatch != null) {
-                BatchCatalog.focusLevelForBatch(
-                    batchNumber = openBatch,
-                    completedLevels = preferences.completedCampaignLevels,
-                    globalNextLevel = preferences.nextRecommendedCampaignLevel
-                )
-            } else {
-                preferences.nextRecommendedCampaignLevel
-            }
-        }
+        val floatingPlayLevel = preferences.nextRecommendedCampaignLevel
 
         // Floating green Play Level pill above the bottom dock on the Levels tab
         AnimatedVisibility(
@@ -404,12 +389,7 @@ fun HomeScreen(
             onScrub = { fraction ->
                 dockScrubFlow.value = fraction
             },
-            onSelect = { target ->
-                dockScrubFlow.value = null
-                coroutineScope.launch {
-                    pagerState.animateScrollToPage(target)
-                }
-            },
+            onSelect = smoothAnimateToTab,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
@@ -435,7 +415,7 @@ fun HomeScreen(
                 prevBatchUnlocked = prevStatus.isUnlocked,
                 onOpenPrevBatch = {
                     lockedBatchDialogStatus = null
-                    openedBatchNumber = prevBatchNum
+                    onOpenBatchLevels(prevBatchNum)
                 },
                 onDismiss = { lockedBatchDialogStatus = null }
             )
@@ -935,74 +915,6 @@ private fun HuntTabContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun LevelsTabContent(
-    preferences: ReadingPreferences,
-    openedBatchNumber: Int?,
-    onOpenBatch: (Int) -> Unit,
-    onBackToBatches: () -> Unit,
-    onLockedBatchClick: (BatchUnlockStatus) -> Unit,
-    onPlayLevel: (Int) -> Unit
-) {
-    if (openedBatchNumber == null) {
-        LevelsBatchesList(
-            preferences = preferences,
-            onBatchClick = { status ->
-                if (status.isUnlocked) {
-                    onOpenBatch(status.info.batchNumber)
-                } else {
-                    onLockedBatchClick(status)
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-    } else {
-        val status = remember(
-            openedBatchNumber,
-            preferences.unlockedCampaignBatches,
-            preferences.campaignLevelStars,
-            preferences.completedCampaignLevels,
-            preferences.pureReadCampaignLevels
-        ) {
-            BatchCatalog.unlockStatus(
-                batchNumber = openedBatchNumber,
-                unlockedCampaignBatches = preferences.unlockedCampaignBatches,
-                storedStars = preferences.campaignLevelStars,
-                completedLevels = preferences.completedCampaignLevels,
-                pureReadLevels = preferences.pureReadCampaignLevels
-            )
-        }
-        val focusLevel = remember(
-            openedBatchNumber,
-            preferences.completedCampaignLevels,
-            preferences.nextRecommendedCampaignLevel
-        ) {
-            BatchCatalog.focusLevelForBatch(
-                batchNumber = openedBatchNumber,
-                completedLevels = preferences.completedCampaignLevels,
-                globalNextLevel = preferences.nextRecommendedCampaignLevel
-            )
-        }
-
-        NativeLevelsGrid(
-            batchStartLevel = status.info.startLevel,
-            batchEndLevel = status.info.endLevel,
-            currentFocusLevel = focusLevel,
-            clearedInBatch = status.clearedInBatch,
-            pureReadsInBatch = status.pureReadsInBatch,
-            starsInBatch = status.starsInBatch,
-            batchNumber = status.info.batchNumber,
-            batchHeading = status.info.heading,
-            completedLevels = preferences.completedCampaignLevels,
-            pureReadLevels = preferences.pureReadCampaignLevels,
-            levelStars = preferences.campaignLevelStars,
-            onBackToBatches = onBackToBatches,
-            onPlayLevel = onPlayLevel,
-            modifier = Modifier.fillMaxSize()
-        )
     }
 }
 

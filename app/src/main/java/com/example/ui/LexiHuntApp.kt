@@ -1,5 +1,10 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,13 +38,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.data.local.SavedLevelSummary
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayDialogPill
+import com.example.ui.screens.BatchLevelsScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MultiplayerLobbyScreen
@@ -66,6 +74,7 @@ const val ROUTE_PASTE = "paste"
 const val ROUTE_TOPICS = "topics"
 const val ROUTE_SHOP = "shop"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_BATCH_LEVELS = "batch_levels"
 const val ROUTE_MP_LOBBY = "mp_lobby"
 const val ROUTE_MP_RESULT = "mp_result"
 
@@ -149,6 +158,11 @@ fun LexiHuntApp(
                             navController.navigate(ROUTE_GAME)
                         }
                     )
+                },
+                onOpenBatchLevels = { batchNumber ->
+                    navController.navigate("$ROUTE_BATCH_LEVELS/$batchNumber") {
+                        launchSingleTop = true
+                    }
                 },
                 onPlayDailyChallenge = {
                     viewModel.playDailyChallenge {
@@ -350,6 +364,53 @@ fun LexiHuntApp(
                 onUnlockNextBatch = viewModel::purchaseEarlyBatchUnlock,
                 onBuyDiamonds = viewModel::purchaseDiamonds,
                 onDismissFeedback = viewModel::clearShopFeedback
+            )
+        }
+
+        composable(
+            route = "$ROUTE_BATCH_LEVELS/{batchNumber}",
+            arguments = listOf(navArgument("batchNumber") { type = NavType.IntType }),
+            enterTransition = {
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Left,
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                ) + fadeIn(animationSpec = tween(durationMillis = 220))
+            },
+            exitTransition = {
+                slideOutOfContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Left,
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                ) + fadeOut(animationSpec = tween(durationMillis = 180))
+            },
+            popEnterTransition = {
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Right,
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                ) + fadeIn(animationSpec = tween(durationMillis = 200))
+            },
+            popExitTransition = {
+                slideOutOfContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Right,
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                ) + fadeOut(animationSpec = tween(durationMillis = 200))
+            }
+        ) { backStackEntry ->
+            val batchNum = backStackEntry.arguments?.getInt("batchNumber") ?: 1
+            BatchLevelsScreen(
+                batchNumber = batchNum,
+                preferences = preferences,
+                onPlayLevel = { level ->
+                    viewModel.openCampaignLevel(
+                        level = level,
+                        onHasSavedProgress = { summary ->
+                            pendingResumeLevel = summary
+                        },
+                        onReady = {
+                            navController.navigate(ROUTE_GAME)
+                        }
+                    )
+                },
+                onBack = { navController.popBackStack() }
             )
         }
 

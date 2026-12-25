@@ -113,7 +113,8 @@ internal data class LevelsHeaderUiState(
     val clearedInBatch: Int = 0,
     val pureReadsInBatch: Int = 0,
     val starsInBatch: Int = 0,
-    val showBatchProgress: Boolean = true
+    val showBatchProgress: Boolean = true,
+    val showBackButton: Boolean = true
 )
 
 @Immutable
@@ -147,6 +148,8 @@ internal fun NativeLevelsGrid(
     levelStars: Map<Int, Int> = emptyMap(),
     onBackToBatches: (() -> Unit)? = null,
     onPlayLevel: (Int) -> Unit,
+    showHeaderBackButton: Boolean = true,
+    hasBottomDock: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -182,7 +185,8 @@ internal fun NativeLevelsGrid(
         clearedInBatch,
         pureReadsInBatch,
         starsInBatch,
-        showBatchProgress
+        showBatchProgress,
+        showHeaderBackButton
     ) {
         LevelsHeaderUiState(
             batchNumber = batchNumber,
@@ -192,7 +196,8 @@ internal fun NativeLevelsGrid(
             clearedInBatch = clearedInBatch,
             pureReadsInBatch = pureReadsInBatch,
             starsInBatch = starsInBatch,
-            showBatchProgress = showBatchProgress
+            showBatchProgress = showBatchProgress,
+            showBackButton = showHeaderBackButton
         )
     }
 
@@ -210,8 +215,9 @@ internal fun NativeLevelsGrid(
         }
     }
 
-    // Reserve clearance for both the floating Play Level pill and the bottom navigation dock.
-    val bottomPadPx = navBottomPx + with(density) { 216.dp.roundToPx() }
+    // Reserve clearance for the floating Play Level pill (and bottom dock when embedded in HomeScreen).
+    val bottomClearanceDp = if (hasBottomDock) 216.dp else 104.dp
+    val bottomPadPx = navBottomPx + with(density) { bottomClearanceDp.roundToPx() }
     val isDarkTheme = LocalClayDarkTheme.current
 
     AndroidView(
@@ -623,57 +629,82 @@ private fun LevelsHeaderBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 2.dp, end = 2.dp, top = 12.dp, bottom = 10.dp),
+            .padding(
+                start = 2.dp,
+                end = 2.dp,
+                top = if (state.showBackButton) 12.dp else 14.dp,
+                bottom = 10.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            HeaderBackButton(
-                onClick = onBackToBatches,
-                modifier = Modifier.testTag("batch_grid_back_button")
+        if (state.showBackButton) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back to all batches",
-                    tint = ClayInk,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "Batch ${state.batchNumber} · ${state.batchHeading}",
-                    fontFamily = FredokaFontFamily,
-                    fontSize = 20.sp,
-                    color = ClayInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("levels_batch_heading")
-                )
-                val pureText = if (state.pureReadsInBatch > 0) " · ${state.pureReadsInBatch} Pure" else ""
-                val progressText = if (state.showBatchProgress) {
-                    "Levels ${state.batchStartLevel}–${state.batchEndLevel} · ★ ${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★$pureText"
-                } else {
-                    "Levels ${state.batchStartLevel}–${state.batchEndLevel} · ★ ${state.starsInBatch}/${LevelSpec.BATCH_MAX_STARS}★$pureText"
+                HeaderBackButton(
+                    onClick = onBackToBatches,
+                    modifier = Modifier.testTag("batch_grid_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to all batches",
+                        tint = ClayInk,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
-                Text(
-                    text = progressText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ClayMutedInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("levels_batch_progress")
-                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Batch ${state.batchNumber} · ${state.batchHeading}",
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 20.sp,
+                        color = ClayInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("levels_batch_heading")
+                    )
+                    val pureText = if (state.pureReadsInBatch > 0) " · ${state.pureReadsInBatch} Pure" else ""
+                    val progressText = if (state.showBatchProgress) {
+                        "Levels ${state.batchStartLevel}–${state.batchEndLevel} · ★ ${state.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★$pureText"
+                    } else {
+                        "Levels ${state.batchStartLevel}–${state.batchEndLevel} · ★ ${state.starsInBatch}/${LevelSpec.BATCH_MAX_STARS}★$pureText"
+                    }
+                    Text(
+                        text = progressText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClayMutedInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("levels_batch_progress")
+                    )
+                }
             }
         }
 
-        SectionKicker(text = "Levels ${state.batchStartLevel}–${state.batchEndLevel}", accentColor = ClayGreen)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            SectionKicker(
+                text = "Levels ${state.batchStartLevel}–${state.batchEndLevel}",
+                accentColor = ClayGreen
+            )
+            if (!state.showBackButton) {
+                Text(
+                    text = "${state.clearedInBatch}/${LevelSpec.BATCH_SIZE} cleared",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayMutedInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 

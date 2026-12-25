@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -1005,7 +1006,7 @@ fun FloatingNewspaperDock(
     val animatedFallbackFraction by animateFloatAsState(
         targetValue = selectedIndex.toFloat().coerceIn(0f, maxIndexFloat),
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "dock_pill_slide_fraction"
@@ -1174,14 +1175,18 @@ fun FloatingNewspaperDock(
                     items.forEach { item ->
                         val itemHighlighted = item.index == highlightedIndex
                         val iconScale by animateFloatAsState(
-                            targetValue = if (itemHighlighted) 1.10f else 1f,
+                            targetValue = if (itemHighlighted) 1.08f else 1f,
                             animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                dampingRatio = Spring.DampingRatioNoBouncy,
                                 stiffness = Spring.StiffnessMedium
                             ),
                             label = "dock_scale_${item.index}"
                         )
-                        val pillFg = if (itemHighlighted) Color.White else ClayMutedInk
+                        val pillFg by animateColorAsState(
+                            targetValue = if (itemHighlighted) Color.White else ClayMutedInk,
+                            animationSpec = tween(durationMillis = 160),
+                            label = "dock_fg_${item.index}"
+                        )
 
                         Box(
                             modifier = Modifier
