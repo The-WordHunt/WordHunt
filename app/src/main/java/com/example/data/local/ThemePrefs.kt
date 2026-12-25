@@ -14,6 +14,7 @@ import android.os.Build
 object ThemePrefs {
     private const val PREFS_NAME = "wordhunt_theme_prefs"
     private const val KEY_DARK_THEME_ENABLED = "dark_theme_enabled"
+    private const val KEY_LAST_SYNCED_APP_NIGHT_MODE = "last_synced_app_night_mode"
 
     fun isDarkThemeEnabled(context: Context): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -28,16 +29,19 @@ object ThemePrefs {
     }
 
     /**
-     * Persists the app-specific night mode on API 31+ so future cold launches
-     * resolve values-night* and drawable-night* splash/icon resources even when
-     * the system UI is in light mode. Guarded against current configuration to
-     * prevent activity recreation loops.
+     * Explicitly pins the app-specific night mode on API 31+ to MODE_NIGHT_NO or
+     * MODE_NIGHT_YES based strictly on the in-app Dark Theme toggle — never leaving
+     * it on MODE_NIGHT_AUTO. That way OS Light/Dark changes never affect the app or
+     * its cold-start splash screen, while toggling inside Settings updates both.
      */
     fun applyAppNightMode(context: Context, isDark: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val desired = if (isDark) 1 else 0
+        val alreadySynced = prefs.getInt(KEY_LAST_SYNCED_APP_NIGHT_MODE, -1)
         val currentMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val targetMask = if (isDark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-        if (currentMask == targetMask) return
+        if (alreadySynced == desired && currentMask == targetMask) return
 
         val uiModeManager = context.getSystemService(UiModeManager::class.java) ?: return
         val targetMode = if (isDark) {
@@ -47,6 +51,7 @@ object ThemePrefs {
         }
         runCatching {
             uiModeManager.setApplicationNightMode(targetMode)
+            prefs.edit().putInt(KEY_LAST_SYNCED_APP_NIGHT_MODE, desired).apply()
         }
     }
 }
