@@ -153,9 +153,47 @@
   - Levels tests: `1★–4★` Stars-only rules, `Revealer` `2★` cap, `5★ Base/Sharp/Clean/Perfect` Option A (direct `Perfect` → `50c + 3💎` & lower tiers locked; `Base → Sharp` → `30c + 1💎`), PB worse/equal replay kept with `0` reward, `20/40/60` independent uncapped doubling math, `level % 100 == 1` batch heading flag, Batch 1 Geography asset validation (`100` files, `>= 900w` Level 1).
   - Run `compile_applet` + all pure JVM unit test suites (no Robolectric offline).
 
+### Part IV — Animations & Reward FX Engine (Phase 1)
+> **Scope Locked:** Pure Jetpack Compose `Canvas` + `Animatable` / `graphicsLayer` (zero extra heavy libraries, R8-safe, 0% CPU when idle, respects system `ANIMATOR_DURATION_SCALE`).  
+> **Deferred:** Sound effects (SFX) & Haptics tuning (will be discussed/configured later).  
+> **Future-Ready Hooks:** Controller supports reusable event triggers (`BurstConfetti`, `FlyCurrency`, `ClaimShowcase`, `BadgeUnlock`) so future Events, Gadgets, Daily Claims, and Milestones plug in with a single call.
+
+- [ ] **Step 12 — Centralized `RewardFxHost` & `RewardFxController` (`ui/components/RewardFx.kt`, `MainActivity.kt` / `LexiHuntApp.kt`)**
+  - Create a lightweight, state-free-when-idle `RewardFxController` (via `CompositionLocalProvider`) and root `RewardFxHost` overlay above `Scaffold`.
+  - Pre-allocate particle/coin data structures and keep animation ticking strictly in the `drawScope` / `graphicsLayer` phase (zero per-frame recomposition).
+  - Define typed `RewardFxEvent` sealed hierarchy covering Phase 1 (`BurstConfetti`, `FlyCurrency`) plus ready hooks for future Phase 2 (`ClaimShowcase`, `BadgeUnlock`, `SpendTick`).
+  - Automatically bypass/fast-forward animations when Android system animation scale is `0f` (accessibility safe).
+
+- [ ] **Step 13 — Snappy Clay Tile Splash Animation (`~1.18s`) (`ClaySplashOverlay.kt`)**
+  - Keep the user's exact concept (**blue rounded clay box + letter tiles flying in from multiple directions + magnifying glass landing last**) compressed into a punchy, ultra-fast **`~1.18s` choreography** (feels instant, never drags):
+    - **`0.00–0.16s`:** Blue `#2B6EDF` rounded clay container pops in (`0.84f → 1.0f` elastic spring).
+    - **`0.10–0.62s`:** Plump clay tiles for **`THE / WORD / HUNT`** fly in simultaneously with tight `25–35ms` overlapping staggers from alternating directions (short `42–56dp` travel + fast overshoot spring so every word snaps cleanly into place).
+    - **`0.56–0.84s`:** Upright magnifying glass swoops down-right onto its final icon position with a slight tilt settle, followed by a crisp diagonal lens shimmer sweep + 4–6 subtle sparkle dots.
+    - **`0.68–0.92s`:** `"The WordHunt"` title fades & rises gently below the badge.
+    - **`0.95–1.18s`:** Seamless smooth fade/scale-out straight into the live screen (plus `0ms` instant fallback if system animations are disabled).
+
+- [ ] **Step 14 — Victory Confetti Burst & Sequential Star Pop (`GameScreen.kt`, `RewardFx.kt`)**
+  - Trigger `BurstConfetti` on `VictoryDialog` appear across **Levels**, **Hunt**, and **Daily** modes using the warm Clay palette (`ClayBlue`, `ClayYellow`, `ClayGreen`, coral accent).
+  - Scale intensity meaningfully:
+    - Normal clear / Hunt win → lively standard burst.
+    - **`5★ Perfect` / `Batch Unlock`** → bigger golden-tinted double burst.
+    - **`Best Kept` replay (`0c / 0💎`)** → subtle gentle puff only (no misleading big coin shower).
+  - Animate `VictoryDialog` trophy with elastic pop-in and **sequential star pops** (`1★ → 2★ → ... → 5★`) instead of static text stars, plus mastery badge spring reveal.
+
+- [ ] **Step 15 — Coins & Diamonds Fly-to-HUD + Balance Count-Up (`TactileComponents.kt`, `BatchLevelsScreen.kt`, `GameScreen.kt`, `LexiHuntApp.kt`)**
+  - Register live HUD anchor coordinates (`onGloballyPositioned` in root window coordinates) for the Coins & Diamonds pills inside `NewspaperMasthead` (and `BatchLevelsScreen` header).
+  - When a reward is awarded (`coinsEarned > 0` or `diamondsEarned > 0`), spawn `5–8` curved bezier flying **`ic_clay_coin` / `ic_clay_diamond`** sprites flying from the Victory card straight to their matching header pill.
+  - Pulse the destination pill (`1.0f → 1.14f → 1.0f`) on arrival and animate the displayed balance with a smooth integer count-up (`old → new`).
+  - Include a subtle downward tick/pop helper for spending coins/diamonds (Levels paid assists & Shop exchange).
+
+- [ ] **Step 16 — Animation Bounds Check & Build Verification**
+  - Add pure JVM unit tests covering `RewardFx` math/config helpers (bezier arc interpolation bounds, particle count caps, confetti intensity mapping, splash timeline ordering, count-up interpolation endpoints).
+  - Run `compile_applet` + pure JVM unit tests and confirm zero regressions in tab/list scroll smoothness.
+
 ---
 
 ## 3. Next Discussion (Not Scheduled Here Yet)
+- **Animations Phase 2 (Later):** Soft **SFX & Haptics** layer (+ Settings toggle), plus **Events / Gadgets / Gift Chest Claim / Streak Milestone** visual overlays built on top of `RewardFxHost`.
 - **Online Tab:** Move **Daily Edition** here (`1 try/day`, no replay rule, sign-in requirement, Coin/Streak reward) + define real **Multiplayer Diamond spend** (so Diamonds earned from Levels `5★+` have an exciting, balanced sink).
 - **Future:** Real Google Mobile Ads (AdMob) SDK + consent flow for Hunt `"Watch Ad"` extra assists.
 
@@ -185,6 +223,8 @@
 - **2026-12-24:** Improved tab switching smoothness (`beyondViewportPageCount = 2`, cancelable `tween(280)` dock scroll job, `collectLatest` dock scrub, tuned `PagerDefaults.flingBehavior`, removed unused root subtitle recomputation, smooth non-bouncy dock pill & color fade) and extracted opened batch levels into dedicated full-page `BatchLevelsScreen` (`ROUTE_BATCH_LEVELS/{batchNumber}`) with slide-in/out page transitions, pinned top header aligning the Back arrow pixel-for-pixel with the Settings gear (`statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp)`), Coins & Diamonds pills visible in the top-right corner, no duplicate scrolling back arrow in `NativeLevelsGrid`, and dockless bottom-centered `Play Level X` button.
 - **2026-12-24:** Fixed Release APK tab switching lag, page scrolling jank, and adaptive launcher icon white edges — (1) converted `ic_launcher_background.xml` to an explicit `108dp` solid `#2B6EDF` `<vector>` and rebuilt `img_launcher_fg.png` as a full-bleed opaque `432×432` `108dp` foreground (zero white edges on OEM masks); (2) downscaled oversized JPGs (`img_clay_paste_note` `419 KB → 12 KB`, `img_clay_hero_daily` `552 KB → 15 KB`, `img_clay_victory_trophy` `413 KB → 24 KB`); (3) added single-pass `BatchCatalog.allUnlockStatuses(...)` (eliminating ~30,000 nested loop iterations on Levels tab); (4) cached geometry/paints/strings in `HuntLevelArcDial` (with `cardSurface`-keyed cap colors for theme switches) and added `.graphicsLayer {}`; (5) isolated `HorizontalPager` pages on GPU layers, replaced `AnimatedVisibility` on the floating `Play Level X` pill with swipe-driven `graphicsLayer` motion, split the 4 Hunt mode cards into keyed `LazyColumn` items, collapsed dual press animations in `ClayCard`/`ClayButton` into a single `pressProgress` float, and added `contentType` across `LevelsBatchesList`, `TopicsScreen`, and `HomeScreen`. Kept `isMinifyEnabled = false` intentionally for Firebase/Moshi safety.
 - **2026-12-24:** Completed round-2 scroll smoothness & icon polish — (1) rebuilt `img_launcher_fg.png` (`296×296` feathered artwork on seamless `#2B6EDF` `432×432` canvas) and regenerated `mdpi..xxxhdpi` mipmaps so `THE / WORD / HUNT` tiles + upright magnifying glass fill the curved-square launcher mask cleanly with zero square seam or white border; (2) removed eager `OfflineLexicon.ensureCoreLoaded`/`ensureRhymeLoaded` from `LexiHuntViewModel.init {}` (now loaded lazily by `PassageRepository` only when starting a puzzle, eliminating startup 250k-entry HashMap GC pauses); (3) replaced 5 stacked modifiers + expensive GPU `.clip(shape)` stencil mask on `ClayCard` & `ClayButton` with a single unified `drawWithCache` `Modifier.claySurface(...)`; (4) marked `ReadingPreferences`, `PassageDocument`, `CampaignBatchInfo`, `BatchUnlockStatus`, `HuntTopic`, `SavedHuntSummary`, and `NewspaperDockItem` with `@Immutable` and scoped screen-specific `collectAsStateWithLifecycle()` calls inside their `NavHost` destinations; (5) added R8 keep rules to `proguard-rules.pro` (Moshi KSP adapters, Room, enums, Firebase/Credentials, line numbers) and enabled `isMinifyEnabled = true` for Release builds. Verified `:app:minifyReleaseWithR8`, `:app:testDebugUnitTest` (`Step11VerificationTest`, `HuntAndLevelsStep2Test`, `CloudSyncAndBitsetTest`, `ExampleUnitTest`), and `compile_applet` all passed.
+- **2026-12-24:** Fixed dark-mode stale launcher icon & Option A tab fling blink — (1) copied full-bleed `img_launcher_fg.png` to `drawable/ic_wordhunt_fg_v2.png`, added solid `#2B6EDF` `drawable/ic_wordhunt_bg_v2.xml` (`108dp`), and pointed `mipmap-anydpi-v26/ic_launcher.xml` & `ic_launcher_round.xml` directly at `@drawable/ic_wordhunt_bg_v2` / `@drawable/ic_wordhunt_fg_v2` to bypass any stale `drawable-night/` files remaining on GitHub; (2) wrapped `HomeScreen`'s `HorizontalPager` in `CompositionLocalProvider(LocalOverscrollConfiguration provides null)` to eliminate Compose `1.7.0` top/bottom stretch-blink across `Hunt`, `Levels`, and `Online`, removed the redundant inner `graphicsLayer {}` wrapper inside `HorizontalPager`, aligned `.navigationBarsPadding()` + `bottom = 104.dp` padding on `Hunt` and `Online` `LazyColumn`s, and split `OnlineScreen`'s composite multiplayer block into individual keyed `LazyColumn` items with `contentType`. Verified `compile_applet` succeeded.
+- **2026-12-24:** Added **Part IV — Animations & Reward FX Engine (Phase 1)** (Steps 12–16) to `plan.md` — pure Compose zero-dependency `RewardFxHost` / `RewardFxController` (with future hooks for Events/Gadgets/Claims), snappy **`~1.18s` Clay Tile Splash** (`#2B6EDF` box pop → `THE / WORD / HUNT` tiles flying in from alternating directions with tight overlapping staggers → upright magnifying glass swoop + shimmer → smooth fade-out), Victory Confetti + sequential Star Pop (`Best Kept` subtle only), and Coins/Diamonds curved Fly-to-HUD + pill pulse & balance count-up. Sound & Haptics deferred to Phase 2 per user request.
 
 
 

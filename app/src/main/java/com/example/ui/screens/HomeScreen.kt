@@ -5,7 +5,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,6 +58,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -151,6 +154,7 @@ import com.example.ui.theme.OnClayYellowContainer
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     curatedPassages: List<PassageDocument>,
@@ -258,20 +262,16 @@ fun HomeScreen(
                 onOpenSettings = onOpenSettings
             )
 
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 2,
-                flingBehavior = pagerFlingBehavior,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clipToBounds()
-            ) { tab ->
-                Box(
+            CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 2,
+                    flingBehavior = pagerFlingBehavior,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {}
-                ) {
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clipToBounds()
+                ) { tab ->
                     when (tab) {
                         0 -> HuntTabContent(
                             sectionSubtitle = "Unlimited Word Hunt · Custom & Live",
@@ -528,8 +528,9 @@ private fun HuntTabContent(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .widthIn(max = 720.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 114.dp),
+            .widthIn(max = 720.dp)
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 0. Full-width Clay Shop Card (moved from pinned masthead)

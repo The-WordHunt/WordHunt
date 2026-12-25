@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -154,8 +155,9 @@ fun OnlineTabContent(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .widthIn(max = 720.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 114.dp),
+            .widthIn(max = 720.dp)
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Account / Sign-In / Sync Status
@@ -440,18 +442,18 @@ fun OnlineTabContent(
             }
         }
 
-        item(key = "online_modes_preview") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+        item(key = "online_multiplayer_kicker", contentType = "online_kicker") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 SectionKicker(
                     text = stringResource(id = R.string.online_multiplayer_kicker),
                     accentColor = ClayRed
                 )
-                if (mpErrorMessage != null) {
+            }
+        }
+
+        if (mpErrorMessage != null) {
+            item(key = "online_mp_error_banner", contentType = "online_banner") {
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = ClayRedContainer,
@@ -482,6 +484,11 @@ fun OnlineTabContent(
                         }
                     }
                 }
+            }
+        }
+
+        item(key = "online_pvp_duel_card", contentType = "online_mode_card") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 LivePvpDuelCard(
                     signedIn = authUser != null,
                     hasUsername = activeUsername.isNotBlank(),
@@ -491,6 +498,11 @@ fun OnlineTabContent(
                     onJoinByCode = onJoinRoomByCode,
                     onClearError = onClearMpError
                 )
+            }
+        }
+
+        item(key = "online_tvt_card", contentType = "online_mode_card") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 LiveTvTCard(
                     signedIn = authUser != null,
                     hasUsername = activeUsername.isNotBlank(),
