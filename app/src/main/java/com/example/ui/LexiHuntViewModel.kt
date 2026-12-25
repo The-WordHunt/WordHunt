@@ -46,9 +46,11 @@ import com.example.domain.engine.LevelStarRating
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.engine.SmartShrinkEngine
 import com.example.domain.engine.TextCleaner
+import com.example.domain.model.DiamondBundle
 import com.example.domain.model.GameMode
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
+import com.example.domain.model.MonthlyCheckInSpec
 import com.example.domain.model.PassageDocument
 import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
@@ -333,6 +335,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             runCatching { prefsRepository.ensureWelcomeCoinsInitialized() }
+            runCatching { prefsRepository.ensureMonthlyCycleInitialized() }
             refreshSavedHunts()
         }
         viewModelScope.launch {
@@ -721,38 +724,59 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             "Earn ${LevelStarRating.BATCH_UNLOCK_STARS_THRESHOLD}★ in the current batch to unlock the next 100 levels. Batch unlocks cannot be bought."
     }
 
-    fun purchaseDiamonds(diamondCount: Int) {
+    fun purchaseDiamondBundle(
+        bundle: DiamondBundle,
+        onPurchased: (bundle: DiamondBundle) -> Unit = {}
+    ) {
         viewModelScope.launch {
-            val outcome = prefsRepository.purchaseDiamonds(diamondCount)
-            _shopFeedbackMessage.value = when {
-                outcome.success ->
-                    "Bought +${outcome.diamondsPurchased} 💎! Weekly exchange used (resets next week)."
-                outcome.weeklyLimitReached ->
-                    "Weekly limit reached (max 1 💎/week). Earn more via Pure Reads & Check-In!"
-                else ->
-                    "Not enough Coins to buy Diamonds."
+            val outcome = prefsRepository.buyDiamondBundle(bundle)
+            val costLabel = java.text.NumberFormat.getIntegerInstance(Locale.US).format(bundle.coinCost)
+            if (outcome.success) {
+                onPurchased(bundle)
+                _shopFeedbackMessage.value =
+                    "Bought +${bundle.diamonds} 💎 for $costLabel Coins!"
+                scheduleBackgroundCloudPush()
+            } else {
+                _shopFeedbackMessage.value =
+                    "Need $costLabel Coins to buy +${bundle.diamonds} 💎."
             }
-            if (outcome.success) scheduleBackgroundCloudPush()
         }
     }
 
-    fun claimDailyFreeCoins() {
+    fun claimMonthlyCalendarDay(
+        onClaimed: (coinsAwarded: Int, diamondsAwarded: Int) -> Unit = { _, _ -> }
+    ) {
         viewModelScope.launch {
-            val outcome = prefsRepository.claimDailyFreeCoins()
-            _shopFeedbackMessage.value = if (outcome.success) {
+            val outcome = prefsRepository.claimMonthlyCalendarDay()
+            if (outcome.success) {
+                onClaimed(outcome.coinsAwarded, outcome.diamondsAwarded)
                 val diamondSuffix = if (outcome.diamondsAwarded > 0) {
                     " +${outcome.diamondsAwarded} 💎"
                 } else {
                     ""
                 }
-                "Day ${outcome.streakDay}/7 claimed: +${outcome.coinsAwarded} Coins$diamondSuffix!"
+                _shopFeedbackMessage.value =
+                    "Day ${outcome.day}/${MonthlyCheckInSpec.CYCLE_LENGTH_DAYS} claimed: +${outcome.coinsAwarded} Coins$diamondSuffix!"
+                scheduleBackgroundCloudPush()
             } else {
-                val totalMinutes = ((outcome.remainingCooldownMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-                val hours = totalMinutes / 60L
-                val mins = totalMinutes % 60L
-                "Already claimed. Next check-in in ${hours}h ${mins}m."
+                _shopFeedbackMessage.value =
+                    "Day ${outcome.day}/${MonthlyCheckInSpec.CYCLE_LENGTH_DAYS} already claimed. Come back tomorrow!"
             }
-            if (outcome.success) scheduleBackgroundCloudPush()
+        }
+    }
+
+    fun onMissedDayAdRecovery(day: Int) {
+        viewModelScope.launch {
+            val safeDay = day.coerceIn(1, MonthlyCheckInSpec.CYCLE_LENGTH_DAYS)
+            val outcome = prefsRepository.claimMissedCalendarDay(day = safeDay, adVerified = false)
+            if (outcome.adRequired) {
+                val reward = MonthlyCheckInSpec.rewardForDay(safeDay)
+                _shopFeedbackMessage.value =
+                    "Watch Ad (Soon) to claim missed Day $safeDay (${reward.label})."
+            } else if (outcome.alreadyClaimed) {
+                _shopFeedbackMessage.value =
+                    "Day $safeDay is already claimed."
+            }
         }
     }
 
@@ -1395,7 +1419,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     nonRevealerAssistsUsed = currentState.nonRevealerAssistsUsed,
                     revealerUsed = currentState.revealerUsed,
                     fullWordCount = session.fullWordCount,
-                    revealerCount = currentState.revealerCount
+                    revealerCount = currentState.revealerCount,
+                    batchNumber = LevelStarRating.batchNumberForLevel(session.levelSpec.levelNumber)
                 )
             } else {
                 null
@@ -1497,7 +1522,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                                 masteryTierEarned = levelStarOutcome?.masteryTier ?: LevelMasteryTier.NONE,
                                 accuracyPct = accuracyPct,
                                 assistsUsed = currentState.hintsUsed,
-                                useOptionAMasteryPayout = true
+                                useOptionAMasteryPayout = true,
+                                fullWordCount = session.fullWordCount
                             )
                             _gameState.update {
                                 it.copy(

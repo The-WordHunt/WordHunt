@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,15 +13,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -28,12 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CardGiftcard
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MonetizationOn
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
@@ -50,7 +48,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,14 +60,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.domain.model.DiamondBundle
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.ReadingPreferences
@@ -101,13 +102,13 @@ import com.example.ui.theme.ClayCardBorder
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
 import com.example.ui.theme.ClayGreenLip
-import com.example.ui.theme.ClayGreenTileBottom
 import com.example.ui.theme.ClayGreenTileLip
 import com.example.ui.theme.ClayGreenTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClaySoftTray
 import com.example.ui.theme.ClaySubtleInk
+import com.example.ui.theme.ClaySurfaceHigh
 import com.example.ui.theme.ClayWhite
 import com.example.ui.theme.ClayWhiteLip
 import com.example.ui.theme.ClayYellow
@@ -120,18 +121,16 @@ import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayYellowContainer
-import kotlinx.coroutines.delay
-
-private val DiamondPackCounts = listOf(1)
 
 @Composable
 fun ShopScreen(
     preferences: ReadingPreferences,
     feedbackMessage: String?,
     onBack: () -> Unit,
-    onClaimDailyCoins: () -> Unit,
+    onClaimMonthlyDay: (onClaimed: (coinsAwarded: Int, diamondsAwarded: Int) -> Unit) -> Unit,
+    onMissedDayAdRecovery: (Int) -> Unit,
     onUnlockNextBatch: () -> Unit,
-    onBuyDiamonds: (Int) -> Unit,
+    onPurchaseDiamondBundle: (DiamondBundle, onPurchased: (DiamondBundle) -> Unit) -> Unit,
     onDismissFeedback: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -254,113 +253,192 @@ fun ShopScreen(
                     contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                // Section 1 — Top Balance Summary
-                item(key = "shop_balances", contentType = "shop_balances") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionKicker(
-                            text = stringResource(R.string.shop_balance_kicker),
-                            accentColor = ClayYellowLip
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ShopBalanceTile(
-                                icon = Icons.Rounded.MonetizationOn,
-                                label = stringResource(R.string.shop_balance_coins_label),
-                                value = formatCount(preferences.coins),
-                                subtitle = stringResource(R.string.shop_balance_coins_hint),
-                                topColor = ClayYellowContainer,
-                                bottomColor = ClayYellowTileBottom,
-                                lipColor = ClayYellowTileLip,
-                                accentColor = ClayYellowLip,
-                                textColor = OnClayYellowContainer,
-                                fxCurrencyType = RewardCurrencyType.COIN,
-                                fxLazyAnchor = coinAnchor,
-                                numericAmount = preferences.coins,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("shop_balance_coins")
+                    // Section 1 — 2-Currency Balance Hub (Coins & Diamonds only)
+                    item(key = "shop_balances", contentType = "shop_balances") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionKicker(
+                                text = stringResource(R.string.shop_balance_kicker),
+                                accentColor = ClayYellowLip
                             )
-                            ShopBalanceTile(
-                                icon = Icons.Rounded.Diamond,
-                                label = stringResource(R.string.shop_balance_diamonds_label),
-                                value = formatCount(preferences.diamonds),
-                                subtitle = stringResource(R.string.shop_balance_diamonds_hint),
-                                topColor = ClayBlueContainer,
-                                bottomColor = ClayBlueTileBottom,
-                                lipColor = ClayBlueTileLip,
-                                accentColor = ClayBlueLip,
-                                textColor = OnClayBlueContainer,
-                                fxCurrencyType = RewardCurrencyType.DIAMOND,
-                                fxLazyAnchor = diamondAnchor,
-                                numericAmount = preferences.diamonds,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("shop_balance_diamonds")
-                            )
-                            ShopBalanceTile(
-                                icon = Icons.Rounded.WorkspacePremium,
-                                label = stringResource(R.string.shop_balance_pure_reads_label),
-                                value = formatCount(preferences.pureReadCount),
-                                subtitle = stringResource(
-                                    R.string.shop_balance_pure_reads_hint,
-                                    HuntCoinEconomy.PURE_READ_MILESTONE_INTERVAL
-                                ),
-                                topColor = ClayGreenContainer,
-                                bottomColor = ClayGreenTileBottom,
-                                lipColor = ClayGreenTileLip,
-                                accentColor = ClayGreenLip,
-                                textColor = OnClayGreenContainer,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("shop_balance_pure_reads")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ShopBalanceTile(
+                                    iconRes = R.drawable.ic_clay_coin,
+                                    label = stringResource(R.string.shop_balance_coins_label),
+                                    value = formatCount(preferences.coins),
+                                    subtitle = stringResource(R.string.shop_balance_coins_hint),
+                                    topColor = ClayYellowContainer,
+                                    bottomColor = ClayYellowTileBottom,
+                                    lipColor = ClayYellowTileLip,
+                                    textColor = OnClayYellowContainer,
+                                    fxCurrencyType = RewardCurrencyType.COIN,
+                                    fxLazyAnchor = coinAnchor,
+                                    numericAmount = preferences.coins,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("shop_balance_coins")
+                                )
+                                ShopBalanceTile(
+                                    iconRes = R.drawable.ic_clay_diamond,
+                                    label = stringResource(R.string.shop_balance_diamonds_label),
+                                    value = formatCount(preferences.diamonds),
+                                    subtitle = stringResource(R.string.shop_balance_diamonds_hint),
+                                    topColor = ClayBlueContainer,
+                                    bottomColor = ClayBlueTileBottom,
+                                    lipColor = ClayBlueTileLip,
+                                    textColor = OnClayBlueContainer,
+                                    fxCurrencyType = RewardCurrencyType.DIAMOND,
+                                    fxLazyAnchor = diamondAnchor,
+                                    numericAmount = preferences.diamonds,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("shop_balance_diamonds")
+                                )
+                            }
+
+                            // Compact Pure Read milestone progress strip
+                            PureReadMilestoneStrip(
+                                pureReadCount = preferences.pureReadCount,
+                                interval = HuntCoinEconomy.PURE_READ_MILESTONE_INTERVAL
                             )
                         }
                     }
-                }
 
-                // Section 2 — 7-Day Check-In Streak (ticker isolated inside composable)
-                item(key = "shop_daily_reward", contentType = "shop_daily_reward") {
-                    ShopDailyCheckInSection(
-                        lastDailyCoinsClaimMs = preferences.lastDailyCoinsClaimMs,
-                        checkInStreakDay = preferences.checkInStreakDay,
-                        onClaimClick = { coinsReward, diamondsReward ->
-                            if (coinsReward > 0) {
-                                coinAnchor.syncTo(fxController, RewardCurrencyType.COIN)
-                                fxController.emit(
-                                    RewardFxEvent.FlyCurrency(
-                                        type = RewardCurrencyType.COIN,
-                                        amount = coinsReward
-                                    )
-                                )
-                            }
-                            if (diamondsReward > 0) {
-                                diamondAnchor.syncTo(fxController, RewardCurrencyType.DIAMOND)
-                                fxController.emit(
-                                    RewardFxEvent.FlyCurrency(
-                                        type = RewardCurrencyType.DIAMOND,
-                                        amount = diamondsReward
-                                    )
-                                )
-                            }
-                            onClaimDailyCoins()
+                    // Section 2 — 30-Day Rolling Monthly Reward Calendar
+                    item(key = "shop_daily_reward", contentType = "shop_daily_reward") {
+                        val monthlyState = remember(
+                            preferences.monthlyCycleNumber,
+                            preferences.monthlyCycleStartEpochDay,
+                            preferences.monthlyClaimedDays,
+                            preferences.monthlyLastClaimEpochDay
+                        ) {
+                            preferences.monthlyCalendarState()
                         }
-                    )
-                }
-
-                // Section 3 — Early Batch Unlock (2,500 Coins) & Diamonds
-                item(key = "shop_buy_with_coins_unlock", contentType = "shop_unlock_card") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionKicker(
-                            text = stringResource(R.string.shop_buy_with_coins_kicker),
-                            accentColor = ClayBlue
+                        ShopMonthlyCalendarCard(
+                            calendarState = monthlyState,
+                            onClaimToday = {
+                                onClaimMonthlyDay { coinsReward, diamondsReward ->
+                                    if (coinsReward > 0) {
+                                        coinAnchor.syncTo(fxController, RewardCurrencyType.COIN)
+                                        fxController.emit(
+                                            RewardFxEvent.FlyCurrency(
+                                                type = RewardCurrencyType.COIN,
+                                                amount = coinsReward
+                                            )
+                                        )
+                                    }
+                                    if (diamondsReward > 0) {
+                                        diamondAnchor.syncTo(fxController, RewardCurrencyType.DIAMOND)
+                                        fxController.emit(
+                                            RewardFxEvent.FlyCurrency(
+                                                type = RewardCurrencyType.DIAMOND,
+                                                amount = diamondsReward
+                                            )
+                                        )
+                                    }
+                                }
+                            },
+                            onMissedDayAdRecovery = onMissedDayAdRecovery
                         )
+                    }
 
+                    // Section 3 — Discounted Diamond Bundles (Coins -> Diamonds)
+                    item(key = "shop_buy_with_coins_diamonds", contentType = "shop_diamonds_card") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionKicker(
+                                text = stringResource(R.string.shop_buy_with_coins_kicker),
+                                accentColor = ClayBlue
+                            )
+
+                            ClayCard(
+                                topColor = ClayWhite,
+                                bottomColor = ClayBlueContainer.copy(alpha = 0.45f),
+                                lipColor = ClayBlueTileLip,
+                                cornerRadius = 24.dp,
+                                lipHeight = 5.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .clip(RoundedCornerShape(13.dp))
+                                                .background(ClayBlueContainer)
+                                                .border(1.dp, ClayBlueTileLip, RoundedCornerShape(13.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.ic_clay_diamond),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.shop_diamonds_section_title),
+                                                fontFamily = FredokaFontFamily,
+                                                fontSize = 19.sp,
+                                                color = ClayInk
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.shop_diamonds_bundle_subtitle),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = ClayMutedInk
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        HuntCoinEconomy.DIAMOND_BUNDLES.forEach { bundle ->
+                                            DiamondBundleCard(
+                                                bundle = bundle,
+                                                currentCoins = preferences.coins,
+                                                onPurchase = {
+                                                    onPurchaseDiamondBundle(bundle) { purchased ->
+                                                        coinAnchor.syncTo(fxController, RewardCurrencyType.COIN)
+                                                        diamondAnchor.syncTo(fxController, RewardCurrencyType.DIAMOND)
+                                                        fxController.emit(
+                                                            RewardFxEvent.SpendTick(
+                                                                type = RewardCurrencyType.COIN,
+                                                                amount = purchased.coinCost
+                                                            )
+                                                        )
+                                                        fxController.emit(
+                                                            RewardFxEvent.FlyCurrency(
+                                                                type = RewardCurrencyType.DIAMOND,
+                                                                amount = purchased.diamonds
+                                                            )
+                                                        )
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Section 4 — Star-Gated Batch Unlock Info
+                    item(key = "shop_buy_with_coins_unlock", contentType = "shop_unlock_card") {
                         ClayCard(
                             topColor = ClayWhite,
-                            bottomColor = ClayGreenContainer.copy(alpha = 0.45f),
-                            lipColor = Color(0xFFA4D8B4),
+                            bottomColor = ClayGreenContainer.copy(alpha = 0.42f),
+                            lipColor = ClayGreenTileLip,
                             cornerRadius = 24.dp,
                             lipHeight = 5.dp
                         ) {
@@ -444,457 +522,106 @@ fun ShopScreen(
                             }
                         }
                     }
-                }
 
-                item(key = "shop_buy_with_coins_diamonds", contentType = "shop_diamonds_card") {
-                    ClayCard(
-                        topColor = ClayWhite,
-                        bottomColor = ClayBlueContainer.copy(alpha = 0.52f),
-                        lipColor = Color(0xFFA9C7F5),
-                        cornerRadius = 24.dp,
-                        lipHeight = 5.dp
-                    ) {
+                    // Section 5 — Real-Money Store Placeholder (Future Play Billing)
+                    item(key = "shop_real_money_divider", contentType = "shop_divider") {
+                        EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))
+                    }
+
+                    item(key = "shop_real_money_store", contentType = "shop_store_preview") {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.testTag("shop_coming_soon_section")
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
+                                SectionKicker(
+                                    text = stringResource(R.string.shop_real_money_kicker),
+                                    accentColor = ClayMutedInk
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ClaySoftTray,
+                                    border = BorderStroke(1.dp, ClayBorder)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.shop_coming_soon_badge).uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ClayMutedInk,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            ClayCard(
+                                topColor = ClayWhite,
+                                bottomColor = ClaySoftTray,
+                                lipColor = ClayWhiteLip,
+                                cornerRadius = 24.dp,
+                                lipHeight = 4.dp
+                            ) {
+                                Column(
                                     modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Brush.verticalGradient(listOf(ClayBlueTop, ClayBlue))),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Diamond,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.shop_diamonds_section_title),
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 18.sp,
-                                        color = ClayInk
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            R.string.shop_diamonds_rate,
-                                            formatCount(HuntCoinEconomy.COINS_PER_DIAMOND),
-                                            HuntCoinEconomy.MAX_WEEKLY_DIAMOND_CONVERSIONS
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ClayMutedInk
-                                    )
-                                }
-                            }
-
-                            val weeklyRemaining = remember(
-                                preferences.diamondConversionWeekKey,
-                                preferences.weeklyDiamondConversionsUsed
-                            ) {
-                                preferences.weeklyDiamondConversionsRemaining(System.currentTimeMillis())
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                DiamondPackCounts.forEach { count ->
-                                    val cost = count * HuntCoinEconomy.COINS_PER_DIAMOND
-                                    val canBuyThisWeek = weeklyRemaining >= count
-                                    val enabled = canBuyThisWeek && preferences.coins >= cost
-                                    ShopPackButton(
-                                        packLabel = if (canBuyThisWeek) {
-                                            stringResource(R.string.shop_pack_diamonds_label, count)
-                                        } else {
-                                            stringResource(R.string.shop_pack_diamonds_used_week)
-                                        },
-                                        priceLabel = if (canBuyThisWeek) {
-                                            stringResource(R.string.shop_pack_coins_price, formatCount(cost))
-                                        } else {
-                                            stringResource(R.string.shop_pack_diamonds_resets)
-                                        },
-                                        enabled = enabled,
-                                        topColor = ClayBlueTop,
-                                        baseColor = ClayBlue,
-                                        lipColor = ClayBlueLip,
-                                        onClick = {
-                                            if (enabled) {
-                                                coinAnchor.syncTo(fxController, RewardCurrencyType.COIN)
-                                                diamondAnchor.syncTo(fxController, RewardCurrencyType.DIAMOND)
-                                                fxController.emit(
-                                                    RewardFxEvent.SpendTick(
-                                                        type = RewardCurrencyType.COIN,
-                                                        amount = cost
-                                                    )
-                                                )
-                                                fxController.emit(
-                                                    RewardFxEvent.FlyCurrency(
-                                                        type = RewardCurrencyType.DIAMOND,
-                                                        amount = count
-                                                    )
-                                                )
-                                            }
-                                            onBuyDiamonds(count)
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("shop_buy_diamond_$count")
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Section 4 — Real-Money Store Placeholder (Future Play Billing)
-                item(key = "shop_real_money_divider", contentType = "shop_divider") {
-                    EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))
-                }
-
-                item(key = "shop_real_money_store", contentType = "shop_store_preview") {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.testTag("shop_coming_soon_section")
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SectionKicker(
-                                text = stringResource(R.string.shop_real_money_kicker),
-                                accentColor = ClayMutedInk
-                            )
-                            Surface(
-                                shape = CircleShape,
-                                color = ClaySoftTray,
-                                border = BorderStroke(1.dp, ClayBorder)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.shop_coming_soon_badge).uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ClayMutedInk,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        ClayCard(
-                            topColor = ClayWhite,
-                            bottomColor = ClaySoftTray,
-                            lipColor = ClayWhiteLip,
-                            cornerRadius = 24.dp,
-                            lipHeight = 4.dp
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = ClayMutedInk,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.shop_real_money_title),
-                                            fontFamily = FredokaFontFamily,
-                                            fontSize = 18.sp,
-                                            color = ClayInk
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = ClayMutedInk,
+                                            modifier = Modifier.size(20.dp)
                                         )
-                                        Text(
-                                            text = stringResource(R.string.shop_real_money_subtitle),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ClayMutedInk
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.shop_real_money_title),
+                                                fontFamily = FredokaFontFamily,
+                                                fontSize = 18.sp,
+                                                color = ClayInk
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.shop_real_money_subtitle),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = ClayMutedInk
+                                            )
+                                        }
                                     }
-                                }
 
-                                StorePreviewRow(
-                                    icon = Icons.Rounded.MonetizationOn,
-                                    iconTint = ClayYellowLip,
-                                    iconBg = ClayYellowContainer,
-                                    title = stringResource(R.string.shop_store_coins_pack_title),
-                                    description = stringResource(R.string.shop_store_coins_pack_desc),
-                                    badgeText = stringResource(R.string.shop_coming_soon_badge)
-                                )
-                                StorePreviewRow(
-                                    icon = Icons.Rounded.LockOpen,
-                                    iconTint = ClayGreenLip,
-                                    iconBg = ClayGreenContainer,
-                                    title = stringResource(R.string.shop_store_unlock_pack_title),
-                                    description = stringResource(R.string.shop_store_unlock_pack_desc),
-                                    badgeText = stringResource(R.string.shop_coming_soon_badge)
-                                )
-                                StorePreviewRow(
-                                    icon = Icons.Rounded.Diamond,
-                                    iconTint = ClayBlueLip,
-                                    iconBg = ClayBlueContainer,
-                                    title = stringResource(R.string.shop_store_diamonds_pack_title),
-                                    description = stringResource(R.string.shop_store_diamonds_pack_desc),
-                                    badgeText = stringResource(R.string.shop_coming_soon_badge)
-                                )
+                                    StorePreviewRow(
+                                        icon = Icons.Rounded.MonetizationOn,
+                                        iconTint = ClayYellowLip,
+                                        iconBg = ClayYellowContainer,
+                                        title = stringResource(R.string.shop_store_coins_pack_title),
+                                        description = stringResource(R.string.shop_store_coins_pack_desc),
+                                        badgeText = stringResource(R.string.shop_coming_soon_badge)
+                                    )
+                                    StorePreviewRow(
+                                        icon = Icons.Rounded.LockOpen,
+                                        iconTint = ClayGreenLip,
+                                        iconBg = ClayGreenContainer,
+                                        title = stringResource(R.string.shop_store_unlock_pack_title),
+                                        description = stringResource(R.string.shop_store_unlock_pack_desc),
+                                        badgeText = stringResource(R.string.shop_coming_soon_badge)
+                                    )
+                                    StorePreviewRow(
+                                        icon = Icons.Rounded.Diamond,
+                                        iconTint = ClayBlueLip,
+                                        iconBg = ClayBlueContainer,
+                                        title = stringResource(R.string.shop_store_diamonds_pack_title),
+                                        description = stringResource(R.string.shop_store_diamonds_pack_desc),
+                                        badgeText = stringResource(R.string.shop_coming_soon_badge)
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShopDailyCheckInSection(
-    lastDailyCoinsClaimMs: Long,
-    checkInStreakDay: Int,
-    onClaimClick: (coinsReward: Int, diamondsReward: Int) -> Unit
-) {
-    // Isolate the 30s cooldown ticker inside this card so ticking never recomposes the full Shop list.
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(lastDailyCoinsClaimMs) {
-        nowMs = System.currentTimeMillis()
-        while (HuntCoinEconomy.remainingDailyClaimCooldownMs(lastDailyCoinsClaimMs, nowMs) > 0L) {
-            delay(30_000L)
-            nowMs = System.currentTimeMillis()
-        }
-    }
-
-    val remainingCooldownMs = HuntCoinEconomy.remainingDailyClaimCooldownMs(
-        lastClaimMs = lastDailyCoinsClaimMs,
-        nowMs = nowMs
-    )
-    val canClaimDaily = remainingCooldownMs == 0L
-    val remainingTotalMinutes = ((remainingCooldownMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-    val remainingHours = remainingTotalMinutes / 60L
-    val remainingMinutes = remainingTotalMinutes % 60L
-    val nextCheckInDay = HuntCoinEconomy.nextCheckInDay(
-        previousStreakDay = checkInStreakDay,
-        lastClaimMs = lastDailyCoinsClaimMs,
-        nowMs = nowMs
-    )
-    val nextCheckInCoins = HuntCoinEconomy.checkInCoinsForDay(nextCheckInDay)
-    val nextCheckInDiamonds = HuntCoinEconomy.checkInDiamondsForDay(nextCheckInDay)
-    val completedCheckInDays = if (canClaimDaily && nextCheckInDay == 1) 0 else checkInStreakDay.coerceIn(0, 7)
-
-    ClayCard(
-        topColor = ClayWhite,
-        bottomColor = ClayYellowTileBottom,
-        lipColor = ClayYellowTileLip,
-        cornerRadius = 26.dp,
-        lipHeight = 6.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SectionKicker(
-                    text = stringResource(R.string.shop_daily_kicker),
-                    accentColor = ClayYellowLip
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = if (canClaimDaily) ClayGreenContainer else ClaySoftTray,
-                    border = BorderStroke(
-                        1.dp,
-                        if (canClaimDaily) ClayGreen.copy(alpha = 0.45f) else ClayBorder
-                    )
-                ) {
-                    Text(
-                        text = if (canClaimDaily) "DAY $nextCheckInDay/7" else "24H",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (canClaimDaily) OnClayGreenContainer else ClayMutedInk,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.verticalGradient(listOf(ClayYellowTop, ClayYellow))
-                        )
-                        .border(1.dp, ClayCardBorder, RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (canClaimDaily) Icons.Rounded.CardGiftcard else Icons.Rounded.Schedule,
-                        contentDescription = null,
-                        tint = OnClayYellowContainer,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    val rewardTitle = if (nextCheckInDiamonds > 0) {
-                        "Day $nextCheckInDay: +${formatIntegerUs(nextCheckInCoins)}c +${nextCheckInDiamonds} 💎"
-                    } else {
-                        "Day $nextCheckInDay: +${formatIntegerUs(nextCheckInCoins)} Coins"
-                    }
-                    Text(
-                        text = rewardTitle,
-                        fontFamily = FredokaFontFamily,
-                        fontSize = 19.sp,
-                        color = ClayInk
-                    )
-                    Text(
-                        text = if (canClaimDaily) {
-                            stringResource(R.string.shop_daily_subtitle_ready)
-                        } else {
-                            stringResource(
-                                R.string.shop_daily_subtitle_wait,
-                                remainingHours,
-                                remainingMinutes
-                            )
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ClayMutedInk
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                HuntCoinEconomy.DAILY_CHECKIN_COINS.forEachIndexed { idx, coins ->
-                    val dayNum = idx + 1
-                    val isClaimed = dayNum <= completedCheckInDays
-                    val isToday = canClaimDaily && dayNum == nextCheckInDay
-                    val hasDiamond = dayNum == 7
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = when {
-                            isClaimed -> ClayGreenContainer
-                            isToday -> ClayYellowContainer
-                            else -> ClaySoftTray
-                        },
-                        border = BorderStroke(
-                            width = if (isToday) 1.5.dp else 1.dp,
-                            color = when {
-                                isClaimed -> ClayGreen.copy(alpha = 0.5f)
-                                isToday -> ClayYellowLip
-                                else -> ClayBorder
-                            }
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "D$dayNum",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                color = when {
-                                    isClaimed -> OnClayGreenContainer
-                                    isToday -> OnClayYellowContainer
-                                    else -> ClayMutedInk
-                                }
-                            )
-                            if (isClaimed) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Day $dayNum claimed",
-                                    tint = ClayGreen,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            } else {
-                                Text(
-                                    text = if (hasDiamond) "${coins}+💎" else "$coins",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = if (hasDiamond) 8.5.sp else 10.sp,
-                                    color = if (isToday) OnClayYellowContainer else ClayInk,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            ClayButton(
-                onClick = {
-                    if (canClaimDaily) {
-                        onClaimClick(nextCheckInCoins, nextCheckInDiamonds)
-                    }
-                },
-                enabled = canClaimDaily,
-                topColor = ClayGreenTop,
-                baseColor = ClayGreen,
-                lipColor = ClayGreenLip,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("shop_daily_claim_button")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = if (canClaimDaily) Icons.Rounded.MonetizationOn else Icons.Rounded.Schedule,
-                        contentDescription = null,
-                        tint = if (canClaimDaily) Color.White else ClayMutedInk,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    val claimLabel = when {
-                        canClaimDaily && nextCheckInDiamonds > 0 ->
-                            "Claim Day $nextCheckInDay (+${formatIntegerUs(nextCheckInCoins)}c +${nextCheckInDiamonds} 💎)"
-                        canClaimDaily ->
-                            "Claim Day $nextCheckInDay (+${formatIntegerUs(nextCheckInCoins)} Coins)"
-                        else ->
-                            stringResource(
-                                R.string.shop_daily_claimed_button,
-                                remainingHours,
-                                remainingMinutes
-                            )
-                    }
-                    Text(
-                        text = claimLabel,
-                        fontFamily = FredokaFontFamily,
-                        fontSize = 15.5.sp,
-                        color = if (canClaimDaily) Color.White else ClayMutedInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
@@ -903,14 +630,13 @@ private fun ShopDailyCheckInSection(
 
 @Composable
 private fun ShopBalanceTile(
-    icon: ImageVector,
+    iconRes: Int,
     label: String,
     value: String,
     subtitle: String,
     topColor: Color,
     bottomColor: Color,
     lipColor: Color,
-    accentColor: Color,
     textColor: Color,
     modifier: Modifier = Modifier,
     fxCurrencyType: RewardCurrencyType? = null,
@@ -951,8 +677,8 @@ private fun ShopBalanceTile(
         topColor = topColor,
         bottomColor = bottomColor,
         lipColor = lipColor,
-        cornerRadius = 20.dp,
-        lipHeight = 4.dp,
+        cornerRadius = 22.dp,
+        lipHeight = 5.dp,
         modifier = modifier
             .then(
                 if (fxLazyAnchor != null) Modifier.rewardFxLazyAnchor(fxLazyAnchor) else Modifier
@@ -965,92 +691,281 @@ private fun ShopBalanceTile(
                 }
             }
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = icon,
+            Image(
+                painter = painterResource(id = iconRes),
                 contentDescription = label,
-                tint = accentColor,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(34.dp)
             )
-            Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = textColor.copy(alpha = 0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = shownValue,
-                fontFamily = FredokaFontFamily,
-                fontSize = 15.5.sp,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics {
-                    contentDescription = "$value $label"
-                }
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                fontSize = 10.sp,
-                color = textColor.copy(alpha = 0.72f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = label.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = textColor.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = shownValue,
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 22.sp,
+                    lineHeight = 24.sp,
+                    color = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics {
+                        contentDescription = "$value $label"
+                    }
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    color = textColor.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ShopPackButton(
-    packLabel: String,
-    priceLabel: String,
-    enabled: Boolean,
-    topColor: Color,
-    baseColor: Color,
-    lipColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+private fun PureReadMilestoneStrip(
+    pureReadCount: Int,
+    interval: Int
 ) {
-    ClayButton(
-        onClick = onClick,
-        enabled = enabled,
-        topColor = topColor,
-        baseColor = baseColor,
-        lipColor = lipColor,
-        cornerRadius = 18.dp,
-        lipHeight = 4.dp,
-        modifier = modifier.heightIn(min = 58.dp)
+    val safeInterval = interval.coerceAtLeast(1)
+    val mod = pureReadCount.coerceAtLeast(0) % safeInterval
+    val progress = mod.toFloat() / safeInterval.toFloat()
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = ClayGreenContainer.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, ClayGreenTileLip),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("shop_pure_read_strip")
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = packLabel,
-                fontFamily = FredokaFontFamily,
-                fontSize = 16.sp,
-                color = if (enabled) Color.White else ClayMutedInk,
-                maxLines = 1
+            Icon(
+                imageVector = Icons.Rounded.WorkspacePremium,
+                contentDescription = null,
+                tint = OnClayGreenContainer,
+                modifier = Modifier.size(18.dp)
             )
-            Text(
-                text = priceLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (enabled) Color.White.copy(alpha = 0.92f) else ClaySubtleInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.shop_pure_read_strip_title),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = OnClayGreenContainer,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = stringResource(R.string.shop_pure_read_strip_progress, mod, safeInterval),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OnClayGreenContainer.copy(alpha = 0.85f),
+                        maxLines = 1
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(ClayWhite.copy(alpha = 0.55f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(progress.coerceAtLeast(if (mod > 0) 0.05f else 0f))
+                            .clip(CircleShape)
+                            .background(ClayGreen)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiamondBundleCard(
+    bundle: DiamondBundle,
+    currentCoins: Int,
+    onPurchase: () -> Unit
+) {
+    val canAfford = currentCoins >= bundle.coinCost
+    val hasDiscount = bundle.discountPct > 0
+    val originalCost = bundle.diamonds * HuntCoinEconomy.COINS_PER_DIAMOND
+    val perDiamond = bundle.coinCost / bundle.diamonds
+    val shortfall = (bundle.coinCost - currentCoins).coerceAtLeast(0)
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (hasDiscount) ClayBlueContainer else ClaySoftTray,
+        border = BorderStroke(
+            width = if (hasDiscount) 1.5.dp else 1.dp,
+            color = if (hasDiscount) ClayBlue.copy(alpha = 0.55f) else ClayBorder
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ClayWhite)
+                    .border(
+                        1.dp,
+                        if (hasDiscount) ClayBlueTileLip else ClayBorder,
+                        RoundedCornerShape(14.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_clay_diamond),
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.shop_bundle_title, bundle.diamonds),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 17.sp,
+                        color = if (hasDiscount) OnClayBlueContainer else ClayInk,
+                        maxLines = 1
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (hasDiscount) ClayGreenContainer else ClaySurfaceHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            if (hasDiscount) ClayGreen.copy(alpha = 0.45f) else ClayBorder
+                        )
+                    ) {
+                        Text(
+                            text = if (hasDiscount) {
+                                stringResource(R.string.shop_bundle_best_value_tag, bundle.discountPct)
+                            } else {
+                                stringResource(R.string.shop_bundle_standard_tag)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasDiscount) OnClayGreenContainer else ClayMutedInk,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (hasDiscount) {
+                        Text(
+                            text = formatIntegerUs(originalCost),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                textDecoration = TextDecoration.LineThrough
+                            ),
+                            color = ClaySubtleInk,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.shop_bundle_per_diamond, formatIntegerUs(perDiamond)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayMutedInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (!canAfford) {
+                    Text(
+                        text = stringResource(R.string.shop_bundle_not_enough_coins, formatIntegerUs(shortfall)),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = ClayMutedInk,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            ClayButton(
+                onClick = onPurchase,
+                enabled = canAfford,
+                topColor = ClayBlueTop,
+                baseColor = ClayBlue,
+                lipColor = ClayBlueLip,
+                cornerRadius = 16.dp,
+                lipHeight = 4.dp,
+                modifier = Modifier
+                    .widthIn(min = 96.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("shop_buy_diamond_${bundle.diamonds}")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_clay_coin),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .alpha(if (canAfford) 1f else 0.55f)
+                    )
+                    Text(
+                        text = formatIntegerUs(bundle.coinCost),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 15.sp,
+                        color = if (canAfford) Color.White else ClayMutedInk,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }

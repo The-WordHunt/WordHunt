@@ -86,12 +86,79 @@ object LevelStarRating {
     const val HIGHLIGHTER_MAX_WORDS = 1_000
     const val HIGH_WORDCOUNT_MASTER_THRESHOLD = 10_000
 
+    fun batchNumberForLevel(levelNumber: Int): Int {
+        val safeLevel = levelNumber.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
+        return ((safeLevel - 1) / BATCH_SIZE) + 1
+    }
+
+    /**
+     * Option A gentle square-root Coin multiplier across Campaign batches and passage length:
+     * `1.0 + 0.02 * (batch - 1) + 0.65 * sqrt((words - 1000) / 19000)`
+     * Scales smoothly from 1.0x (Batch 1, 1,000w) to ~3.63x (Batch 100, 20,000w).
+     */
+    fun coinMultiplier(batchNumber: Int, fullWordCount: Int): Double {
+        val safeBatch = batchNumber.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
+        val safeWords = fullWordCount.coerceIn(LevelSpec.MIN_PASSAGE_WORDS, LevelSpec.MAX_PASSAGE_WORDS)
+        val span = (LevelSpec.MAX_PASSAGE_WORDS - LevelSpec.MIN_PASSAGE_WORDS).toDouble()
+        val wordProgress = ((safeWords - LevelSpec.MIN_PASSAGE_WORDS).toDouble() / span).coerceIn(0.0, 1.0)
+        return 1.0 + 0.02 * (safeBatch - 1) + 0.65 * kotlin.math.sqrt(wordProgress)
+    }
+
+    /**
+     * Option A scaled Coin reward for a 5★+ sub-tier, rounded to the nearest 5 Coins.
+     */
+    fun scaledCoinsForTier(
+        tier: LevelMasteryTier,
+        batchNumber: Int = 1,
+        fullWordCount: Int = LevelSpec.MIN_PASSAGE_WORDS
+    ): Int {
+        if (tier == LevelMasteryTier.NONE || tier.rewardCoins <= 0) return 0
+        val raw = tier.rewardCoins * coinMultiplier(batchNumber, fullWordCount)
+        return (kotlin.math.round(raw / 5.0).toInt() * 5).coerceAtLeast(5)
+    }
+
+    /**
+     * Option B stepped prestige Diamond reward brackets (Base = 0💎):
+     * - B1–B25:  Sharp 1 · Clean 2 · Perfect 3
+     * - B26–B50: Sharp 2 · Clean 3 · Perfect 4
+     * - B51–B75: Sharp 2 · Clean 4 · Perfect 5
+     * - B76–B100: Sharp 3 · Clean 5 · Perfect 7
+     */
+    fun scaledDiamondsForTier(
+        tier: LevelMasteryTier,
+        batchNumber: Int = 1
+    ): Int {
+        val safeBatch = batchNumber.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
+        return when (tier) {
+            LevelMasteryTier.NONE, LevelMasteryTier.BASE -> 0
+            LevelMasteryTier.SHARP -> when {
+                safeBatch <= 25 -> 1
+                safeBatch <= 50 -> 2
+                safeBatch <= 75 -> 2
+                else -> 3
+            }
+            LevelMasteryTier.CLEAN -> when {
+                safeBatch <= 25 -> 2
+                safeBatch <= 50 -> 3
+                safeBatch <= 75 -> 4
+                else -> 5
+            }
+            LevelMasteryTier.PERFECT -> when {
+                safeBatch <= 25 -> 3
+                safeBatch <= 50 -> 4
+                safeBatch <= 75 -> 5
+                else -> 7
+            }
+        }
+    }
+
     fun calculate(
         accuracyPct: Int,
         nonRevealerAssistsUsed: Int,
         revealerUsed: Boolean,
         fullWordCount: Int,
-        revealerCount: Int = if (revealerUsed) 1 else 0
+        revealerCount: Int = if (revealerUsed) 1 else 0,
+        batchNumber: Int = 1
     ): LevelStarOutcome {
         val safeAcc = accuracyPct.coerceIn(0, 100)
         val safeNonRevealer = nonRevealerAssistsUsed.coerceAtLeast(0)
@@ -134,8 +201,8 @@ object LevelStarRating {
         return LevelStarOutcome(
             stars = stars.coerceIn(MIN_STARS, MAX_STARS),
             masteryTier = masteryTier,
-            masteryCoins = masteryTier.rewardCoins,
-            masteryDiamonds = masteryTier.rewardDiamonds,
+            masteryCoins = scaledCoinsForTier(masteryTier, batchNumber, fullWordCount),
+            masteryDiamonds = scaledDiamondsForTier(masteryTier, batchNumber),
             cappedByRevealer = anyRevealer && uncappedStars > REVEALER_STAR_CAP && stars <= REVEALER_STAR_CAP,
             accuracyPenalty = accuracyPenalty,
             assistPenalty = assistPenalty
@@ -175,18 +242,20 @@ object LevelStarRating {
     }
 
     /**
-     * Option A sub-tier payout helper:
-     * Awards the full reward of [newTier] only when it strictly surpasses [savedBestTier].
-     * Jumping straight to [LevelMasteryTier.PERFECT] pays 50c + 3💎 and locks lower tiers.
+     * Option A sub-tier payout helper with Option A Coin scaling & Option B Diamond brackets:
+     * Awards the full scaled reward of [newTier] only when it strictly surpasses [savedBestTier].
+     * Jumping straight to [LevelMasteryTier.PERFECT] pays its full scaled reward and locks lower tiers.
      */
     fun evaluateMasteryPayout(
         newTier: LevelMasteryTier,
-        savedBestTier: LevelMasteryTier
+        savedBestTier: LevelMasteryTier,
+        batchNumber: Int = 1,
+        fullWordCount: Int = LevelSpec.MIN_PASSAGE_WORDS
     ): LevelMasteryPayout {
         if (newTier.ordinal > savedBestTier.ordinal) {
             return LevelMasteryPayout(
-                coinsAwarded = newTier.rewardCoins,
-                diamondsAwarded = newTier.rewardDiamonds,
+                coinsAwarded = scaledCoinsForTier(newTier, batchNumber, fullWordCount),
+                diamondsAwarded = scaledDiamondsForTier(newTier, batchNumber),
                 isNewSubTier = true,
                 newHighestTier = newTier
             )

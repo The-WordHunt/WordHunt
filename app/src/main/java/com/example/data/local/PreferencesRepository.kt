@@ -19,8 +19,10 @@ import com.example.domain.engine.LevelMasteryTier
 import com.example.domain.engine.LevelPersonalBest
 import com.example.domain.engine.LevelStarRating
 import com.example.domain.engine.LocalSyncState
+import com.example.domain.model.DiamondBundle
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
+import com.example.domain.model.MonthlyCheckInSpec
 import com.example.domain.model.MultiplayerSpec
 import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
@@ -80,6 +82,26 @@ data class DailyCoinsClaimOutcome(
     val remainingCooldownMs: Long
 )
 
+data class MonthlyDayClaimOutcome(
+    val success: Boolean,
+    val day: Int,
+    val cycleNumber: Int,
+    val coinsAwarded: Int,
+    val diamondsAwarded: Int,
+    val totalCoins: Int,
+    val totalDiamonds: Int,
+    val isRecovery: Boolean = false,
+    val alreadyClaimed: Boolean = false,
+    val adRequired: Boolean = false
+)
+
+data class DiamondBundlePurchaseOutcome(
+    val success: Boolean,
+    val bundle: DiamondBundle,
+    val coinsRemaining: Int,
+    val totalDiamonds: Int
+)
+
 data class SpendCoinsOutcome(
     val success: Boolean,
     val coinsSpent: Int,
@@ -137,6 +159,10 @@ class PreferencesRepository(private val context: Context) {
         val DAILY_FREE_DUEL_REWARDS_DATE = stringPreferencesKey("daily_free_duel_rewards_date")
         val DAILY_FREE_DUEL_REWARDS_COUNT = intPreferencesKey("daily_free_duel_rewards_count")
         val DARK_THEME_ENABLED = booleanPreferencesKey("dark_theme_enabled")
+        val MONTHLY_CYCLE_NUMBER = intPreferencesKey("monthly_cycle_number")
+        val MONTHLY_CYCLE_START_EPOCH_DAY = longPreferencesKey("monthly_cycle_start_epoch_day")
+        val MONTHLY_CLAIMED_DAYS = stringSetPreferencesKey("monthly_claimed_days")
+        val MONTHLY_LAST_CLAIM_EPOCH_DAY = longPreferencesKey("monthly_last_claim_epoch_day")
     }
 
     val preferences: Flow<ReadingPreferences> = context.readingPrefsDataStore.data.map { prefs ->
@@ -197,6 +223,14 @@ class PreferencesRepository(private val context: Context) {
         val weeklyDiamondUsed = (prefs[Keys.WEEKLY_DIAMOND_CONVERSIONS_USED] ?: 0).coerceAtLeast(0)
         val diamondWeekKey = prefs[Keys.DIAMOND_CONVERSION_WEEK_KEY] ?: ""
         val darkThemeEnabled = prefs[Keys.DARK_THEME_ENABLED] ?: false
+        val monthlyCycleNumber = (prefs[Keys.MONTHLY_CYCLE_NUMBER] ?: 1).coerceAtLeast(1)
+        val monthlyCycleStartEpochDay = prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] ?: -1L
+        val monthlyClaimedDays = prefs[Keys.MONTHLY_CLAIMED_DAYS]
+            ?.mapNotNull { it.toIntOrNull() }
+            ?.filter { it in 1..MonthlyCheckInSpec.CYCLE_LENGTH_DAYS }
+            ?.toSet()
+            ?: emptySet()
+        val monthlyLastClaimEpochDay = prefs[Keys.MONTHLY_LAST_CLAIM_EPOCH_DAY] ?: -1L
 
         ReadingPreferences(
             fontSizeSp = fontSize,
@@ -229,7 +263,11 @@ class PreferencesRepository(private val context: Context) {
             dailyBestSeconds = dailyBestSeconds,
             weeklyDiamondConversionsUsed = weeklyDiamondUsed,
             diamondConversionWeekKey = diamondWeekKey,
-            darkThemeEnabled = darkThemeEnabled
+            darkThemeEnabled = darkThemeEnabled,
+            monthlyCycleNumber = monthlyCycleNumber,
+            monthlyCycleStartEpochDay = monthlyCycleStartEpochDay,
+            monthlyClaimedDays = monthlyClaimedDays,
+            monthlyLastClaimEpochDay = monthlyLastClaimEpochDay
         )
     }
 
@@ -418,6 +456,47 @@ class PreferencesRepository(private val context: Context) {
         return outcome
     }
 
+    /**
+     * Atomic Coins -> Diamonds discounted bundle purchase (no weekly cap).
+     * Supported bundles: 5💎 = 5,000c, 10💎 = 9,000c (10% off).
+     */
+    suspend fun buyDiamondBundle(bundle: DiamondBundle): DiamondBundlePurchaseOutcome {
+        var outcome = DiamondBundlePurchaseOutcome(
+            success = false,
+            bundle = bundle,
+            coinsRemaining = 0,
+            totalDiamonds = 0
+        )
+        context.readingPrefsDataStore.edit { prefs ->
+            val currentCoins = currentCoinsOf(prefs)
+            val currentDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+            if (bundle.coinCost <= 0 || bundle.diamonds <= 0 || currentCoins.toLong() < bundle.coinCost.toLong()) {
+                outcome = DiamondBundlePurchaseOutcome(
+                    success = false,
+                    bundle = bundle,
+                    coinsRemaining = currentCoins,
+                    totalDiamonds = currentDiamonds
+                )
+                return@edit
+            }
+            val remainingCoins = (currentCoins.toLong() - bundle.coinCost.toLong()).toInt()
+            val updatedDiamonds = (currentDiamonds.toLong() + bundle.diamonds.toLong())
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
+            prefs[Keys.COINS] = remainingCoins
+            prefs[Keys.COINS_INITIALIZED] = true
+            prefs[Keys.DIAMONDS] = updatedDiamonds
+            markCloudDirty(prefs)
+            outcome = DiamondBundlePurchaseOutcome(
+                success = true,
+                bundle = bundle,
+                coinsRemaining = remainingCoins,
+                totalDiamonds = updatedDiamonds
+            )
+        }
+        return outcome
+    }
+
     suspend fun spendCoins(amount: Int): SpendCoinsOutcome {
         val safeAmount = amount.coerceAtLeast(0)
         var outcome = SpendCoinsOutcome(
@@ -551,6 +630,186 @@ class PreferencesRepository(private val context: Context) {
         return outcome
     }
 
+    /**
+     * Initializes the 30-day rolling calendar cycle start epoch day on first launch/upgrade
+     * without disturbing any existing Coins, Diamonds, Levels, Streaks, or Pure Reads.
+     */
+    suspend fun ensureMonthlyCycleInitialized(nowMs: Long = System.currentTimeMillis()) {
+        val today = MonthlyCheckInSpec.epochDayFromMs(nowMs)
+        context.readingPrefsDataStore.edit { prefs ->
+            if ((prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] ?: -1L) < 0L) {
+                prefs[Keys.MONTHLY_CYCLE_NUMBER] = (prefs[Keys.MONTHLY_CYCLE_NUMBER] ?: 1).coerceAtLeast(1)
+                prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] = today
+            }
+        }
+    }
+
+    /**
+     * Claims today's slot on the 30-day rolling reward calendar (1 real calendar day per claim).
+     * Automatically advances to the next Cycle Day 1 once 30 days have elapsed.
+     */
+    suspend fun claimMonthlyCalendarDay(nowMs: Long = System.currentTimeMillis()): MonthlyDayClaimOutcome {
+        val today = MonthlyCheckInSpec.epochDayFromMs(nowMs)
+        var outcome = MonthlyDayClaimOutcome(
+            success = false,
+            day = 1,
+            cycleNumber = 1,
+            coinsAwarded = 0,
+            diamondsAwarded = 0,
+            totalCoins = 0,
+            totalDiamonds = 0
+        )
+        context.readingPrefsDataStore.edit { prefs ->
+            val currentCoins = currentCoinsOf(prefs)
+            val currentDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+            val storedClaimed = parseMonthlyClaimedDays(prefs[Keys.MONTHLY_CLAIMED_DAYS])
+            val resolved = MonthlyCheckInSpec.resolveState(
+                storedCycleNumber = prefs[Keys.MONTHLY_CYCLE_NUMBER] ?: 1,
+                storedCycleStartEpochDay = prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] ?: today,
+                storedClaimedDays = storedClaimed,
+                lastClaimEpochDay = prefs[Keys.MONTHLY_LAST_CLAIM_EPOCH_DAY] ?: -1L,
+                todayEpochDay = today
+            )
+            prefs[Keys.MONTHLY_CYCLE_NUMBER] = resolved.cycleNumber
+            prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] = resolved.cycleStartEpochDay
+
+            if (!resolved.canClaimToday) {
+                prefs[Keys.MONTHLY_CLAIMED_DAYS] = resolved.claimedDays.map { it.toString() }.toSet()
+                outcome = MonthlyDayClaimOutcome(
+                    success = false,
+                    day = resolved.currentDay,
+                    cycleNumber = resolved.cycleNumber,
+                    coinsAwarded = 0,
+                    diamondsAwarded = 0,
+                    totalCoins = currentCoins,
+                    totalDiamonds = currentDiamonds,
+                    alreadyClaimed = true
+                )
+                return@edit
+            }
+
+            val reward = MonthlyCheckInSpec.rewardForDay(resolved.currentDay)
+            val updatedCoins = (currentCoins.toLong() + reward.coins.toLong())
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
+            val updatedDiamonds = (currentDiamonds.toLong() + reward.diamonds.toLong())
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
+            val updatedClaimed = resolved.claimedDays + resolved.currentDay
+
+            prefs[Keys.COINS] = updatedCoins
+            prefs[Keys.COINS_INITIALIZED] = true
+            prefs[Keys.DIAMONDS] = updatedDiamonds
+            prefs[Keys.MONTHLY_CLAIMED_DAYS] = updatedClaimed.map { it.toString() }.toSet()
+            prefs[Keys.MONTHLY_LAST_CLAIM_EPOCH_DAY] = resolved.effectiveEpochDay
+            markCloudDirty(prefs, nowMs)
+
+            outcome = MonthlyDayClaimOutcome(
+                success = true,
+                day = resolved.currentDay,
+                cycleNumber = resolved.cycleNumber,
+                coinsAwarded = reward.coins,
+                diamondsAwarded = reward.diamonds,
+                totalCoins = updatedCoins,
+                totalDiamonds = updatedDiamonds
+            )
+        }
+        return outcome
+    }
+
+    /**
+     * Uncapped player-choice missed-day recovery slot.
+     * Real payout is strictly gated behind [adVerified] = true (for future AdMob SDK hook).
+     */
+    suspend fun claimMissedCalendarDay(
+        day: Int,
+        adVerified: Boolean = false,
+        nowMs: Long = System.currentTimeMillis()
+    ): MonthlyDayClaimOutcome {
+        val today = MonthlyCheckInSpec.epochDayFromMs(nowMs)
+        var outcome = MonthlyDayClaimOutcome(
+            success = false,
+            day = day,
+            cycleNumber = 1,
+            coinsAwarded = 0,
+            diamondsAwarded = 0,
+            totalCoins = 0,
+            totalDiamonds = 0,
+            isRecovery = true,
+            adRequired = !adVerified
+        )
+        context.readingPrefsDataStore.edit { prefs ->
+            val currentCoins = currentCoinsOf(prefs)
+            val currentDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+            val storedClaimed = parseMonthlyClaimedDays(prefs[Keys.MONTHLY_CLAIMED_DAYS])
+            val resolved = MonthlyCheckInSpec.resolveState(
+                storedCycleNumber = prefs[Keys.MONTHLY_CYCLE_NUMBER] ?: 1,
+                storedCycleStartEpochDay = prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] ?: today,
+                storedClaimedDays = storedClaimed,
+                lastClaimEpochDay = prefs[Keys.MONTHLY_LAST_CLAIM_EPOCH_DAY] ?: -1L,
+                todayEpochDay = today
+            )
+            if (!adVerified) {
+                outcome = MonthlyDayClaimOutcome(
+                    success = false,
+                    day = day,
+                    cycleNumber = resolved.cycleNumber,
+                    coinsAwarded = 0,
+                    diamondsAwarded = 0,
+                    totalCoins = currentCoins,
+                    totalDiamonds = currentDiamonds,
+                    isRecovery = true,
+                    adRequired = true
+                )
+                return@edit
+            }
+            if (day !in resolved.missedDays) {
+                outcome = MonthlyDayClaimOutcome(
+                    success = false,
+                    day = day,
+                    cycleNumber = resolved.cycleNumber,
+                    coinsAwarded = 0,
+                    diamondsAwarded = 0,
+                    totalCoins = currentCoins,
+                    totalDiamonds = currentDiamonds,
+                    isRecovery = true,
+                    alreadyClaimed = day in resolved.claimedDays
+                )
+                return@edit
+            }
+
+            val reward = MonthlyCheckInSpec.rewardForDay(day)
+            val updatedCoins = (currentCoins.toLong() + reward.coins.toLong())
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
+            val updatedDiamonds = (currentDiamonds.toLong() + reward.diamonds.toLong())
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
+            val updatedClaimed = resolved.claimedDays + day
+
+            prefs[Keys.COINS] = updatedCoins
+            prefs[Keys.COINS_INITIALIZED] = true
+            prefs[Keys.DIAMONDS] = updatedDiamonds
+            prefs[Keys.MONTHLY_CYCLE_NUMBER] = resolved.cycleNumber
+            prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] = resolved.cycleStartEpochDay
+            prefs[Keys.MONTHLY_CLAIMED_DAYS] = updatedClaimed.map { it.toString() }.toSet()
+            prefs[Keys.MONTHLY_LAST_CLAIM_EPOCH_DAY] = resolved.effectiveEpochDay
+            markCloudDirty(prefs, nowMs)
+
+            outcome = MonthlyDayClaimOutcome(
+                success = true,
+                day = day,
+                cycleNumber = resolved.cycleNumber,
+                coinsAwarded = reward.coins,
+                diamondsAwarded = reward.diamonds,
+                totalCoins = updatedCoins,
+                totalDiamonds = updatedDiamonds,
+                isRecovery = true
+            )
+        }
+        return outcome
+    }
+
     suspend fun recordCampaignSolved(
         playedLevel: Int,
         isPureRead: Boolean = false,
@@ -560,7 +819,8 @@ class PreferencesRepository(private val context: Context) {
         masteryTierEarned: LevelMasteryTier = LevelMasteryTier.NONE,
         accuracyPct: Int = 0,
         assistsUsed: Int = 0,
-        useOptionAMasteryPayout: Boolean = false
+        useOptionAMasteryPayout: Boolean = false,
+        fullWordCount: Int = LevelSpec.offlineCampaignWordCount(playedLevel)
     ): CampaignSolveOutcome {
         val todayEpochDay = System.currentTimeMillis() / 86_400_000L
         val safeLevel = playedLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
@@ -633,9 +893,12 @@ class PreferencesRepository(private val context: Context) {
             val isNewPb = LevelStarRating.isNewPersonalBest(candidate, savedBest)
             val isBestKept = wasAlreadyCompleted && !isNewPb
 
+            val playedBatch = LevelStarRating.batchNumberForLevel(safeLevel)
             val masteryPayout = LevelStarRating.evaluateMasteryPayout(
                 newTier = masteryTierEarned,
-                savedBestTier = savedTier
+                savedBestTier = savedTier,
+                batchNumber = playedBatch,
+                fullWordCount = fullWordCount
             )
             val coinsToCredit = if (useOptionAMasteryPayout) {
                 masteryPayout.coinsAwarded
@@ -690,7 +953,6 @@ class PreferencesRepository(private val context: Context) {
                 existingPure.add(safeLevel)
             }
 
-            val playedBatch = ((safeLevel - 1) / LevelSpec.BATCH_SIZE) + 1
             val batchStart = (playedBatch - 1) * LevelSpec.BATCH_SIZE + 1
             val batchEnd = (playedBatch * LevelSpec.BATCH_SIZE).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
             if (playedBatch !in rewardedFullBatches && (batchStart..batchEnd).all { it in existingCompleted }) {
@@ -919,6 +1181,14 @@ class PreferencesRepository(private val context: Context) {
             }
         }
         return map
+    }
+
+    private fun parseMonthlyClaimedDays(raw: Set<String>?): Set<Int> {
+        return raw
+            ?.mapNotNull { it.toIntOrNull() }
+            ?.filter { it in 1..MonthlyCheckInSpec.CYCLE_LENGTH_DAYS }
+            ?.toSet()
+            ?: emptySet()
     }
 
     private fun currentCoinsOf(prefs: Preferences): Int {

@@ -370,9 +370,14 @@ fun LexiHuntApp(
                     viewModel.clearShopFeedback()
                     navController.popBackStack()
                 },
-                onClaimDailyCoins = viewModel::claimDailyFreeCoins,
+                onClaimMonthlyDay = { onClaimed ->
+                    viewModel.claimMonthlyCalendarDay(onClaimed = onClaimed)
+                },
+                onMissedDayAdRecovery = viewModel::onMissedDayAdRecovery,
                 onUnlockNextBatch = viewModel::purchaseEarlyBatchUnlock,
-                onBuyDiamonds = viewModel::purchaseDiamonds,
+                onPurchaseDiamondBundle = { bundle, onPurchased ->
+                    viewModel.purchaseDiamondBundle(bundle = bundle, onPurchased = onPurchased)
+                },
                 onDismissFeedback = viewModel::clearShopFeedback
             )
         }

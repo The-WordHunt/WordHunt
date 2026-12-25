@@ -2752,8 +2752,8 @@ private fun VictoryDialog(
                     } else {
                         StatLine("Reward", "0 c · 0 💎 (Stars only)", ClayMutedInk)
                     }
-                    if (gameState.lastLevelMasteryDiamonds > 0) {
-                        StatLine("Mastery Bonus", "+${gameState.lastLevelMasteryDiamonds} 💎", ClayBlue)
+                    if (gameState.lastLevelMasteryDiamonds > 0 && gameState.diamondsEarned > gameState.lastLevelMasteryDiamonds) {
+                        StatLine("Incl. Mastery", "+${gameState.lastLevelMasteryDiamonds} 💎", ClayBlue)
                     }
                     StatLine("Accuracy", "$accuracyPct%", ClayGreen)
                     StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)

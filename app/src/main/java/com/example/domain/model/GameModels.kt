@@ -290,9 +290,164 @@ data class PuzzleSession(
     val visibleWordCount: Int
 )
 
+enum class DiamondBundle(
+    val id: String,
+    val diamonds: Int,
+    val coinCost: Int,
+    val discountPct: Int
+) {
+    PACK_5(id = "diamonds_5", diamonds = 5, coinCost = 5_000, discountPct = 0),
+    PACK_10(id = "diamonds_10", diamonds = 10, coinCost = 9_000, discountPct = 10);
+
+    companion object {
+        fun fromId(id: String): DiamondBundle? = entries.firstOrNull { it.id == id }
+    }
+}
+
+enum class CalendarDayState {
+    CLAIMED,
+    TODAY,
+    MISSED_RECOVERABLE,
+    UPCOMING
+}
+
+data class MonthlyDayReward(
+    val day: Int,
+    val coins: Int,
+    val diamonds: Int,
+    val isMilestone: Boolean,
+    val label: String
+)
+
+data class MonthlyCalendarState(
+    val cycleNumber: Int,
+    val cycleStartEpochDay: Long,
+    val effectiveEpochDay: Long,
+    val currentDay: Int,
+    val claimedDays: Set<Int>,
+    val missedDays: Set<Int>,
+    val canClaimToday: Boolean,
+    val lastClaimEpochDay: Long
+) {
+    val claimedCount: Int get() = claimedDays.size
+    val allDayRewards: List<MonthlyDayReward> get() = MonthlyCheckInSpec.ALL_DAY_REWARDS
+
+    fun dayState(day: Int): CalendarDayState {
+        return when {
+            day in claimedDays -> CalendarDayState.CLAIMED
+            day == currentDay -> CalendarDayState.TODAY
+            day in missedDays -> CalendarDayState.MISSED_RECOVERABLE
+            else -> CalendarDayState.UPCOMING
+        }
+    }
+}
+
+/**
+ * Pure-Kotlin 30-day rolling reward calendar starting from install/upgrade day.
+ * - Daily base: 100c / day (1 real UTC calendar day per claim).
+ * - Mini-milestones: Day 7 (+100c bonus = 200c), Day 14 (+1💎 bonus), Day 21 (+200c bonus = 300c).
+ * - Day 30 Grand Reward: +500c + 3💎 bonus (600c + 3💎 total), then rolls cleanly into next Cycle Day 1.
+ * - Missed-day Ad recovery: uncapped player-choice list (claim requires verified rewarded ad).
+ * - Clock-cheat guard: effective day never moves backward below lastClaimEpochDay or cycleStartEpochDay.
+ */
+object MonthlyCheckInSpec {
+    const val MS_PER_DAY = 86_400_000L
+    const val CYCLE_LENGTH_DAYS = 30
+    const val DAILY_BASE_COINS = 100
+    const val DAY_7_BONUS_COINS = 100
+    const val DAY_14_BONUS_DIAMONDS = 1
+    const val DAY_21_BONUS_COINS = 200
+    const val DAY_30_BONUS_COINS = 500
+    const val DAY_30_BONUS_DIAMONDS = 3
+
+    val ALL_DAY_REWARDS: List<MonthlyDayReward> = (1..CYCLE_LENGTH_DAYS).map { rewardForDay(it) }
+
+    fun epochDayFromMs(nowMs: Long): Long = (nowMs / MS_PER_DAY).coerceAtLeast(0L)
+
+    fun rewardForDay(day: Int): MonthlyDayReward {
+        val safeDay = day.coerceIn(1, CYCLE_LENGTH_DAYS)
+        return when (safeDay) {
+            7 -> MonthlyDayReward(
+                day = 7,
+                coins = DAILY_BASE_COINS + DAY_7_BONUS_COINS,
+                diamonds = 0,
+                isMilestone = true,
+                label = "+200c"
+            )
+            14 -> MonthlyDayReward(
+                day = 14,
+                coins = DAILY_BASE_COINS,
+                diamonds = DAY_14_BONUS_DIAMONDS,
+                isMilestone = true,
+                label = "+100c · 1💎"
+            )
+            21 -> MonthlyDayReward(
+                day = 21,
+                coins = DAILY_BASE_COINS + DAY_21_BONUS_COINS,
+                diamonds = 0,
+                isMilestone = true,
+                label = "+300c"
+            )
+            30 -> MonthlyDayReward(
+                day = 30,
+                coins = DAILY_BASE_COINS + DAY_30_BONUS_COINS,
+                diamonds = DAY_30_BONUS_DIAMONDS,
+                isMilestone = true,
+                label = "+600c · 3💎"
+            )
+            else -> MonthlyDayReward(
+                day = safeDay,
+                coins = DAILY_BASE_COINS,
+                diamonds = 0,
+                isMilestone = false,
+                label = "+100c"
+            )
+        }
+    }
+
+    fun resolveState(
+        storedCycleNumber: Int,
+        storedCycleStartEpochDay: Long,
+        storedClaimedDays: Set<Int>,
+        lastClaimEpochDay: Long,
+        todayEpochDay: Long
+    ): MonthlyCalendarState {
+        val safeToday = todayEpochDay.coerceAtLeast(0L)
+        val safeLastClaim = lastClaimEpochDay.coerceAtLeast(-1L)
+        var cycleNumber = storedCycleNumber.coerceAtLeast(1)
+        var cycleStart = if (storedCycleStartEpochDay >= 0L) storedCycleStartEpochDay else safeToday
+        var claimed = storedClaimedDays.filter { it in 1..CYCLE_LENGTH_DAYS }.toSet()
+
+        // Clock-cheat guard: never allow effective time to move backward behind recorded state.
+        val effectiveDay = maxOf(safeToday, safeLastClaim, cycleStart)
+        val elapsed = (effectiveDay - cycleStart).coerceAtLeast(0L)
+
+        if (elapsed >= CYCLE_LENGTH_DAYS.toLong()) {
+            val cyclesAdvanced = (elapsed / CYCLE_LENGTH_DAYS.toLong()).toInt()
+            cycleNumber += cyclesAdvanced
+            cycleStart += cyclesAdvanced.toLong() * CYCLE_LENGTH_DAYS.toLong()
+            claimed = emptySet()
+        }
+
+        val currentDay = ((effectiveDay - cycleStart).toInt() + 1).coerceIn(1, CYCLE_LENGTH_DAYS)
+        val missed = (1 until currentDay).filter { it !in claimed }.toSet()
+        return MonthlyCalendarState(
+            cycleNumber = cycleNumber,
+            cycleStartEpochDay = cycleStart,
+            effectiveEpochDay = effectiveDay,
+            currentDay = currentDay,
+            claimedDays = claimed,
+            missedDays = missed,
+            canClaimToday = currentDay !in claimed,
+            lastClaimEpochDay = safeLastClaim
+        )
+    }
+}
+
 object HuntCoinEconomy {
     const val WELCOME_BONUS_COINS = 100
     const val COINS_PER_DIAMOND = 1_000
+    val DIAMOND_BUNDLES: List<DiamondBundle> = DiamondBundle.entries
     const val BATCH_EARLY_UNLOCK_COINS = 2_500
     const val EXACT_REVEAL_DIAMOND_COST = 1
 
@@ -405,18 +560,6 @@ object HuntCoinEconomy {
             .coerceIn(MIN_REWARD_COINS, MAX_REWARD_COINS)
     }
 
-    /**
-     * Campaign level base reward scaled smoothly by word count (1,000w -> 50, 5,000w -> 140, 20,000w -> 280).
-     */
-    fun rewardForCampaignWordCount(wordCount: Int): Int {
-        val clamped = wordCount.coerceIn(1_000, LevelSpec.MAX_PASSAGE_WORDS)
-        return if (clamped <= 5_000) {
-            50 + (((clamped - 1_000) * 90L) / 4_000L).toInt()
-        } else {
-            140 + (((clamped - 5_000) * 140L) / 15_000L).toInt()
-        }
-    }
-
     fun isPureRead(hintsUsed: Int, accuracyPct: Int): Boolean {
         return hintsUsed == 0 && accuracyPct >= LevelSpec.PURE_READ_ACCURACY_THRESHOLD
     }
@@ -439,21 +582,17 @@ object HuntCoinEconomy {
         isReplayOfClearedLevel: Boolean = false
     ): Int {
         if (source == PassageSource.CUSTOM) return 0
+        if (gameMode == GameMode.LEVELS) return 0 // Levels pay via LevelStarRating Option A/B mastery scaling
         val base = when (gameMode) {
             GameMode.HUNT -> rewardForHuntDifficulty(customLevel)
-            GameMode.LEVELS -> rewardForCampaignWordCount(fullWordCount)
             GameMode.DAILY -> {
                 val streakBonus = (dailyStreak.coerceAtLeast(0) * DAILY_STREAK_BONUS_PER_DAY)
                     .coerceAtMost(DAILY_STREAK_BONUS_CAP)
                 DAILY_EDITION_BASE_COINS + streakBonus
             }
+            GameMode.LEVELS -> return 0
         }
-        val multiplied = (base * rewardMultiplier(accuracyPct, hintsUsed)).roundToInt()
-        return if (gameMode == GameMode.LEVELS && isReplayOfClearedLevel) {
-            (multiplied * 0.25).roundToInt().coerceAtLeast(1)
-        } else {
-            multiplied
-        }
+        return (base * rewardMultiplier(accuracyPct, hintsUsed)).roundToInt()
     }
 
     fun isoWeekKey(nowMs: Long): String {
@@ -506,8 +645,20 @@ data class ReadingPreferences(
     val dailyBestSeconds: Int = 0,
     val weeklyDiamondConversionsUsed: Int = 0,
     val diamondConversionWeekKey: String = "",
-    val darkThemeEnabled: Boolean = false
+    val darkThemeEnabled: Boolean = false,
+    val monthlyCycleNumber: Int = 1,
+    val monthlyCycleStartEpochDay: Long = -1L,
+    val monthlyClaimedDays: Set<Int> = emptySet(),
+    val monthlyLastClaimEpochDay: Long = -1L
 ) {
+    fun monthlyCalendarState(nowMs: Long = System.currentTimeMillis()): MonthlyCalendarState =
+        MonthlyCheckInSpec.resolveState(
+            storedCycleNumber = monthlyCycleNumber,
+            storedCycleStartEpochDay = monthlyCycleStartEpochDay,
+            storedClaimedDays = monthlyClaimedDays,
+            lastClaimEpochDay = monthlyLastClaimEpochDay,
+            todayEpochDay = MonthlyCheckInSpec.epochDayFromMs(nowMs)
+        )
     val visibleCampaignLevelEnd: Int
         get() = (unlockedCampaignBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES) * LevelSpec.BATCH_SIZE)
             .coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)

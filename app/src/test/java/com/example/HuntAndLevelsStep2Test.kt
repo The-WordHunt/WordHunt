@@ -218,7 +218,7 @@ class HuntAndLevelsStep2Test {
 
     @Test
     fun levelStarRating_fiveStarSubTiersOptionAAndPersonalBest() {
-        // 5★ Base: (>=85% & 0 assists) OR (>=90% & <=1 assist) -> 20c, 0💎
+        // 5★ Base: (>=85% & 0 assists) OR (>=90% & <=1 assist) -> B1 1,500w scales to 20c, 0💎
         val baseZero = LevelStarRating.calculate(85, 0, false, 1_500)
         assertEquals(5, baseZero.stars)
         assertEquals(LevelMasteryTier.BASE, baseZero.masteryTier)
@@ -231,19 +231,19 @@ class HuntAndLevelsStep2Test {
         assertEquals(20, baseOne.masteryCoins)
         assertEquals(0, baseOne.masteryDiamonds)
 
-        // 5★ Sharp: >=90% & 0 assists -> 30c, +1💎
+        // 5★ Sharp: >=90% & 0 assists -> B1 1,500w scales to 35c, +1💎
         val sharp = LevelStarRating.calculate(90, 0, false, 1_500)
         assertEquals(LevelMasteryTier.SHARP, sharp.masteryTier)
-        assertEquals(30, sharp.masteryCoins)
+        assertEquals(35, sharp.masteryCoins)
         assertEquals(1, sharp.masteryDiamonds)
 
-        // 5★ Clean: >=95% & 0 assists -> 40c, +2💎
+        // 5★ Clean: >=95% & 0 assists -> B1 5,000w scales to 50c, +2💎
         val clean = LevelStarRating.calculate(95, 0, false, 5_000)
         assertEquals(LevelMasteryTier.CLEAN, clean.masteryTier)
-        assertEquals(40, clean.masteryCoins)
+        assertEquals(50, clean.masteryCoins)
         assertEquals(2, clean.masteryDiamonds)
 
-        // 5★ Perfect: 100% & 0 assists OR >=95% & 0 assists on >=10,000w -> 50c, +3💎
+        // 5★ Perfect: 100% & 0 assists OR >=95% & 0 assists on >=10,000w
         val perfect100 = LevelStarRating.calculate(100, 0, false, 1_000)
         assertEquals(LevelMasteryTier.PERFECT, perfect100.masteryTier)
         assertEquals(50, perfect100.masteryCoins)
@@ -251,10 +251,10 @@ class HuntAndLevelsStep2Test {
 
         val perfectLong = LevelStarRating.calculate(95, 0, false, 10_000)
         assertEquals(LevelMasteryTier.PERFECT, perfectLong.masteryTier)
-        assertEquals(50, perfectLong.masteryCoins)
+        assertEquals(70, perfectLong.masteryCoins)
         assertEquals(3, perfectLong.masteryDiamonds)
 
-        // Option A: direct Perfect pays 50c + 3💎 and locks all lower tiers
+        // Option A: direct Perfect pays 50c + 3💎 on B1 1,000w and locks all lower tiers
         val directPerfect = LevelStarRating.evaluateMasteryPayout(LevelMasteryTier.PERFECT, LevelMasteryTier.NONE)
         assertEquals(50, directPerfect.coinsAwarded)
         assertEquals(3, directPerfect.diamondsAwarded)

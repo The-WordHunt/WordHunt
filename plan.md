@@ -60,31 +60,31 @@
 ## 2. Active / Pending Steps
 
 ### Part VI — Economy Scaling & 30-Day Shop Redesign
-- [ ] **Step 20 — Levels Scaled Mastery Engine & Dead Code Cleanup (`LevelStarRating.kt`, `GameModels.kt`, `PreferencesRepository.kt`, `LexiHuntViewModel.kt`, `PuzzleEngineTest.kt`)**
+- [x] **Step 20 — Levels Scaled Mastery Engine & Dead Code Cleanup (`LevelStarRating.kt`, `GameModels.kt`, `PreferencesRepository.kt`, `LexiHuntViewModel.kt`, `PuzzleEngineTest.kt`)**
   - Add pure-Kotlin batch + word-count scaling helpers in `LevelStarRating.kt`:
     - **Option A Coins** (`1.0 + 0.02*(batch-1) + 0.65*sqrt((words-1000)/19000)`, rounded to nearest `5c`).
     - **Option B Diamonds** (`B1–25: 1/2/3`, `B26–50: 2/3/4`, `B51–75: 2/4/5`, `B76–100: 3/5/7`).
   - Pass `batchNumber` / `fullWordCount` into `LevelStarRating.calculate(...)` and `evaluateMasteryPayout(...)` so `VictoryDialog`, `PreferencesRepository`, and `CloudSync` credit scaled Coins & Diamonds atomically while keeping Option A PB anti-farm intact.
   - Remove dead `HuntCoinEconomy.rewardForCampaignWordCount(...)` from `GameModels.kt` (update `rewardForCompletedSession`'s `GameMode.LEVELS` branch and remove obsolete assertions in `PuzzleEngineTest.kt`).
 
-- [ ] **Step 21 — 30-Day Rolling Calendar & Bundle Economy Models (`GameModels.kt`, `PreferencesRepository.kt`)**
+- [x] **Step 21 — 30-Day Rolling Calendar & Bundle Economy Models (`GameModels.kt`, `PreferencesRepository.kt`)**
   - Add `MonthlyCheckInSpec` / `HuntCoinEconomy` constants & pure helpers for:
     - `Day 1–30` rolling cycle (`100c/day`, `Day 7: +100c`, `Day 14: +1💎`, `Day 21: +200c`, `Day 30: +500c + 3💎`), `installEpochDay` / cycle start tracking, claimed & missed day sets, and cycle rollover after Day 30.
     - Unlimited player-choice missed-day recovery slot state (`missedDays`, zero recovery cap; real claim gated behind AdMob callback hook).
     - Discounted bundle definitions (`5 💎 = 5,000c`, `10 💎 = 9,000c`) + atomic `buyDiamondBundle(...)` in `PreferencesRepository`.
   - Preserve backward compatibility with existing DataStore keys (Coins, Diamonds, Levels, Streaks, Pure Reads stay intact on upgrade).
 
-- [ ] **Step 22 — ViewModel & Reward FX Wiring (`LexiHuntViewModel.kt`, `ShopScreen.kt`, `GameScreen.kt`)**
+- [x] **Step 22 — ViewModel & Reward FX Wiring (`LexiHuntViewModel.kt`, `ShopScreen.kt`, `GameScreen.kt`)**
   - Replace weekly `1,000c = 1 💎` handler & 7-day check-in actions in `LexiHuntViewModel` with `claimMonthlyCalendarDay(...)`, `onMissedDayAdRecovery(...)` (safe `"Watch Ad (Soon)"` message until AdMob SDK), and `purchaseDiamondBundle(bundle)`.
   - Ensure `GameScreen`'s Levels `VictoryDialog` shows the exact scaled Coins & Diamonds earned (and `Best Kept` shows `0c · 0💎`).
   - Keep Shop `RewardFx` fly-to-HUD coins/diamonds, pill pulse, and `SpendTick` animations working cleanly.
 
-- [ ] **Step 23 — Shop Page UI Redesign (`ShopScreen.kt`, `res/values/strings.xml`)**
+- [x] **Step 23 — Shop Page UI Redesign (`ShopScreen.kt`, `res/values/strings.xml`)**
   - Show **only 2 currency balance tiles** (**Coins** & **Diamonds**) at the top — remove the 3rd `Pure Reads` tile (keep a compact `Pure Read` milestone strip below if needed).
   - Replace the 7-day check-in card with a clean, tactile Clay **`Day 1–30` Monthly Reward Calendar** grid (`>=48.dp` accessible cells, visual states for **Claimed / Today / Missed (Ad Soon) / Upcoming / Bonus Days 7, 14, 21, 30**, plus `Day 30` grand prize progress bar).
   - Replace the `1,000c = 1 💎` stepper with 2 crisp **`5 💎 = 5,000c`** & **`10 💎 = 9,000c (Save 10%)`** bundle cards (uniform `NoOverscroll` + `verticalSpringBounce()` preserved).
 
-- [ ] **Step 24 — Unit Tests & Build Verification**
+- [x] **Step 24 — Unit Tests & Build Verification**
   - Add pure JVM unit tests covering:
     - Levels Option A Coin curve (`B1`, `B10`, `B25`, `B50`, `B80`, `B100` rounding) & Option B stepped Diamond brackets (`B1–25`, `B26–50`, `B51–75`, `B76–100`) + Option A PB anti-farm.
     - 30-day rolling calendar math (Day 1–30 rewards, Day 7/14/21/30 bonuses, missed-day detection with no cap, Day 30 → Cycle 2 rollover).
@@ -105,3 +105,8 @@
 ## Progress Log
 - **2026-12-25:** Archived completed **Steps 1–19** and prior chronological log entries into **`discussion.md`** (Sections 6 & 7).
 - **2026-12-25:** Updated `plan.md` with **Part VI — Economy Scaling & 30-Day Shop Redesign (Steps 20–24)**: locked 3-tab economy triangle (Hunt = Coins untouched, Levels = Option A Coins + Option B Diamonds scaling, Online = Diamond sink + bonus Coins, Shop = 2 currencies only + `Day 1–30` rolling calendar from install day with `100c/day`, Day `7/14/21/30` bonuses, uncapped player-choice Ad recovery, and `5 💎 = 5,000c` / `10 💎 = 9,000c` discounted bundles) + removal of dead `rewardForCampaignWordCount()`.
+- **2026-12-25:** Completed **Step 20** — added Option A Coin curve (`nearest 5c`) and Option B stepped Diamond brackets to `LevelStarRating`, wired `batchNumber` and `fullWordCount` through `LexiHuntViewModel` and `PreferencesRepository.recordCampaignSolved` (preserving Option A PB anti-farm), removed dead `HuntCoinEconomy.rewardForCampaignWordCount()`, and verified `compile_applet` + unit tests pass.
+- **2026-12-25:** Completed **Step 21** — added `MonthlyCheckInSpec`, `MonthlyCalendarState`, `CalendarDayState`, `DiamondBundle` (`5💎 = 5,000c`, `10💎 = 9,000c`), backward-compatible DataStore keys, and atomic `ensureMonthlyCycleInitialized`, `claimMonthlyCalendarDay`, `claimMissedCalendarDay` (gated behind `adVerified`), and `buyDiamondBundle` methods in `PreferencesRepository`. Verified `compile_applet` passes.
+- **2026-12-25:** Completed **Step 22** — replaced weekly diamond exchange and 7-day check-in handlers in `LexiHuntViewModel`, `LexiHuntApp`, and `ShopScreen` with `claimMonthlyCalendarDay`, `onMissedDayAdRecovery` (safe `"Watch Ad (Soon)"`), and `purchaseDiamondBundle`; gated `RewardFx` fly/spend animations strictly on confirmed outcomes; prevented duplicate mastery line in Levels `VictoryDialog`. Verified `compile_applet` passes.
+- **2026-12-25:** Completed **Step 23** — redesigned `ShopScreen` with 2-currency Coins & Diamonds clay balance tiles (+ compact Pure Read milestone strip), extracted tactile `ShopMonthlyCalendarCard` with accessible `Day 1–30` grid, `Cycle N · Day X/30` badge, Day 30 grand prize progress bar, UTC reset countdown, and missed-day Ad recovery slots, and replaced the legacy weekly rate card with 2 crisp `5 💎 = 5,000c` / `10 💎 = 9,000c (Save 10%)` bundle cards using dark-mode-safe clay tokens. Verified `compile_applet` passes.
+- **2026-12-25:** Completed **Step 24** — added `EconomyScalingAndShopTest` (Levels Option A Coin curve, Option B Diamond brackets, Option A PB anti-farm, 30-day rolling calendar math/milestones/uncapped missed days/clock-cheat guard/rollover, and Diamond bundles) and `ShopRepositoryGuardTest` (atomic bundle insufficient-coin guards, daily lock, and `adVerified` recovery gate), updated stale `app_name` assertion in `ExampleRobolectricTest`, and verified all unit/Robolectric tests (`:app:testDebugUnitTest`, 117/117) and `compile_applet` pass cleanly.

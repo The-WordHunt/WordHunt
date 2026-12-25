@@ -318,9 +318,6 @@ class PuzzleEngineTest {
         assertEquals(50, eco.rewardForHuntDifficulty(0))
         assertEquals(142, eco.rewardForHuntDifficulty(4))
         assertEquals(280, eco.rewardForHuntDifficulty(10))
-        assertEquals(50, eco.rewardForCampaignWordCount(1_000))
-        assertEquals(140, eco.rewardForCampaignWordCount(5_000))
-        assertEquals(280, eco.rewardForCampaignWordCount(20_000))
 
         // 0 hints + >=90% accuracy => 1.5 * 1.25 = 1.875x
         assertEquals(
@@ -344,9 +341,9 @@ class PuzzleEngineTest {
                 accuracyPct = 92
             )
         )
-        // Campaign 20,000w with hint & <90% accuracy => base 280
+        // Campaign Levels pay strictly via LevelStarRating Option A/B mastery scaling
         assertEquals(
-            280,
+            0,
             eco.rewardForCompletedSession(
                 com.example.domain.model.GameMode.LEVELS,
                 PassageSource.OFFLINE_LEVEL,
@@ -356,9 +353,8 @@ class PuzzleEngineTest {
                 accuracyPct = 80
             )
         )
-        // Anti-farm replay rule: 25% coins on already-cleared campaign level
         assertEquals(
-            70,
+            0,
             eco.rewardForCompletedSession(
                 com.example.domain.model.GameMode.LEVELS,
                 PassageSource.OFFLINE_LEVEL,
