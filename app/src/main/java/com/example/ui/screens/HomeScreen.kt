@@ -126,6 +126,7 @@ import com.example.ui.components.NewspaperDockItem
 import com.example.ui.components.NewspaperMasthead
 import com.example.ui.components.SectionKicker
 import com.example.ui.components.clayPaletteForTheme
+import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
@@ -655,6 +656,7 @@ private fun HuntTabContent(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 720.dp)
+            .verticalSpringBounce()
             .navigationBarsPadding(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)

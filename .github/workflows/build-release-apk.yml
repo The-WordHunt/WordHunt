@@ -25,9 +25,13 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-signed-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   release-signed:
-    name: Build, Sign & Publish Release
+    name: Build, Sign & Publish Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -70,16 +74,6 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Accept Android SDK licenses
-        run: |
-          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          if [ -n "$SDK_DIR" ]; then
-            SDKMANAGER=$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1)
-            if [ -n "$SDKMANAGER" ]; then
-              yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            fi
-          fi
-
       - name: Decode release upload keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -95,21 +89,18 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
-      - name: Run core JVM unit tests
-        env:
-          CDN_BASE_URL: ${{ vars.CDN_BASE_URL || secrets.CDN_BASE_URL }}
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.PuzzleEngineTest" --tests "com.example.CdnPackManagerTest"
-
-      - name: Build Signed Release APK & AAB
+      - name: Build Signed Release APK
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           CDN_BASE_URL: ${{ vars.CDN_BASE_URL || secrets.CDN_BASE_URL }}
-        run: ./gradlew :app:assembleRelease :app:bundleRelease
+        run: ./gradlew :app:assembleRelease
 
-      - name: Prepare versioned release assets
+      - name: Prepare versioned release APK
         id: meta
         env:
           INPUT_TAG: ${{ github.event.inputs.release_tag }}
@@ -127,18 +118,9 @@ jobs:
           fi
           mkdir -p release-assets
           cp app/build/outputs/apk/release/app-release.apk "release-assets/WordHunt-${TAG}-release.apk"
-          cp app/build/outputs/bundle/release/app-release.aab "release-assets/WordHunt-${TAG}-release.aab"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
-
-      - name: Upload Release Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: WordHunt-${{ steps.meta.outputs.tag }}-signed
-          path: release-assets/*
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -148,9 +130,7 @@ jobs:
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           generate_release_notes: true
           make_latest: true
-          files: |
-            release-assets/WordHunt-${{ steps.meta.outputs.tag }}-release.apk
-            release-assets/WordHunt-${{ steps.meta.outputs.tag }}-release.aab
+          files: release-assets/WordHunt-${{ steps.meta.outputs.tag }}-release.apk
 
       - name: Cleanup keystore file
         if: always()

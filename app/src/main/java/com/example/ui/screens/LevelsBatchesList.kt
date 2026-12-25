@@ -50,6 +50,7 @@ import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayDialogPill
 import com.example.ui.components.SectionKicker
+import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBorder
@@ -109,6 +110,7 @@ internal fun LevelsBatchesList(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
+                .verticalSpringBounce()
                 .navigationBarsPadding()
                 .testTag("levels_batches_list"),
             contentPadding = PaddingValues(

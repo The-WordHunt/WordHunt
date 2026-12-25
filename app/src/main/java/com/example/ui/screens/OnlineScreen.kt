@@ -84,6 +84,7 @@ import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.SectionKicker
+import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
@@ -156,6 +157,7 @@ fun OnlineTabContent(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 720.dp)
+            .verticalSpringBounce()
             .navigationBarsPadding(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
