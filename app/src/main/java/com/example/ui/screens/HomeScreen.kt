@@ -914,7 +914,7 @@ private fun HuntTabContent(
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
                     title = "Meaningful Words",
-                    subtitle = "Pure vocabulary wall · ${selectedWords}w · LV $selectedLv",
+                    subtitle = "Pure vocabulary wall",
                     badgeTheme = PassageTheme.WORD_SWARM,
                     palette = clayPaletteForTheme(PassageTheme.WORD_SWARM),
                     onClick = { onPlayHuntMode(PassageTheme.WORD_SWARM) },
@@ -926,7 +926,7 @@ private fun HuntTabContent(
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
                     title = "Lorem Ipsum",
-                    subtitle = "Pronounceable P&C text · ${selectedWords}w · LV $selectedLv",
+                    subtitle = "Pronounceable P&C text",
                     badgeTheme = PassageTheme.LOREM_IPSUM,
                     palette = clayPaletteForTheme(PassageTheme.LOREM_IPSUM),
                     onClick = { onPlayHuntMode(PassageTheme.LOREM_IPSUM) },
@@ -938,7 +938,7 @@ private fun HuntTabContent(
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
                     title = "Gibberish",
-                    subtitle = "26-letter P&C clusters · ${selectedWords}w · LV $selectedLv",
+                    subtitle = "26-letter P&C clusters",
                     badgeTheme = PassageTheme.GIBBERISH,
                     palette = clayPaletteForTheme(PassageTheme.GIBBERISH),
                     onClick = { onPlayHuntMode(PassageTheme.GIBBERISH) },
