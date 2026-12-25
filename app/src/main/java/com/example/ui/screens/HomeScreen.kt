@@ -4,10 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -77,6 +73,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -151,6 +148,7 @@ import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -269,80 +267,105 @@ fun HomeScreen(
                     .weight(1f)
                     .clipToBounds()
             ) { tab ->
-            when (tab) {
-                0 -> HuntTabContent(
-                    sectionSubtitle = "Unlimited Word Hunt · Custom & Live",
-                    curatedPassages = curatedPassages,
-                    preferences = preferences,
-                    onPlayHuntMode = onPlayHuntMode,
-                    onOpenTopics = onOpenTopics,
-                    onOpenShop = onOpenShop,
-                    onPlaySpecificPassage = onPlaySpecificPassage,
-                    onStartInlineCustomText = onStartInlineCustomText,
-                    onOpenFullPasteScreen = onOpenPasteText,
-                    onUpdateCustomLevel = onUpdateCustomLevel,
-                    onUpdateHuntMood = onUpdateHuntMood,
-                    savedHuntSummaries = savedHuntSummaries,
-                    onResumeSavedHunt = onResumeSavedHunt,
-                    onDeleteSavedHunt = onDeleteSavedHunt
-                )
-                1 -> LevelsBatchesList(
-                    preferences = preferences,
-                    onBatchClick = { status ->
-                        if (status.isUnlocked) {
-                            onOpenBatchLevels(status.info.batchNumber)
-                        } else {
-                            lockedBatchDialogStatus = status
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-                else -> OnlineTabContent(
-                    preferences = preferences,
-                    todayDateKey = todayDateKey,
-                    onPlayDaily = onPlayDailyChallenge,
-                    authUser = authUser,
-                    cloudSyncState = cloudSyncState,
-                    friendSearchResults = friendSearchResults,
-                    isSearchingFriends = isSearchingFriends,
-                    friendSearchError = friendSearchError,
-                    onSignInClick = onSignInGoogle,
-                    onSignOutClick = onSignOutGoogle,
-                    onSyncNowClick = onSyncCloudNow,
-                    onResolveConflict = onResolveCloudConflict,
-                    onClaimUsername = onClaimUsername,
-                    onSearchFriends = onSearchFriends,
-                    onClearFriendSearch = onClearFriendSearch,
-                    pendingInvites = mpPendingInvites,
-                    mpErrorMessage = mpErrorMessage,
-                    mpIsBusy = mpIsBusy,
-                    onCreate1v1Duel = onCreate1v1Duel,
-                    onCreate2v2TvT = onCreate2v2TvT,
-                    onInviteFriendToDuel = onInviteFriendToDuel,
-                    onAcceptInvite = onAcceptInvite,
-                    onDeclineInvite = onDeclineInvite,
-                    onJoinRoomByCode = onJoinRoomByCode,
-                    onClearMpError = onClearMpError
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {}
+                ) {
+                    when (tab) {
+                        0 -> HuntTabContent(
+                            sectionSubtitle = "Unlimited Word Hunt · Custom & Live",
+                            curatedPassages = curatedPassages,
+                            preferences = preferences,
+                            onPlayHuntMode = onPlayHuntMode,
+                            onOpenTopics = onOpenTopics,
+                            onOpenShop = onOpenShop,
+                            onPlaySpecificPassage = onPlaySpecificPassage,
+                            onStartInlineCustomText = onStartInlineCustomText,
+                            onOpenFullPasteScreen = onOpenPasteText,
+                            onUpdateCustomLevel = onUpdateCustomLevel,
+                            onUpdateHuntMood = onUpdateHuntMood,
+                            savedHuntSummaries = savedHuntSummaries,
+                            onResumeSavedHunt = onResumeSavedHunt,
+                            onDeleteSavedHunt = onDeleteSavedHunt
+                        )
+                        1 -> LevelsBatchesList(
+                            preferences = preferences,
+                            onBatchClick = { status ->
+                                if (status.isUnlocked) {
+                                    onOpenBatchLevels(status.info.batchNumber)
+                                } else {
+                                    lockedBatchDialogStatus = status
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        else -> OnlineTabContent(
+                            preferences = preferences,
+                            todayDateKey = todayDateKey,
+                            onPlayDaily = onPlayDailyChallenge,
+                            authUser = authUser,
+                            cloudSyncState = cloudSyncState,
+                            friendSearchResults = friendSearchResults,
+                            isSearchingFriends = isSearchingFriends,
+                            friendSearchError = friendSearchError,
+                            onSignInClick = onSignInGoogle,
+                            onSignOutClick = onSignOutGoogle,
+                            onSyncNowClick = onSyncCloudNow,
+                            onResolveConflict = onResolveCloudConflict,
+                            onClaimUsername = onClaimUsername,
+                            onSearchFriends = onSearchFriends,
+                            onClearFriendSearch = onClearFriendSearch,
+                            pendingInvites = mpPendingInvites,
+                            mpErrorMessage = mpErrorMessage,
+                            mpIsBusy = mpIsBusy,
+                            onCreate1v1Duel = onCreate1v1Duel,
+                            onCreate2v2TvT = onCreate2v2TvT,
+                            onInviteFriendToDuel = onInviteFriendToDuel,
+                            onAcceptInvite = onAcceptInvite,
+                            onDeclineInvite = onDeclineInvite,
+                            onJoinRoomByCode = onJoinRoomByCode,
+                            onClearMpError = onClearMpError
+                        )
+                    }
                 }
             }
         }
 
         val floatingPlayLevel = preferences.nextRecommendedCampaignLevel
+        val showFloatingPlayPill by remember {
+            androidx.compose.runtime.derivedStateOf {
+                pagerState.currentPage == 1 ||
+                    pagerState.targetPage == 1 ||
+                    (pagerState.currentPage == 0 && pagerState.currentPageOffsetFraction > 0.02f) ||
+                    (pagerState.currentPage == 2 && pagerState.currentPageOffsetFraction < -0.02f)
+            }
+        }
 
-        // Floating green Play Level pill above the bottom dock on the Levels tab
-        AnimatedVisibility(
-            visible = selectedTab == 1,
-            enter = fadeIn() + scaleIn(initialScale = 0.9f),
-            exit = fadeOut() + scaleOut(targetScale = 0.9f),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 94.dp)
-        ) {
-            Box(modifier = Modifier.widthIn(max = 260.dp)) {
+        // Floating green Play Level pill driven directly by pager swipe progress
+        if (showFloatingPlayPill) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 94.dp)
+                    .widthIn(max = 260.dp)
+                    .graphicsLayer {
+                        val p = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)
+                        val vis = (1f - abs(p - 1f) * 2.2f).coerceIn(0f, 1f)
+                        alpha = vis
+                        val s = 0.92f + 0.08f * vis
+                        scaleX = s
+                        scaleY = s
+                        translationY = (1f - vis) * 18.dp.toPx()
+                    }
+            ) {
                 ClayButton(
-                    onClick = { onPlayCampaignLevel(floatingPlayLevel) },
+                    onClick = {
+                        if (selectedTab == 1) {
+                            onPlayCampaignLevel(floatingPlayLevel)
+                        }
+                    },
                     topColor = ClayGreenTop,
                     baseColor = ClayGreen,
                     lipColor = ClayGreenLip,
@@ -774,13 +797,8 @@ private fun HuntTabContent(
                 SectionKicker(text = "Hunt Modes", accentColor = ClayBlue)
             }
         }
-        item(key = "hunt_modes_stacked_list") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+        item(key = "hunt_mode_item_meaningful", contentType = "hunt_mode_card") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
                     title = "Meaningful Words",
                     subtitle = "Pure vocabulary wall · ${selectedWords}w · LV $selectedLv",
@@ -789,6 +807,10 @@ private fun HuntTabContent(
                     onClick = { onPlayHuntMode(PassageTheme.WORD_SWARM) },
                     modifier = Modifier.testTag("hunt_mode_meaningful_words")
                 )
+            }
+        }
+        item(key = "hunt_mode_item_lorem", contentType = "hunt_mode_card") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
                     title = "Lorem Ipsum",
                     subtitle = "Pronounceable P&C text · ${selectedWords}w · LV $selectedLv",
@@ -797,6 +819,10 @@ private fun HuntTabContent(
                     onClick = { onPlayHuntMode(PassageTheme.LOREM_IPSUM) },
                     modifier = Modifier.testTag("hunt_mode_lorem_ipsum")
                 )
+            }
+        }
+        item(key = "hunt_mode_item_gibberish", contentType = "hunt_mode_card") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
                     title = "Gibberish",
                     subtitle = "26-letter P&C clusters · ${selectedWords}w · LV $selectedLv",
@@ -805,6 +831,10 @@ private fun HuntTabContent(
                     onClick = { onPlayHuntMode(PassageTheme.GIBBERISH) },
                     modifier = Modifier.testTag("hunt_mode_gibberish")
                 )
+            }
+        }
+        item(key = "hunt_mode_item_topics", contentType = "hunt_mode_card") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
                     title = "Topics",
                     subtitle = "${HuntTopicsCatalog.all.size} knowledge topics · Browse all",
@@ -828,7 +858,8 @@ private fun HuntTabContent(
             }
             items(
                 items = savedHuntSummaries,
-                key = { "saved_hunt_${it.id}" }
+                key = { "saved_hunt_${it.id}" },
+                contentType = { "saved_hunt_card" }
             ) { saved ->
                 val mins = saved.elapsedSeconds / 60
                 val secs = saved.elapsedSeconds % 60

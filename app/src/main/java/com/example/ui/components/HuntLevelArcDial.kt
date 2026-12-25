@@ -347,23 +347,98 @@ fun HuntLevelArcDialCard(
                     val innerRadius = (outerRadius - bandThickness).coerceAtLeast(with(density) { 40.dp.toPx() })
                     val arcCenter = Offset(widthPx / 2f, outerRadius + with(density) { 6.dp.toPx() })
                     val pxPerLevel = with(density) { 88.dp.toPx() }
+                    val arcTopLeft = remember(arcCenter, outerRadius) {
+                        Offset(arcCenter.x - outerRadius, arcCenter.y - outerRadius)
+                    }
+                    val arcSize = remember(outerRadius) {
+                        Size(outerRadius * 2f, outerRadius * 2f)
+                    }
+                    val textRadius = innerRadius + bandThickness * 0.64f
+                    val captionOffsetPx = with(density) { 14.dp.toPx() }
+                    val numberOffsetPx = with(density) { 6.dp.toPx() }
+                    val captionTextSizePx = with(density) { 10.sp.toPx() }
+                    val numberTextSizePx = with(density) { 27.sp.toPx() }
+                    val pinCenterY = arcCenter.y - innerRadius - with(density) { 3.dp.toPx() }
+                    val pinDotRadiusPx = with(density) { 3.8.dp.toPx() }
 
-                    val numberPaint = remember(density) {
+                    val pinPath = remember(arcCenter.x, pinCenterY, density) {
+                        val pinBottomRadius = with(density) { 10.dp.toPx() }
+                        val pinTipY = pinCenterY - with(density) { 24.dp.toPx() }
+                        Path().apply {
+                            moveTo(arcCenter.x, pinTipY)
+                            cubicTo(
+                                arcCenter.x + with(density) { 5.dp.toPx() },
+                                pinTipY + with(density) { 8.dp.toPx() },
+                                arcCenter.x + pinBottomRadius,
+                                pinCenterY - with(density) { 5.dp.toPx() },
+                                arcCenter.x + pinBottomRadius,
+                                pinCenterY
+                            )
+                            arcTo(
+                                rect = androidx.compose.ui.geometry.Rect(
+                                    left = arcCenter.x - pinBottomRadius,
+                                    top = pinCenterY - pinBottomRadius,
+                                    right = arcCenter.x + pinBottomRadius,
+                                    bottom = pinCenterY + pinBottomRadius
+                                ),
+                                startAngleDegrees = 0f,
+                                sweepAngleDegrees = 180f,
+                                forceMoveTo = false
+                            )
+                            cubicTo(
+                                arcCenter.x - pinBottomRadius,
+                                pinCenterY - with(density) { 5.dp.toPx() },
+                                arcCenter.x - with(density) { 5.dp.toPx() },
+                                pinTipY + with(density) { 8.dp.toPx() },
+                                arcCenter.x,
+                                pinTipY
+                            )
+                            close()
+                        }
+                    }
+                    val pinHaloStroke = remember(density) {
+                        Stroke(width = with(density) { 3.dp.toPx() }, cap = StrokeCap.Round)
+                    }
+                    val cardSurface = CardSurfaceColor
+                    val pointerBody = PointerBodyColor
+                    val leftCapColor = remember(cardSurface) {
+                        androidx.compose.ui.graphics.lerp(
+                            dialColorsFor(0).wedge,
+                            cardSurface,
+                            0.42f
+                        )
+                    }
+                    val rightCapColor = remember(cardSurface) {
+                        androidx.compose.ui.graphics.lerp(
+                            dialColorsFor(10).wedge,
+                            cardSurface,
+                            0.42f
+                        )
+                    }
+
+                    val numberPaint = remember(density, numberTextSizePx) {
                         Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             textAlign = Paint.Align.CENTER
                             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                            textSize = numberTextSizePx
                         }
                     }
-                    val captionPaint = remember(density) {
+                    val captionPaint = remember(density, captionTextSizePx) {
                         Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             textAlign = Paint.Align.CENTER
                             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                            textSize = captionTextSizePx
                         }
                     }
+                    val numberBaselineOffset = remember(numberPaint) {
+                        (numberPaint.descent() + numberPaint.ascent()) / 2f
+                    }
+                    val levelStrings = remember { Array(11) { it.toString() } }
 
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer {}
                             .pointerInput(pxPerLevel) {
                                 detectHorizontalDragGestures(
                                     onDragStart = {
@@ -415,22 +490,6 @@ fun HuntLevelArcDialCard(
                                 }
                             }
                     ) {
-                        val arcTopLeft = Offset(arcCenter.x - outerRadius, arcCenter.y - outerRadius)
-                        val arcSize = Size(outerRadius * 2f, outerRadius * 2f)
-                        val textRadius = innerRadius + bandThickness * 0.64f
-
-                        // Draw full semicircular band including seamless blank continuation wedges
-                        // before LV 0 (-3..-1) and after LV 10 (11..13) so neither end looks cut off.
-                        val leftCapColor = androidx.compose.ui.graphics.lerp(
-                            dialColorsFor(0).wedge,
-                            CardSurfaceColor,
-                            0.42f
-                        )
-                        val rightCapColor = androidx.compose.ui.graphics.lerp(
-                            dialColorsFor(10).wedge,
-                            CardSurfaceColor,
-                            0.42f
-                        )
                         for (lv in -3..13) {
                             val wedgeCenterAngle = 270f + (lv - visualPosition) * WEDGE_SWEEP_DEG
                             if (wedgeCenterAngle < 155f || wedgeCenterAngle > 385f) continue
@@ -455,7 +514,6 @@ fun HuntLevelArcDialCard(
 
                             if (!isExtension) {
                                 val colors = dialColorsFor(lv)
-                                // Subtle radial label inside each selectable wedge
                                 val rad = Math.toRadians(wedgeCenterAngle.toDouble())
                                 val tx = arcCenter.x + (cos(rad) * textRadius).toFloat()
                                 val ty = arcCenter.y + (sin(rad) * textRadius).toFloat()
@@ -464,13 +522,10 @@ fun HuntLevelArcDialCard(
                                 rotate(degrees = rotDeg, pivot = Offset(tx, ty)) {
                                     drawContext.canvas.nativeCanvas.apply {
                                         captionPaint.color = colors.glyph.copy(alpha = 0.72f).toArgb()
-                                        captionPaint.textSize = 10.sp.toPx()
-                                        drawText(lvPrefix, tx, ty - 14.dp.toPx(), captionPaint)
+                                        drawText(lvPrefix, tx, ty - captionOffsetPx, captionPaint)
 
                                         numberPaint.color = colors.glyph.toArgb()
-                                        numberPaint.textSize = 27.sp.toPx()
-                                        val baselineOffset = (numberPaint.descent() + numberPaint.ascent()) / 2f
-                                        drawText("$lv", tx, ty + 6.dp.toPx() - baselineOffset, numberPaint)
+                                        drawText(levelStrings[lv], tx, ty + numberOffsetPx - numberBaselineOffset, numberPaint)
                                     }
                                 }
                             }
@@ -478,60 +533,24 @@ fun HuntLevelArcDialCard(
 
                         // Soft inner cutout matching card surface so wedges read as a bold thick arc
                         drawCircle(
-                            color = CardSurfaceColor,
+                            color = cardSurface,
                             radius = innerRadius,
                             center = arcCenter
                         )
-
-                        // Tactile dark-ink teardrop pointer pin anchored at the bottom center of the arc
-                        val pinCenterY = arcCenter.y - innerRadius - 3.dp.toPx()
-                        val pinBottomRadius = 10.dp.toPx()
-                        val pinTipY = pinCenterY - 24.dp.toPx()
-                        val pinPath = Path().apply {
-                            moveTo(arcCenter.x, pinTipY)
-                            cubicTo(
-                                arcCenter.x + 5.dp.toPx(),
-                                pinTipY + 8.dp.toPx(),
-                                arcCenter.x + pinBottomRadius,
-                                pinCenterY - 5.dp.toPx(),
-                                arcCenter.x + pinBottomRadius,
-                                pinCenterY
-                            )
-                            arcTo(
-                                rect = androidx.compose.ui.geometry.Rect(
-                                    left = arcCenter.x - pinBottomRadius,
-                                    top = pinCenterY - pinBottomRadius,
-                                    right = arcCenter.x + pinBottomRadius,
-                                    bottom = pinCenterY + pinBottomRadius
-                                ),
-                                startAngleDegrees = 0f,
-                                sweepAngleDegrees = 180f,
-                                forceMoveTo = false
-                            )
-                            cubicTo(
-                                arcCenter.x - pinBottomRadius,
-                                pinCenterY - 5.dp.toPx(),
-                                arcCenter.x - 5.dp.toPx(),
-                                pinTipY + 8.dp.toPx(),
-                                arcCenter.x,
-                                pinTipY
-                            )
-                            close()
-                        }
 
                         // Subtle ring halo so the pin pops against every wedge color
                         drawPath(
                             path = pinPath,
                             color = Color.White.copy(alpha = 0.85f),
-                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                            style = pinHaloStroke
                         )
                         drawPath(
                             path = pinPath,
-                            color = PointerBodyColor
+                            color = pointerBody
                         )
                         drawCircle(
                             color = Color.White,
-                            radius = 3.8.dp.toPx(),
+                            radius = pinDotRadiusPx,
                             center = Offset(arcCenter.x, pinCenterY)
                         )
                     }

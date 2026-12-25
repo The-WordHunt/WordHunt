@@ -149,7 +149,7 @@ fun TopicsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     groupedCategories.forEach { (category, topicsInCategory) ->
-                        item(key = "header_$category") {
+                        item(key = "header_$category", contentType = "topic_header") {
                             val accent = when (topicsInCategory.firstOrNull()?.colorSlot ?: 0) {
                                 1 -> ClayRed
                                 2 -> ClayYellowLip
@@ -164,7 +164,8 @@ fun TopicsScreen(
                         }
                         items(
                             items = topicsInCategory,
-                            key = { it.id }
+                            key = { it.id },
+                            contentType = { "topic_card" }
                         ) { topic ->
                             HuntTopicRowCard(
                                 topic = topic,

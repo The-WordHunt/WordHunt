@@ -283,4 +283,41 @@ class Step11VerificationTest {
         assertEquals(80, HuntCoinEconomy.nextLevelsClueHelperCoinCost(resumedState.clueHelperCount))
         assertEquals(60, HuntCoinEconomy.nextLevelsRevealerCoinCost(resumedState.revealerCount))
     }
+
+    @Test
+    fun batchCatalog_allUnlockStatusesMatchesPerBatchUnlockStatus() {
+        val storedStars = mapOf(
+            1 to 5,
+            2 to 4,
+            100 to 5,
+            101 to 3,
+            150 to 5,
+            200 to 4,
+            201 to 5,
+            9901 to 5,
+            10_000 to 3
+        )
+        val completed = setOf(1, 2, 3, 100, 101, 150, 200, 201, 9901, 10_000)
+        val pureReads = setOf(1, 100, 150, 201, 9901)
+        val unlockedBatches = 2
+
+        val fastList = BatchCatalog.allUnlockStatuses(
+            unlockedCampaignBatches = unlockedBatches,
+            storedStars = storedStars,
+            completedLevels = completed,
+            pureReadLevels = pureReads
+        )
+        val referenceList = BatchCatalog.allBatches().map { info ->
+            BatchCatalog.unlockStatus(
+                batchNumber = info.batchNumber,
+                unlockedCampaignBatches = unlockedBatches,
+                storedStars = storedStars,
+                completedLevels = completed,
+                pureReadLevels = pureReads
+            )
+        }
+
+        assertEquals(LevelSpec.MAX_CAMPAIGN_BATCHES, fastList.size)
+        assertEquals(referenceList, fastList)
+    }
 }

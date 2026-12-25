@@ -252,6 +252,88 @@ object BatchCatalog {
         )
     }
 
+    /**
+     * Single-pass O(progress) computation of all batch unlock statuses.
+     * Avoids scanning all 10,000 campaign levels repeatedly on the UI thread.
+     */
+    fun allUnlockStatuses(
+        unlockedCampaignBatches: Int,
+        storedStars: Map<Int, Int>,
+        completedLevels: Set<Int>,
+        pureReadLevels: Set<Int>
+    ): List<BatchUnlockStatus> {
+        val totalBatches = LevelSpec.MAX_CAMPAIGN_BATCHES
+        val starsPerBatch = IntArray(totalBatches + 1)
+        val clearedPerBatch = IntArray(totalBatches + 1)
+        val purePerBatch = IntArray(totalBatches + 1)
+
+        // Track levels that already had explicit star entries so we never double-count.
+        storedStars.forEach { (level, rawStars) ->
+            if (level in 1..LevelSpec.MAX_CAMPAIGN_LEVEL) {
+                val batch = batchNumberForLevel(level)
+                starsPerBatch[batch] += rawStars.coerceIn(LevelStarRating.MIN_STARS, LevelStarRating.MAX_STARS)
+            }
+        }
+        completedLevels.forEach { level ->
+            if (level in 1..LevelSpec.MAX_CAMPAIGN_LEVEL) {
+                val batch = batchNumberForLevel(level)
+                clearedPerBatch[batch]++
+                if (!storedStars.containsKey(level)) {
+                    starsPerBatch[batch] += if (level in pureReadLevels) {
+                        LevelStarRating.MAX_STARS
+                    } else {
+                        4
+                    }
+                }
+            }
+        }
+        pureReadLevels.forEach { level ->
+            if (level in 1..LevelSpec.MAX_CAMPAIGN_LEVEL) {
+                purePerBatch[batchNumberForLevel(level)]++
+            }
+        }
+
+        val required = LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD
+        val result = ArrayList<BatchUnlockStatus>(totalBatches)
+        for (batch in 1..totalBatches) {
+            val info = infoForBatch(batch)
+            if (batch == 1) {
+                result.add(
+                    BatchUnlockStatus(
+                        info = info,
+                        isUnlocked = true,
+                        starsInBatch = starsPerBatch[1],
+                        clearedInBatch = clearedPerBatch[1],
+                        pureReadsInBatch = purePerBatch[1],
+                        prevBatchNumber = null,
+                        prevBatchHeading = null,
+                        prevBatchStars = 0,
+                        requiredPrevStars = 0,
+                        starsNeeded = 0
+                    )
+                )
+            } else {
+                val prevNum = batch - 1
+                val prevStars = starsPerBatch[prevNum]
+                result.add(
+                    BatchUnlockStatus(
+                        info = info,
+                        isUnlocked = batch <= unlockedCampaignBatches || prevStars >= required,
+                        starsInBatch = starsPerBatch[batch],
+                        clearedInBatch = clearedPerBatch[batch],
+                        pureReadsInBatch = purePerBatch[batch],
+                        prevBatchNumber = prevNum,
+                        prevBatchHeading = batchHeadingForNumber(prevNum),
+                        prevBatchStars = prevStars,
+                        requiredPrevStars = required,
+                        starsNeeded = (required - prevStars).coerceAtLeast(0)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
     fun focusLevelForBatch(
         batchNumber: Int,
         completedLevels: Set<Int>,

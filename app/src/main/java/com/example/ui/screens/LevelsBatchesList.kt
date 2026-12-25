@@ -85,15 +85,12 @@ internal fun LevelsBatchesList(
         preferences.completedCampaignLevels,
         preferences.pureReadCampaignLevels
     ) {
-        BatchCatalog.allBatches().map { info ->
-            BatchCatalog.unlockStatus(
-                batchNumber = info.batchNumber,
-                unlockedCampaignBatches = preferences.unlockedCampaignBatches,
-                storedStars = preferences.campaignLevelStars,
-                completedLevels = preferences.completedCampaignLevels,
-                pureReadLevels = preferences.pureReadCampaignLevels
-            )
-        }
+        BatchCatalog.allUnlockStatuses(
+            unlockedCampaignBatches = preferences.unlockedCampaignBatches,
+            storedStars = preferences.campaignLevelStars,
+            completedLevels = preferences.completedCampaignLevels,
+            pureReadLevels = preferences.pureReadCampaignLevels
+        )
     }
 
     val currentFocusBatch = remember(preferences.nextRecommendedCampaignLevel) {
@@ -152,7 +149,8 @@ internal fun LevelsBatchesList(
 
             items(
                 items = allStatuses,
-                key = { it.info.batchNumber }
+                key = { it.info.batchNumber },
+                contentType = { "batch_card" }
             ) { status ->
                 BatchCardItem(
                     status = status,

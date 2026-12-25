@@ -272,22 +272,18 @@ fun ClayCard(
     val cardModifier = if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         val isPressed by interactionSource.collectIsPressedAsState()
-        val scale by animateFloatAsState(
-            targetValue = if (isPressed && enabled) 0.968f else 1f,
+        val pressProgress by animateFloatAsState(
+            targetValue = if (isPressed && enabled) 1f else 0f,
             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-            label = "clay_card_scale"
-        )
-        val pressOffsetY by animateDpAsState(
-            targetValue = if (isPressed && enabled) 2.5.dp else 0.dp,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-            label = "clay_card_offset"
+            label = "clay_card_press"
         )
         Column(
             modifier = modifier
                 .graphicsLayer {
+                    val scale = 1f - 0.032f * pressProgress
                     scaleX = scale
                     scaleY = scale
-                    translationY = pressOffsetY.toPx()
+                    translationY = (2.5.dp * pressProgress).toPx()
                 }
                 .padding(bottom = bottomPadding)
                 .fillMaxWidth()
@@ -362,15 +358,10 @@ fun ClayButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.96f else 1f,
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 1f else 0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "clay_btn_scale"
-    )
-    val pressOffsetY by animateDpAsState(
-        targetValue = if (isPressed && enabled) 2.5.dp else 0.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "clay_btn_offset"
+        label = "clay_btn_press"
     )
 
     val actualTop = if (enabled) topColor else ClaySoftTray
@@ -390,9 +381,10 @@ fun ClayButton(
         modifier = modifier
             .heightIn(min = 52.dp)
             .graphicsLayer {
+                val scale = 1f - 0.04f * pressProgress
                 scaleX = scale
                 scaleY = scale
-                translationY = pressOffsetY.toPx()
+                translationY = (2.5.dp * pressProgress).toPx()
             }
             .padding(bottom = bottomPadding)
             .fillMaxWidth()
