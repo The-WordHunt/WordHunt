@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +38,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,7 +50,6 @@ import androidx.compose.ui.window.Dialog
 import com.example.domain.engine.BatchCatalog
 import com.example.domain.engine.BatchUnlockStatus
 import com.example.domain.model.LevelSpec
-import com.example.domain.model.ReadingPreferences
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayDialogPill
@@ -76,37 +80,44 @@ import com.example.ui.theme.OnClayYellowContainer
 
 @Composable
 internal fun LevelsBatchesList(
-    preferences: ReadingPreferences,
+    unlockedCampaignBatches: Int,
+    campaignLevelStars: Map<Int, Int>,
+    completedCampaignLevels: Set<Int>,
+    pureReadCampaignLevels: Set<Int>,
+    nextRecommendedCampaignLevel: Int,
     onBatchClick: (BatchUnlockStatus) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val allStatuses = remember(
-        preferences.unlockedCampaignBatches,
-        preferences.campaignLevelStars,
-        preferences.completedCampaignLevels,
-        preferences.pureReadCampaignLevels
+        unlockedCampaignBatches,
+        campaignLevelStars,
+        completedCampaignLevels,
+        pureReadCampaignLevels
     ) {
         BatchCatalog.allUnlockStatuses(
-            unlockedCampaignBatches = preferences.unlockedCampaignBatches,
-            storedStars = preferences.campaignLevelStars,
-            completedLevels = preferences.completedCampaignLevels,
-            pureReadLevels = preferences.pureReadCampaignLevels
+            unlockedCampaignBatches = unlockedCampaignBatches,
+            storedStars = campaignLevelStars,
+            completedLevels = completedCampaignLevels,
+            pureReadLevels = pureReadCampaignLevels
         )
     }
 
-    val currentFocusBatch = remember(preferences.nextRecommendedCampaignLevel) {
-        BatchCatalog.batchNumberForLevel(preferences.nextRecommendedCampaignLevel)
+    val currentFocusBatch = remember(nextRecommendedCampaignLevel) {
+        BatchCatalog.batchNumberForLevel(nextRecommendedCampaignLevel)
     }
 
     val unlockedCount = remember(allStatuses) {
         allStatuses.count { it.isUnlocked }
     }
 
+    val listState = rememberLazyListState()
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
@@ -122,7 +133,7 @@ internal fun LevelsBatchesList(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "batches_section_header") {
+            item(key = "batches_section_header", contentType = "batches_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -163,6 +174,8 @@ internal fun LevelsBatchesList(
         }
     }
 }
+
+private val BatchBadgeShape = RoundedCornerShape(14.dp)
 
 @Composable
 private fun BatchCardItem(
@@ -229,28 +242,27 @@ private fun BatchCardItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = badgeBg,
-                    border = BorderStroke(1.dp, badgeBorder),
-                    modifier = Modifier.size(46.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .background(badgeBg, BatchBadgeShape)
+                        .border(1.dp, badgeBorder, BatchBadgeShape)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (isCompleteBatch && isUnlocked) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "Completed",
-                                tint = badgeTint,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        } else {
-                            Text(
-                                text = "${info.batchNumber}",
-                                fontFamily = FredokaFontFamily,
-                                fontSize = 18.sp,
-                                color = badgeTint
-                            )
-                        }
+                    if (isCompleteBatch && isUnlocked) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = "Completed",
+                            tint = badgeTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "${info.batchNumber}",
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 18.sp,
+                            color = badgeTint
+                        )
                     }
                 }
 
@@ -311,23 +323,25 @@ private fun BatchCardItem(
                     }
                 }
 
-                Surface(
-                    shape = CircleShape,
-                    color = if (isUnlocked) ClayGreenContainer else ClaySoftTray,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isUnlocked) {
-                                Icons.AutoMirrored.Rounded.KeyboardArrowRight
-                            } else {
-                                Icons.Rounded.Lock
-                            },
-                            contentDescription = if (isUnlocked) "Open Batch ${info.batchNumber}" else "Locked",
-                            tint = if (isUnlocked) OnClayGreenContainer else ClayMutedInk,
-                            modifier = Modifier.size(18.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(
+                            color = if (isUnlocked) ClayGreenContainer else ClaySoftTray,
+                            shape = CircleShape
                         )
-                    }
+                ) {
+                    Icon(
+                        imageVector = if (isUnlocked) {
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                        } else {
+                            Icons.Rounded.Lock
+                        },
+                        contentDescription = if (isUnlocked) "Open Batch ${info.batchNumber}" else "Locked",
+                        tint = if (isUnlocked) OnClayGreenContainer else ClayMutedInk,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 
@@ -339,21 +353,22 @@ private fun BatchCardItem(
                 } else {
                     ClayGreen
                 }
-                Box(
+                val trackColor = ClaySoftTray
+                Spacer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
-                        .clip(CircleShape)
-                        .background(ClaySoftTray)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction = progress)
-                            .height(6.dp)
-                            .clip(CircleShape)
-                            .background(barColor)
-                    )
-                }
+                        .drawWithCache {
+                            val cr = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                            val fillSize = Size(size.width * progress, size.height)
+                            onDrawBehind {
+                                drawRoundRect(color = trackColor, size = size, cornerRadius = cr)
+                                if (progress > 0f) {
+                                    drawRoundRect(color = barColor, size = fillSize, cornerRadius = cr)
+                                }
+                            }
+                        }
+                )
             }
         }
     }

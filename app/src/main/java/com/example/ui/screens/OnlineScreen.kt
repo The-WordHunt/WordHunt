@@ -118,7 +118,14 @@ import java.util.Locale
 
 @Composable
 fun OnlineTabContent(
-    preferences: ReadingPreferences,
+    coins: Int,
+    diamonds: Int,
+    totalSolved: Int,
+    clearedLevelsCount: Int,
+    dailySolvedDate: String,
+    dailyStreak: Int,
+    dailyBestAccuracyPct: Int,
+    dailyBestSeconds: Int,
     todayDateKey: String = "",
     onPlayDaily: () -> Unit = {},
     authUser: AuthUser?,
@@ -164,7 +171,7 @@ fun OnlineTabContent(
     ) {
         // 1. Account / Sign-In / Sync Status
         if (authUser == null) {
-            item(key = "online_sign_in_hero") {
+            item(key = "online_sign_in_hero", contentType = "online_hero") {
                 Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                     OnlineSignInCard(
                         cloudSyncState = cloudSyncState,
@@ -172,20 +179,20 @@ fun OnlineTabContent(
                     )
                 }
             }
-            item(key = "online_offline_reassurance") {
+            item(key = "online_offline_reassurance", contentType = "online_note") {
                 Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                     OnlineOfflineNoteCard(
-                        clearedLevels = preferences.completedCampaignLevels.size,
-                        totalSolved = preferences.totalSolved,
-                        coins = preferences.coins,
-                        diamonds = preferences.diamonds
+                        clearedLevels = clearedLevelsCount,
+                        totalSolved = totalSolved,
+                        coins = coins,
+                        diamonds = diamonds
                     )
                 }
             }
         } else {
             // Conflict Resolution Card (when both devices played offline with diverging balances)
             if (cloudSyncState is CloudSyncUiState.Conflict) {
-                item(key = "online_conflict_card") {
+                item(key = "online_conflict_card", contentType = "online_conflict") {
                     Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                         CloudConflictCard(
                             conflict = cloudSyncState,
@@ -197,7 +204,7 @@ fun OnlineTabContent(
             }
 
             // Profile & Sync Card
-            item(key = "online_profile_card") {
+            item(key = "online_profile_card", contentType = "online_profile") {
                 Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                     OnlineProfileSyncCard(
                         authUser = authUser,
@@ -216,7 +223,7 @@ fun OnlineTabContent(
 
             // Username Picker Card (mandatory when user has no @username yet, or toggled to change)
             if (activeUsername.isBlank() || showUsernameEditor) {
-                item(key = "online_username_picker") {
+                item(key = "online_username_picker", contentType = "online_username_picker") {
                     Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                         UsernamePickerCard(
                             currentUsername = activeUsername,
@@ -241,7 +248,7 @@ fun OnlineTabContent(
 
             // Pending duel invites
             if (pendingInvites.isNotEmpty()) {
-                item(key = "online_pending_invites") {
+                item(key = "online_pending_invites", contentType = "online_invites") {
                     Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                         PendingInvitesCard(
                             invites = pendingInvites,
@@ -254,7 +261,7 @@ fun OnlineTabContent(
             }
 
             // Live Friend @username Search (uses Firestore /usernames prefix query)
-            item(key = "online_friend_search") {
+            item(key = "online_friend_search", contentType = "online_friend_search") {
                 Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                     FriendSearchCard(
                         results = friendSearchResults,
@@ -270,14 +277,14 @@ fun OnlineTabContent(
         }
 
         // 2. Daily Edition & Streak Stats (moved from Hunt tab)
-        item(key = "online_daily_divider") {
+        item(key = "online_daily_divider", contentType = "online_divider") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))
             }
         }
 
-        item(key = "online_daily_edition") {
-            val solvedToday = todayDateKey.isNotBlank() && preferences.dailySolvedDate == todayDateKey
+        item(key = "online_daily_edition", contentType = "online_daily_card") {
+            val solvedToday = todayDateKey.isNotBlank() && dailySolvedDate == todayDateKey
             val kickerText = if (todayDateKey.isNotBlank()) {
                 "Daily Edition · $todayDateKey"
             } else {
@@ -320,7 +327,7 @@ fun OnlineTabContent(
                                 )
                             ) {
                                 Text(
-                                    text = if (solvedToday) "SOLVED TODAY" else "STREAK ${preferences.dailyStreak}D",
+                                    text = if (solvedToday) "SOLVED TODAY" else "STREAK ${dailyStreak}D",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (solvedToday) OnClayGreenContainer else OnClayYellowContainer,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -350,7 +357,7 @@ fun OnlineTabContent(
                                 )
                                 Text(
                                     text = if (solvedToday) {
-                                        "Best Today: ${preferences.dailyBestAccuracyPct}% accuracy in ${preferences.dailyBestSeconds}s. Replay anytime!"
+                                        "Best Today: ${dailyBestAccuracyPct}% accuracy in ${dailyBestSeconds}s. Replay anytime!"
                                     } else {
                                         "Same 1,200-word passage for every reader today with 6 curated clues."
                                     },
@@ -408,7 +415,7 @@ fun OnlineTabContent(
                 ) {
                     ClayStatTile(
                         label = "DAILY STREAK",
-                        value = "${preferences.dailyStreak}d",
+                        value = "${dailyStreak}d",
                         topColor = ClayYellowContainer,
                         bottomColor = ClayYellowContainer.copy(alpha = 0.72f),
                         lipColor = ClayYellowLip.copy(alpha = 0.55f),
@@ -417,7 +424,7 @@ fun OnlineTabContent(
                     )
                     ClayStatTile(
                         label = "SOLVED TOTAL",
-                        value = "${preferences.totalSolved}",
+                        value = "$totalSolved",
                         topColor = ClayBlueContainer,
                         bottomColor = ClayBlueContainer.copy(alpha = 0.72f),
                         lipColor = ClayBlueLip.copy(alpha = 0.45f),
@@ -426,7 +433,7 @@ fun OnlineTabContent(
                     )
                     ClayStatTile(
                         label = "CLEARED",
-                        value = "${preferences.completedCampaignLevels.size}",
+                        value = "$clearedLevelsCount",
                         topColor = ClayGreenContainer,
                         bottomColor = ClayGreenContainer.copy(alpha = 0.72f),
                         lipColor = ClayGreenLip.copy(alpha = 0.45f),
@@ -438,7 +445,7 @@ fun OnlineTabContent(
         }
 
         // 3. Divider + Live 1v1 Free Duel & Live 2v2 Coin-Stake TvT
-        item(key = "online_modes_divider") {
+        item(key = "online_modes_divider", contentType = "online_divider") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))
             }
@@ -508,7 +515,7 @@ fun OnlineTabContent(
                 LiveTvTCard(
                     signedIn = authUser != null,
                     hasUsername = activeUsername.isNotBlank(),
-                    userCoins = preferences.coins,
+                    userCoins = coins,
                     isBusy = mpIsBusy,
                     onCreateTvT = onCreate2v2TvT
                 )

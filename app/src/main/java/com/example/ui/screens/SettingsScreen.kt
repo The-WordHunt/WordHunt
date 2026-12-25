@@ -46,6 +46,8 @@ import com.example.R
 import com.example.ui.components.ClayCard
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.HeaderBackButton
+import com.example.ui.components.NoOverscroll
+import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBorder
@@ -116,14 +118,16 @@ fun SettingsScreen(
                     .padding(horizontal = 18.dp)
             )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 720.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+            NoOverscroll {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 720.dp)
+                        .verticalSpringBounce()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                 // First full-width button: Dark Theme toggle
                 FullWidthDarkThemeToggleButton(
                     isDarkTheme = isDarkTheme,
@@ -179,6 +183,7 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

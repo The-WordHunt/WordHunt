@@ -371,10 +371,24 @@ object TextCleaner {
     }
 
     fun countWords(text: String): Int {
-        if (text.isBlank()) return 0
-        return text.trim().split(Regex("""\s+""")).count { token ->
-            token.any { it.isLetterOrDigit() }
+        var count = 0
+        var inToken = false
+        var tokenHasAlnum = false
+        for (i in 0 until text.length) {
+            val ch = text[i]
+            if (ch.isWhitespace()) {
+                if (inToken && tokenHasAlnum) count++
+                inToken = false
+                tokenHasAlnum = false
+            } else {
+                inToken = true
+                if (!tokenHasAlnum && ch.isLetterOrDigit()) {
+                    tokenHasAlnum = true
+                }
+            }
         }
+        if (inToken && tokenHasAlnum) count++
+        return count
     }
 
     private fun mergeShortParagraphs(paragraphs: List<String>, minParaWords: Int): List<String> {

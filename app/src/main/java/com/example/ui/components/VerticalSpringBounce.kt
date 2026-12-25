@@ -1,12 +1,18 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.graphics.Canvas
+import android.widget.EdgeEffect
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -17,9 +23,23 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+/**
+ * Disables Compose's default Material stretch/glow overscroll so scrollable screens use the
+ * app's unified GPU rubber-band [verticalSpringBounce] without stretch-blink artifacts.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun NoOverscroll(content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalOverscrollConfiguration provides null,
+        content = content
+    )
+}
 
 /**
  * Lightweight, zero-recomposition vertical rubber-band spring bounce for scrollable lists.
@@ -30,14 +50,15 @@ import kotlin.math.abs
  *
  * Automatically becomes a no-op when Android system animations are disabled.
  */
+@Composable
 fun Modifier.verticalSpringBounce(
     maxOverscroll: Dp = 76.dp,
     dampingRatio: Float = 0.66f,
     stiffness: Float = 340f
-): Modifier = composed {
+): Modifier {
     val context = LocalContext.current
     val animationsDisabled = remember(context) { isSystemAnimationDisabled(context) }
-    if (animationsDisabled) return@composed this
+    if (animationsDisabled) return this
 
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -136,9 +157,83 @@ fun Modifier.verticalSpringBounce(
         }
     }
 
-    this
+    return this
         .nestedScroll(connection)
         .graphicsLayer {
             translationY = renderOffsetPx.floatValue
         }
+}
+
+/**
+ * Matching GPU rubber-band spring `EdgeEffectFactory` for native `RecyclerView` screens
+ * (`NativeLevelsGrid`) so drag/fling edge feedback matches Compose [verticalSpringBounce].
+ */
+fun createSpringBounceEdgeEffectFactory(
+    context: Context,
+    maxOverscrollDp: Float = 76f
+): RecyclerView.EdgeEffectFactory {
+    val animationsDisabled = isSystemAnimationDisabled(context)
+    val density = context.resources.displayMetrics.density
+    val maxPullPx = maxOverscrollDp * density
+
+    return object : RecyclerView.EdgeEffectFactory() {
+        override fun createEdgeEffect(view: RecyclerView, direction: Int): EdgeEffect {
+            val isTop = direction == DIRECTION_TOP
+            val isBottom = direction == DIRECTION_BOTTOM
+            if (animationsDisabled || (!isTop && !isBottom)) {
+                return object : EdgeEffect(view.context) {
+                    override fun draw(canvas: Canvas?): Boolean = false
+                }
+            }
+            val sign = if (isTop) 1f else -1f
+            return object : EdgeEffect(view.context) {
+                private fun springBack() {
+                    view.animate().cancel()
+                    if (abs(view.translationY) < 0.5f) {
+                        view.translationY = 0f
+                        return
+                    }
+                    view.animate()
+                        .translationY(0f)
+                        .setDuration(280L)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator(2.0f))
+                        .start()
+                }
+
+                override fun onPull(deltaDistance: Float) {
+                    onPull(deltaDistance, 0.5f)
+                }
+
+                override fun onPull(deltaDistance: Float, displacement: Float) {
+                    view.animate().cancel()
+                    val deltaPx = deltaDistance * view.height * 0.36f * sign
+                    val current = view.translationY
+                    val resistance = 1f / (1f + (abs(current) / maxPullPx) * 2.1f)
+                    view.translationY = (current + deltaPx * resistance).coerceIn(-maxPullPx, maxPullPx)
+                }
+
+                override fun onRelease() {
+                    springBack()
+                }
+
+                override fun onAbsorb(velocity: Int) {
+                    val kick = (velocity * 0.018f).coerceIn(0f, maxPullPx * 0.65f) * sign
+                    if (abs(kick) < 4f) {
+                        springBack()
+                        return
+                    }
+                    view.animate().cancel()
+                    view.animate()
+                        .translationY(kick)
+                        .setDuration(90L)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+                        .withEndAction { springBack() }
+                        .start()
+                }
+
+                override fun draw(canvas: Canvas?): Boolean = false
+                override fun isFinished(): Boolean = abs(view.translationY) < 0.5f
+            }
+        }
+    }
 }

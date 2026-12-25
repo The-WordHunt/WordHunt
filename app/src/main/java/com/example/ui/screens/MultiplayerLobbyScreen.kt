@@ -82,7 +82,9 @@ import com.example.domain.engine.MultiplayerScoring
 import com.example.domain.model.MultiplayerSpec
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
+import com.example.ui.components.NoOverscroll
 import com.example.ui.components.SectionKicker
+import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
@@ -226,15 +228,17 @@ fun MultiplayerLobbyScreen(
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+            NoOverscroll {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalSpringBounce(),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                 if (room == null) {
-                    item(key = "mp_lobby_empty") {
+                    item(key = "mp_lobby_empty", contentType = "mp_empty") {
                         ClayCard(
                             topColor = ClayWhite,
                             bottomColor = ClaySoftTray,
@@ -260,7 +264,7 @@ fun MultiplayerLobbyScreen(
                     }
                 } else {
                     // 1. Room Code Card
-                    item(key = "mp_room_code_card") {
+                    item(key = "mp_room_code_card", contentType = "mp_room_code") {
                         ClayCard(
                             topColor = ClayWhite,
                             bottomColor = ClayBlueContainer.copy(alpha = 0.5f),
@@ -330,7 +334,7 @@ fun MultiplayerLobbyScreen(
 
                     // 2. Status / Error banners
                     if (errorMessage != null) {
-                        item(key = "mp_error_banner") {
+                        item(key = "mp_error_banner", contentType = "mp_banner") {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = ClayRedContainer,
@@ -380,7 +384,7 @@ fun MultiplayerLobbyScreen(
                     }
 
                     if (loadingMessage != null) {
-                        item(key = "mp_loading_banner") {
+                        item(key = "mp_loading_banner", contentType = "mp_banner") {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = ClayBlueContainer,
@@ -410,7 +414,7 @@ fun MultiplayerLobbyScreen(
                     }
 
                     // 3. Player Slots (1v1 or 2v2 Team A vs Team B)
-                    item(key = "mp_players_card") {
+                    item(key = "mp_players_card", contentType = "mp_players") {
                         ClayCard(
                             topColor = ClayWhite,
                             bottomColor = ClaySoftTray,
@@ -513,7 +517,7 @@ fun MultiplayerLobbyScreen(
 
                     // 4. Invite friend slot (host only while room isn't full)
                     if (isHost && players.size < room.requiredPlayers && room.status == MultiplayerRoomStatus.LOBBY) {
-                        item(key = "mp_invite_card") {
+                        item(key = "mp_invite_card", contentType = "mp_invite") {
                             ClayCard(
                                 topColor = ClayWhite,
                                 bottomColor = ClayYellowContainer.copy(alpha = 0.45f),
@@ -710,7 +714,7 @@ fun MultiplayerLobbyScreen(
                     }
 
                     // 5. Match Config Card (Editable by host in LOBBY, read-only summary for guest)
-                    item(key = "mp_config_card") {
+                    item(key = "mp_config_card", contentType = "mp_config") {
                         ClayCard(
                             topColor = ClayWhite,
                             bottomColor = ClaySoftTray,
@@ -927,10 +931,11 @@ fun MultiplayerLobbyScreen(
                         }
                     }
 
-                    item(key = "mp_bottom_spacer") {
+                    item(key = "mp_bottom_spacer", contentType = "mp_spacer") {
                         Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
+            }
             }
 
             // Bottom Primary CTA Bar

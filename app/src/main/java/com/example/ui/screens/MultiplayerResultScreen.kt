@@ -44,7 +44,9 @@ import com.example.data.remote.firebase.MultiplayerMatchResultSummary
 import com.example.data.remote.firebase.MultiplayerPlayerResultCard
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
+import com.example.ui.components.NoOverscroll
 import com.example.ui.components.SectionKicker
+import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
@@ -112,15 +114,17 @@ fun MultiplayerResultScreen(
             else -> OnClayRedContainer
         }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 720.dp)
-                .align(Alignment.TopCenter),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item(key = "mp_result_hero") {
+        NoOverscroll {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .align(Alignment.TopCenter)
+                    .verticalSpringBounce(),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+            item(key = "mp_result_hero", contentType = "mp_result_hero") {
                 ClayCard(
                     topColor = ClayWhite,
                     bottomColor = bannerContainer.copy(alpha = 0.7f),
@@ -254,7 +258,7 @@ fun MultiplayerResultScreen(
             }
 
             if (summary.isTvT) {
-                item(key = "mp_result_tvt_teams") {
+                item(key = "mp_result_tvt_teams", contentType = "mp_result_teams") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -288,7 +292,7 @@ fun MultiplayerResultScreen(
                     }
                 }
 
-                item(key = "mp_result_tvt_players_a") {
+                item(key = "mp_result_tvt_players_a", contentType = "mp_result_players") {
                     TeamPlayersGroupCard(
                         title = "Team A Players",
                         players = summary.teamAPlayers,
@@ -297,7 +301,7 @@ fun MultiplayerResultScreen(
                     )
                 }
 
-                item(key = "mp_result_tvt_players_b") {
+                item(key = "mp_result_tvt_players_b", contentType = "mp_result_players") {
                     TeamPlayersGroupCard(
                         title = "Team B Players",
                         players = summary.teamBPlayers,
@@ -306,7 +310,7 @@ fun MultiplayerResultScreen(
                     )
                 }
             } else {
-                item(key = "mp_result_comparison") {
+                item(key = "mp_result_comparison", contentType = "mp_result_comparison") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -327,7 +331,7 @@ fun MultiplayerResultScreen(
                 }
             }
 
-            item(key = "mp_result_actions") {
+            item(key = "mp_result_actions", contentType = "mp_result_actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ClayButton(
                         onClick = onRematch,
@@ -376,6 +380,7 @@ fun MultiplayerResultScreen(
                     }
                 }
             }
+        }
         }
     }
 }

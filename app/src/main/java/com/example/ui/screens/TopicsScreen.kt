@@ -43,7 +43,9 @@ import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayThemeBadgeIcon
 import com.example.ui.components.ClayThemePalette
 import com.example.ui.components.HeaderBackButton
+import com.example.ui.components.NoOverscroll
 import com.example.ui.components.SectionKicker
+import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
@@ -141,40 +143,43 @@ fun TopicsScreen(
                     }
                 }
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 720.dp)
-                        .align(Alignment.CenterHorizontally),
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 36.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    groupedCategories.forEach { (category, topicsInCategory) ->
-                        item(key = "header_$category", contentType = "topic_header") {
-                            val accent = when (topicsInCategory.firstOrNull()?.colorSlot ?: 0) {
-                                1 -> ClayRed
-                                2 -> ClayYellowLip
-                                3 -> ClayGreen
-                                else -> ClayBlue
+                NoOverscroll {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 720.dp)
+                            .align(Alignment.CenterHorizontally)
+                            .verticalSpringBounce(),
+                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 36.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        groupedCategories.forEach { (category, topicsInCategory) ->
+                            item(key = "header_$category", contentType = "topic_header") {
+                                val accent = when (topicsInCategory.firstOrNull()?.colorSlot ?: 0) {
+                                    1 -> ClayRed
+                                    2 -> ClayYellowLip
+                                    3 -> ClayGreen
+                                    else -> ClayBlue
+                                }
+                                SectionKicker(
+                                    text = "$category (${topicsInCategory.size})",
+                                    accentColor = accent,
+                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                                )
                             }
-                            SectionKicker(
-                                text = "$category (${topicsInCategory.size})",
-                                accentColor = accent,
-                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                            )
-                        }
-                        items(
-                            items = topicsInCategory,
-                            key = { it.id },
-                            contentType = { "topic_card" }
-                        ) { topic ->
-                            HuntTopicRowCard(
-                                topic = topic,
-                                onClick = { onSelectTopic(topic) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("topic_card_${topic.id}")
-                            )
+                            items(
+                                items = topicsInCategory,
+                                key = { it.id },
+                                contentType = { "topic_card" }
+                            ) { topic ->
+                                HuntTopicRowCard(
+                                    topic = topic,
+                                    onClick = { onSelectTopic(topic) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("topic_card_${topic.id}")
+                                )
+                            }
                         }
                     }
                 }

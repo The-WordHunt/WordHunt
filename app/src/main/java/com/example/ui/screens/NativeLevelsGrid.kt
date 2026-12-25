@@ -68,6 +68,7 @@ import com.example.domain.engine.LevelStarRating
 import com.example.domain.model.LevelSpec
 import com.example.ui.components.HeaderBackButton
 import com.example.ui.components.SectionKicker
+import com.example.ui.components.createSpringBounceEdgeEffectFactory
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueLip
 import com.example.ui.theme.ClayBlueTop
@@ -235,6 +236,7 @@ internal fun NativeLevelsGrid(
                 setItemViewCacheSize(24)
                 recycledViewPool.setMaxRecycledViews(VIEW_TYPE_LEVEL, 40)
                 overScrollMode = View.OVER_SCROLL_ALWAYS
+                edgeEffectFactory = createSpringBounceEdgeEffectFactory(viewContext)
                 isVerticalScrollBarEnabled = true
 
                 val gridManager = GridLayoutManager(viewContext, GRID_SPAN_COUNT).apply {

@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -943,3 +944,33 @@ fun Modifier.rewardFxAnchor(
     )
     controller.registerAnchor(type, center)
 }
+
+/**
+ * Lightweight anchor holder for currency tiles inside scrolling containers.
+ * Captures only the [LayoutCoordinates] reference during layout/scroll and defers
+ * `positionInWindow()` matrix math until [syncTo] is invoked right before firing FX.
+ */
+@Stable
+class RewardFxLazyAnchor {
+    var coordinates: LayoutCoordinates? = null
+
+    fun syncTo(controller: RewardFxController, type: RewardCurrencyType) {
+        val coords = coordinates ?: return
+        if (!coords.isAttached) return
+        val pos = coords.positionInWindow()
+        val center = Offset(
+            x = pos.x + coords.size.width * 0.5f,
+            y = pos.y + coords.size.height * 0.5f
+        )
+        controller.registerAnchor(type, center)
+    }
+
+    fun clear() {
+        coordinates = null
+    }
+}
+
+fun Modifier.rewardFxLazyAnchor(anchor: RewardFxLazyAnchor): Modifier =
+    this.onGloballyPositioned { coords ->
+        anchor.coordinates = coords
+    }

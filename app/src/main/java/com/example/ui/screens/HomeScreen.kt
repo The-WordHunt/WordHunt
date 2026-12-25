@@ -61,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,9 +70,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -294,7 +297,7 @@ fun HomeScreen(
             CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 2,
+                    beyondViewportPageCount = 1,
                     flingBehavior = pagerFlingBehavior,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -303,23 +306,23 @@ fun HomeScreen(
                 ) { tab ->
                     when (tab) {
                         0 -> HuntTabContent(
-                            sectionSubtitle = "Unlimited Word Hunt · Custom & Live",
-                            curatedPassages = curatedPassages,
-                            preferences = preferences,
+                            customLevel = preferences.customLevel,
                             onPlayHuntMode = onPlayHuntMode,
                             onOpenTopics = onOpenTopics,
                             onOpenShop = onOpenShop,
-                            onPlaySpecificPassage = onPlaySpecificPassage,
                             onStartInlineCustomText = onStartInlineCustomText,
                             onOpenFullPasteScreen = onOpenPasteText,
                             onUpdateCustomLevel = onUpdateCustomLevel,
-                            onUpdateHuntMood = onUpdateHuntMood,
                             savedHuntSummaries = savedHuntSummaries,
                             onResumeSavedHunt = onResumeSavedHunt,
                             onDeleteSavedHunt = onDeleteSavedHunt
                         )
                         1 -> LevelsBatchesList(
-                            preferences = preferences,
+                            unlockedCampaignBatches = preferences.unlockedCampaignBatches,
+                            campaignLevelStars = preferences.campaignLevelStars,
+                            completedCampaignLevels = preferences.completedCampaignLevels,
+                            pureReadCampaignLevels = preferences.pureReadCampaignLevels,
+                            nextRecommendedCampaignLevel = preferences.nextRecommendedCampaignLevel,
                             onBatchClick = { status ->
                                 if (status.isUnlocked) {
                                     onOpenBatchLevels(status.info.batchNumber)
@@ -330,7 +333,14 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                         else -> OnlineTabContent(
-                            preferences = preferences,
+                            coins = preferences.coins,
+                            diamonds = preferences.diamonds,
+                            totalSolved = preferences.totalSolved,
+                            clearedLevelsCount = preferences.completedCampaignLevels.size,
+                            dailySolvedDate = preferences.dailySolvedDate,
+                            dailyStreak = preferences.dailyStreak,
+                            dailyBestAccuracyPct = preferences.dailyBestAccuracyPct,
+                            dailyBestSeconds = preferences.dailyBestSeconds,
                             todayDateKey = todayDateKey,
                             onPlayDaily = onPlayDailyChallenge,
                             authUser = authUser,
@@ -607,50 +617,22 @@ private fun ExitAppConfirmDialog(
 
 @Composable
 private fun HuntTabContent(
-    sectionSubtitle: String,
-    curatedPassages: List<PassageDocument>,
-    preferences: ReadingPreferences,
+    customLevel: Int,
     onPlayHuntMode: (PassageTheme) -> Unit,
     onOpenTopics: () -> Unit,
     onOpenShop: () -> Unit,
-    onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenFullPasteScreen: () -> Unit,
     onUpdateCustomLevel: (Int) -> Unit,
-    onUpdateHuntMood: (HuntMood) -> Unit,
     savedHuntSummaries: List<SavedHuntSummary>,
     onResumeSavedHunt: (String) -> Unit,
     onDeleteSavedHunt: (String) -> Unit
 ) {
-    val activeMood = preferences.huntMood
-    val masteryBadge = preferences.overallHuntBadge
-    val badgeBg = when (masteryBadge) {
-        HuntMasteryBadge.BRONZE -> ClayRedContainer
-        HuntMasteryBadge.SILVER -> ClayBlueContainer
-        HuntMasteryBadge.GOLD -> ClayYellowContainer
+    // Hold preview level state without reading .intValue in HuntTabContent so dragging the arc
+    // dial only recomposes HuntCustomParagraphCard instead of the entire LazyColumn.
+    val previewLevelState = remember(customLevel) {
+        mutableIntStateOf(customLevel.coerceIn(0, 10))
     }
-    val badgeTint = when (masteryBadge) {
-        HuntMasteryBadge.BRONZE -> OnClayRedContainer
-        HuntMasteryBadge.SILVER -> OnClayBlueContainer
-        HuntMasteryBadge.GOLD -> OnClayYellowContainer
-    }
-    val badgeBorder = when (masteryBadge) {
-        HuntMasteryBadge.BRONZE -> ClayRed.copy(alpha = 0.45f)
-        HuntMasteryBadge.SILVER -> ClayBlue.copy(alpha = 0.45f)
-        HuntMasteryBadge.GOLD -> ClayYellow.copy(alpha = 0.65f)
-    }
-
-    var selectedLv by remember(preferences.customLevel) {
-        mutableIntStateOf(preferences.customLevel.coerceIn(0, 10))
-    }
-    val selectedWords = remember(selectedLv) { HuntDifficultyCatalog.wordsFor(selectedLv) }
-    val minCustomWords = remember(selectedLv) { HuntDifficultyCatalog.minCustomWordsFor(selectedLv) }
-
-    var pasteExpanded by remember { mutableStateOf(false) }
-    var customTitle by remember { mutableStateOf("") }
-    var customBody by remember { mutableStateOf("") }
-    var pasteError by remember { mutableStateOf<String?>(null) }
-    val customWordCount = remember(customBody) { TextCleaner.countWords(customBody) }
 
     LazyColumn(
         modifier = Modifier
@@ -662,7 +644,7 @@ private fun HuntTabContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 0. Full-width Clay Shop Card (moved from pinned masthead)
-        item(key = "hunt_open_shop_card") {
+        item(key = "hunt_open_shop_card", contentType = "hunt_shop_card") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 ClayCard(
                     onClick = onOpenShop,
@@ -735,179 +717,34 @@ private fun HuntTabContent(
         }
 
         // 1. Uncluttered LV 0–10 Arc Dial Card (stats & earnings live in top-right 'i' popup)
-        item(key = "hunt_level_slider_card") {
+        item(key = "hunt_level_slider_card", contentType = "hunt_arc_dial") {
             HuntLevelArcDialCard(
-                currentLevel = preferences.customLevel,
+                currentLevel = customLevel,
                 onLevelCommitted = { snapped ->
-                    selectedLv = snapped
-                    if (snapped != preferences.customLevel) {
+                    previewLevelState.intValue = snapped
+                    if (snapped != customLevel) {
                         onUpdateCustomLevel(snapped)
                     }
                 },
                 onPreviewLevelChanged = { previewLv ->
-                    selectedLv = previewLv
+                    previewLevelState.intValue = previewLv
                 },
                 modifier = Modifier.padding(horizontal = 18.dp)
             )
         }
 
-        // 2. Full-Width Play Your Own Paragraph Clay Card
-        item(key = "hunt_custom_paragraph") {
-            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                ClayCard(
-                    topColor = ClayWhite,
-                    bottomColor = ClayGreenContainer.copy(alpha = 0.5f),
-                    lipColor = ClayWhiteLip,
-                    cornerRadius = 22.dp,
-                    lipHeight = 5.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { pasteExpanded = !pasteExpanded }
-                                .heightIn(min = 52.dp)
-                                .testTag("toggle_inline_paste_button"),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_clay_paste_note_1796890319155),
-                                    contentDescription = "Custom text clay pad",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                )
-                                Text(
-                                    text = "Play Your Own Paragraph",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 17.5.sp,
-                                    color = ClayInk
-                                )
-                            }
-                            Icon(
-                                imageVector = if (pasteExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = if (pasteExpanded) "Collapse" else "Expand",
-                                tint = ClayInk
-                            )
-                        }
-
-                        AnimatedVisibility(visible = pasteExpanded) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
-
-                                OutlinedTextField(
-                                    value = customTitle,
-                                    onValueChange = { customTitle = it },
-                                    label = { Text("Headline (optional)") },
-                                    placeholder = { Text("e.g., Sunday Feature") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = ClayGreen,
-                                        unfocusedBorderColor = ClayBorder
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("inline_paste_title")
-                                )
-
-                                OutlinedTextField(
-                                    value = customBody,
-                                    onValueChange = {
-                                        customBody = it
-                                        pasteError = null
-                                    },
-                                    label = { Text("Paste Paragraph Text") },
-                                    placeholder = { Text("Paste at least $minCustomWords words...") },
-                                    minLines = 5,
-                                    maxLines = 10,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = ClayGreen,
-                                        unfocusedBorderColor = ClayBorder
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("inline_paste_body")
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (customWordCount < minCustomWords) {
-                                            "$customWordCount / $minCustomWords words min"
-                                        } else {
-                                            "$customWordCount words ready"
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (customWordCount >= minCustomWords) ClayGreen else ClayMutedInk
-                                    )
-                                    Text(
-                                        text = "Full Editor →",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = ClayBlue,
-                                        modifier = Modifier
-                                            .clickable(onClick = onOpenFullPasteScreen)
-                                            .padding(4.dp)
-                                    )
-                                }
-
-                                if (pasteError != null) {
-                                    Text(
-                                        text = pasteError.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ClayRed
-                                    )
-                                }
-
-                                ClayButton(
-                                    onClick = {
-                                        onStartInlineCustomText(customTitle, customBody) { err ->
-                                            pasteError = err
-                                        }
-                                    },
-                                    enabled = customWordCount >= minCustomWords,
-                                    topColor = ClayGreenTop,
-                                    baseColor = ClayGreen,
-                                    lipColor = ClayGreenLip,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("inline_paste_start_button")
-                                ) {
-                                    Text(
-                                        text = "Play My Paragraph",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        // 2. Full-Width Play Your Own Paragraph Clay Card (isolated previewLevel read)
+        item(key = "hunt_custom_paragraph", contentType = "hunt_custom_paragraph") {
+            HuntCustomParagraphCard(
+                previewLevelState = previewLevelState,
+                onStartInlineCustomText = onStartInlineCustomText,
+                onOpenFullPasteScreen = onOpenFullPasteScreen,
+                modifier = Modifier.padding(horizontal = 18.dp)
+            )
         }
 
         // 3. Four Hunt Modes as compact Full-Width Stacked Cards
-        item(key = "hunt_modes_kicker") {
+        item(key = "hunt_modes_kicker", contentType = "hunt_kicker") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 SectionKicker(text = "Hunt Modes", accentColor = ClayBlue)
             }
@@ -963,7 +800,7 @@ private fun HuntTabContent(
 
         // 5. Saved Games (up to 10 local Hunt checkpoints)
         if (savedHuntSummaries.isNotEmpty()) {
-            item(key = "hunt_saved_games_kicker") {
+            item(key = "hunt_saved_games_kicker", contentType = "hunt_kicker") {
                 Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                     SectionKicker(
                         text = "Saved Games (${savedHuntSummaries.size}/${HuntAdaptiveEngine.MAX_SAVED_HUNTS})",
@@ -1056,6 +893,185 @@ private fun HuntTabContent(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HuntCustomParagraphCard(
+    previewLevelState: IntState,
+    onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
+    onOpenFullPasteScreen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val selectedLv = previewLevelState.intValue
+    val minCustomWords = remember(selectedLv) { HuntDifficultyCatalog.minCustomWordsFor(selectedLv) }
+
+    var pasteExpanded by remember { mutableStateOf(false) }
+    var customTitle by remember { mutableStateOf("") }
+    var customBody by remember { mutableStateOf("") }
+    var pasteError by remember { mutableStateOf<String?>(null) }
+    var customWordCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(customBody) {
+        if (customBody.isBlank()) {
+            customWordCount = 0
+            return@LaunchedEffect
+        }
+        delay(90L)
+        customWordCount = withContext(Dispatchers.Default) {
+            TextCleaner.countWords(customBody)
+        }
+    }
+
+    Box(modifier = modifier) {
+        ClayCard(
+            topColor = ClayWhite,
+            bottomColor = ClayGreenContainer.copy(alpha = 0.5f),
+            lipColor = ClayWhiteLip,
+            cornerRadius = 22.dp,
+            lipHeight = 5.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { pasteExpanded = !pasteExpanded }
+                        .heightIn(min = 52.dp)
+                        .testTag("toggle_inline_paste_button"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_clay_paste_note_1796890319155),
+                            contentDescription = "Custom text clay pad",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                        Text(
+                            text = "Play Your Own Paragraph",
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 17.5.sp,
+                            color = ClayInk
+                        )
+                    }
+                    Icon(
+                        imageVector = if (pasteExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (pasteExpanded) "Collapse" else "Expand",
+                        tint = ClayInk
+                    )
+                }
+
+                AnimatedVisibility(visible = pasteExpanded) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
+
+                        OutlinedTextField(
+                            value = customTitle,
+                            onValueChange = { customTitle = it },
+                            label = { Text("Headline (optional)") },
+                            placeholder = { Text("e.g., Sunday Feature") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ClayGreen,
+                                unfocusedBorderColor = ClayBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("inline_paste_title")
+                        )
+
+                        OutlinedTextField(
+                            value = customBody,
+                            onValueChange = {
+                                customBody = it
+                                pasteError = null
+                            },
+                            label = { Text("Paste Paragraph Text") },
+                            placeholder = { Text("Paste at least $minCustomWords words...") },
+                            minLines = 5,
+                            maxLines = 10,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ClayGreen,
+                                unfocusedBorderColor = ClayBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("inline_paste_body")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (customWordCount < minCustomWords) {
+                                    "$customWordCount / $minCustomWords words min"
+                                } else {
+                                    "$customWordCount words ready"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (customWordCount >= minCustomWords) ClayGreen else ClayMutedInk
+                            )
+                            Text(
+                                text = "Full Editor →",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ClayBlue,
+                                modifier = Modifier
+                                    .clickable(onClick = onOpenFullPasteScreen)
+                                    .padding(4.dp)
+                            )
+                        }
+
+                        if (pasteError != null) {
+                            Text(
+                                text = pasteError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ClayRed
+                            )
+                        }
+
+                        ClayButton(
+                            onClick = {
+                                onStartInlineCustomText(customTitle, customBody) { err ->
+                                    pasteError = err
+                                }
+                            },
+                            enabled = customWordCount >= minCustomWords,
+                            topColor = ClayGreenTop,
+                            baseColor = ClayGreen,
+                            lipColor = ClayGreenLip,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("inline_paste_start_button")
+                        ) {
+                            Text(
+                                text = "Play My Paragraph",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White
+                            )
                         }
                     }
                 }

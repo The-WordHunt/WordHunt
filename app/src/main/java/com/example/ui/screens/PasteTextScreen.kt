@@ -29,10 +29,15 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,7 +53,9 @@ import com.example.domain.engine.TextCleaner
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.HeaderBackButton
+import com.example.ui.components.NoOverscroll
 import com.example.ui.components.SectionKicker
+import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueLip
 import com.example.ui.theme.ClayBlueTop
@@ -74,19 +81,31 @@ fun PasteTextScreen(
 
     val safeLevel = HuntDifficultyCatalog.clampLevel(customLevel)
     val minWords = remember(safeLevel) { HuntDifficultyCatalog.minCustomWordsFor(safeLevel) }
-    val wordCount = remember(body) { TextCleaner.countWords(body) }
+    var wordCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(body) {
+        if (body.isBlank()) {
+            wordCount = 0
+            return@LaunchedEffect
+        }
+        delay(90L)
+        wordCount = withContext(Dispatchers.Default) {
+            TextCleaner.countWords(body)
+        }
+    }
 
     Scaffold(
         containerColor = ClayCanvas
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding())
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-        ) {
+        NoOverscroll {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = innerPadding.calculateBottomPadding())
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .verticalSpringBounce()
+                    .verticalScroll(rememberScrollState())
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -247,6 +266,7 @@ fun PasteTextScreen(
                     }
                 }
             }
+        }
         }
     }
 }

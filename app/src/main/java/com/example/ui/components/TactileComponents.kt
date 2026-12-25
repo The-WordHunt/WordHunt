@@ -513,6 +513,18 @@ fun ClayButton(
 /**
  * Formats currency counts compactly for tight badges while keeping exact counts under 10,000.
  */
+private val UsIntegerFormat: ThreadLocal<NumberFormat> = object : ThreadLocal<NumberFormat>() {
+    override fun initialValue(): NumberFormat = NumberFormat.getIntegerInstance(Locale.US)
+}
+
+/**
+ * Formats a non-negative integer with US grouping separators using a cached formatter.
+ */
+fun formatIntegerUs(amount: Int): String {
+    val safe = amount.coerceAtLeast(0)
+    return UsIntegerFormat.get()?.format(safe) ?: safe.toString()
+}
+
 fun formatCompactCurrency(amount: Int): String {
     val safe = amount.coerceAtLeast(0)
     return when {
@@ -526,7 +538,7 @@ fun formatCompactCurrency(amount: Int): String {
             val text = String.format(Locale.US, "%.1f", thousands).removeSuffix(".0")
             "${text}k"
         }
-        else -> NumberFormat.getIntegerInstance(Locale.US).format(safe)
+        else -> formatIntegerUs(safe)
     }
 }
 
@@ -616,23 +628,29 @@ fun ClayCurrencyPill(
         }
     }
 
-    val trueExactLabel = NumberFormat.getIntegerInstance(Locale.US).format(amount.coerceAtLeast(0))
-    val shownExactLabel = NumberFormat.getIntegerInstance(Locale.US).format(displayedAmount.coerceAtLeast(0))
-    val displayText = if (compact) formatCompactCurrency(displayedAmount) else shownExactLabel
+    val trueExactLabel = remember(amount) { formatIntegerUs(amount) }
+    val shownExactLabel = remember(displayedAmount) { formatIntegerUs(displayedAmount) }
+    val displayText = if (compact) {
+        remember(displayedAmount) { formatCompactCurrency(displayedAmount) }
+    } else {
+        shownExactLabel
+    }
     val semanticLabel = if (isDiamond) "$trueExactLabel Diamonds" else "$trueExactLabel Coins"
     val containerTop = if (isDiamond) ClayDiamondPillTop else ClayCoinPillTop
     val containerBottom = if (isDiamond) ClayBlueContainer else ClayYellowContainer
     val borderTint = if (isDiamond) ClayBlue.copy(alpha = 0.28f) else ClayYellow.copy(alpha = 0.42f)
     val lipTint = if (isDiamond) ClayBlueLip.copy(alpha = 0.22f) else ClayYellowLip.copy(alpha = 0.24f)
     val textColor = if (isDiamond) OnClayBlueContainer else OnClayYellowContainer
+    val pillBrush = remember(containerTop, containerBottom) {
+        Brush.verticalGradient(listOf(containerTop, containerBottom))
+    }
     val iconSize = if (compact) 16.dp else 19.dp
     val fontSize = if (compact) 11.5.sp else 13.sp
 
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = CircleShape,
         color = containerBottom,
         border = BorderStroke(1.dp, borderTint),
-        shadowElevation = 1.dp,
         modifier = modifier
             .then(if (registerFxAnchor) Modifier.rewardFxAnchor(fx, currencyType) else Modifier)
             .graphicsLayer {
@@ -645,18 +663,22 @@ fun ClayCurrencyPill(
             .semantics(mergeDescendants = true) {
                 contentDescription = semanticLabel
             }
-            .drawBehind {
-                drawRoundRect(
-                    color = lipTint,
-                    topLeft = Offset(0f, 1.5.dp.toPx()),
-                    size = Size(size.width, size.height),
-                    cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
-                )
+            .drawWithCache {
+                val lipOffsetY = 1.5.dp.toPx()
+                val cr = CornerRadius(size.height / 2f, size.height / 2f)
+                onDrawBehind {
+                    drawRoundRect(
+                        color = lipTint,
+                        topLeft = Offset(0f, lipOffsetY),
+                        size = size,
+                        cornerRadius = cr
+                    )
+                }
             }
     ) {
         Row(
             modifier = Modifier
-                .background(Brush.verticalGradient(listOf(containerTop, containerBottom)))
+                .background(pillBrush)
                 .padding(
                     start = if (compact) 5.dp else 7.dp,
                     end = if (compact) 8.dp else 10.dp,
@@ -1486,229 +1508,257 @@ fun ClayThemeBadgeIcon(
     selected: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val bgBrush = if (selected) {
-        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.80f)))
-    } else {
-        Brush.radialGradient(listOf(palette.topColor, palette.baseColor))
-    }
+    val topColor = if (selected) Color.White.copy(alpha = 0.95f) else palette.topColor
+    val baseColor = if (selected) Color.White.copy(alpha = 0.80f) else palette.baseColor
+    val iconPrimary = if (selected) palette.baseColor else Color.White
+    val iconHighlight = if (selected) palette.topColor else Color.White.copy(alpha = 0.9f)
 
     Box(
-        modifier = modifier
-            .shadow(3.dp, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
-            .background(bgBrush)
-            .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.size(24.dp)) {
-            val w = size.width
-            val h = size.height
-            val cx = w / 2f
-            val cy = h / 2f
-            val iconPrimary = if (selected) palette.baseColor else Color.White
-            val iconHighlight = if (selected) palette.topColor else Color.White.copy(alpha = 0.9f)
+        modifier = modifier.drawWithCache {
+            val badgeCorner = CornerRadius(14.dp.toPx())
+            val shadowOffsetY = 2.dp.toPx()
+            val shadowColor = Color.Black.copy(alpha = 0.14f)
+            val borderStroke = Stroke(width = 1.dp.toPx())
+            val borderColor = Color.White.copy(alpha = 0.7f)
+            val bgBrush = Brush.radialGradient(
+                colors = listOf(topColor, baseColor),
+                center = Offset(size.width * 0.5f, size.height * 0.5f),
+                radius = maxOf(size.width, size.height) * 0.68f
+            )
 
-            when (theme) {
-                PassageTheme.MIXED -> {
-                    // 4 Google color clay spheres
-                    val r = w * 0.21f
-                    drawCircle(ClayBlue, r, Offset(cx - r * 0.95f, cy - r * 0.95f))
-                    drawCircle(ClayRed, r, Offset(cx + r * 0.95f, cy - r * 0.95f))
-                    drawCircle(ClayYellow, r, Offset(cx - r * 0.95f, cy + r * 0.95f))
-                    drawCircle(ClayGreen, r, Offset(cx + r * 0.95f, cy + r * 0.95f))
+            // Match the original centered 24.dp icon glyph coordinate space.
+            val iconSizePx = 24.dp.toPx()
+            val iconLeft = (size.width - iconSizePx) * 0.5f
+            val iconTop = (size.height - iconSizePx) * 0.5f
+            val w = iconSizePx
+            val h = iconSizePx
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+
+            val mixedR = w * 0.21f
+            val saturnBrush = if (theme == PassageTheme.ASTRONOMY) {
+                Brush.radialGradient(
+                    colors = listOf(iconHighlight, iconPrimary),
+                    center = Offset(cx - w * 0.12f, cy - h * 0.12f),
+                    radius = w * 0.34f
+                )
+            } else null
+            val worldBrush = if (theme == PassageTheme.WORLD) {
+                Brush.radialGradient(
+                    colors = listOf(iconHighlight, iconPrimary),
+                    center = Offset(cx, cy),
+                    radius = w * 0.38f
+                )
+            } else null
+            val leafPath = if (theme == PassageTheme.BIOLOGY) {
+                Path().apply {
+                    moveTo(cx - w * 0.32f, cy + h * 0.28f)
+                    quadraticTo(cx - w * 0.34f, cy - h * 0.32f, cx + w * 0.34f, cy - h * 0.32f)
+                    quadraticTo(cx + w * 0.32f, cy + h * 0.34f, cx - w * 0.32f, cy + h * 0.28f)
+                    close()
                 }
-                PassageTheme.ASTRONOMY -> {
-                    // 3D clay Saturn planet + tilted ring
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(iconHighlight, iconPrimary),
-                            center = Offset(cx - w * 0.12f, cy - h * 0.12f)
-                        ),
-                        radius = w * 0.28f,
-                        center = Offset(cx, cy)
-                    )
-                    rotate(-26f, pivot = Offset(cx, cy)) {
-                        drawOval(
-                            color = if (selected) ClayYellow else Color.White.copy(alpha = 0.92f),
-                            topLeft = Offset(cx - w * 0.44f, cy - h * 0.11f),
-                            size = Size(w * 0.88f, h * 0.22f),
-                            style = Stroke(width = 2.6.dp.toPx())
-                        )
+            } else null
+
+            val ringStroke = Stroke(width = 2.6.dp.toPx())
+            val meridianStroke = Stroke(width = 1.8.dp.toPx())
+            val lineStrokeWidth = 2.dp.toPx()
+            val r4 = CornerRadius(4.dp.toPx())
+            val r5 = CornerRadius(5.dp.toPx())
+            val r6 = CornerRadius(6.dp.toPx())
+            val centerPivot = Offset(cx, cy)
+
+            val blue = ClayBlue
+            val red = ClayRed
+            val yellow = ClayYellow
+            val green = ClayGreen
+            val greenLip = ClayGreenLip
+            val yellowLip = ClayYellowLip
+            val redLip = ClayRedLip
+
+            onDrawBehind {
+                // Soft offset shadow replaces hardware RenderNode .shadow() for fast list scrolling.
+                drawRoundRect(
+                    color = shadowColor,
+                    topLeft = Offset(0f, shadowOffsetY),
+                    size = size,
+                    cornerRadius = badgeCorner
+                )
+                drawRoundRect(
+                    brush = bgBrush,
+                    topLeft = Offset.Zero,
+                    size = size,
+                    cornerRadius = badgeCorner
+                )
+                drawRoundRect(
+                    color = borderColor,
+                    topLeft = Offset.Zero,
+                    size = size,
+                    cornerRadius = badgeCorner,
+                    style = borderStroke
+                )
+
+                val prevTranslate = drawContext.transform
+                prevTranslate.translate(iconLeft, iconTop)
+                try {
+                    when (theme) {
+                        PassageTheme.MIXED -> {
+                            drawCircle(blue, mixedR, Offset(cx - mixedR * 0.95f, cy - mixedR * 0.95f))
+                            drawCircle(red, mixedR, Offset(cx + mixedR * 0.95f, cy - mixedR * 0.95f))
+                            drawCircle(yellow, mixedR, Offset(cx - mixedR * 0.95f, cy + mixedR * 0.95f))
+                            drawCircle(green, mixedR, Offset(cx + mixedR * 0.95f, cy + mixedR * 0.95f))
+                        }
+                        PassageTheme.ASTRONOMY -> {
+                            drawCircle(
+                                brush = saturnBrush!!,
+                                radius = w * 0.28f,
+                                center = centerPivot
+                            )
+                            rotate(-26f, pivot = centerPivot) {
+                                drawOval(
+                                    color = if (selected) yellow else Color.White.copy(alpha = 0.92f),
+                                    topLeft = Offset(cx - w * 0.44f, cy - h * 0.11f),
+                                    size = Size(w * 0.88f, h * 0.22f),
+                                    style = ringStroke
+                                )
+                            }
+                        }
+                        PassageTheme.BIOLOGY -> {
+                            drawPath(leafPath!!, color = iconPrimary)
+                            drawLine(
+                                color = if (selected) Color.White else greenLip,
+                                start = Offset(cx - w * 0.28f, cy + h * 0.26f),
+                                end = Offset(cx + w * 0.18f, cy - h * 0.16f),
+                                strokeWidth = lineStrokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        PassageTheme.HISTORY -> {
+                            drawRoundRect(
+                                color = if (selected) yellowLip else Color.White,
+                                topLeft = Offset(cx - w * 0.28f, cy - h * 0.34f),
+                                size = Size(w * 0.56f, h * 0.68f),
+                                cornerRadius = r5
+                            )
+                            drawLine(
+                                color = if (selected) Color.White else yellowLip,
+                                start = Offset(cx - w * 0.14f, cy - h * 0.12f),
+                                end = Offset(cx + w * 0.14f, cy - h * 0.12f),
+                                strokeWidth = lineStrokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = if (selected) Color.White else yellowLip,
+                                start = Offset(cx - w * 0.14f, cy + h * 0.06f),
+                                end = Offset(cx + w * 0.14f, cy + h * 0.06f),
+                                strokeWidth = lineStrokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        PassageTheme.LITERATURE -> {
+                            drawRoundRect(
+                                color = iconPrimary,
+                                topLeft = Offset(cx - w * 0.38f, cy - h * 0.26f),
+                                size = Size(w * 0.36f, h * 0.54f),
+                                cornerRadius = r4
+                            )
+                            drawRoundRect(
+                                color = iconHighlight,
+                                topLeft = Offset(cx + w * 0.02f, cy - h * 0.26f),
+                                size = Size(w * 0.36f, h * 0.54f),
+                                cornerRadius = r4
+                            )
+                        }
+                        PassageTheme.TECHNOLOGY -> {
+                            drawRoundRect(
+                                color = iconPrimary,
+                                topLeft = Offset(cx - w * 0.26f, cy - h * 0.26f),
+                                size = Size(w * 0.52f, h * 0.52f),
+                                cornerRadius = r6
+                            )
+                            drawCircle(
+                                color = if (selected) Color.White else greenLip,
+                                radius = w * 0.11f,
+                                center = centerPivot
+                            )
+                        }
+                        PassageTheme.WORLD -> {
+                            drawCircle(
+                                brush = worldBrush!!,
+                                radius = w * 0.36f,
+                                center = centerPivot
+                            )
+                            drawOval(
+                                color = if (selected) Color.White.copy(alpha = 0.85f) else redLip.copy(alpha = 0.6f),
+                                topLeft = Offset(cx - w * 0.16f, cy - h * 0.35f),
+                                size = Size(w * 0.32f, h * 0.70f),
+                                style = meridianStroke
+                            )
+                        }
+                        PassageTheme.WORD_SWARM -> {
+                            val c0 = if (selected) blue else Color.White
+                            val c1 = if (selected) red else Color.White.copy(alpha = 0.85f)
+                            val c2 = if (selected) yellowLip else Color.White
+                            val c3 = if (selected) green else Color.White.copy(alpha = 0.88f)
+                            drawRoundRect(c0, Offset(cx - w * 0.38f, cy - h * 0.30f), Size(w * 0.42f, h * 0.20f), r4)
+                            drawRoundRect(c1, Offset(cx + w * 0.12f, cy - h * 0.30f), Size(w * 0.26f, h * 0.20f), r4)
+                            drawRoundRect(c2, Offset(cx - w * 0.38f, cy - h * 0.02f), Size(w * 0.28f, h * 0.20f), r4)
+                            drawRoundRect(c3, Offset(cx - w * 0.02f, cy - h * 0.02f), Size(w * 0.40f, h * 0.20f), r4)
+                            drawRoundRect(c0, Offset(cx - w * 0.28f, cy + h * 0.24f), Size(w * 0.56f, h * 0.18f), r4)
+                        }
+                        PassageTheme.LOREM_IPSUM -> {
+                            drawRoundRect(
+                                color = if (selected) yellowLip else Color.White,
+                                topLeft = Offset(cx - w * 0.30f, cy - h * 0.34f),
+                                size = Size(w * 0.60f, h * 0.68f),
+                                cornerRadius = r5
+                            )
+                            drawLine(
+                                color = if (selected) Color.White else yellowLip,
+                                start = Offset(cx - w * 0.16f, cy - h * 0.14f),
+                                end = Offset(cx + w * 0.16f, cy - h * 0.14f),
+                                strokeWidth = lineStrokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = if (selected) Color.White else yellowLip,
+                                start = Offset(cx - w * 0.16f, cy + h * 0.02f),
+                                end = Offset(cx + w * 0.10f, cy + h * 0.02f),
+                                strokeWidth = lineStrokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = if (selected) Color.White else yellowLip,
+                                start = Offset(cx - w * 0.16f, cy + h * 0.18f),
+                                end = Offset(cx + w * 0.16f, cy + h * 0.18f),
+                                strokeWidth = lineStrokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        PassageTheme.GIBBERISH -> {
+                            rotate(-12f, pivot = Offset(cx - w * 0.14f, cy)) {
+                                drawRoundRect(
+                                    color = if (selected) red else Color.White,
+                                    topLeft = Offset(cx - w * 0.34f, cy - h * 0.22f),
+                                    size = Size(w * 0.34f, h * 0.34f),
+                                    cornerRadius = r4
+                                )
+                            }
+                            rotate(14f, pivot = Offset(cx + w * 0.16f, cy + h * 0.08f)) {
+                                drawRoundRect(
+                                    color = if (selected) blue else redLip,
+                                    topLeft = Offset(cx - w * 0.02f, cy - h * 0.08f),
+                                    size = Size(w * 0.34f, h * 0.34f),
+                                    cornerRadius = r4
+                                )
+                            }
+                        }
                     }
-                }
-                PassageTheme.BIOLOGY -> {
-                    // Glossy 3D clay leaf
-                    val leaf = Path().apply {
-                        moveTo(cx - w * 0.32f, cy + h * 0.28f)
-                        quadraticTo(cx - w * 0.34f, cy - h * 0.32f, cx + w * 0.34f, cy - h * 0.32f)
-                        quadraticTo(cx + w * 0.32f, cy + h * 0.34f, cx - w * 0.32f, cy + h * 0.28f)
-                        close()
-                    }
-                    drawPath(leaf, color = iconPrimary)
-                    drawLine(
-                        color = if (selected) Color.White else ClayGreenLip,
-                        start = Offset(cx - w * 0.28f, cy + h * 0.26f),
-                        end = Offset(cx + w * 0.18f, cy - h * 0.16f),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-                PassageTheme.HISTORY -> {
-                    // 3D clay scroll / tablet
-                    drawRoundRect(
-                        color = if (selected) ClayYellowLip else Color.White,
-                        topLeft = Offset(cx - w * 0.28f, cy - h * 0.34f),
-                        size = Size(w * 0.56f, h * 0.68f),
-                        cornerRadius = CornerRadius(5.dp.toPx())
-                    )
-                    drawLine(
-                        color = if (selected) Color.White else ClayYellowLip,
-                        start = Offset(cx - w * 0.14f, cy - h * 0.12f),
-                        end = Offset(cx + w * 0.14f, cy - h * 0.12f),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = if (selected) Color.White else ClayYellowLip,
-                        start = Offset(cx - w * 0.14f, cy + h * 0.06f),
-                        end = Offset(cx + w * 0.14f, cy + h * 0.06f),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-                PassageTheme.LITERATURE -> {
-                    // Open 3D clay book
-                    drawRoundRect(
-                        color = iconPrimary,
-                        topLeft = Offset(cx - w * 0.38f, cy - h * 0.26f),
-                        size = Size(w * 0.36f, h * 0.54f),
-                        cornerRadius = CornerRadius(4.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = iconHighlight,
-                        topLeft = Offset(cx + w * 0.02f, cy - h * 0.26f),
-                        size = Size(w * 0.36f, h * 0.54f),
-                        cornerRadius = CornerRadius(4.dp.toPx())
-                    )
-                }
-                PassageTheme.TECHNOLOGY -> {
-                    // Glossy microchip / spark
-                    drawRoundRect(
-                        color = iconPrimary,
-                        topLeft = Offset(cx - w * 0.26f, cy - h * 0.26f),
-                        size = Size(w * 0.52f, h * 0.52f),
-                        cornerRadius = CornerRadius(6.dp.toPx())
-                    )
-                    drawCircle(
-                        color = if (selected) Color.White else ClayGreenLip,
-                        radius = w * 0.11f,
-                        center = Offset(cx, cy)
-                    )
-                }
-                PassageTheme.WORLD -> {
-                    // 3D clay globe
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(iconHighlight, iconPrimary)),
-                        radius = w * 0.36f,
-                        center = Offset(cx, cy)
-                    )
-                    drawOval(
-                        color = if (selected) Color.White.copy(alpha = 0.85f) else ClayRedLip.copy(alpha = 0.6f),
-                        topLeft = Offset(cx - w * 0.16f, cy - h * 0.35f),
-                        size = Size(w * 0.32f, h * 0.70f),
-                        style = Stroke(width = 1.8.dp.toPx())
-                    )
-                }
-                PassageTheme.WORD_SWARM -> {
-                    // 3D clay staggered word swarm bars / grid
-                    val barColors = if (selected) {
-                        listOf(ClayBlue, ClayRed, ClayYellowLip, ClayGreen)
-                    } else {
-                        listOf(Color.White, Color.White.copy(alpha = 0.85f), Color.White, Color.White.copy(alpha = 0.88f))
-                    }
-                    drawRoundRect(
-                        color = barColors[0],
-                        topLeft = Offset(cx - w * 0.38f, cy - h * 0.30f),
-                        size = Size(w * 0.42f, h * 0.20f),
-                        cornerRadius = CornerRadius(4.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = barColors[1],
-                        topLeft = Offset(cx + w * 0.12f, cy - h * 0.30f),
-                        size = Size(w * 0.26f, h * 0.20f),
-                        cornerRadius = CornerRadius(4.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = barColors[2],
-                        topLeft = Offset(cx - w * 0.38f, cy - h * 0.02f),
-                        size = Size(w * 0.28f, h * 0.20f),
-                        cornerRadius = CornerRadius(4.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = barColors[3],
-                        topLeft = Offset(cx - w * 0.02f, cy - h * 0.02f),
-                        size = Size(w * 0.40f, h * 0.20f),
-                        cornerRadius = CornerRadius(4.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = barColors[0],
-                        topLeft = Offset(cx - w * 0.28f, cy + h * 0.24f),
-                        size = Size(w * 0.56f, h * 0.18f),
-                        cornerRadius = CornerRadius(4.dp.toPx())
-                    )
-                }
-                PassageTheme.LOREM_IPSUM -> {
-                    // Classic folio sheet with Latin lines
-                    drawRoundRect(
-                        color = if (selected) ClayYellowLip else Color.White,
-                        topLeft = Offset(cx - w * 0.30f, cy - h * 0.34f),
-                        size = Size(w * 0.60f, h * 0.68f),
-                        cornerRadius = CornerRadius(5.dp.toPx())
-                    )
-                    drawLine(
-                        color = if (selected) Color.White else ClayYellowLip,
-                        start = Offset(cx - w * 0.16f, cy - h * 0.14f),
-                        end = Offset(cx + w * 0.16f, cy - h * 0.14f),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = if (selected) Color.White else ClayYellowLip,
-                        start = Offset(cx - w * 0.16f, cy + h * 0.02f),
-                        end = Offset(cx + w * 0.10f, cy + h * 0.02f),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = if (selected) Color.White else ClayYellowLip,
-                        start = Offset(cx - w * 0.16f, cy + h * 0.18f),
-                        end = Offset(cx + w * 0.16f, cy + h * 0.18f),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-                PassageTheme.GIBBERISH -> {
-                    // 2 playful tilted clay blocks
-                    rotate(-12f, pivot = Offset(cx - w * 0.14f, cy)) {
-                        drawRoundRect(
-                            color = if (selected) ClayRed else Color.White,
-                            topLeft = Offset(cx - w * 0.34f, cy - h * 0.22f),
-                            size = Size(w * 0.34f, h * 0.34f),
-                            cornerRadius = CornerRadius(4.dp.toPx())
-                        )
-                    }
-                    rotate(14f, pivot = Offset(cx + w * 0.16f, cy + h * 0.08f)) {
-                        drawRoundRect(
-                            color = if (selected) ClayBlue else ClayRedLip,
-                            topLeft = Offset(cx - w * 0.02f, cy - h * 0.08f),
-                            size = Size(w * 0.34f, h * 0.34f),
-                            cornerRadius = CornerRadius(4.dp.toPx())
-                        )
-                    }
+                } finally {
+                    prevTranslate.translate(-iconLeft, -iconTop)
                 }
             }
         }
-    }
+    )
 }
 
 /**

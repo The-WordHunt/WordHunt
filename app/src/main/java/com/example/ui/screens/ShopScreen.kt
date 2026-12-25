@@ -46,6 +46,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,12 +79,16 @@ import com.example.ui.components.ClayCard
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.HeaderBackButton
 import com.example.ui.components.LocalRewardFxController
+import com.example.ui.components.NoOverscroll
 import com.example.ui.components.RewardCurrencyType
 import com.example.ui.components.RewardFxEvent
+import com.example.ui.components.RewardFxLazyAnchor
 import com.example.ui.components.RewardFxMath
 import com.example.ui.components.SectionKicker
+import com.example.ui.components.formatIntegerUs
 import com.example.ui.components.isSystemAnimationDisabled
-import com.example.ui.components.rewardFxAnchor
+import com.example.ui.components.rewardFxLazyAnchor
+import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBlueLip
@@ -116,8 +121,6 @@ import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayYellowContainer
 import kotlinx.coroutines.delay
-import java.text.NumberFormat
-import java.util.Locale
 
 private val DiamondPackCounts = listOf(1)
 
@@ -145,36 +148,16 @@ fun ShopScreen(
         }
     }
 
-    // Lightweight countdown ticker so the 24-hour daily reward refreshes live while Shop is open.
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(preferences.lastDailyCoinsClaimMs) {
-        nowMs = System.currentTimeMillis()
-        while (HuntCoinEconomy.remainingDailyClaimCooldownMs(preferences.lastDailyCoinsClaimMs, nowMs) > 0L) {
-            delay(30_000L)
-            nowMs = System.currentTimeMillis()
+    val allBatchesUnlocked = preferences.visibleCampaignLevelEnd >= LevelSpec.MAX_CAMPAIGN_LEVEL
+    val coinAnchor = remember { RewardFxLazyAnchor() }
+    val diamondAnchor = remember { RewardFxLazyAnchor() }
+    DisposableEffect(Unit) {
+        onDispose {
+            coinAnchor.clear()
+            diamondAnchor.clear()
         }
     }
-
-    val remainingCooldownMs = HuntCoinEconomy.remainingDailyClaimCooldownMs(
-        lastClaimMs = preferences.lastDailyCoinsClaimMs,
-        nowMs = nowMs
-    )
-    val canClaimDaily = remainingCooldownMs == 0L
-    val remainingTotalMinutes = ((remainingCooldownMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-    val remainingHours = remainingTotalMinutes / 60L
-    val remainingMinutes = remainingTotalMinutes % 60L
-    val allBatchesUnlocked = preferences.visibleCampaignLevelEnd >= LevelSpec.MAX_CAMPAIGN_LEVEL
-    val nextCheckInDay = HuntCoinEconomy.nextCheckInDay(
-        previousStreakDay = preferences.checkInStreakDay,
-        lastClaimMs = preferences.lastDailyCoinsClaimMs,
-        nowMs = nowMs
-    )
-    val nextCheckInCoins = HuntCoinEconomy.checkInCoinsForDay(nextCheckInDay)
-    val nextCheckInDiamonds = HuntCoinEconomy.checkInDiamondsForDay(nextCheckInDay)
-    val completedCheckInDays = if (canClaimDaily && nextCheckInDay == 1) 0 else preferences.checkInStreakDay.coerceIn(0, 7)
-
-    val numberFormat = remember { NumberFormat.getIntegerInstance(Locale.US) }
-    val formatCount: (Int) -> String = remember(numberFormat) { { value -> numberFormat.format(value) } }
+    val formatCount: (Int) -> String = ::formatIntegerUs
 
     Scaffold(
         containerColor = ClayCanvas,
@@ -260,17 +243,19 @@ fun ShopScreen(
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .widthIn(max = 720.dp)
-                    .align(Alignment.CenterHorizontally),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+            NoOverscroll {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .widthIn(max = 720.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .verticalSpringBounce(),
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                 // Section 1 — Top Balance Summary
-                item(key = "shop_balances") {
+                item(key = "shop_balances", contentType = "shop_balances") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionKicker(
                             text = stringResource(R.string.shop_balance_kicker),
@@ -291,6 +276,7 @@ fun ShopScreen(
                                 accentColor = ClayYellowLip,
                                 textColor = OnClayYellowContainer,
                                 fxCurrencyType = RewardCurrencyType.COIN,
+                                fxLazyAnchor = coinAnchor,
                                 numericAmount = preferences.coins,
                                 modifier = Modifier
                                     .weight(1f)
@@ -307,6 +293,7 @@ fun ShopScreen(
                                 accentColor = ClayBlueLip,
                                 textColor = OnClayBlueContainer,
                                 fxCurrencyType = RewardCurrencyType.DIAMOND,
+                                fxLazyAnchor = diamondAnchor,
                                 numericAmount = preferences.diamonds,
                                 modifier = Modifier
                                     .weight(1f)
@@ -333,233 +320,37 @@ fun ShopScreen(
                     }
                 }
 
-                // Section 2 — 7-Day Check-In Streak
-                item(key = "shop_daily_reward") {
-                    ClayCard(
-                        topColor = ClayWhite,
-                        bottomColor = ClayYellowTileBottom,
-                        lipColor = ClayYellowTileLip,
-                        cornerRadius = 26.dp,
-                        lipHeight = 6.dp
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SectionKicker(
-                                    text = stringResource(R.string.shop_daily_kicker),
-                                    accentColor = ClayYellowLip
+                // Section 2 — 7-Day Check-In Streak (ticker isolated inside composable)
+                item(key = "shop_daily_reward", contentType = "shop_daily_reward") {
+                    ShopDailyCheckInSection(
+                        lastDailyCoinsClaimMs = preferences.lastDailyCoinsClaimMs,
+                        checkInStreakDay = preferences.checkInStreakDay,
+                        onClaimClick = { coinsReward, diamondsReward ->
+                            if (coinsReward > 0) {
+                                coinAnchor.syncTo(fxController, RewardCurrencyType.COIN)
+                                fxController.emit(
+                                    RewardFxEvent.FlyCurrency(
+                                        type = RewardCurrencyType.COIN,
+                                        amount = coinsReward
+                                    )
                                 )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (canClaimDaily) ClayGreenContainer else ClaySoftTray,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (canClaimDaily) ClayGreen.copy(alpha = 0.45f) else ClayBorder
-                                    )
-                                ) {
-                                    Text(
-                                        text = if (canClaimDaily) "DAY $nextCheckInDay/7" else "24H",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (canClaimDaily) OnClayGreenContainer else ClayMutedInk,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
                             }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            Brush.verticalGradient(listOf(ClayYellowTop, ClayYellow))
-                                        )
-                                        .border(1.dp, ClayCardBorder, RoundedCornerShape(16.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (canClaimDaily) Icons.Rounded.CardGiftcard else Icons.Rounded.Schedule,
-                                        contentDescription = null,
-                                        tint = OnClayYellowContainer,
-                                        modifier = Modifier.size(28.dp)
+                            if (diamondsReward > 0) {
+                                diamondAnchor.syncTo(fxController, RewardCurrencyType.DIAMOND)
+                                fxController.emit(
+                                    RewardFxEvent.FlyCurrency(
+                                        type = RewardCurrencyType.DIAMOND,
+                                        amount = diamondsReward
                                     )
-                                }
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    val rewardTitle = if (nextCheckInDiamonds > 0) {
-                                        "Day $nextCheckInDay: +${formatCount(nextCheckInCoins)}c +${nextCheckInDiamonds} 💎"
-                                    } else {
-                                        "Day $nextCheckInDay: +${formatCount(nextCheckInCoins)} Coins"
-                                    }
-                                    Text(
-                                        text = rewardTitle,
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 19.sp,
-                                        color = ClayInk
-                                    )
-                                    Text(
-                                        text = if (canClaimDaily) {
-                                            stringResource(R.string.shop_daily_subtitle_ready)
-                                        } else {
-                                            stringResource(
-                                                R.string.shop_daily_subtitle_wait,
-                                                remainingHours,
-                                                remainingMinutes
-                                            )
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ClayMutedInk
-                                    )
-                                }
+                                )
                             }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                HuntCoinEconomy.DAILY_CHECKIN_COINS.forEachIndexed { idx, coins ->
-                                    val dayNum = idx + 1
-                                    val isClaimed = dayNum <= completedCheckInDays
-                                    val isToday = canClaimDaily && dayNum == nextCheckInDay
-                                    val hasDiamond = dayNum == 7
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = when {
-                                            isClaimed -> ClayGreenContainer
-                                            isToday -> ClayYellowContainer
-                                            else -> ClaySoftTray
-                                        },
-                                        border = BorderStroke(
-                                            width = if (isToday) 1.5.dp else 1.dp,
-                                            color = when {
-                                                isClaimed -> ClayGreen.copy(alpha = 0.5f)
-                                                isToday -> ClayYellowLip
-                                                else -> ClayBorder
-                                            }
-                                        ),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = "D$dayNum",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontSize = 10.sp,
-                                                color = when {
-                                                    isClaimed -> OnClayGreenContainer
-                                                    isToday -> OnClayYellowContainer
-                                                    else -> ClayMutedInk
-                                                }
-                                            )
-                                            if (isClaimed) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = "Day $dayNum claimed",
-                                                    tint = ClayGreen,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = if (hasDiamond) "${coins}+💎" else "$coins",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontSize = if (hasDiamond) 8.5.sp else 10.sp,
-                                                    color = if (isToday) OnClayYellowContainer else ClayInk,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            ClayButton(
-                                onClick = {
-                                    if (canClaimDaily) {
-                                        if (nextCheckInCoins > 0) {
-                                            fxController.emit(
-                                                RewardFxEvent.FlyCurrency(
-                                                    type = RewardCurrencyType.COIN,
-                                                    amount = nextCheckInCoins
-                                                )
-                                            )
-                                        }
-                                        if (nextCheckInDiamonds > 0) {
-                                            fxController.emit(
-                                                RewardFxEvent.FlyCurrency(
-                                                    type = RewardCurrencyType.DIAMOND,
-                                                    amount = nextCheckInDiamonds
-                                                )
-                                            )
-                                        }
-                                    }
-                                    onClaimDailyCoins()
-                                },
-                                enabled = canClaimDaily,
-                                topColor = ClayGreenTop,
-                                baseColor = ClayGreen,
-                                lipColor = ClayGreenLip,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .testTag("shop_daily_claim_button")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (canClaimDaily) Icons.Rounded.MonetizationOn else Icons.Rounded.Schedule,
-                                        contentDescription = null,
-                                        tint = if (canClaimDaily) Color.White else ClayMutedInk,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    val claimLabel = when {
-                                        canClaimDaily && nextCheckInDiamonds > 0 ->
-                                            "Claim Day $nextCheckInDay (+${formatCount(nextCheckInCoins)}c +${nextCheckInDiamonds} 💎)"
-                                        canClaimDaily ->
-                                            "Claim Day $nextCheckInDay (+${formatCount(nextCheckInCoins)} Coins)"
-                                        else ->
-                                            stringResource(
-                                                R.string.shop_daily_claimed_button,
-                                                remainingHours,
-                                                remainingMinutes
-                                            )
-                                    }
-                                    Text(
-                                        text = claimLabel,
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 15.5.sp,
-                                        color = if (canClaimDaily) Color.White else ClayMutedInk,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                            onClaimDailyCoins()
                         }
-                    }
+                    )
                 }
 
                 // Section 3 — Early Batch Unlock (2,500 Coins) & Diamonds
-                item(key = "shop_buy_with_coins_unlock") {
+                item(key = "shop_buy_with_coins_unlock", contentType = "shop_unlock_card") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionKicker(
                             text = stringResource(R.string.shop_buy_with_coins_kicker),
@@ -655,7 +446,7 @@ fun ShopScreen(
                     }
                 }
 
-                item(key = "shop_buy_with_coins_diamonds") {
+                item(key = "shop_buy_with_coins_diamonds", contentType = "shop_diamonds_card") {
                     ClayCard(
                         topColor = ClayWhite,
                         bottomColor = ClayBlueContainer.copy(alpha = 0.52f),
@@ -707,7 +498,12 @@ fun ShopScreen(
                                 }
                             }
 
-                            val weeklyRemaining = preferences.weeklyDiamondConversionsRemaining(nowMs)
+                            val weeklyRemaining = remember(
+                                preferences.diamondConversionWeekKey,
+                                preferences.weeklyDiamondConversionsUsed
+                            ) {
+                                preferences.weeklyDiamondConversionsRemaining(System.currentTimeMillis())
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -733,6 +529,8 @@ fun ShopScreen(
                                         lipColor = ClayBlueLip,
                                         onClick = {
                                             if (enabled) {
+                                                coinAnchor.syncTo(fxController, RewardCurrencyType.COIN)
+                                                diamondAnchor.syncTo(fxController, RewardCurrencyType.DIAMOND)
                                                 fxController.emit(
                                                     RewardFxEvent.SpendTick(
                                                         type = RewardCurrencyType.COIN,
@@ -759,11 +557,11 @@ fun ShopScreen(
                 }
 
                 // Section 4 — Real-Money Store Placeholder (Future Play Billing)
-                item(key = "shop_real_money_divider") {
+                item(key = "shop_real_money_divider", contentType = "shop_divider") {
                     EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))
                 }
 
-                item(key = "shop_real_money_store") {
+                item(key = "shop_real_money_store", contentType = "shop_store_preview") {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.testTag("shop_coming_soon_section")
@@ -858,6 +656,247 @@ fun ShopScreen(
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShopDailyCheckInSection(
+    lastDailyCoinsClaimMs: Long,
+    checkInStreakDay: Int,
+    onClaimClick: (coinsReward: Int, diamondsReward: Int) -> Unit
+) {
+    // Isolate the 30s cooldown ticker inside this card so ticking never recomposes the full Shop list.
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lastDailyCoinsClaimMs) {
+        nowMs = System.currentTimeMillis()
+        while (HuntCoinEconomy.remainingDailyClaimCooldownMs(lastDailyCoinsClaimMs, nowMs) > 0L) {
+            delay(30_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    val remainingCooldownMs = HuntCoinEconomy.remainingDailyClaimCooldownMs(
+        lastClaimMs = lastDailyCoinsClaimMs,
+        nowMs = nowMs
+    )
+    val canClaimDaily = remainingCooldownMs == 0L
+    val remainingTotalMinutes = ((remainingCooldownMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+    val remainingHours = remainingTotalMinutes / 60L
+    val remainingMinutes = remainingTotalMinutes % 60L
+    val nextCheckInDay = HuntCoinEconomy.nextCheckInDay(
+        previousStreakDay = checkInStreakDay,
+        lastClaimMs = lastDailyCoinsClaimMs,
+        nowMs = nowMs
+    )
+    val nextCheckInCoins = HuntCoinEconomy.checkInCoinsForDay(nextCheckInDay)
+    val nextCheckInDiamonds = HuntCoinEconomy.checkInDiamondsForDay(nextCheckInDay)
+    val completedCheckInDays = if (canClaimDaily && nextCheckInDay == 1) 0 else checkInStreakDay.coerceIn(0, 7)
+
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClayYellowTileBottom,
+        lipColor = ClayYellowTileLip,
+        cornerRadius = 26.dp,
+        lipHeight = 6.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionKicker(
+                    text = stringResource(R.string.shop_daily_kicker),
+                    accentColor = ClayYellowLip
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = if (canClaimDaily) ClayGreenContainer else ClaySoftTray,
+                    border = BorderStroke(
+                        1.dp,
+                        if (canClaimDaily) ClayGreen.copy(alpha = 0.45f) else ClayBorder
+                    )
+                ) {
+                    Text(
+                        text = if (canClaimDaily) "DAY $nextCheckInDay/7" else "24H",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (canClaimDaily) OnClayGreenContainer else ClayMutedInk,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.verticalGradient(listOf(ClayYellowTop, ClayYellow))
+                        )
+                        .border(1.dp, ClayCardBorder, RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (canClaimDaily) Icons.Rounded.CardGiftcard else Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = OnClayYellowContainer,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    val rewardTitle = if (nextCheckInDiamonds > 0) {
+                        "Day $nextCheckInDay: +${formatIntegerUs(nextCheckInCoins)}c +${nextCheckInDiamonds} 💎"
+                    } else {
+                        "Day $nextCheckInDay: +${formatIntegerUs(nextCheckInCoins)} Coins"
+                    }
+                    Text(
+                        text = rewardTitle,
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 19.sp,
+                        color = ClayInk
+                    )
+                    Text(
+                        text = if (canClaimDaily) {
+                            stringResource(R.string.shop_daily_subtitle_ready)
+                        } else {
+                            stringResource(
+                                R.string.shop_daily_subtitle_wait,
+                                remainingHours,
+                                remainingMinutes
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClayMutedInk
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                HuntCoinEconomy.DAILY_CHECKIN_COINS.forEachIndexed { idx, coins ->
+                    val dayNum = idx + 1
+                    val isClaimed = dayNum <= completedCheckInDays
+                    val isToday = canClaimDaily && dayNum == nextCheckInDay
+                    val hasDiamond = dayNum == 7
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = when {
+                            isClaimed -> ClayGreenContainer
+                            isToday -> ClayYellowContainer
+                            else -> ClaySoftTray
+                        },
+                        border = BorderStroke(
+                            width = if (isToday) 1.5.dp else 1.dp,
+                            color = when {
+                                isClaimed -> ClayGreen.copy(alpha = 0.5f)
+                                isToday -> ClayYellowLip
+                                else -> ClayBorder
+                            }
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "D$dayNum",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                color = when {
+                                    isClaimed -> OnClayGreenContainer
+                                    isToday -> OnClayYellowContainer
+                                    else -> ClayMutedInk
+                                }
+                            )
+                            if (isClaimed) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Day $dayNum claimed",
+                                    tint = ClayGreen,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = if (hasDiamond) "${coins}+💎" else "$coins",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = if (hasDiamond) 8.5.sp else 10.sp,
+                                    color = if (isToday) OnClayYellowContainer else ClayInk,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            ClayButton(
+                onClick = {
+                    if (canClaimDaily) {
+                        onClaimClick(nextCheckInCoins, nextCheckInDiamonds)
+                    }
+                },
+                enabled = canClaimDaily,
+                topColor = ClayGreenTop,
+                baseColor = ClayGreen,
+                lipColor = ClayGreenLip,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("shop_daily_claim_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (canClaimDaily) Icons.Rounded.MonetizationOn else Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = if (canClaimDaily) Color.White else ClayMutedInk,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val claimLabel = when {
+                        canClaimDaily && nextCheckInDiamonds > 0 ->
+                            "Claim Day $nextCheckInDay (+${formatIntegerUs(nextCheckInCoins)}c +${nextCheckInDiamonds} 💎)"
+                        canClaimDaily ->
+                            "Claim Day $nextCheckInDay (+${formatIntegerUs(nextCheckInCoins)} Coins)"
+                        else ->
+                            stringResource(
+                                R.string.shop_daily_claimed_button,
+                                remainingHours,
+                                remainingMinutes
+                            )
+                    }
+                    Text(
+                        text = claimLabel,
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 15.5.sp,
+                        color = if (canClaimDaily) Color.White else ClayMutedInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -875,12 +914,12 @@ private fun ShopBalanceTile(
     textColor: Color,
     modifier: Modifier = Modifier,
     fxCurrencyType: RewardCurrencyType? = null,
+    fxLazyAnchor: RewardFxLazyAnchor? = null,
     numericAmount: Int? = null
 ) {
     val fx = LocalRewardFxController.current
     val context = LocalContext.current
     val animationsDisabled = remember(context) { isSystemAnimationDisabled(context) }
-    val numberFormat = remember { NumberFormat.getIntegerInstance(Locale.US) }
 
     var lastSettled by remember { mutableIntStateOf(numericAmount ?: 0) }
     var displayedInt by remember { mutableIntStateOf(numericAmount ?: 0) }
@@ -906,7 +945,7 @@ private fun ShopBalanceTile(
         lastSettled = numericAmount
     }
 
-    val shownValue = if (numericAmount != null) numberFormat.format(displayedInt.coerceAtLeast(0)) else value
+    val shownValue = if (numericAmount != null) formatIntegerUs(displayedInt) else value
 
     ClayCard(
         topColor = topColor,
@@ -916,7 +955,7 @@ private fun ShopBalanceTile(
         lipHeight = 4.dp,
         modifier = modifier
             .then(
-                if (fxCurrencyType != null) Modifier.rewardFxAnchor(fx, fxCurrencyType) else Modifier
+                if (fxLazyAnchor != null) Modifier.rewardFxLazyAnchor(fxLazyAnchor) else Modifier
             )
             .graphicsLayer {
                 if (fxCurrencyType != null) {
