@@ -1,66 +1,107 @@
 # The WordHunt — Active Plan
 
-**Status:** All scheduled steps (**Steps 1–19**) + **Option A Interactive Clue Helper** are complete.  
-**Archive:** Completed steps checklist and full chronological **Progress Log** have been moved to **`discussion.md`** (Sections 6 & 7) to keep this file clean.  
-**Safety Constraints:** Keep existing Firebase project (`gen-lang-client-0530616075` / secret-injected `app/google-services.json`), `applicationId`, signing configs, and `Shop` `1,000c = 1 💎` weekly exchange untouched.
+**Status:** All previous steps (**Steps 1–19** + **Option A Interactive Clue Helper**) are complete and archived in **`discussion.md`** (Sections 6 & 7).  
+**Active Part:** **Part VI — Economy Scaling & 30-Day Shop Redesign (Steps 20–24)** — locked & ready for implementation.  
+**Safety Constraints:** Keep existing Firebase project (`gen-lang-client-0530616075` / secret-injected `app/google-services.json`), `applicationId`, signing configs, and **Hunt `LV 0–10` Coin ranges (`20–60c` → `100–300c`)** untouched.
 
 ---
 
 ## 1. Current Locked Specs Summary
 
-### A. Global Header, Shop & Currency Visuals
-- **Pinned Header (`NewspaperMasthead`):** Left **Settings** gear (`ROUTE_SETTINGS`), centered **app name**, right compact **Coins & Diamonds** pills with reusable Claymorphism icons (`ic_clay_coin`, `ic_clay_diamond`).
-- **Shop Entry:** Full-width Clay card at the top of the **Hunt Tab** (`testTag("open_shop_button")`). Weekly `1,000c = 1 💎` exchange preserved.
-- **3-Tab Dock Order:** **`Hunt | Levels | Online`** — **`Levels` default** (first-ever launch opens **Level 1** directly).
+### A. 3-Tab Economy Triangle
+- **Hunt Tab:** **Main Coin Farm** (`LV 0–10`, `20–60c` → `100–300c`, unlimited — current code untouched).
+- **Levels Tab:** **Main Diamond Farm** (Option B stepped `💎`) + modest Coins bonus (Option A gentle `√` curve).
+- **Online Tab:** **Main Diamond Sink** *(rules & spend to be finalized in Online Tab discussion)* + modest bonus **Coins**.
+- **Shop Page:** **2-Currency Hub (Coins & Diamonds only)** — `Day 1–30` rolling reward calendar + **`5 💎` / `10 💎` discounted Coin→Diamond bundles**.
 
-### B. Hunt Tab (Practice & Coin Generator)
-- **Difficulty Dial (`LV 0–10`):** Uncluttered rotating arc dial (`HuntLevelArcDialCard`) with top-right `i` info pop-up (selected level only).
-- **Stacked Full-Width Modes:** `Meaningful Words`, `Lorem Ipsum`, `Gibberish`, `Topics` (full-width stacked cards, no search box / quick pills).
-- **Your Own Paragraph (Paste Text):** **`0c` playground**, dynamic minimum **`minWords = 80 + (72 × LV)`** (`80w → 800w`).
-- **Saved Games:** Up to **`10`** checkpoints (`MAX_SAVED_HUNTS = 10`).
-- **Interactive Clue Helper (Option A):** **LV 0** has **`0`** Clue Helpers (`LV 1+` unlock). Tapping **Clue** enters tap-to-solve mode: tap any highlighted non-`DIRECT` clue to reveal **`Solved: WORD`**; tapping a `DIRECT` or already-solved row shows a **"Pick a Non-Direct Clue"** info pop-up without charging.
-- **Free Assists (`0c`) & Coin Bounds (`50%` Accuracy / `50%` Assist Discipline / `-30 pts` per Ad assist):**
+### B. Global Header, Hunt & Clue Helper (Already Implemented)
+- **Pinned Header (`NewspaperMasthead`):** Left **Settings** gear (`ROUTE_SETTINGS`), centered **app name**, right compact **Coins & Diamonds** clay pills (`ic_clay_coin`, `ic_clay_diamond`).
+- **3-Tab Dock:** **`Hunt | Levels | Online`** — **`Levels` default** (first-ever launch opens **Level 1**).
+- **Hunt `LV 0–10` Arc Dial:** Uncluttered rotating dial with `i` info pop-up (selected level only). Full-width stacked mode cards; Paste Text **`0c` playground** (`minWords = 80 + 72×LV`); **`10`** saved games.
+- **Interactive Clue Helper (Option A):** **LV 0** has **`0`** Clue Helpers (`LV 1+`). Tapping **Clue** enters tap-to-solve mode for highlighted non-`DIRECT` clues (`Solved: WORD`); tapping a `DIRECT` or already-solved row shows the **"Pick a Non-Direct Clue"** info pop-up without charging.
 
-| LV | Words | Targets | Free Assists *(H · C · R)* | Worst Coins | Best Coins |
-| :---: | :---: | :---: | :---: | :---: | :---: |
-| **0** | 350 | 4 | **1 · 0 · 0** | 20 | 60 |
-| **1** | 480 | 4 | **1 · 1 · 0** | 28 | 84 |
-| **2** | 650 | 5 | **2 · 1 · 0** | 36 | 108 |
-| **3** | 850 | 6 | **2 · 1 · 0** | 44 | 132 |
-| **4** | 1,150 | 7 | **2 · 2 · 0** | 52 | 156 |
-| **5** | 1,550 | 8 | **3 · 2 · 1** | 60 | 180 |
-| **6** | 2,050 | 10 | **3 · 2 · 1** | 68 | 204 |
-| **7** | 2,650 | 11 | **3 · 3 · 1** | 76 | 228 |
-| **8** | 3,350 | 12 | **4 · 3 · 1** | 84 | 252 |
-| **9** | 4,150 | 14 | **4 · 3 · 2** | 92 | 276 |
-| **10** | 5,000 | 15 | **5 · 4 · 2** | 100 | 300 |
-
-### C. Levels Tab (Main Tab — Stars & Prestige Mastery)
-- **Batch Heading:** Shown on Levels tab & dedicated `BatchLevelsScreen`, and in `GameScreen` only on each batch's first level (`level % 100 == 1`). Batch 1 = **`Geography`**.
-- **Back Dialog:** On unfinished run with `>= 1` word found → **Save & Exit / Don't Save / Keep Playing** (direct exit on `0` words). Silent auto-save on `ON_STOP` unless explicitly discarded.
-- **Paid Assists (Independent Uncapped Doubling, Coins Only):** `Hint` (`20 → 40 → 80 → ...`), `Clue Helper` (`40 → 80 → 160 → ...`), `Revealer` (`60 → 120 → 240 → ...`).
+### C. Levels Tab Scaling (Locked — To Implement in Part VI)
+- **Batch Heading:** Shown on Levels tab & `BatchLevelsScreen`, and in `GameScreen` only on each batch's first level (`level % 100 == 1`). Batch 1 = **`Geography`**.
+- **Back Dialog:** On unfinished run with `>= 1` word found → **Save & Exit / Don't Save / Keep Playing**. Silent auto-save on `ON_STOP` unless discarded.
+- **Paid Assists (Coins Only, Independent Doubling):** `Hint` (`20 → 40 → 80 → ...`), `Clue Helper` (`40 → 80 → 160 → ...`), `Revealer` (`60 → 120 → 240 → ...`).
 - **Mastery & Rewards (No Timer Penalty, `400★` Batch Gate, Option A PB Anti-Farm):**
   - `1★–4★`: Stars only (`Revealer` caps at `2★`).
-  - `5★ Base` (`≥85%` & `0` assists, or `≥90%` & `≤1`): **`20c`**
-  - `5★ Sharp` (`≥90%` & `0`): **`30c + 1 💎`**
-  - `5★ Clean` (`≥95%` & `0`): **`40c + 2 💎`**
-  - `5★ Perfect` (`100%` & `0`, or `≥95%` on `≥10,000w`): **`50c + 3 💎`**
+  - **Coins Scaling — Option A (`1× → 3.6×` Gentle `√`, rounded to nearest `5c`):**
+    - Formula: `mult = 1.0 + 0.02 * (batch - 1) + 0.65 * sqrt((words - 1000) / 19000)`
+    - `B1 (~1k)`: `Base 20 · Sharp 30 · Clean 40 · Perfect 50`
+    - `B10 (~1.02k)`: `25 · 35 · 50 · 60`
+    - `B25 (~1.3k)`: `30 · 45 · 60 · 80`
+    - `B50 (~3.38k)`: `45 · 65 · 90 · 110`
+    - `B80 (~10.7k)`: `60 · 90 · 120 · 150`
+    - `B100 (20k)`: `75 · 110 · 145 · 180`
+  - **Diamonds Scaling — Option B (Generous Prestige Stepped Tiers; `Base = 0 💎`):**
+    - `B1–B25`: `Sharp 1 · Clean 2 · Perfect 3 💎`
+    - `B26–B50`: `Sharp 2 · Clean 3 · Perfect 4 💎`
+    - `B51–B75`: `Sharp 2 · Clean 4 · Perfect 5 💎`
+    - `B76–B100`: `Sharp 3 · Clean 5 · Perfect 7 💎`
+  - **Sub-Tier Criteria:** `5★ Base` (`≥85%` & `0` assists, or `≥90%` & `≤1`), `5★ Sharp` (`≥90%` & `0`), `5★ Clean` (`≥95%` & `0`), `5★ Perfect` (`100%` & `0`, or `≥95%` on `≥10,000w`).
+
+### D. Shop Page Redesign (Locked — To Implement in Part VI)
+- **Top Balances:** **2 currencies only** — **Coins** & **Diamonds** clay tiles *(remove the 3rd `Pure Reads` tile from the balance row; Pure Read milestone progress can sit cleanly as a compact footer/strip if desired)*.
+- **30-Day Rolling Reward Calendar (`Day 1 → Day 30` from Install Day):**
+  - Replaces the 7-day weekly check-in (no weekly/weekend rewards).
+  - **Daily Base Reward:** **`100c / day`** (1 real calendar day per claim).
+  - **Mini-Milestones:** `Day 7`: `+100c` bonus (`200c` total) · `Day 14`: `+1 💎` bonus · `Day 21`: `+200c` bonus (`300c` total).
+  - **Day 30 Grand Reward (30-day streak complete):** **`+500c + 3 💎`** *(then loops cleanly into Cycle 2: `Day 1–30`)*.
+  - **Missed-Day Ad Recovery:** **No recovery cap** — player's choice to watch a Rewarded Ad to claim any missed day (`"Watch Ad (Soon)"` disabled slot until real AdMob SDK is integrated; zero fake free payout).
+  - **Clock-Cheat Guard:** Track `lastClaimEpochDay` safely; prepare monotonic/server-time hook for online sync.
+- **Discounted Diamond Bundles (Coins → Diamonds):**
+  - **`5 💎` Bundle:** **`5,000c`**
+  - **`10 💎` Bundle:** **`9,000c`** *(`10%` discount vs `10,000c`)*
+  - Replaces the old `1,000c = 1 💎` single-exchange stepper (removes weekly `1/week` cap bottleneck for bundles).
 
 ---
 
 ## 2. Active / Pending Steps
-*(None currently scheduled — add next agreed steps here before coding.)*
+
+### Part VI — Economy Scaling & 30-Day Shop Redesign
+- [ ] **Step 20 — Levels Scaled Mastery Engine & Dead Code Cleanup (`LevelStarRating.kt`, `GameModels.kt`, `PreferencesRepository.kt`, `LexiHuntViewModel.kt`, `PuzzleEngineTest.kt`)**
+  - Add pure-Kotlin batch + word-count scaling helpers in `LevelStarRating.kt`:
+    - **Option A Coins** (`1.0 + 0.02*(batch-1) + 0.65*sqrt((words-1000)/19000)`, rounded to nearest `5c`).
+    - **Option B Diamonds** (`B1–25: 1/2/3`, `B26–50: 2/3/4`, `B51–75: 2/4/5`, `B76–100: 3/5/7`).
+  - Pass `batchNumber` / `fullWordCount` into `LevelStarRating.calculate(...)` and `evaluateMasteryPayout(...)` so `VictoryDialog`, `PreferencesRepository`, and `CloudSync` credit scaled Coins & Diamonds atomically while keeping Option A PB anti-farm intact.
+  - Remove dead `HuntCoinEconomy.rewardForCampaignWordCount(...)` from `GameModels.kt` (update `rewardForCompletedSession`'s `GameMode.LEVELS` branch and remove obsolete assertions in `PuzzleEngineTest.kt`).
+
+- [ ] **Step 21 — 30-Day Rolling Calendar & Bundle Economy Models (`GameModels.kt`, `PreferencesRepository.kt`)**
+  - Add `MonthlyCheckInSpec` / `HuntCoinEconomy` constants & pure helpers for:
+    - `Day 1–30` rolling cycle (`100c/day`, `Day 7: +100c`, `Day 14: +1💎`, `Day 21: +200c`, `Day 30: +500c + 3💎`), `installEpochDay` / cycle start tracking, claimed & missed day sets, and cycle rollover after Day 30.
+    - Unlimited player-choice missed-day recovery slot state (`missedDays`, zero recovery cap; real claim gated behind AdMob callback hook).
+    - Discounted bundle definitions (`5 💎 = 5,000c`, `10 💎 = 9,000c`) + atomic `buyDiamondBundle(...)` in `PreferencesRepository`.
+  - Preserve backward compatibility with existing DataStore keys (Coins, Diamonds, Levels, Streaks, Pure Reads stay intact on upgrade).
+
+- [ ] **Step 22 — ViewModel & Reward FX Wiring (`LexiHuntViewModel.kt`, `ShopScreen.kt`, `GameScreen.kt`)**
+  - Replace weekly `1,000c = 1 💎` handler & 7-day check-in actions in `LexiHuntViewModel` with `claimMonthlyCalendarDay(...)`, `onMissedDayAdRecovery(...)` (safe `"Watch Ad (Soon)"` message until AdMob SDK), and `purchaseDiamondBundle(bundle)`.
+  - Ensure `GameScreen`'s Levels `VictoryDialog` shows the exact scaled Coins & Diamonds earned (and `Best Kept` shows `0c · 0💎`).
+  - Keep Shop `RewardFx` fly-to-HUD coins/diamonds, pill pulse, and `SpendTick` animations working cleanly.
+
+- [ ] **Step 23 — Shop Page UI Redesign (`ShopScreen.kt`, `res/values/strings.xml`)**
+  - Show **only 2 currency balance tiles** (**Coins** & **Diamonds**) at the top — remove the 3rd `Pure Reads` tile (keep a compact `Pure Read` milestone strip below if needed).
+  - Replace the 7-day check-in card with a clean, tactile Clay **`Day 1–30` Monthly Reward Calendar** grid (`>=48.dp` accessible cells, visual states for **Claimed / Today / Missed (Ad Soon) / Upcoming / Bonus Days 7, 14, 21, 30**, plus `Day 30` grand prize progress bar).
+  - Replace the `1,000c = 1 💎` stepper with 2 crisp **`5 💎 = 5,000c`** & **`10 💎 = 9,000c (Save 10%)`** bundle cards (uniform `NoOverscroll` + `verticalSpringBounce()` preserved).
+
+- [ ] **Step 24 — Unit Tests & Build Verification**
+  - Add pure JVM unit tests covering:
+    - Levels Option A Coin curve (`B1`, `B10`, `B25`, `B50`, `B80`, `B100` rounding) & Option B stepped Diamond brackets (`B1–25`, `B26–50`, `B51–75`, `B76–100`) + Option A PB anti-farm.
+    - 30-day rolling calendar math (Day 1–30 rewards, Day 7/14/21/30 bonuses, missed-day detection with no cap, Day 30 → Cycle 2 rollover).
+    - Shop `5 💎 = 5,000c` & `10 💎 = 9,000c` bundle validation & insufficient-coin guards.
+  - Verify `compile_applet` + all pure JVM unit test suites pass cleanly.
 
 ---
 
 ## 3. Next Discussion (Not Scheduled Yet)
 - **Animations Phase 2:** Soft **SFX & Haptics** layer (+ Settings toggle), plus **Events / Gadgets / Gift Chest Claim / Streak Milestone** overlays built on `RewardFxHost`.
-- **Online Tab:** Finalize **Daily Edition** rules (`1 try/day`, no replay, sign-in, Coin/Streak reward) + real **Multiplayer Diamond spend** sink.
+- **Online Tab:** Finalize **Daily Edition** rules (`1 try/day`, no replay, sign-in, Coin/Streak reward) + real **Multiplayer Diamond spend** sink + modest online **Coin** bonuses.
 - **Settings Screen:** Decide full settings options & layout.
-- **Future:** Real **AdMob Rewarded Ads** SDK + consent flow for Hunt `"Watch Ad"` extra assists.
+- **Future:** Real **AdMob Rewarded Ads** SDK + consent flow (powers Hunt extra assists + Shop missed-day calendar recovery).
 - **Manual One-Time Action:** Publish hardened `firestore.rules` to `gen-lang-client-0530616075` DB `ai-studio-android-wordhunt-4951a574-4d26-4e91-ad65-88b2346e90ef`.
 
 ---
 
 ## Progress Log
 - **2026-12-25:** Archived completed **Steps 1–19** and prior chronological log entries into **`discussion.md`** (Sections 6 & 7).
+- **2026-12-25:** Updated `plan.md` with **Part VI — Economy Scaling & 30-Day Shop Redesign (Steps 20–24)**: locked 3-tab economy triangle (Hunt = Coins untouched, Levels = Option A Coins + Option B Diamonds scaling, Online = Diamond sink + bonus Coins, Shop = 2 currencies only + `Day 1–30` rolling calendar from install day with `100c/day`, Day `7/14/21/30` bonuses, uncapped player-choice Ad recovery, and `5 💎 = 5,000c` / `10 💎 = 9,000c` discounted bundles) + removal of dead `rewardForCampaignWordCount()`.
