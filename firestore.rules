@@ -45,6 +45,8 @@ service cloud.firestore {
                'lastPlayedEpochDay', 'totalSolved', 'dailySolvedDate', 'dailyStreak',
                'dailyBestAccuracyPct', 'dailyBestSeconds', 'weeklyDiamondConversionsUsed',
                'diamondConversionWeekKey', 'dailyFreeDuelRewardsDate', 'dailyFreeDuelRewardsCount',
+               'ownedReadingThemes', 'activeReadingThemeId', 'ownedReadingFonts', 'activeReadingFontId',
+               'monthlyCycleNumber', 'monthlyCycleStartEpochDay', 'monthlyClaimedDays', 'monthlyLastClaimEpochDay',
                'lastDeviceId', 'createdAt', 'updatedAt'
              ]) &&
              data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
@@ -69,7 +71,15 @@ service cloud.firestore {
              (!('dailyFreeDuelRewardsCount' in data) || data.dailyFreeDuelRewardsCount == null || (data.dailyFreeDuelRewardsCount is int && data.dailyFreeDuelRewardsCount >= 0 && data.dailyFreeDuelRewardsCount <= 5)) &&
              (!('weeklyDiamondConversionsUsed' in data) || data.weeklyDiamondConversionsUsed == null || (data.weeklyDiamondConversionsUsed is int && data.weeklyDiamondConversionsUsed >= 0 && data.weeklyDiamondConversionsUsed <= 10)) &&
              (!('dailyBestAccuracyPct' in data) || data.dailyBestAccuracyPct == null || (data.dailyBestAccuracyPct is int && data.dailyBestAccuracyPct >= 0 && data.dailyBestAccuracyPct <= 100)) &&
-             (!('checkInStreakDay' in data) || data.checkInStreakDay == null || (data.checkInStreakDay is int && data.checkInStreakDay >= 0 && data.checkInStreakDay <= 7));
+             (!('checkInStreakDay' in data) || data.checkInStreakDay == null || (data.checkInStreakDay is int && data.checkInStreakDay >= 0 && data.checkInStreakDay <= 7)) &&
+             (!('ownedReadingThemes' in data) || data.ownedReadingThemes == null || (data.ownedReadingThemes is list && data.ownedReadingThemes.size() <= 32)) &&
+             (!('activeReadingThemeId' in data) || data.activeReadingThemeId == null || (data.activeReadingThemeId is string && data.activeReadingThemeId.size() <= 64)) &&
+             (!('ownedReadingFonts' in data) || data.ownedReadingFonts == null || (data.ownedReadingFonts is list && data.ownedReadingFonts.size() <= 32)) &&
+             (!('activeReadingFontId' in data) || data.activeReadingFontId == null || (data.activeReadingFontId is string && data.activeReadingFontId.size() <= 64)) &&
+             (!('monthlyCycleNumber' in data) || data.monthlyCycleNumber == null || (data.monthlyCycleNumber is int && data.monthlyCycleNumber >= 1 && data.monthlyCycleNumber <= 100000)) &&
+             (!('monthlyCycleStartEpochDay' in data) || data.monthlyCycleStartEpochDay == null || (data.monthlyCycleStartEpochDay is int && data.monthlyCycleStartEpochDay >= -1 && data.monthlyCycleStartEpochDay <= 1000000)) &&
+             (!('monthlyClaimedDays' in data) || data.monthlyClaimedDays == null || (data.monthlyClaimedDays is list && data.monthlyClaimedDays.size() <= 30)) &&
+             (!('monthlyLastClaimEpochDay' in data) || data.monthlyLastClaimEpochDay == null || (data.monthlyLastClaimEpochDay is int && data.monthlyLastClaimEpochDay >= -1 && data.monthlyLastClaimEpochDay <= 1000000));
     }
 
     function isValidUsernameEntry(data, normalizedUsername) {

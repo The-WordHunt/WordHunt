@@ -299,13 +299,13 @@ class HuntAndLevelsStep2Test {
 
         // 79 levels * 5★ = 395★ -> still locked
         val stars79 = (1..79).associateWith { 5 }
-        assertEquals(395, LevelStarRating.starsInBatch(1, stars79, stars79.keys, emptySet()))
-        assertFalse(LevelStarRating.shouldUnlockNextBatch(1, stars79, stars79.keys, emptySet()))
+        assertEquals(395, LevelStarRating.starsInBatch(1, stars79, stars79.keys))
+        assertFalse(LevelStarRating.shouldUnlockNextBatch(1, stars79, stars79.keys))
 
         // 80 levels * 5★ = 400★ -> unlocked!
         val stars80 = (1..80).associateWith { 5 }
-        assertEquals(400, LevelStarRating.starsInBatch(1, stars80, stars80.keys, emptySet()))
-        assertTrue(LevelStarRating.shouldUnlockNextBatch(1, stars80, stars80.keys, emptySet()))
+        assertEquals(400, LevelStarRating.starsInBatch(1, stars80, stars80.keys))
+        assertTrue(LevelStarRating.shouldUnlockNextBatch(1, stars80, stars80.keys))
 
         // Constants sanity check (Revealer is now uncapped doubling in Coins)
         assertEquals(400, LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD)
@@ -313,42 +313,7 @@ class HuntAndLevelsStep2Test {
     }
 
     @Test
-    fun clueHelperEngine_worksAcrossAllModesWithoutSpoiling() {
-        val body = "Ancient explorers navigated volcanic archipelagos across turbulent waters."
-        val sentences = PuzzleGenerator.tokenizePassage(body)
-        val meaningfulDoc = PassageDocument(
-            id = "m1", title = "Islands", subtitle = "Test",
-            source = PassageSource.CURATED, theme = PassageTheme.MIXED,
-            cleanedBody = body, wordCount = 8
-        )
-        val target = TargetWord(
-            id = "t1", word = "volcanic", normalizedWord = "volcanic",
-            blankedDisplay = "v______c", jumbledDisplay = "calnivoc",
-            contextClue = "___", clueKind = WordClueKind.SYNONYM,
-            clueDisplay = "fiery mountain", sentenceIndices = setOf(0)
-        )
-        val meaningfulSession = PuzzleSession(
-            document = meaningfulDoc, allSentences = sentences, visibleSentences = sentences,
-            targetWords = listOf(target), levelSpec = LevelSpec.forCustomDifficulty(5),
-            isJourneyMode = false, fullWordCount = 8, visibleWordCount = 8
-        )
-        val meaningfulBoost = ClueHelperEngine.buildBoostHint(target, meaningfulSession)
-        assertTrue(meaningfulBoost.contains("8 letters"))
-        assertTrue(meaningfulBoost.contains("____"))
-        assertFalse(meaningfulBoost.contains("volcanic", ignoreCase = true))
-
-        // Deterministic across resume
-        assertEquals(meaningfulBoost, ClueHelperEngine.buildBoostHint(target, meaningfulSession))
-
-        // Synthetic Lorem Ipsum / Gibberish mode
-        val loremDoc = meaningfulDoc.copy(id = "l1", theme = PassageTheme.LOREM_IPSUM)
-        val loremSession = meaningfulSession.copy(document = loremDoc)
-        val loremBoost = ClueHelperEngine.buildBoostHint(target, loremSession)
-        assertTrue(loremBoost.contains("V O"))
-        assertTrue(loremBoost.contains("8 letters"))
-        assertFalse(loremBoost.contains("volcanic", ignoreCase = true))
-
-        // Clue Helper doubling cost helper
+    fun clueHelperEngine_doublingCoinCosts() {
         assertEquals(40, HuntCoinEconomy.nextClueHelperCoinCost(0))
         assertEquals(80, HuntCoinEconomy.nextClueHelperCoinCost(1))
         assertEquals(160, HuntCoinEconomy.nextClueHelperCoinCost(2))

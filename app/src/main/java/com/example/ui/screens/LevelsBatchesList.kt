@@ -83,7 +83,6 @@ internal fun LevelsBatchesList(
     unlockedCampaignBatches: Int,
     campaignLevelStars: Map<Int, Int>,
     completedCampaignLevels: Set<Int>,
-    pureReadCampaignLevels: Set<Int>,
     nextRecommendedCampaignLevel: Int,
     onBatchClick: (BatchUnlockStatus) -> Unit,
     modifier: Modifier = Modifier
@@ -91,14 +90,12 @@ internal fun LevelsBatchesList(
     val allStatuses = remember(
         unlockedCampaignBatches,
         campaignLevelStars,
-        completedCampaignLevels,
-        pureReadCampaignLevels
+        completedCampaignLevels
     ) {
         BatchCatalog.allUnlockStatuses(
             unlockedCampaignBatches = unlockedCampaignBatches,
             storedStars = campaignLevelStars,
-            completedLevels = completedCampaignLevels,
-            pureReadLevels = pureReadCampaignLevels
+            completedLevels = completedCampaignLevels
         )
     }
 
@@ -296,9 +293,8 @@ private fun BatchCardItem(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val pureText = if (status.pureReadsInBatch > 0) " · ${status.pureReadsInBatch} Pure" else ""
                         Text(
-                            text = "★ ${status.starsInBatch}/${LevelSpec.BATCH_MAX_STARS} · ${status.clearedInBatch}/${LevelSpec.BATCH_SIZE} cleared$pureText",
+                            text = "★ ${status.starsInBatch}/${LevelSpec.BATCH_MAX_STARS} · ${status.clearedInBatch}/${LevelSpec.BATCH_SIZE} cleared",
                             style = MaterialTheme.typography.bodySmall,
                             color = ClayMutedInk,
                             maxLines = 1,

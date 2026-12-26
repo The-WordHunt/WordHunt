@@ -3,6 +3,9 @@ package com.example.domain.engine
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.MultiplayerSpec
+import com.example.domain.model.MonthlyCheckInSpec
+import com.example.domain.model.ReadingFontOption
+import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
 import java.util.Locale
 import kotlin.math.abs
@@ -15,7 +18,6 @@ data class CloudUserSnapshot(
     val schemaVersion: Int = 1,
     val journeyLevel: Int = 1,
     val completedCampaignLevels: Set<Int> = emptySet(),
-    val pureReadCampaignLevels: Set<Int> = emptySet(),
     val masteryDiamondLevels: Set<Int> = emptySet(),
     val campaignLevelStars: Map<Int, Int> = emptyMap(),
     val campaignLevelMasteryTiers: Map<Int, LevelMasteryTier> = emptyMap(),
@@ -26,7 +28,6 @@ data class CloudUserSnapshot(
     val diamonds: Int = 0,
     val lastDailyCoinsClaimMs: Long = 0L,
     val checkInStreakDay: Int = 0,
-    val pureReadCount: Int = 0,
     val streakDays: Int = 0,
     val lastPlayedEpochDay: Long = -1L,
     val totalSolved: Int = 0,
@@ -38,6 +39,14 @@ data class CloudUserSnapshot(
     val diamondConversionWeekKey: String = "",
     val dailyFreeDuelRewardsDate: String = "",
     val dailyFreeDuelRewardsCount: Int = 0,
+    val ownedReadingThemes: Set<String> = emptySet(),
+    val activeReadingThemeId: String = "",
+    val ownedReadingFonts: Set<String> = emptySet(),
+    val activeReadingFontId: String = "",
+    val monthlyCycleNumber: Int = 1,
+    val monthlyCycleStartEpochDay: Long = -1L,
+    val monthlyClaimedDays: Set<Int> = emptySet(),
+    val monthlyLastClaimEpochDay: Long = -1L,
     val updatedAtMs: Long = 0L
 )
 
@@ -68,6 +77,8 @@ data class MergeOutcome(
  */
 object CloudSyncMerger {
     private val USERNAME_REGEX = Regex("^[a-z0-9_]{3,20}$")
+    private val validThemeIds: Set<String> = ReadingPaperTheme.entries.mapTo(HashSet()) { it.id }
+    private val validFontIds: Set<String> = ReadingFontOption.entries.mapTo(HashSet()) { it.id }
     const val CONFLICT_COIN_DELTA_THRESHOLD = 200
     const val CONFLICT_DIAMOND_DELTA_THRESHOLD = 2
 
@@ -101,7 +112,6 @@ object CloudSyncMerger {
             schemaVersion = 1,
             journeyLevel = prefs.journeyLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL),
             completedCampaignLevels = prefs.completedCampaignLevels,
-            pureReadCampaignLevels = prefs.pureReadCampaignLevels,
             masteryDiamondLevels = prefs.masteryDiamondLevels,
             campaignLevelStars = prefs.campaignLevelStars,
             campaignLevelMasteryTiers = prefs.campaignLevelMasteryTiers,
@@ -114,7 +124,6 @@ object CloudSyncMerger {
             diamonds = prefs.diamonds.coerceAtLeast(0),
             lastDailyCoinsClaimMs = prefs.lastDailyCoinsClaimMs.coerceAtLeast(0L),
             checkInStreakDay = prefs.checkInStreakDay.coerceIn(0, 7),
-            pureReadCount = prefs.pureReadCount.coerceAtLeast(0),
             streakDays = prefs.streakDays.coerceAtLeast(0),
             lastPlayedEpochDay = prefs.lastPlayedEpochDay,
             totalSolved = prefs.totalSolved.coerceAtLeast(0),
@@ -129,6 +138,16 @@ object CloudSyncMerger {
                 0,
                 MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY
             ),
+            ownedReadingThemes = (prefs.ownedReadingThemes.filter { it in validThemeIds } + ReadingPaperTheme.DEFAULT.id).toSet(),
+            activeReadingThemeId = prefs.activeReadingTheme.id,
+            ownedReadingFonts = (prefs.ownedReadingFonts.filter { it in validFontIds } + ReadingFontOption.DEFAULT.id).toSet(),
+            activeReadingFontId = prefs.activeReadingFont.id,
+            monthlyCycleNumber = prefs.monthlyCycleNumber.coerceAtLeast(1),
+            monthlyCycleStartEpochDay = prefs.monthlyCycleStartEpochDay,
+            monthlyClaimedDays = prefs.monthlyClaimedDays
+                .filter { it in 1..MonthlyCheckInSpec.CYCLE_LENGTH_DAYS }
+                .toSet(),
+            monthlyLastClaimEpochDay = prefs.monthlyLastClaimEpochDay,
             updatedAtMs = local.localUpdatedAtMs
         )
     }
@@ -157,8 +176,6 @@ object CloudSyncMerger {
 
         val preferLocalForMutable = local.localUpdatedAtMs >= cloud.updatedAtMs
         val unionCompleted = (localSnap.completedCampaignLevels + cloud.completedCampaignLevels)
-            .filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
-        val unionPure = (localSnap.pureReadCampaignLevels + cloud.pureReadCampaignLevels)
             .filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
         val unionMastery = (localSnap.masteryDiamondLevels + cloud.masteryDiamondLevels)
             .filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
@@ -201,8 +218,7 @@ object CloudSyncMerger {
         val mergedBatches = computeMergedBatches(
             baseBatches = maxOf(localSnap.unlockedCampaignBatches, cloud.unlockedCampaignBatches),
             completed = unionCompleted,
-            stars = mergedStars,
-            pureReads = unionPure
+            stars = mergedStars
         )
 
         val mergedDailyDate = maxOf(localSnap.dailySolvedDate, cloud.dailySolvedDate)
@@ -241,6 +257,91 @@ object CloudSyncMerger {
             else -> cloud.dailyFreeDuelRewardsCount
         }.coerceIn(0, MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY)
 
+        val mergedOwnedThemes = (
+            localSnap.ownedReadingThemes +
+                cloud.ownedReadingThemes +
+                ReadingPaperTheme.DEFAULT.id
+            ).filter { it in validThemeIds }.toSet()
+        val preferredThemeId = if (preferLocalForMutable) {
+            localSnap.activeReadingThemeId.ifBlank { cloud.activeReadingThemeId }
+        } else {
+            cloud.activeReadingThemeId.ifBlank { localSnap.activeReadingThemeId }
+        }
+        val mergedActiveThemeId = if (preferredThemeId in mergedOwnedThemes) {
+            preferredThemeId
+        } else {
+            ReadingPaperTheme.DEFAULT.id
+        }
+
+        val mergedOwnedFonts = (
+            localSnap.ownedReadingFonts +
+                cloud.ownedReadingFonts +
+                ReadingFontOption.DEFAULT.id
+            ).filter { it in validFontIds }.toSet()
+        val preferredFontId = if (preferLocalForMutable) {
+            localSnap.activeReadingFontId.ifBlank { cloud.activeReadingFontId }
+        } else {
+            cloud.activeReadingFontId.ifBlank { localSnap.activeReadingFontId }
+        }
+        val mergedActiveFontId = if (preferredFontId in mergedOwnedFonts) {
+            preferredFontId
+        } else {
+            ReadingFontOption.DEFAULT.id
+        }
+
+        val hasLocalCalendar = localSnap.monthlyCycleStartEpochDay >= 0L ||
+            localSnap.monthlyClaimedDays.isNotEmpty() ||
+            localSnap.monthlyLastClaimEpochDay >= 0L
+        val hasCloudCalendar = cloud.monthlyCycleStartEpochDay >= 0L ||
+            cloud.monthlyClaimedDays.isNotEmpty() ||
+            cloud.monthlyLastClaimEpochDay >= 0L
+        val mergedCycleNumber: Int
+        val mergedCycleStart: Long
+        val mergedClaimedDays: Set<Int>
+        val mergedLastClaimDay: Long
+        when {
+            !hasCloudCalendar && hasLocalCalendar -> {
+                mergedCycleNumber = localSnap.monthlyCycleNumber.coerceAtLeast(1)
+                mergedCycleStart = localSnap.monthlyCycleStartEpochDay
+                mergedClaimedDays = localSnap.monthlyClaimedDays
+                    .filter { it in 1..MonthlyCheckInSpec.CYCLE_LENGTH_DAYS }.toSet()
+                mergedLastClaimDay = localSnap.monthlyLastClaimEpochDay
+            }
+            !hasLocalCalendar && hasCloudCalendar -> {
+                mergedCycleNumber = cloud.monthlyCycleNumber.coerceAtLeast(1)
+                mergedCycleStart = cloud.monthlyCycleStartEpochDay
+                mergedClaimedDays = cloud.monthlyClaimedDays
+                    .filter { it in 1..MonthlyCheckInSpec.CYCLE_LENGTH_DAYS }.toSet()
+                mergedLastClaimDay = cloud.monthlyLastClaimEpochDay
+            }
+            localSnap.monthlyCycleNumber > cloud.monthlyCycleNumber -> {
+                mergedCycleNumber = localSnap.monthlyCycleNumber.coerceAtLeast(1)
+                mergedCycleStart = localSnap.monthlyCycleStartEpochDay
+                mergedClaimedDays = localSnap.monthlyClaimedDays
+                    .filter { it in 1..MonthlyCheckInSpec.CYCLE_LENGTH_DAYS }.toSet()
+                mergedLastClaimDay = maxOf(localSnap.monthlyLastClaimEpochDay, cloud.monthlyLastClaimEpochDay)
+            }
+            cloud.monthlyCycleNumber > localSnap.monthlyCycleNumber -> {
+                mergedCycleNumber = cloud.monthlyCycleNumber.coerceAtLeast(1)
+                mergedCycleStart = cloud.monthlyCycleStartEpochDay
+                mergedClaimedDays = cloud.monthlyClaimedDays
+                    .filter { it in 1..MonthlyCheckInSpec.CYCLE_LENGTH_DAYS }.toSet()
+                mergedLastClaimDay = maxOf(localSnap.monthlyLastClaimEpochDay, cloud.monthlyLastClaimEpochDay)
+            }
+            else -> {
+                mergedCycleNumber = maxOf(localSnap.monthlyCycleNumber, cloud.monthlyCycleNumber, 1)
+                mergedCycleStart = when {
+                    localSnap.monthlyCycleStartEpochDay >= 0L && cloud.monthlyCycleStartEpochDay >= 0L ->
+                        minOf(localSnap.monthlyCycleStartEpochDay, cloud.monthlyCycleStartEpochDay)
+                    localSnap.monthlyCycleStartEpochDay >= 0L -> localSnap.monthlyCycleStartEpochDay
+                    else -> cloud.monthlyCycleStartEpochDay
+                }
+                mergedClaimedDays = (localSnap.monthlyClaimedDays + cloud.monthlyClaimedDays)
+                    .filter { it in 1..MonthlyCheckInSpec.CYCLE_LENGTH_DAYS }.toSet()
+                mergedLastClaimDay = maxOf(localSnap.monthlyLastClaimEpochDay, cloud.monthlyLastClaimEpochDay)
+            }
+        }
+
         val merged = CloudUserSnapshot(
             uid = uid,
             username = cloud.username.ifBlank { localSnap.username },
@@ -257,7 +358,6 @@ object CloudSyncMerger {
             schemaVersion = 1,
             journeyLevel = maxOf(localSnap.journeyLevel, cloud.journeyLevel).coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL),
             completedCampaignLevels = unionCompleted,
-            pureReadCampaignLevels = unionPure,
             masteryDiamondLevels = unionMastery,
             campaignLevelStars = mergedStars,
             campaignLevelMasteryTiers = mergedMasteryTiers,
@@ -272,7 +372,6 @@ object CloudSyncMerger {
             } else {
                 cloud.checkInStreakDay
             },
-            pureReadCount = maxOf(localSnap.pureReadCount, cloud.pureReadCount),
             streakDays = if (localSnap.lastPlayedEpochDay >= cloud.lastPlayedEpochDay) {
                 maxOf(localSnap.streakDays, if (localSnap.lastPlayedEpochDay == cloud.lastPlayedEpochDay) cloud.streakDays else 0)
             } else {
@@ -292,6 +391,14 @@ object CloudSyncMerger {
             diamondConversionWeekKey = mergedWeekKey,
             dailyFreeDuelRewardsDate = mergedFreeDate,
             dailyFreeDuelRewardsCount = mergedFreeCount,
+            ownedReadingThemes = mergedOwnedThemes,
+            activeReadingThemeId = mergedActiveThemeId,
+            ownedReadingFonts = mergedOwnedFonts,
+            activeReadingFontId = mergedActiveFontId,
+            monthlyCycleNumber = mergedCycleNumber,
+            monthlyCycleStartEpochDay = mergedCycleStart,
+            monthlyClaimedDays = mergedClaimedDays,
+            monthlyLastClaimEpochDay = mergedLastClaimDay,
             updatedAtMs = maxOf(localSnap.updatedAtMs, cloud.updatedAtMs)
         )
 
@@ -317,12 +424,11 @@ object CloudSyncMerger {
     private fun computeMergedBatches(
         baseBatches: Int,
         completed: Set<Int>,
-        stars: Map<Int, Int>,
-        pureReads: Set<Int>
+        stars: Map<Int, Int>
     ): Int {
         var batches = baseBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
         while (batches < LevelSpec.MAX_CAMPAIGN_BATCHES) {
-            if (LevelStarRating.shouldUnlockNextBatch(batches, stars, completed, pureReads)) {
+            if (LevelStarRating.shouldUnlockNextBatch(batches, stars, completed)) {
                 batches++
             } else {
                 break

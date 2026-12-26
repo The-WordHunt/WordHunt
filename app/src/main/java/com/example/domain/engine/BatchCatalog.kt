@@ -22,7 +22,6 @@ data class BatchUnlockStatus(
     val isUnlocked: Boolean,
     val starsInBatch: Int,
     val clearedInBatch: Int,
-    val pureReadsInBatch: Int,
     val prevBatchNumber: Int?,
     val prevBatchHeading: String?,
     val prevBatchStars: Int,
@@ -195,8 +194,7 @@ object BatchCatalog {
         batchNumber: Int,
         unlockedCampaignBatches: Int,
         storedStars: Map<Int, Int>,
-        completedLevels: Set<Int>,
-        pureReadLevels: Set<Int>
+        completedLevels: Set<Int>
     ): BatchUnlockStatus {
         val info = infoForBatch(batchNumber)
         val safeBatch = info.batchNumber
@@ -204,14 +202,11 @@ object BatchCatalog {
         val starsInBatch = LevelStarRating.starsInBatch(
             batchNumber = safeBatch,
             storedStars = storedStars,
-            completedLevels = completedLevels,
-            pureReadLevels = pureReadLevels
+            completedLevels = completedLevels
         )
         var clearedInBatch = 0
-        var pureInBatch = 0
         for (lvl in info.startLevel..info.endLevel) {
             if (lvl in completedLevels) clearedInBatch++
-            if (lvl in pureReadLevels) pureInBatch++
         }
 
         if (safeBatch == 1) {
@@ -220,7 +215,6 @@ object BatchCatalog {
                 isUnlocked = true,
                 starsInBatch = starsInBatch,
                 clearedInBatch = clearedInBatch,
-                pureReadsInBatch = pureInBatch,
                 prevBatchNumber = null,
                 prevBatchHeading = null,
                 prevBatchStars = 0,
@@ -234,8 +228,7 @@ object BatchCatalog {
         val prevStars = LevelStarRating.starsInBatch(
             batchNumber = prevNumber,
             storedStars = storedStars,
-            completedLevels = completedLevels,
-            pureReadLevels = pureReadLevels
+            completedLevels = completedLevels
         )
         val starsNeeded = (required - prevStars).coerceAtLeast(0)
         val isUnlocked = safeBatch <= unlockedCampaignBatches || prevStars >= required
@@ -245,7 +238,6 @@ object BatchCatalog {
             isUnlocked = isUnlocked,
             starsInBatch = starsInBatch,
             clearedInBatch = clearedInBatch,
-            pureReadsInBatch = pureInBatch,
             prevBatchNumber = prevNumber,
             prevBatchHeading = prevHeading,
             prevBatchStars = prevStars,
@@ -261,13 +253,11 @@ object BatchCatalog {
     fun allUnlockStatuses(
         unlockedCampaignBatches: Int,
         storedStars: Map<Int, Int>,
-        completedLevels: Set<Int>,
-        pureReadLevels: Set<Int>
+        completedLevels: Set<Int>
     ): List<BatchUnlockStatus> {
         val totalBatches = LevelSpec.MAX_CAMPAIGN_BATCHES
         val starsPerBatch = IntArray(totalBatches + 1)
         val clearedPerBatch = IntArray(totalBatches + 1)
-        val purePerBatch = IntArray(totalBatches + 1)
 
         // Track levels that already had explicit star entries so we never double-count.
         storedStars.forEach { (level, rawStars) ->
@@ -281,17 +271,8 @@ object BatchCatalog {
                 val batch = batchNumberForLevel(level)
                 clearedPerBatch[batch]++
                 if (!storedStars.containsKey(level)) {
-                    starsPerBatch[batch] += if (level in pureReadLevels) {
-                        LevelStarRating.MAX_STARS
-                    } else {
-                        4
-                    }
+                    starsPerBatch[batch] += 4
                 }
-            }
-        }
-        pureReadLevels.forEach { level ->
-            if (level in 1..LevelSpec.MAX_CAMPAIGN_LEVEL) {
-                purePerBatch[batchNumberForLevel(level)]++
             }
         }
 
@@ -306,7 +287,6 @@ object BatchCatalog {
                         isUnlocked = true,
                         starsInBatch = starsPerBatch[1],
                         clearedInBatch = clearedPerBatch[1],
-                        pureReadsInBatch = purePerBatch[1],
                         prevBatchNumber = null,
                         prevBatchHeading = null,
                         prevBatchStars = 0,
@@ -323,7 +303,6 @@ object BatchCatalog {
                         isUnlocked = batch <= unlockedCampaignBatches || prevStars >= required,
                         starsInBatch = starsPerBatch[batch],
                         clearedInBatch = clearedPerBatch[batch],
-                        pureReadsInBatch = purePerBatch[batch],
                         prevBatchNumber = prevNum,
                         prevBatchHeading = batchHeadingForNumber(prevNum),
                         prevBatchStars = prevStars,

@@ -44,6 +44,14 @@ function makeUserProfile(uid, overrides = {}) {
     streakDays: 9,
     totalSolved: 720,
     dailyFreeDuelRewardsCount: 1,
+    ownedReadingThemes: ["warm_cream", "vintage_sepia"],
+    activeReadingThemeId: "vintage_sepia",
+    ownedReadingFonts: ["plus_jakarta_sans", "lora"],
+    activeReadingFontId: "lora",
+    monthlyCycleNumber: 2,
+    monthlyCycleStartEpochDay: 20400,
+    monthlyClaimedDays: [1, 2, 3],
+    monthlyLastClaimEpochDay: 20402,
     createdAt: ts,
     updatedAt: ts,
     ...overrides,
@@ -177,12 +185,20 @@ test("User profile: owner CRUD works, cross-user access & tampered fields fail",
   // List blocked
   await assertFails(aliceDb.collection("users").get());
 
-  // Owner partial update succeeds
+  // Owner partial update succeeds (including cosmetics & 30-day calendar)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       journeyLevel: 701,
       coins: 2600,
       campaignLevelMasteryPacked: "BAQE",
+      ownedReadingThemes: ["warm_cream", "vintage_sepia", "midnight_ink"],
+      activeReadingThemeId: "midnight_ink",
+      ownedReadingFonts: ["plus_jakarta_sans", "lora", "caveat"],
+      activeReadingFontId: "caveat",
+      monthlyCycleNumber: 2,
+      monthlyCycleStartEpochDay: 20400,
+      monthlyClaimedDays: [1, 2, 3, 4],
+      monthlyLastClaimEpochDay: 20403,
       updatedAt: nowPast(1000),
     })
   );
@@ -220,6 +236,31 @@ test("User profile: owner CRUD works, cross-user access & tampered fields fail",
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       campaignLevelMasteryPacked: 12345,
+      updatedAt: nowPast(500),
+    })
+  );
+  // Cosmetics & monthly calendar invalid bounds/types blocked
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      monthlyCycleNumber: 0,
+      updatedAt: nowPast(500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      monthlyClaimedDays: Array.from({ length: 31 }, (_, i) => i + 1),
+      updatedAt: nowPast(500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      ownedReadingThemes: Array.from({ length: 33 }, (_, i) => `theme_${i}`),
+      updatedAt: nowPast(500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      activeReadingThemeId: 42,
       updatedAt: nowPast(500),
     })
   );

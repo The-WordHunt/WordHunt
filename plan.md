@@ -1,8 +1,8 @@
 # The WordHunt — Active Plan
 
-**Status:** All previous steps (**Steps 1–19** + **Option A Interactive Clue Helper**) are complete and archived in **`discussion.md`** (Sections 6 & 7).  
-**Active Part:** **Part VI — Economy Scaling & 30-Day Shop Redesign (Steps 20–24)** — locked & ready for implementation.  
-**Safety Constraints:** Keep existing Firebase project (`gen-lang-client-0530616075` / secret-injected `app/google-services.json`), `applicationId`, signing configs, and **Hunt `LV 0–10` Coin ranges (`20–60c` → `100–300c`)** untouched.
+**Status:** All previous steps (**Steps 1–24** + **Option A Interactive Clue Helper**) are complete; **Pure Read** has been completely removed (**Step 25**).  
+**Active Part:** **Part VII — Audit Cleanup & Remaining Medium Fixes (Steps 25–28)**  
+**Safety Constraints:** Keep existing Firebase project (`gen-lang-client-0530616075` / secret-injected `app/google-services.json`), `applicationId`, signing configs, and **Hunt `LV 0–10` Coin ranges (`20–60c` → `100–300c`)** untouched. Keep the Settings `+10,000c / +20💎` testing button enabled until pre-release cleanup.
 
 ---
 
@@ -42,7 +42,7 @@
   - **Sub-Tier Criteria:** `5★ Base` (`≥85%` & `0` assists, or `≥90%` & `≤1`), `5★ Sharp` (`≥90%` & `0`), `5★ Clean` (`≥95%` & `0`), `5★ Perfect` (`100%` & `0`, or `≥95%` on `≥10,000w`).
 
 ### D. Shop Page Redesign (Locked — To Implement in Part VI)
-- **Top Balances:** **2 currencies only** — **Coins** & **Diamonds** clay tiles *(remove the 3rd `Pure Reads` tile from the balance row; Pure Read milestone progress can sit cleanly as a compact footer/strip if desired)*.
+- **Top Balances:** **2 currencies only** — **Coins** & **Diamonds** clay tiles *(Pure Read feature & milestone strip completely removed)*.
 - **30-Day Rolling Reward Calendar (`Day 1 → Day 30` from Install Day):**
   - Replaces the 7-day weekly check-in (no weekly/weekend rewards).
   - **Daily Base Reward:** **`100c / day`** (1 real calendar day per claim).
@@ -91,9 +91,27 @@
     - Shop `5 💎 = 5,000c` & `10 💎 = 9,000c` bundle validation & insufficient-coin guards.
   - Verify `compile_applet` + all pure JVM unit test suites pass cleanly.
 
+### Part VII — Audit Cleanup & Remaining Medium Fixes
+- [x] **Step 25 — Completely Remove Pure Read Feature**
+  - Removed Pure Read constants, `isPureRead()`, `+2 💎` per 25 milestone, `pureReadCampaignLevels` / `pureReadCount` active state & sync encoding, `PureReadMilestoneStrip`, `PURE READ` Victory badge, `PURE` level grid state, `Pure` batch labels, and `shop_*pure_read*` strings.
+  - Preserved Daily Edition's `≥90%` accuracy coin bonus via `LevelSpec.HIGH_ACCURACY_BONUS_THRESHOLD = 90`, legacy `4★` fallback for pre-star cleared levels, and optional cloud schema compatibility (`firestore.rules` untouched).
+  - Eliminates **Audit #2** (Pure Read infinite replay/`CUSTOM` farm) and the Hunt/Daily `+2 💎` dropped HUD arrival case of **Audit #3**.
+
+- [x] **Step 26 — Cloud Sync for Cosmetics & 30-Day Monthly Calendar (Audit #4)**
+  - Synced `ownedReadingThemes`, `ownedReadingFonts`, active reading cosmetic IDs, and Monthly Calendar fields (`monthlyCycleNumber`, `monthlyCycleStartEpochDay`, `monthlyClaimedDays`, `monthlyLastClaimEpochDay`) in `CloudSyncMerger`, `CloudSyncRepository`, `PreferencesRepository` (`applyCloudSnapshot` + `markCloudDirty` on equip), `LexiHuntViewModel` (background cloud push on buy/equip), `firebase-blueprint.json`, `firestore.rules`, `firestore.test.js`, and `CloudSyncAndBitsetTest`.
+
+- [x] **Step 27 — Clean Up Legacy `1 💎/week` Exchange Cap (Audit #5)**
+  - Removed dead legacy `purchaseDiamonds()`, `PurchaseDiamondsOutcome`, `MAX_WEEKLY_DIAMOND_CONVERSIONS`, `isoWeekKey()`, and `weeklyDiamondConversionsRemaining()` while keeping `DiamondBundle` packs **uncapped**, preserving `COINS_PER_DIAMOND = 1_000` (for Shop discount reference), and retaining optional `weeklyDiamondConversionsUsed`/`diamondConversionWeekKey` fields strictly for backward-compatible DataStore/Firestore schema reads.
+
+- [x] **Step 28 — Hunt Background Auto-Save & Minor Polish (Audit #6 + Low #7/#9)**
+  - Extended `saveActiveUnfinishedLevelIfNeeded()` to safely auto-save active `GameMode.HUNT` runs on `ON_STOP` and after `onExactReveal` (reusing a single `activeSavedHuntId` slot per run, requiring meaningful progress so peeking doesn't clutter the 10-slot history, and suppressing re-save on explicit Discard/Give Up via `suppressAutoSaveForActiveHunt`).
+  - Added UTC epoch-day 30s ticker in `ShopScreen` so `ShopMonthlyCalendarCard` auto-unlocks when crossing `00:00 UTC` while open.
+  - Removed unused `ClueHelperEngine.buildBoostHint()` (plus private helpers & obsolete test assertions) and aligned stale `RewardFx.triggerPendingHudArrival` KDoc with its `BurstCurrency` behavior.
+
 ---
 
-## 3. Next Discussion (Not Scheduled Yet)
+## 3. Next Discussion & Pre-Release Checklist (Not Scheduled Yet)
+- **Pre-Release Removal (KEEP FOR NOW):** Settings `+10,000 Coins / +20 💎` one-click testing boost button (`SettingsScreen.kt`, `LexiHuntApp.kt`) — intentionally retained for app testing; remove before final release.
 - **Animations Phase 2:** Soft **SFX & Haptics** layer (+ Settings toggle), plus **Events / Gadgets / Gift Chest Claim / Streak Milestone** overlays built on `RewardFxHost`.
 - **Online Tab:** Finalize **Daily Edition** rules (`1 try/day`, no replay, sign-in, Coin/Streak reward) + real **Multiplayer Diamond spend** sink + modest online **Coin** bonuses.
 - **Settings Screen:** Decide full settings options & layout.
@@ -110,3 +128,7 @@
 - **2026-12-25:** Completed **Step 22** — replaced weekly diamond exchange and 7-day check-in handlers in `LexiHuntViewModel`, `LexiHuntApp`, and `ShopScreen` with `claimMonthlyCalendarDay`, `onMissedDayAdRecovery` (safe `"Watch Ad (Soon)"`), and `purchaseDiamondBundle`; gated `RewardFx` fly/spend animations strictly on confirmed outcomes; prevented duplicate mastery line in Levels `VictoryDialog`. Verified `compile_applet` passes.
 - **2026-12-25:** Completed **Step 23** — redesigned `ShopScreen` with 2-currency Coins & Diamonds clay balance tiles (+ compact Pure Read milestone strip), extracted tactile `ShopMonthlyCalendarCard` with accessible `Day 1–30` grid, `Cycle N · Day X/30` badge, Day 30 grand prize progress bar, UTC reset countdown, and missed-day Ad recovery slots, and replaced the legacy weekly rate card with 2 crisp `5 💎 = 5,000c` / `10 💎 = 9,000c (Save 10%)` bundle cards using dark-mode-safe clay tokens. Verified `compile_applet` passes.
 - **2026-12-25:** Completed **Step 24** — added `EconomyScalingAndShopTest` (Levels Option A Coin curve, Option B Diamond brackets, Option A PB anti-farm, 30-day rolling calendar math/milestones/uncapped missed days/clock-cheat guard/rollover, and Diamond bundles) and `ShopRepositoryGuardTest` (atomic bundle insufficient-coin guards, daily lock, and `adVerified` recovery gate), updated stale `app_name` assertion in `ExampleRobolectricTest`, and verified all unit/Robolectric tests (`:app:testDebugUnitTest`, 117/117) and `compile_applet` pass cleanly.
+- **2026-12-26:** Completed **Step 25** — completely removed the Pure Read feature across domain, data, cloud sync mapping, ViewModel, UI (`ShopScreen`, `GameScreen`, `HomeScreen`, `LevelsBatchesList`, `BatchLevelsScreen`, `NativeLevelsGrid`), `strings.xml`, and unit tests (`PuzzleEngineTest`, `Step11VerificationTest`, `CloudSyncAndBitsetTest`), while preserving Daily's `≥90%` accuracy bonus (`HIGH_ACCURACY_BONUS_THRESHOLD`), legacy `4★` fallback, and optional Firestore schema fields; updated `plan.md` with **Part VII (Steps 25–28)** and kept the Settings testing currency boost button until pre-release cleanup.
+- **2026-12-26:** Completed **Step 26** — added cloud sync for reading cosmetics (`ownedReadingThemes`, `activeReadingThemeId`, `ownedReadingFonts`, `activeReadingFontId`) and the 30-day rolling monthly calendar (`monthlyCycleNumber`, `monthlyCycleStartEpochDay`, `monthlyClaimedDays`, `monthlyLastClaimEpochDay`) across `firebase-blueprint.json`, `firestore.rules`, `firestore.test.js`, `CloudSyncMerger`, `CloudSyncRepository`, `PreferencesRepository` (with `markCloudDirty` on equip changes & legacy-safe calendar restore), `LexiHuntViewModel` (background push on cosmetic buy/equip), and `CloudSyncAndBitsetTest`. Verified `:app:testDebugUnitTest` and `compile_applet` passed. (`node` not on `PATH` and Firestore emulator stopped, so `firestore.test.js` was not executed here; manual publish of updated `firestore.rules` still pending.)
+- **2026-12-26:** Completed **Step 27** — kept `DiamondBundle` packs uncapped (per user decision) and removed dead legacy `1 💎/week` exchange code (`purchaseDiamonds`, `PurchaseDiamondsOutcome`, `MAX_WEEKLY_DIAMOND_CONVERSIONS`, `isoWeekKey`, `weeklyDiamondConversionsRemaining`, and unused `Calendar`/`Locale`/`TimeZone` imports in `GameModels.kt`), preserved `COINS_PER_DIAMOND = 1_000` for Shop discount reference plus legacy `weeklyDiamondConversionsUsed`/`diamondConversionWeekKey` fields for backward compatibility, and updated `PuzzleEngineTest` (`pureEconomy_uncappedDiamondBundlesAndCoreRules`).
+- **2026-12-26:** Completed **Step 28** — added background `ON_STOP` & post-`onExactReveal` auto-save for `GameMode.HUNT` (extracting `buildHuntSnapshot`, reusing one `activeSavedHuntId` slot per run, requiring meaningful progress, and suppressing re-save after `discardActiveHuntAndExit`), added UTC midnight epoch-day auto-refresh in `ShopScreen` for `ShopMonthlyCalendarCard`, removed dead `ClueHelperEngine.buildBoostHint()` (+ updated `HuntAndLevelsStep2Test`), and aligned stale `RewardFx.triggerPendingHudArrival` KDoc. **Part VII (Steps 25–28) is now complete!**

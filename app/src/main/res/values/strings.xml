@@ -19,10 +19,6 @@
     <string name="shop_subtitle">30-day calendar, Coins &amp; Diamonds</string>
     <string name="shop_back_content_description">Back to Home</string>
     <string name="shop_balance_kicker">Your Balances</string>
-    <string name="shop_balance_pure_reads_label">Pure Reads</string>
-    <string name="shop_balance_pure_reads_hint">+2 💎 every %1$d</string>
-    <string name="shop_pure_read_strip_title">Pure Read Milestone</string>
-    <string name="shop_pure_read_strip_progress">%1$d / %2$d toward +2 💎</string>
     <string name="shop_balance_coins_label">Coins</string>
     <string name="shop_balance_coins_hint">Assists &amp; Bundles</string>
     <string name="shop_balance_diamonds_label">Diamonds</string>

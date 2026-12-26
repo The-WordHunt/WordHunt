@@ -1,8 +1,5 @@
 package com.example.domain.model
 
-import java.util.Calendar
-import java.util.Locale
-import java.util.TimeZone
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -131,7 +128,7 @@ data class LevelSpec(
         const val MIN_PASSAGE_WORDS = 1_000
         const val MAX_PASSAGE_WORDS = 20_000
         const val MIN_UNLOCK_ACCURACY_PCT = 75
-        const val PURE_READ_ACCURACY_THRESHOLD = 90
+        const val HIGH_ACCURACY_BONUS_THRESHOLD = 90
 
         /**
          * Smooth power curve (p = 3) from 1,000 words at Level 1 up to 20,000 words at Level 10,000.
@@ -504,10 +501,7 @@ object HuntCoinEconomy {
     val DAILY_CHECKIN_COINS: List<Int> = listOf(50, 75, 100, 125, 150, 200, 200)
     const val DAILY_CHECKIN_DAY7_DIAMONDS = 1
 
-    const val PURE_READ_MILESTONE_INTERVAL = 25
-    const val PURE_READ_MILESTONE_DIAMONDS = 2
     const val FULL_BATCH_CLEAR_DIAMONDS = 5
-    const val MAX_WEEKLY_DIAMOND_CONVERSIONS = 1
 
     const val PAID_HINT_BASE_COINS = 25
     const val PAID_CLUE_HELPER_BASE_COINS = 40
@@ -606,13 +600,9 @@ object HuntCoinEconomy {
             .coerceIn(MIN_REWARD_COINS, MAX_REWARD_COINS)
     }
 
-    fun isPureRead(hintsUsed: Int, accuracyPct: Int): Boolean {
-        return hintsUsed == 0 && accuracyPct >= LevelSpec.PURE_READ_ACCURACY_THRESHOLD
-    }
-
     fun rewardMultiplier(accuracyPct: Int, hintsUsed: Int): Double {
         var mult = 1.0
-        if (accuracyPct >= LevelSpec.PURE_READ_ACCURACY_THRESHOLD) mult *= 1.25
+        if (accuracyPct >= LevelSpec.HIGH_ACCURACY_BONUS_THRESHOLD) mult *= 1.25
         if (hintsUsed == 0) mult *= 1.5
         return mult
     }
@@ -640,23 +630,6 @@ object HuntCoinEconomy {
         }
         return (base * rewardMultiplier(accuracyPct, hintsUsed)).roundToInt()
     }
-
-    fun isoWeekKey(nowMs: Long): String {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.US).apply {
-            firstDayOfWeek = Calendar.MONDAY
-            minimalDaysInFirstWeek = 4
-            timeInMillis = nowMs
-        }
-        val week = cal.get(Calendar.WEEK_OF_YEAR)
-        var year = cal.get(Calendar.YEAR)
-        val month = cal.get(Calendar.MONTH)
-        if (month == Calendar.JANUARY && week >= 52) {
-            year -= 1
-        } else if (month == Calendar.DECEMBER && week == 1) {
-            year += 1
-        }
-        return String.format(Locale.US, "%04d-W%02d", year, week)
-    }
 }
 
 @androidx.compose.runtime.Immutable
@@ -669,7 +642,6 @@ data class ReadingPreferences(
     val displayMode: TargetDisplayMode = TargetDisplayMode.MIXED,
     val journeyLevel: Int = 1,
     val completedCampaignLevels: Set<Int> = emptySet(),
-    val pureReadCampaignLevels: Set<Int> = emptySet(),
     val campaignLevelStars: Map<Int, Int> = emptyMap(),
     val campaignLevelMasteryTiers: Map<Int, com.example.domain.engine.LevelMasteryTier> = emptyMap(),
     val campaignLevelBestAccuracy: Map<Int, Int> = emptyMap(),
@@ -681,7 +653,6 @@ data class ReadingPreferences(
     val diamonds: Int = 0,
     val lastDailyCoinsClaimMs: Long = 0L,
     val checkInStreakDay: Int = 0,
-    val pureReadCount: Int = 0,
     val streakDays: Int = 0,
     val lastPlayedEpochDay: Long = -1L,
     val totalSolved: Int = 0,
@@ -689,6 +660,7 @@ data class ReadingPreferences(
     val dailyStreak: Int = 0,
     val dailyBestAccuracyPct: Int = 0,
     val dailyBestSeconds: Int = 0,
+    // Retained solely for backward-compatible DataStore/Firestore schema reads (DiamondBundle purchases are uncapped).
     val weeklyDiamondConversionsUsed: Int = 0,
     val diamondConversionWeekKey: String = "",
     val darkThemeEnabled: Boolean = false,
@@ -745,23 +717,18 @@ data class ReadingPreferences(
     val clearedInActiveBatch: Int
         get() = completedCampaignLevels.count { it in activeBatchRange }
 
-    val pureReadsInActiveBatch: Int
-        get() = pureReadCampaignLevels.count { it in activeBatchRange }
-
     val starsInActiveBatch: Int
         get() = com.example.domain.engine.LevelStarRating.starsInBatch(
             batchNumber = activeBatchNumber,
             storedStars = campaignLevelStars,
-            completedLevels = completedCampaignLevels,
-            pureReadLevels = pureReadCampaignLevels
+            completedLevels = completedCampaignLevels
         )
 
     fun bestStarsForLevel(level: Int): Int =
         com.example.domain.engine.LevelStarRating.effectiveStarsForLevel(
             levelNumber = level,
             storedStars = campaignLevelStars,
-            completedLevels = completedCampaignLevels,
-            pureReadLevels = pureReadCampaignLevels
+            completedLevels = completedCampaignLevels
         )
 
     fun bestMasteryTierForLevel(level: Int): com.example.domain.engine.LevelMasteryTier =
@@ -770,7 +737,6 @@ data class ReadingPreferences(
             storedTiers = campaignLevelMasteryTiers,
             storedStars = campaignLevelStars,
             completedLevels = completedCampaignLevels,
-            pureReadLevels = pureReadCampaignLevels,
             legacyMasteryDiamondLevels = masteryDiamondLevels
         )
 
@@ -805,14 +771,4 @@ data class ReadingPreferences(
             return (1..end).firstOrNull { it !in completedCampaignLevels }
                 ?: journeyLevel.coerceIn(1, end)
         }
-
-    fun weeklyDiamondConversionsRemaining(nowMs: Long = System.currentTimeMillis()): Int {
-        val currentWeek = HuntCoinEconomy.isoWeekKey(nowMs)
-        val usedThisWeek = if (diamondConversionWeekKey == currentWeek) {
-            weeklyDiamondConversionsUsed.coerceAtLeast(0)
-        } else {
-            0
-        }
-        return (HuntCoinEconomy.MAX_WEEKLY_DIAMOND_CONVERSIONS - usedThisWeek).coerceAtLeast(0)
-    }
 }

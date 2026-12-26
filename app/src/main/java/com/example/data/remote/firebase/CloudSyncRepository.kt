@@ -8,6 +8,9 @@ import com.example.domain.engine.LevelBitsetCodec
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.MultiplayerSpec
+import com.example.domain.model.MonthlyCheckInSpec
+import com.example.domain.model.ReadingFontOption
+import com.example.domain.model.ReadingPaperTheme
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -259,7 +262,6 @@ class CloudSyncRepository(
         val rawUsername = CloudSyncMerger.normalizeUsername(snapshot.username)
         val safeUsername = rawUsername.takeIf { CloudSyncMerger.isValidUsername(it) }
         val completedBits = LevelBitsetCodec.encodeLevelSet(snapshot.completedCampaignLevels)
-        val pureBits = LevelBitsetCodec.encodeLevelSet(snapshot.pureReadCampaignLevels)
         val masteryBits = LevelBitsetCodec.encodeLevelSet(snapshot.masteryDiamondLevels)
         val starsPacked = LevelBitsetCodec.encodeLevelStars(snapshot.campaignLevelStars)
         val masteryTiersPacked = LevelBitsetCodec.encodeLevelMasteryTiers(snapshot.campaignLevelMasteryTiers)
@@ -278,7 +280,6 @@ class CloudSyncRepository(
             "schemaVersion" to snapshot.schemaVersion.coerceIn(1, 10),
             "journeyLevel" to snapshot.journeyLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL),
             "completedCampaignLevelsBits" to completedBits.ifEmpty { null },
-            "pureReadCampaignLevelsBits" to pureBits.ifEmpty { null },
             "masteryDiamondLevelsBits" to masteryBits.ifEmpty { null },
             "campaignLevelStarsPacked" to starsPacked.ifEmpty { null },
             "campaignLevelMasteryPacked" to masteryTiersPacked.ifEmpty { null },
@@ -289,7 +290,6 @@ class CloudSyncRepository(
             "diamonds" to snapshot.diamonds.coerceIn(0, 10_000_000),
             "lastDailyCoinsClaimMs" to snapshot.lastDailyCoinsClaimMs.coerceAtLeast(0L),
             "checkInStreakDay" to snapshot.checkInStreakDay.coerceIn(0, 7),
-            "pureReadCount" to snapshot.pureReadCount.coerceAtLeast(0),
             "streakDays" to snapshot.streakDays.coerceAtLeast(0),
             "lastPlayedEpochDay" to snapshot.lastPlayedEpochDay.coerceAtLeast(0L),
             "totalSolved" to snapshot.totalSolved.coerceAtLeast(0),
@@ -304,6 +304,25 @@ class CloudSyncRepository(
                 0,
                 MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY
             ),
+            "ownedReadingThemes" to (
+                snapshot.ownedReadingThemes.filter { it.isNotBlank() && it.length <= 64 } +
+                    ReadingPaperTheme.DEFAULT.id
+                ).distinct().sorted().take(32),
+            "activeReadingThemeId" to snapshot.activeReadingThemeId.trim().take(64).ifBlank { null },
+            "ownedReadingFonts" to (
+                snapshot.ownedReadingFonts.filter { it.isNotBlank() && it.length <= 64 } +
+                    ReadingFontOption.DEFAULT.id
+                ).distinct().sorted().take(32),
+            "activeReadingFontId" to snapshot.activeReadingFontId.trim().take(64).ifBlank { null },
+            "monthlyCycleNumber" to snapshot.monthlyCycleNumber.coerceIn(1, 100_000),
+            "monthlyCycleStartEpochDay" to snapshot.monthlyCycleStartEpochDay.takeIf { it in 0L..1_000_000L },
+            "monthlyClaimedDays" to snapshot.monthlyClaimedDays
+                .filter { it in 1..MonthlyCheckInSpec.CYCLE_LENGTH_DAYS }
+                .distinct()
+                .sorted()
+                .take(MonthlyCheckInSpec.CYCLE_LENGTH_DAYS)
+                .ifEmpty { null },
+            "monthlyLastClaimEpochDay" to snapshot.monthlyLastClaimEpochDay.takeIf { it in 0L..1_000_000L },
             "lastDeviceId" to deviceId?.trim()?.take(128)?.ifBlank { null },
             "createdAt" to if (includeCreatedAt) FieldValue.serverTimestamp() else null,
             "updatedAt" to FieldValue.serverTimestamp()
@@ -339,9 +358,6 @@ class CloudSyncRepository(
             completedCampaignLevels = LevelBitsetCodec.decodeLevelSet(
                 data["completedCampaignLevelsBits"] as? String
             ),
-            pureReadCampaignLevels = LevelBitsetCodec.decodeLevelSet(
-                data["pureReadCampaignLevelsBits"] as? String
-            ),
             masteryDiamondLevels = LevelBitsetCodec.decodeLevelSet(
                 data["masteryDiamondLevelsBits"] as? String
             ),
@@ -362,7 +378,6 @@ class CloudSyncRepository(
             lastDailyCoinsClaimMs = ((data["lastDailyCoinsClaimMs"] as? Number)?.toLong() ?: 0L)
                 .coerceAtLeast(0L),
             checkInStreakDay = ((data["checkInStreakDay"] as? Number)?.toInt() ?: 0).coerceIn(0, 7),
-            pureReadCount = ((data["pureReadCount"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
             streakDays = ((data["streakDays"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
             lastPlayedEpochDay = (data["lastPlayedEpochDay"] as? Number)?.toLong() ?: -1L,
             totalSolved = ((data["totalSolved"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
@@ -377,6 +392,25 @@ class CloudSyncRepository(
             dailyFreeDuelRewardsDate = (data["dailyFreeDuelRewardsDate"] as? String).orEmpty(),
             dailyFreeDuelRewardsCount = ((data["dailyFreeDuelRewardsCount"] as? Number)?.toInt() ?: 0)
                 .coerceIn(0, MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY),
+            ownedReadingThemes = (data["ownedReadingThemes"] as? List<*>)
+                ?.mapNotNull { (it as? String)?.trim()?.takeIf { id -> id.isNotEmpty() && id.length <= 64 } }
+                ?.toSet()
+                .orEmpty(),
+            activeReadingThemeId = (data["activeReadingThemeId"] as? String).orEmpty().take(64),
+            ownedReadingFonts = (data["ownedReadingFonts"] as? List<*>)
+                ?.mapNotNull { (it as? String)?.trim()?.takeIf { id -> id.isNotEmpty() && id.length <= 64 } }
+                ?.toSet()
+                .orEmpty(),
+            activeReadingFontId = (data["activeReadingFontId"] as? String).orEmpty().take(64),
+            monthlyCycleNumber = ((data["monthlyCycleNumber"] as? Number)?.toInt() ?: 1)
+                .coerceIn(1, 100_000),
+            monthlyCycleStartEpochDay = (data["monthlyCycleStartEpochDay"] as? Number)?.toLong() ?: -1L,
+            monthlyClaimedDays = (data["monthlyClaimedDays"] as? List<*>)
+                ?.mapNotNull { (it as? Number)?.toInt() }
+                ?.filter { it in 1..MonthlyCheckInSpec.CYCLE_LENGTH_DAYS }
+                ?.toSet()
+                .orEmpty(),
+            monthlyLastClaimEpochDay = (data["monthlyLastClaimEpochDay"] as? Number)?.toLong() ?: -1L,
             updatedAtMs = updatedAtMs
         )
     }

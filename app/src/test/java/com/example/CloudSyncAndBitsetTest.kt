@@ -8,6 +8,8 @@ import com.example.domain.engine.LocalSyncState
 import com.example.domain.engine.MergeAction
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
+import com.example.domain.model.ReadingFontOption
+import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,7 +86,6 @@ class CloudSyncAndBitsetTest {
             displayName = "Word Master",
             journeyLevel = 700,
             completedCampaignLevels = (1..699).toSet(),
-            pureReadCampaignLevels = (1..400).toSet(),
             masteryDiamondLevels = (1..120).toSet(),
             campaignLevelStars = (1..699).associateWith { 5 },
             campaignLevelMasteryTiers = mapOf(1 to LevelMasteryTier.PERFECT, 2 to LevelMasteryTier.SHARP),
@@ -118,7 +119,6 @@ class CloudSyncAndBitsetTest {
             preferences = ReadingPreferences(
                 journeyLevel = 45,
                 completedCampaignLevels = setOf(1, 2, 3, 40),
-                pureReadCampaignLevels = setOf(1),
                 campaignLevelStars = mapOf(1 to 4, 2 to 5),
                 campaignLevelMasteryTiers = mapOf(1 to LevelMasteryTier.BASE, 2 to LevelMasteryTier.PERFECT),
                 huntTopicTiers = mapOf("history" to 5),
@@ -133,7 +133,6 @@ class CloudSyncAndBitsetTest {
             username = "reader_99",
             journeyLevel = 50,
             completedCampaignLevels = setOf(1, 4, 5, 49),
-            pureReadCampaignLevels = setOf(4),
             campaignLevelStars = mapOf(1 to 5, 4 to 3),
             campaignLevelMasteryTiers = mapOf(1 to LevelMasteryTier.PERFECT, 2 to LevelMasteryTier.CLEAN),
             huntTopicTiers = mapOf("history" to 3, "science" to 6),
@@ -146,7 +145,6 @@ class CloudSyncAndBitsetTest {
         val outcome = CloudSyncMerger.merge(uid = "u1", local = local, cloud = cloud)
         assertEquals(MergeAction.MERGED, outcome.action)
         assertEquals(setOf(1, 2, 3, 4, 5, 40, 49), outcome.merged.completedCampaignLevels)
-        assertEquals(setOf(1, 4), outcome.merged.pureReadCampaignLevels)
         assertEquals(5, outcome.merged.campaignLevelStars[1])
         assertEquals(5, outcome.merged.campaignLevelStars[2])
         assertEquals(3, outcome.merged.campaignLevelStars[4])
@@ -169,5 +167,161 @@ class CloudSyncAndBitsetTest {
         assertFalse(CloudSyncMerger.isValidUsername("a".repeat(21))) // too long
         assertFalse(CloudSyncMerger.isValidUsername("bad-name")) // hyphen disallowed
         assertFalse(CloudSyncMerger.isValidUsername("has space"))
+    }
+
+    @Test
+    fun cloudSyncMerger_freshInstallRestoresCosmeticsAndMonthlyCalendar() {
+        val freshLocal = LocalSyncState(
+            preferences = ReadingPreferences(
+                journeyLevel = 1,
+                completedCampaignLevels = emptySet(),
+                coins = HuntCoinEconomy.WELCOME_BONUS_COINS,
+                diamonds = 0,
+                totalSolved = 0
+            ),
+            localUpdatedAtMs = 10_000L
+        )
+        val cloud = CloudUserSnapshot(
+            uid = "u1",
+            journeyLevel = 120,
+            completedCampaignLevels = (1..119).toSet(),
+            coins = 1_850,
+            diamonds = 15,
+            totalSolved = 120,
+            ownedReadingThemes = setOf(ReadingPaperTheme.DEFAULT.id, ReadingPaperTheme.MIDNIGHT_INK.id),
+            activeReadingThemeId = ReadingPaperTheme.MIDNIGHT_INK.id,
+            ownedReadingFonts = setOf(ReadingFontOption.DEFAULT.id, ReadingFontOption.LORA.id),
+            activeReadingFontId = ReadingFontOption.LORA.id,
+            monthlyCycleNumber = 3,
+            monthlyCycleStartEpochDay = 20_400L,
+            monthlyClaimedDays = setOf(1, 2, 3, 5),
+            monthlyLastClaimEpochDay = 20_404L,
+            updatedAtMs = 9_000L
+        )
+
+        val outcome = CloudSyncMerger.merge(uid = "u1", local = freshLocal, cloud = cloud)
+        assertEquals(MergeAction.RESTORE_CLOUD, outcome.action)
+        assertEquals(
+            setOf(ReadingPaperTheme.DEFAULT.id, ReadingPaperTheme.MIDNIGHT_INK.id),
+            outcome.merged.ownedReadingThemes
+        )
+        assertEquals(ReadingPaperTheme.MIDNIGHT_INK.id, outcome.merged.activeReadingThemeId)
+        assertEquals(
+            setOf(ReadingFontOption.DEFAULT.id, ReadingFontOption.LORA.id),
+            outcome.merged.ownedReadingFonts
+        )
+        assertEquals(ReadingFontOption.LORA.id, outcome.merged.activeReadingFontId)
+        assertEquals(3, outcome.merged.monthlyCycleNumber)
+        assertEquals(20_400L, outcome.merged.monthlyCycleStartEpochDay)
+        assertEquals(setOf(1, 2, 3, 5), outcome.merged.monthlyClaimedDays)
+        assertEquals(20_404L, outcome.merged.monthlyLastClaimEpochDay)
+    }
+
+    @Test
+    fun cloudSyncMerger_mergesCosmeticsUnionActiveFallbackAndSameCycleCalendar() {
+        val local = LocalSyncState(
+            preferences = ReadingPreferences(
+                journeyLevel = 20,
+                totalSolved = 20,
+                coins = 500,
+                ownedReadingThemes = setOf(ReadingPaperTheme.DEFAULT.id, ReadingPaperTheme.VINTAGE_SEPIA.id),
+                activeReadingThemeId = ReadingPaperTheme.VINTAGE_SEPIA.id,
+                ownedReadingFonts = setOf(ReadingFontOption.DEFAULT.id, ReadingFontOption.NUNITO.id),
+                activeReadingFontId = ReadingFontOption.NUNITO.id,
+                monthlyCycleNumber = 2,
+                monthlyCycleStartEpochDay = 20_410L,
+                monthlyClaimedDays = setOf(1, 3, 6),
+                monthlyLastClaimEpochDay = 20_415L
+            ),
+            localUpdatedAtMs = 20_000L
+        )
+        val cloud = CloudUserSnapshot(
+            uid = "u1",
+            journeyLevel = 25,
+            totalSolved = 25,
+            coins = 600,
+            ownedReadingThemes = setOf(ReadingPaperTheme.DEFAULT.id, ReadingPaperTheme.SAGE_MINT.id, "removed_theme"),
+            activeReadingThemeId = "removed_theme",
+            ownedReadingFonts = setOf(ReadingFontOption.DEFAULT.id, ReadingFontOption.CAVEAT.id),
+            activeReadingFontId = ReadingFontOption.CAVEAT.id,
+            monthlyCycleNumber = 2,
+            monthlyCycleStartEpochDay = 20_408L,
+            monthlyClaimedDays = setOf(1, 2, 4, 31),
+            monthlyLastClaimEpochDay = 20_417L,
+            updatedAtMs = 25_000L // cloud is newer
+        )
+
+        val outcome = CloudSyncMerger.merge(uid = "u1", local = local, cloud = cloud)
+        assertEquals(MergeAction.MERGED, outcome.action)
+        assertEquals(
+            setOf(
+                ReadingPaperTheme.DEFAULT.id,
+                ReadingPaperTheme.VINTAGE_SEPIA.id,
+                ReadingPaperTheme.SAGE_MINT.id
+            ),
+            outcome.merged.ownedReadingThemes
+        )
+        // Newer cloud pointed at invalid/unowned theme -> falls back to DEFAULT
+        assertEquals(ReadingPaperTheme.DEFAULT.id, outcome.merged.activeReadingThemeId)
+        assertEquals(
+            setOf(
+                ReadingFontOption.DEFAULT.id,
+                ReadingFontOption.NUNITO.id,
+                ReadingFontOption.CAVEAT.id
+            ),
+            outcome.merged.ownedReadingFonts
+        )
+        // Newer cloud font is valid & owned -> wins
+        assertEquals(ReadingFontOption.CAVEAT.id, outcome.merged.activeReadingFontId)
+        // Same cycle unions valid claimed days (1..30), takes earliest start, latest claim
+        assertEquals(2, outcome.merged.monthlyCycleNumber)
+        assertEquals(20_408L, outcome.merged.monthlyCycleStartEpochDay)
+        assertEquals(setOf(1, 2, 3, 4, 6), outcome.merged.monthlyClaimedDays)
+        assertEquals(20_417L, outcome.merged.monthlyLastClaimEpochDay)
+    }
+
+    @Test
+    fun cloudSyncMerger_preservesLocalCalendarAgainstLegacyCloudAndTakesHigherCycle() {
+        val local = LocalSyncState(
+            preferences = ReadingPreferences(
+                journeyLevel = 15,
+                totalSolved = 15,
+                coins = 400,
+                monthlyCycleNumber = 1,
+                monthlyCycleStartEpochDay = 20_400L,
+                monthlyClaimedDays = setOf(1, 2, 3),
+                monthlyLastClaimEpochDay = 20_402L
+            ),
+            localUpdatedAtMs = 15_000L
+        )
+        val legacyCloud = CloudUserSnapshot(
+            uid = "u1",
+            journeyLevel = 18,
+            totalSolved = 18,
+            coins = 450,
+            monthlyCycleNumber = 1,
+            monthlyCycleStartEpochDay = -1L,
+            monthlyClaimedDays = emptySet(),
+            monthlyLastClaimEpochDay = -1L,
+            updatedAtMs = 20_000L
+        )
+
+        val legacyMerged = CloudSyncMerger.merge(uid = "u1", local = local, cloud = legacyCloud).merged
+        assertEquals(1, legacyMerged.monthlyCycleNumber)
+        assertEquals(20_400L, legacyMerged.monthlyCycleStartEpochDay)
+        assertEquals(setOf(1, 2, 3), legacyMerged.monthlyClaimedDays)
+        assertEquals(20_402L, legacyMerged.monthlyLastClaimEpochDay)
+
+        val newerCycleCloud = legacyCloud.copy(
+            monthlyCycleNumber = 2,
+            monthlyCycleStartEpochDay = 20_430L,
+            monthlyClaimedDays = setOf(1),
+            monthlyLastClaimEpochDay = 20_430L
+        )
+        val rolloverMerged = CloudSyncMerger.merge(uid = "u1", local = local, cloud = newerCycleCloud).merged
+        assertEquals(2, rolloverMerged.monthlyCycleNumber)
+        assertEquals(20_430L, rolloverMerged.monthlyCycleStartEpochDay)
+        assertEquals(setOf(1), rolloverMerged.monthlyClaimedDays)
+        assertEquals(20_430L, rolloverMerged.monthlyLastClaimEpochDay)
     }
 }

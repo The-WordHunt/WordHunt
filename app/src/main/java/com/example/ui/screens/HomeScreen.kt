@@ -321,7 +321,6 @@ fun HomeScreen(
                             unlockedCampaignBatches = preferences.unlockedCampaignBatches,
                             campaignLevelStars = preferences.campaignLevelStars,
                             completedCampaignLevels = preferences.completedCampaignLevels,
-                            pureReadCampaignLevels = preferences.pureReadCampaignLevels,
                             nextRecommendedCampaignLevel = preferences.nextRecommendedCampaignLevel,
                             onBatchClick = { status ->
                                 if (status.isUnlocked) {
@@ -461,15 +460,13 @@ fun HomeScreen(
                 prevBatchNum,
                 preferences.unlockedCampaignBatches,
                 preferences.campaignLevelStars,
-                preferences.completedCampaignLevels,
-                preferences.pureReadCampaignLevels
+                preferences.completedCampaignLevels
             ) {
                 BatchCatalog.unlockStatus(
                     batchNumber = prevBatchNum,
                     unlockedCampaignBatches = preferences.unlockedCampaignBatches,
                     storedStars = preferences.campaignLevelStars,
-                    completedLevels = preferences.completedCampaignLevels,
-                    pureReadLevels = preferences.pureReadCampaignLevels
+                    completedLevels = preferences.completedCampaignLevels
                 )
             }
             BatchLockedDialog(

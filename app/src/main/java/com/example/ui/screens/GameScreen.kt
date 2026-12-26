@@ -65,7 +65,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -1799,7 +1798,7 @@ private fun GameSettingsGearDialog(
                     val helperNote = when {
                         gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
                         gameState.hasActiveHint -> "Find the highlighted word to unlock the next hint (or use Reveal)."
-                        else -> "Hints use Coins (25, 50, 100…). Pure Read = 0 hints & ≥90% accuracy."
+                        else -> "Hints use Coins (25, 50, 100…)."
                     }
                     Text(
                         text = helperNote,
@@ -2228,9 +2227,8 @@ private fun VictoryDialog(
     val accuracyPct = ((session.targetWords.size.toFloat() / totalTaps.toFloat()) * 100).toInt()
     val isLevels = session.gameMode == GameMode.LEVELS
     val isDaily = session.gameMode == GameMode.DAILY
-    val isPureRead = gameState.isPureRead
     val isCustomPlayground = session.gameMode == GameMode.HUNT && session.document.source == PassageSource.CUSTOM
-    val hasAccBonus = accuracyPct >= LevelSpec.PURE_READ_ACCURACY_THRESHOLD
+    val hasAccBonus = accuracyPct >= LevelSpec.HIGH_ACCURACY_BONUS_THRESHOLD
     val hasNoHintBonus = gameState.hintsUsed == 0
     val earnedStars = gameState.lastLevelStarsEarned.coerceIn(0, 5)
     val masteryTier = gameState.lastLevelMasteryTier
@@ -2471,10 +2469,10 @@ private fun VictoryDialog(
                             )
                             Surface(
                                 shape = CircleShape,
-                                color = if (isPureRead) ClayYellowContainer else ClayGreenContainer,
+                                color = ClayGreenContainer,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isPureRead) ClayYellow.copy(alpha = 0.7f) else ClayGreen.copy(alpha = 0.45f)
+                                    ClayGreen.copy(alpha = 0.45f)
                                 )
                             ) {
                                 Row(
@@ -2483,15 +2481,15 @@ private fun VictoryDialog(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (isPureRead) Icons.Rounded.WorkspacePremium else Icons.Rounded.Check,
-                                        contentDescription = if (isPureRead) "Pure Read badge" else "Cleared badge",
-                                        tint = if (isPureRead) ClayYellowLip else ClayGreen,
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Cleared badge",
+                                        tint = ClayGreen,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = if (isPureRead) "PURE READ" else "CLEARED",
+                                        text = "CLEARED",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = if (isPureRead) OnClayYellowContainer else OnClayGreenContainer
+                                        color = OnClayGreenContainer
                                     )
                                 }
                             }

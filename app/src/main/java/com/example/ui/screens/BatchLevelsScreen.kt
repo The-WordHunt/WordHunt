@@ -76,15 +76,13 @@ fun BatchLevelsScreen(
         safeBatch,
         preferences.unlockedCampaignBatches,
         preferences.campaignLevelStars,
-        preferences.completedCampaignLevels,
-        preferences.pureReadCampaignLevels
+        preferences.completedCampaignLevels
     ) {
         BatchCatalog.unlockStatus(
             batchNumber = safeBatch,
             unlockedCampaignBatches = preferences.unlockedCampaignBatches,
             storedStars = preferences.campaignLevelStars,
-            completedLevels = preferences.completedCampaignLevels,
-            pureReadLevels = preferences.pureReadCampaignLevels
+            completedLevels = preferences.completedCampaignLevels
         )
     }
 
@@ -101,11 +99,10 @@ fun BatchLevelsScreen(
     }
 
     val showBatchProgress = status.info.endLevel < LevelSpec.MAX_CAMPAIGN_LEVEL
-    val pureText = if (status.pureReadsInBatch > 0) " · ${status.pureReadsInBatch} Pure" else ""
     val progressText = if (showBatchProgress) {
-        "★ ${status.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★$pureText"
+        "★ ${status.starsInBatch}/${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★"
     } else {
-        "★ ${status.starsInBatch}/${LevelSpec.BATCH_MAX_STARS}★$pureText"
+        "★ ${status.starsInBatch}/${LevelSpec.BATCH_MAX_STARS}★"
     }
 
     Scaffold(
@@ -236,12 +233,10 @@ fun BatchLevelsScreen(
                     batchEndLevel = status.info.endLevel,
                     currentFocusLevel = focusLevel,
                     clearedInBatch = status.clearedInBatch,
-                    pureReadsInBatch = status.pureReadsInBatch,
                     starsInBatch = status.starsInBatch,
                     batchNumber = status.info.batchNumber,
                     batchHeading = status.info.heading,
                     completedLevels = preferences.completedCampaignLevels,
-                    pureReadLevels = preferences.pureReadCampaignLevels,
                     levelStars = preferences.campaignLevelStars,
                     onBackToBatches = onBack,
                     onPlayLevel = onPlayLevel,

@@ -198,7 +198,7 @@ class PuzzleEngineTest {
         assertEquals(5, lv10000Spec.minWordLength)
         assertEquals(75, LevelSpec.MIN_UNLOCK_ACCURACY_PCT)
         assertEquals(80, LevelSpec.BATCH_UNLOCK_CLEAR_THRESHOLD)
-        assertEquals(90, LevelSpec.PURE_READ_ACCURACY_THRESHOLD)
+        assertEquals(90, LevelSpec.HIGH_ACCURACY_BONUS_THRESHOLD)
         assertFalse(
             "Level 10 and Level 20 should not use identical clue/factor config",
             lv10.allowedClueKinds == lv20.allowedClueKinds &&
@@ -301,11 +301,9 @@ class PuzzleEngineTest {
         assertEquals(1, initial.nextRecommendedCampaignLevel)
 
         val partial = initial.copy(
-            completedCampaignLevels = setOf(1, 2, 15, 99),
-            pureReadCampaignLevels = setOf(1, 15)
+            completedCampaignLevels = setOf(1, 2, 15, 99)
         )
         assertEquals(4, partial.clearedInActiveBatch)
-        assertEquals(2, partial.pureReadsInActiveBatch)
         assertEquals(3, partial.nextRecommendedCampaignLevel)
     }
 
@@ -392,17 +390,14 @@ class PuzzleEngineTest {
         val prefs = com.example.domain.model.ReadingPreferences(
             unlockedCampaignBatches = 1,
             completedCampaignLevels = setOf(1, 2, 3),
-            pureReadCampaignLevels = setOf(1, 3),
             coins = 250
         )
         assertEquals(1, prefs.activeBatchNumber)
         assertEquals(3, prefs.clearedInActiveBatch)
-        assertEquals(2, prefs.pureReadsInActiveBatch)
 
         val batch2Prefs = prefs.copy(unlockedCampaignBatches = 2)
         assertEquals(2, batch2Prefs.activeBatchNumber)
         assertEquals(0, batch2Prefs.clearedInActiveBatch)
-        assertEquals(0, batch2Prefs.pureReadsInActiveBatch)
     }
 
     @Test
@@ -485,12 +480,8 @@ class PuzzleEngineTest {
     }
 
     @Test
-    fun huntCoinEconomy_pureReadBadgeAndDirectDoublingHints() {
+    fun huntCoinEconomy_directDoublingHintsAndAdaptiveWindow() {
         val eco = com.example.domain.model.HuntCoinEconomy
-        assertTrue(eco.isPureRead(hintsUsed = 0, accuracyPct = 90))
-        assertTrue(eco.isPureRead(hintsUsed = 0, accuracyPct = 100))
-        assertFalse(eco.isPureRead(hintsUsed = 0, accuracyPct = 89))
-        assertFalse(eco.isPureRead(hintsUsed = 1, accuracyPct = 100))
 
         // 0 free hints: 25 -> 50 -> 100 -> 200 -> 400 -> 800 -> 1600 -> 3200 (uncapped)
         assertEquals(25, eco.nextHintCoinCost(0))
@@ -2422,38 +2413,23 @@ class PuzzleEngineTest {
     }
 
     @Test
-    fun pureEconomy_weeklyDiamondCapAndCoreRules() {
+    fun pureEconomy_uncappedDiamondBundlesAndCoreRules() {
         val econ = com.example.domain.model.HuntCoinEconomy
 
-        // Weekly Diamond exchange cap & ISO week reset
-        assertEquals(1, econ.MAX_WEEKLY_DIAMOND_CONVERSIONS)
+        // Reference unit price & uncapped bundle catalog
         assertEquals(1_000, econ.COINS_PER_DIAMOND)
         assertEquals(1, econ.EXACT_REVEAL_DIAMOND_COST)
-
-        val mondayMs = 1_767_571_200_000L // 2026-01-05T00:00:00Z (ISO week 2)
-        val sundayMs = mondayMs + 6L * 86_400_000L + 3_600_000L
-        val nextMondayMs = mondayMs + 7L * 86_400_000L
-        val wk1 = econ.isoWeekKey(mondayMs)
-        val wk1End = econ.isoWeekKey(sundayMs)
-        val wk2 = econ.isoWeekKey(nextMondayMs)
-        assertEquals(wk1, wk1End)
-        assertTrue(wk1 != wk2)
-
-        val prefsUsed = com.example.domain.model.ReadingPreferences(
-            weeklyDiamondConversionsUsed = 1,
-            diamondConversionWeekKey = wk1
+        assertEquals(
+            listOf(1, 5, 10, 20),
+            econ.DIAMOND_BUNDLES.map { it.diamonds }
         )
-        assertEquals(0, prefsUsed.weeklyDiamondConversionsRemaining(mondayMs))
-        assertEquals(0, prefsUsed.weeklyDiamondConversionsRemaining(sundayMs))
-        assertEquals(1, prefsUsed.weeklyDiamondConversionsRemaining(nextMondayMs))
-
-        val prefsFresh = com.example.domain.model.ReadingPreferences()
-        assertEquals(1, prefsFresh.weeklyDiamondConversionsRemaining(mondayMs))
+        assertEquals(
+            listOf(1_000, 5_000, 9_000, 17_000),
+            econ.DIAMOND_BUNDLES.map { it.coinCost }
+        )
 
         // Core pure-economy invariants
         assertEquals(100, econ.WELCOME_BONUS_COINS)
-        assertEquals(25, econ.PURE_READ_MILESTONE_INTERVAL)
-        assertEquals(2, econ.PURE_READ_MILESTONE_DIAMONDS)
         assertEquals(5, econ.FULL_BATCH_CLEAR_DIAMONDS)
         assertEquals(2_500, econ.BATCH_EARLY_UNLOCK_COINS)
         assertEquals(listOf(50, 75, 100, 125, 150, 200, 200), econ.DAILY_CHECKIN_COINS)

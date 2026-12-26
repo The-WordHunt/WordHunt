@@ -307,20 +307,16 @@ object LevelStarRating {
 
     /**
      * Returns best stars for a level. For returning users who cleared a level before
-     * star ratings existed, credits 5★ for Pure Read and 4★ otherwise so legacy progress
-     * and batch unlocks are preserved seamlessly.
+     * star ratings existed, credits 4★ so legacy progress and batch unlocks are preserved seamlessly.
      */
     fun effectiveStarsForLevel(
         levelNumber: Int,
         storedStars: Map<Int, Int>,
-        completedLevels: Set<Int>,
-        pureReadLevels: Set<Int>
+        completedLevels: Set<Int>
     ): Int {
         val explicit = storedStars[levelNumber]
         if (explicit != null) return explicit.coerceIn(MIN_STARS, MAX_STARS)
-        if (levelNumber in completedLevels) {
-            return if (levelNumber in pureReadLevels) MAX_STARS else 4
-        }
+        if (levelNumber in completedLevels) return 4
         return 0
     }
 
@@ -335,28 +331,26 @@ object LevelStarRating {
         storedTiers: Map<Int, LevelMasteryTier>,
         storedStars: Map<Int, Int>,
         completedLevels: Set<Int>,
-        pureReadLevels: Set<Int>,
         legacyMasteryDiamondLevels: Set<Int>
     ): LevelMasteryTier {
         val explicit = storedTiers[levelNumber]
         if (explicit != null) return explicit
         if (levelNumber in legacyMasteryDiamondLevels) return LevelMasteryTier.CLEAN
-        val stars = effectiveStarsForLevel(levelNumber, storedStars, completedLevels, pureReadLevels)
+        val stars = effectiveStarsForLevel(levelNumber, storedStars, completedLevels)
         return if (stars >= MAX_STARS) LevelMasteryTier.BASE else LevelMasteryTier.NONE
     }
 
     fun starsInBatch(
         batchNumber: Int,
         storedStars: Map<Int, Int>,
-        completedLevels: Set<Int>,
-        pureReadLevels: Set<Int>
+        completedLevels: Set<Int>
     ): Int {
         val safeBatch = batchNumber.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES)
         val batchStart = ((safeBatch - 1) * BATCH_SIZE) + 1
         val batchEnd = (safeBatch * BATCH_SIZE).coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)
         var total = 0
         for (level in batchStart..batchEnd) {
-            total += effectiveStarsForLevel(level, storedStars, completedLevels, pureReadLevels)
+            total += effectiveStarsForLevel(level, storedStars, completedLevels)
         }
         return total
     }
@@ -364,10 +358,9 @@ object LevelStarRating {
     fun shouldUnlockNextBatch(
         batchNumber: Int,
         storedStars: Map<Int, Int>,
-        completedLevels: Set<Int>,
-        pureReadLevels: Set<Int>
+        completedLevels: Set<Int>
     ): Boolean {
-        return starsInBatch(batchNumber, storedStars, completedLevels, pureReadLevels) >=
+        return starsInBatch(batchNumber, storedStars, completedLevels) >=
             BATCH_UNLOCK_STARS_THRESHOLD
     }
 

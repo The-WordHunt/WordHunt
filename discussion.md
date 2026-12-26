@@ -270,3 +270,30 @@
 - **2026-12-25:** Implemented **Option A Interactive Clue Helper** — set Hunt **LV 0** free Clue Helper quota to `0` (`LV 1+` lock badge, muted pill in `HuntLevelInfoDialog`, and excluded from LV 0 `Watch Ad` slot), added `ClueHelperEngine.isEligibleTarget` & `buildSolvedClueText`, added `LexiHuntViewModel.onUseClueHelperForTarget` rejecting `DIRECT` / already-solved / found words, wired interactive **tap-to-solve Clue Helper selection mode** in `GameScreen`'s `GameSettingsGearDialog` (`TAP` badge, dimmed non-eligible rows, cancelable without spending quota/coins, `Solved: WORD` chip across Hunt & Levels), and updated `HuntAndLevelsStep2Test`. Verified `compile_applet` and `HuntAndLevelsStep2Test` + `Step11VerificationTest` passed (`BUILD SUCCESSFUL`).
 - **2026-12-25:** Added clay **"Pick a Non-Direct Clue"** info pop-up in `GameScreen` (`GameSettingsGearDialog`) when a player taps a `DIRECT` word or an already-solved clue during Clue Helper selection mode (keeping selection mode active after dismissing, `48.dp` touch target enforced). Verified `compile_applet` succeeded.
 
+---
+
+## 8. Offline Features & Logic Audit (2026-12-25 — Pending Fix Decisions)
+
+> **Status:** Updated 2026-12-26 — **#1** intentionally kept for testing until pre-release, **#2** eliminated by completely removing Pure Read (**Step 25**), **#3** Hunt/Daily `+2 💎` case eliminated by removing Pure Read. Remaining **Medium** items (**#4–#6**) queued in `plan.md` **Part VII (Steps 26–28)**.
+
+### High Severity
+1. ~~**Release build exposes Test Currency button (`SettingsScreen.kt:312`, `LexiHuntApp.kt:448`)**~~ *(Intentionally retained for testing; listed in `plan.md` pre-release removal checklist.)*
+   - Settings `+10,000 Coins / +20 💎` boost button has no `BuildConfig.DEBUG` guard — remove before final release.
+2. ~~**Pure Read `+2 💎` infinite replay & Custom Text farm**~~ *(Resolved 2026-12-26 — Pure Read feature completely removed in **Step 25**.)*
+3. ~~**Hunt/Daily Pure Read `+2 💎` HUD arrival animation gets dropped (`GameScreen.kt:2267`, `LexiHuntViewModel.kt:1535, 1621`)**~~ *(Resolved for Hunt/Daily 2026-12-26 — neither mode awards diamonds now that Pure Read is removed; Campaign Levels sets `coinsEarned` and `diamondsEarned` in the same `_gameState.update`.)*
+
+### Medium Severity
+4. ~~**Cosmetics & 30-Day Monthly Calendar missing from Cloud Sync (`CloudSyncMerger.kt:10`, `PreferencesRepository.kt:357–445, 1450–1523`)**~~ *(Resolved 2026-12-26 — Synced across `firebase-blueprint.json`, `firestore.rules`, `firestore.test.js`, `CloudSyncMerger`, `CloudSyncRepository`, `PreferencesRepository`, and `LexiHuntViewModel` in **Step 26**; publish updated `firestore.rules` once.)*
+5. ~~**Legacy `1 💎/week` exchange cap bypassed by `DiamondBundle` (`GameModels.kt:299`, `PreferencesRepository.kt:510, 584`)**~~ *(Resolved 2026-12-26 — Confirmed `DiamondBundle` packs are uncapped; removed dead legacy `purchaseDiamonds()`, `PurchaseDiamondsOutcome`, `MAX_WEEKLY_DIAMOND_CONVERSIONS`, `isoWeekKey()`, and `weeklyDiamondConversionsRemaining()` in **Step 27**, while keeping optional legacy schema fields for backward compatibility.)*
+6. ~~**Hunt mode has no background auto-save (`LexiHuntViewModel.kt:935, 1987`)**~~ *(Resolved 2026-12-26 — Extended `saveActiveUnfinishedLevelIfNeeded()` for `GameMode.HUNT` with single-slot `activeSavedHuntId` reuse, meaningful-progress guard, `suppressAutoSaveForActiveHunt` on Discard/Give Up, and save call after Hunt `onExactReveal` in **Step 28**.)*
+
+### Low Severity / Minor Issues
+7. ~~**Monthly Calendar doesn't auto-unlock at midnight while screen stays open (`ShopMonthlyCalendarCard.kt:100`)**~~ *(Resolved 2026-12-26 — Added UTC epoch-day 30s ticker in `ShopScreen` so `monthlyCalendarState` recomputes across `00:00 UTC` in **Step 28**.)*
+8. **UTC day boundaries instead of local midnight (`GameModels.kt:411`, `PreferencesRepository.kt:1597`)**
+   - General streak and 30-day calendar reset at `00:00 UTC` (`5:30 AM IST` for Indian players). UTC is intentional in comments, noted here for UX clarity.
+9. ~~**Dead / unused code & doc drift**~~ *(Resolved 2026-12-26 — Removed unused `ClueHelperEngine.buildBoostHint()` and updated `RewardFx.triggerPendingHudArrival` KDoc to match `BurstCurrency`; `LV 0` `1·0·0` quota is already noted in `plan.md` Section 1.B.)*
+
+### Verified Clean
+- `LevelStarRating` (Option A/B scaling, `2★` Revealer cap, `20/40/60` doubling), `SavedLevelSnapshot`/`SavedHuntSnapshot` v1/v2 backward compat, `NativePaperReader` theme+font+`sizeScale` rendering, atomic cosmetic buy/equip logic, and `80w → 800w` custom paragraph minimum validation.
+
+

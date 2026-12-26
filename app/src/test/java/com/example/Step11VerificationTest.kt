@@ -130,7 +130,6 @@ class Step11VerificationTest {
                 storedTiers = emptyMap(),
                 storedStars = mapOf(7 to 5),
                 completedLevels = setOf(7),
-                pureReadLevels = setOf(7),
                 legacyMasteryDiamondLevels = setOf(7)
             )
         )
@@ -141,7 +140,6 @@ class Step11VerificationTest {
                 storedTiers = emptyMap(),
                 storedStars = mapOf(8 to 5),
                 completedLevels = setOf(8),
-                pureReadLevels = emptySet(),
                 legacyMasteryDiamondLevels = emptySet()
             )
         )
@@ -298,22 +296,19 @@ class Step11VerificationTest {
             10_000 to 3
         )
         val completed = setOf(1, 2, 3, 100, 101, 150, 200, 201, 9901, 10_000)
-        val pureReads = setOf(1, 100, 150, 201, 9901)
         val unlockedBatches = 2
 
         val fastList = BatchCatalog.allUnlockStatuses(
             unlockedCampaignBatches = unlockedBatches,
             storedStars = storedStars,
-            completedLevels = completed,
-            pureReadLevels = pureReads
+            completedLevels = completed
         )
         val referenceList = BatchCatalog.allBatches().map { info ->
             BatchCatalog.unlockStatus(
                 batchNumber = info.batchNumber,
                 unlockedCampaignBatches = unlockedBatches,
                 storedStars = storedStars,
-                completedLevels = completed,
-                pureReadLevels = pureReads
+                completedLevels = completed
             )
         }
 

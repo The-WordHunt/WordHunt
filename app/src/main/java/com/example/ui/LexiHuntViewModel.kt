@@ -94,7 +94,6 @@ data class GameUiState(
     val elapsedSeconds: Int = 0,
     val isCompleted: Boolean = false,
     val statusBanner: String? = null,
-    val isPureRead: Boolean = false,
     val diamondsEarned: Int = 0,
     val isReplayReward: Boolean = false,
     val unlockedNextLevel: Boolean = false,
@@ -256,6 +255,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     @Volatile
     private var suppressAutoSaveForActiveLevel = false
+    private var suppressAutoSaveForActiveHunt = false
 
     @Volatile
     private var pendingDarkThemeOverride: Boolean? = null
@@ -756,9 +756,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 outcome.success && outcome.purchasedNow -> {
                     onPurchased(outcome.coinsSpent)
                     _shopFeedbackMessage.value = "Bought & equipped ${theme.label}!"
+                    scheduleBackgroundCloudPush()
                 }
                 outcome.success -> {
                     _shopFeedbackMessage.value = "Equipped ${theme.label}."
+                    scheduleBackgroundCloudPush()
                 }
                 else -> {
                     _shopFeedbackMessage.value = "Need $costLabel Coins for ${theme.label}."
@@ -778,9 +780,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 outcome.success && outcome.purchasedNow -> {
                     onPurchased(outcome.coinsSpent)
                     _shopFeedbackMessage.value = "Bought & equipped ${font.label}!"
+                    scheduleBackgroundCloudPush()
                 }
                 outcome.success -> {
                     _shopFeedbackMessage.value = "Equipped ${font.label}."
+                    scheduleBackgroundCloudPush()
                 }
                 else -> {
                     _shopFeedbackMessage.value = "Need $costLabel Coins for ${font.label}."
@@ -932,21 +936,79 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    private fun buildHuntSnapshot(
+        state: GameUiState,
+        session: PuzzleSession,
+        id: String
+    ): SavedHuntSnapshot = SavedHuntSnapshot(
+        id = id,
+        session = session,
+        topicKey = state.activeHuntTopicKey ?: HuntAdaptiveEngine.topicKeyFor(session.document.source, session.document.theme),
+        hiddenTier = state.activeHuntHiddenTier,
+        mood = state.activeHuntMood,
+        score = state.score,
+        streak = state.streak,
+        bestStreak = state.bestStreak,
+        mistakes = state.mistakes,
+        hintsUsed = state.hintsUsed,
+        revealerCount = state.revealerCount,
+        shrinkCount = state.shrinkCount,
+        peakShrinkPct = state.peakShrinkPct,
+        activeHintZones = state.activeHintZones,
+        elapsedSeconds = _elapsedSeconds.value,
+        savedAtMs = System.currentTimeMillis(),
+        freeHintsUsed = state.freeHintsUsed,
+        freeClueHelpersUsed = state.freeClueHelpersUsed,
+        freeRevealersUsed = state.freeRevealersUsed,
+        adAssistsUsed = state.adAssistsUsed,
+        clueHelperRevealedIds = state.clueHelperRevealedIds
+    )
+
     fun saveActiveUnfinishedLevelIfNeeded() {
-        if (suppressAutoSaveForActiveLevel) return
         val state = _gameState.value
         val session = state.session ?: return
-        if (state.isCompleted || session.gameMode != GameMode.LEVELS) return
-        val hasProgress = session.targetWords.any { it.found } ||
-            state.hintsUsed > 0 ||
-            state.shrinkCount > 0 ||
-            state.mistakes > 0 ||
-            _elapsedSeconds.value >= 5
-        if (!hasProgress) return
+        if (state.isCompleted) return
 
-        val snapshot = buildLevelSnapshot(state, session)
-        viewModelScope.launch {
-            unfinishedLevelStore.save(snapshot)
+        if (session.gameMode == GameMode.LEVELS) {
+            if (suppressAutoSaveForActiveLevel) return
+            val hasProgress = session.targetWords.any { it.found } ||
+                state.hintsUsed > 0 ||
+                state.shrinkCount > 0 ||
+                state.mistakes > 0 ||
+                _elapsedSeconds.value >= 5
+            if (!hasProgress) return
+
+            val snapshot = buildLevelSnapshot(state, session)
+            viewModelScope.launch {
+                unfinishedLevelStore.save(snapshot)
+            }
+            return
+        }
+
+        if (session.gameMode == GameMode.HUNT) {
+            if (suppressAutoSaveForActiveHunt) return
+            // Require meaningful progress so peeking at a Hunt passage doesn't clutter the 10-slot history.
+            val hasProgress = session.targetWords.any { it.found } ||
+                state.hintsUsed > 0 ||
+                state.freeClueHelpersUsed > 0 ||
+                state.revealerCount > 0 ||
+                state.shrinkCount > 0
+            if (!hasProgress) return
+
+            val targetId = state.activeSavedHuntId ?: "hunt_${java.util.UUID.randomUUID()}".also { newId ->
+                _gameState.update { cur ->
+                    if (cur.session === session && cur.activeSavedHuntId == null && !cur.isCompleted) {
+                        cur.copy(activeSavedHuntId = newId)
+                    } else {
+                        cur
+                    }
+                }
+            }
+            val snapshot = buildHuntSnapshot(state, session, targetId)
+            viewModelScope.launch {
+                savedHuntStore.save(snapshot)
+                refreshSavedHunts()
+            }
         }
     }
 
@@ -986,30 +1048,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             onDone()
             return
         }
+        suppressAutoSaveForActiveHunt = false
         timerJob?.cancel()
-        val snapshot = SavedHuntSnapshot(
-            id = state.activeSavedHuntId ?: "hunt_${java.util.UUID.randomUUID()}",
-            session = session,
-            topicKey = state.activeHuntTopicKey ?: HuntAdaptiveEngine.topicKeyFor(session.document.source, session.document.theme),
-            hiddenTier = state.activeHuntHiddenTier,
-            mood = state.activeHuntMood,
-            score = state.score,
-            streak = state.streak,
-            bestStreak = state.bestStreak,
-            mistakes = state.mistakes,
-            hintsUsed = state.hintsUsed,
-            revealerCount = state.revealerCount,
-            shrinkCount = state.shrinkCount,
-            peakShrinkPct = state.peakShrinkPct,
-            activeHintZones = state.activeHintZones,
-            elapsedSeconds = _elapsedSeconds.value,
-            savedAtMs = System.currentTimeMillis(),
-            freeHintsUsed = state.freeHintsUsed,
-            freeClueHelpersUsed = state.freeClueHelpersUsed,
-            freeRevealersUsed = state.freeRevealersUsed,
-            adAssistsUsed = state.adAssistsUsed,
-            clueHelperRevealedIds = state.clueHelperRevealedIds
-        )
+        val targetId = state.activeSavedHuntId ?: "hunt_${java.util.UUID.randomUUID()}"
+        val snapshot = buildHuntSnapshot(state, session, targetId)
         viewModelScope.launch {
             savedHuntStore.save(snapshot)
             refreshSavedHunts()
@@ -1024,6 +1066,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     fun discardActiveHuntAndExit(onDone: () -> Unit) {
         val state = _gameState.value
         val session = state.session
+        suppressAutoSaveForActiveHunt = true
         timerJob?.cancel()
         viewModelScope.launch {
             if (session != null && !state.isCompleted && session.gameMode == GameMode.HUNT) {
@@ -1056,6 +1099,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 refreshSavedHunts()
                 return@launch
             }
+            suppressAutoSaveForActiveHunt = false
             lastPlayKind = PlayKind.HUNT
             activeHuntAttemptKey = snapshot.topicKey
             meaningLookupJob?.cancel()
@@ -1383,6 +1427,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         huntMood: HuntMood = readingPreferences.value.huntMood
     ) {
         suppressAutoSaveForActiveLevel = false
+        suppressAutoSaveForActiveHunt = false
         meaningLookupJob?.cancel()
         _wordMeaningState.value = null
         _elapsedSeconds.value = 0
@@ -1451,10 +1496,6 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
             val totalTaps = (updatedTargets.size + currentState.mistakes).coerceAtLeast(1)
             val accuracyPct = ((updatedTargets.size.toFloat() / totalTaps.toFloat()) * 100f).toInt().coerceIn(0, 100)
-            val isPureRead = HuntCoinEconomy.isPureRead(
-                hintsUsed = currentState.hintsUsed,
-                accuracyPct = accuracyPct
-            )
             val clearedCampaignLevel = session.gameMode == GameMode.LEVELS
             val isReplayOfCleared = clearedCampaignLevel &&
                 session.levelSpec.levelNumber in readingPreferences.value.completedCampaignLevels
@@ -1531,7 +1572,6 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     elapsedSeconds = if (allDone) finalElapsedSeconds else it.elapsedSeconds,
                     isCompleted = allDone,
                     wrongTokenId = null,
-                    isPureRead = if (allDone) isPureRead else it.isPureRead,
                     diamondsEarned = if (allDone) 0 else it.diamondsEarned,
                     isReplayReward = if (allDone) isReplayOfCleared else it.isReplayReward,
                     unlockedNextLevel = if (allDone) clearedCampaignLevel else it.unlockedNextLevel,
@@ -1576,7 +1616,6 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             unfinishedLevelStore.clear(playedLevel)
                             val outcome = prefsRepository.recordCampaignSolved(
                                 playedLevel = playedLevel,
-                                isPureRead = isPureRead,
                                 coinsEarned = 0,
                                 starsEarned = levelStarOutcome?.stars ?: LevelStarRating.MAX_STARS,
                                 masteryDiamondsCandidate = levelStarOutcome?.masteryDiamonds ?: 0,
@@ -1610,32 +1649,24 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             }
                         }
                         GameMode.DAILY -> {
-                            val outcome = prefsRepository.recordDailySolved(
+                            prefsRepository.recordDailySolved(
                                 dateKey = todayDateKey(),
                                 yesterdayKey = yesterdayDateKey(),
                                 accuracyPct = accuracyPct,
                                 elapsedSeconds = finalElapsedSeconds,
-                                coinsEarned = coinsAwarded,
-                                isPureRead = isPureRead
+                                coinsEarned = coinsAwarded
                             )
-                            _gameState.update {
-                                it.copy(diamondsEarned = outcome.diamondsAwarded)
-                            }
                         }
                         GameMode.HUNT -> {
                             currentState.activeSavedHuntId?.let { savedId ->
                                 savedHuntStore.delete(savedId)
                                 refreshSavedHunts()
                             }
-                            val outcome = prefsRepository.recordHuntSolved(
+                            prefsRepository.recordHuntSolved(
                                 coinsEarned = coinsAwarded,
-                                isPureRead = isPureRead,
                                 topicKey = currentState.activeHuntTopicKey,
                                 newHiddenTier = if (session.document.source == PassageSource.CUSTOM) null else nextHuntTier
                             )
-                            _gameState.update {
-                                it.copy(diamondsEarned = outcome.diamondsAwarded)
-                            }
                         }
                     }
                     scheduleBackgroundCloudPush()
@@ -1997,6 +2028,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                         statusBanner = "Exact word revealed (Free · $nextFreeLeft left). Tap it to collect!"
                     )
                 }
+                saveActiveUnfinishedLevelIfNeeded()
                 onResult(true)
             } else {
                 onResult(false)

@@ -476,7 +476,7 @@ class RewardFxController internal constructor(
 
     /**
      * Consumes any queued Victory rewards, arms a smooth old -> new integer count-up on the
-     * matching HUD pill, and launches curved bezier flying sprites to the anchored pill.
+     * matching HUD pill, and launches a tactile currency burst animation near the origin.
      */
     fun triggerPendingHudArrival(
         currentCoins: Int,

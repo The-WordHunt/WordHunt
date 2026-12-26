@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MonetizationOn
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -46,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,6 +79,7 @@ import com.example.R
 import com.example.domain.model.DiamondBundle
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
+import com.example.domain.model.MonthlyCheckInSpec
 import com.example.domain.model.ReadingFontOption
 import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
@@ -123,6 +124,7 @@ import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayYellowContainer
+import kotlinx.coroutines.delay
 
 @Composable
 fun ShopScreen(
@@ -282,24 +284,36 @@ fun ShopScreen(
                                         .testTag("shop_balance_diamonds")
                                 )
                             }
-
-                            // Compact Pure Read milestone progress strip
-                            PureReadMilestoneStrip(
-                                pureReadCount = preferences.pureReadCount,
-                                interval = HuntCoinEconomy.PURE_READ_MILESTONE_INTERVAL
-                            )
                         }
                     }
 
                     // Section 2 — 30-Day Rolling Monthly Reward Calendar
                     item(key = "shop_daily_reward", contentType = "shop_daily_reward") {
+                        var calendarEpochDay by remember {
+                            mutableLongStateOf(System.currentTimeMillis() / MonthlyCheckInSpec.MS_PER_DAY)
+                        }
+                        LaunchedEffect(Unit) {
+                            while (true) {
+                                delay(30_000L)
+                                val nextDay = System.currentTimeMillis() / MonthlyCheckInSpec.MS_PER_DAY
+                                if (nextDay != calendarEpochDay) {
+                                    calendarEpochDay = nextDay
+                                }
+                            }
+                        }
                         val monthlyState = remember(
                             preferences.monthlyCycleNumber,
                             preferences.monthlyCycleStartEpochDay,
                             preferences.monthlyClaimedDays,
-                            preferences.monthlyLastClaimEpochDay
+                            preferences.monthlyLastClaimEpochDay,
+                            calendarEpochDay
                         ) {
-                            preferences.monthlyCalendarState()
+                            preferences.monthlyCalendarState(
+                                nowMs = maxOf(
+                                    System.currentTimeMillis(),
+                                    calendarEpochDay * MonthlyCheckInSpec.MS_PER_DAY
+                                )
+                            )
                         }
                         ShopMonthlyCalendarCard(
                             calendarState = monthlyState,
@@ -758,79 +772,6 @@ private fun ShopBalanceTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PureReadMilestoneStrip(
-    pureReadCount: Int,
-    interval: Int
-) {
-    val safeInterval = interval.coerceAtLeast(1)
-    val mod = pureReadCount.coerceAtLeast(0) % safeInterval
-    val progress = mod.toFloat() / safeInterval.toFloat()
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = ClayGreenContainer.copy(alpha = 0.65f),
-        border = BorderStroke(1.dp, ClayGreenTileLip),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("shop_pure_read_strip")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.WorkspacePremium,
-                contentDescription = null,
-                tint = OnClayGreenContainer,
-                modifier = Modifier.size(18.dp)
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.shop_pure_read_strip_title),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = OnClayGreenContainer,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = stringResource(R.string.shop_pure_read_strip_progress, mod, safeInterval),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = OnClayGreenContainer.copy(alpha = 0.85f),
-                        maxLines = 1
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape)
-                        .background(ClayWhite.copy(alpha = 0.55f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(progress.coerceAtLeast(if (mod > 0) 0.05f else 0f))
-                            .clip(CircleShape)
-                            .background(ClayGreen)
-                    )
-                }
             }
         }
     }
