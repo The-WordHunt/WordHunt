@@ -157,6 +157,7 @@ import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
 import com.example.ui.theme.ClayYellowTop
 import com.example.ui.theme.FredokaFontFamily
+import com.example.ui.theme.LightClayPalette
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
@@ -674,7 +675,7 @@ private fun HuntTabContent(
                             Icon(
                                 imageVector = Icons.Rounded.Storefront,
                                 contentDescription = stringResource(R.string.action_open_shop),
-                                tint = OnClayYellowContainer,
+                                tint = LightClayPalette.onYellowContainer,
                                 modifier = Modifier.size(22.dp)
                             )
                         }

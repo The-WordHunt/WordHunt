@@ -476,7 +476,8 @@ class RewardFxController internal constructor(
 
     /**
      * Consumes any queued Victory rewards, arms a smooth old -> new integer count-up on the
-     * matching HUD pill, and launches a tactile currency burst animation near the origin.
+     * matching HUD pill, and gives it a subtle upward pulse without replaying the burst FX
+     * (the burst already plays once inside the Victory dialog).
      */
     fun triggerPendingHudArrival(
         currentCoins: Int,
@@ -494,9 +495,6 @@ class RewardFxController internal constructor(
         val ctx = context
         if (ctx != null && isSystemAnimationDisabled(ctx)) return
 
-        val launchStartX = startX ?: (if (hostWidthPx > 0f) hostWidthPx * 0.5f else 540f)
-        val launchStartY = startY ?: (if (hostHeightPx > 0f) hostHeightPx * 0.42f else 820f)
-
         if (coinsEarned > 0) {
             val fromCoins = (currentCoins - coinsEarned).coerceAtLeast(0)
             coinCountUpRequest = BalanceCountUpRequest(
@@ -504,15 +502,7 @@ class RewardFxController internal constructor(
                 fromAmount = fromCoins,
                 targetAmount = currentCoins
             )
-            emit(
-                RewardFxEvent.BurstCurrency(
-                    type = RewardCurrencyType.COIN,
-                    amount = coinsEarned,
-                    originX = launchStartX - 28f * densityScale,
-                    originY = launchStartY,
-                    withSparkles = true
-                )
-            )
+            triggerPillPulse(RewardCurrencyType.COIN, upward = true)
         }
         if (diamondsEarned > 0) {
             val fromDiamonds = (currentDiamonds - diamondsEarned).coerceAtLeast(0)
@@ -521,15 +511,7 @@ class RewardFxController internal constructor(
                 fromAmount = fromDiamonds,
                 targetAmount = currentDiamonds
             )
-            emit(
-                RewardFxEvent.BurstCurrency(
-                    type = RewardCurrencyType.DIAMOND,
-                    amount = diamondsEarned,
-                    originX = launchStartX + 28f * densityScale,
-                    originY = launchStartY,
-                    withSparkles = true
-                )
-            )
+            triggerPillPulse(RewardCurrencyType.DIAMOND, upward = true)
         }
     }
 

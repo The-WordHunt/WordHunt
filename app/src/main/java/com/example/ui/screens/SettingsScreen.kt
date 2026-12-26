@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AddCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Settings
@@ -40,8 +41,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -54,11 +58,14 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.BuildConfig
 import com.example.R
+import com.example.domain.model.ReadingFontOption
+import com.example.domain.model.ReadingPaperTheme
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.EditorialDoubleRule
@@ -86,19 +93,27 @@ import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayYellowContainer
+import com.example.ui.theme.resolvePalette
+import com.example.ui.theme.toFontFamily
 import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
     isDarkTheme: Boolean,
+    activeReadingTheme: ReadingPaperTheme = ReadingPaperTheme.DEFAULT,
+    activeReadingFont: ReadingFontOption = ReadingFontOption.DEFAULT,
     coins: Int = 0,
     diamonds: Int = 0,
     onToggleDarkTheme: (Boolean) -> Unit,
+    onSelectReadingTheme: (ReadingPaperTheme) -> Unit = {},
+    onSelectReadingFont: (ReadingFontOption) -> Unit = {},
     onGrantTestCurrency: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
+    var showThemePicker by remember { mutableStateOf(false) }
+    var showFontPicker by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val boostFeedback = stringResource(R.string.settings_test_boost_feedback)
@@ -115,7 +130,7 @@ fun SettingsScreen(
                 Snackbar(
                     snackbarData = data,
                     containerColor = ClayInk,
-                    contentColor = Color.White,
+                    contentColor = ClayCanvas,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.testTag("settings_feedback_snackbar")
                 )
@@ -190,6 +205,21 @@ fun SettingsScreen(
                         FullWidthDarkThemeToggleButton(
                             isDarkTheme = isDarkTheme,
                             onToggle = { onToggleDarkTheme(!isDarkTheme) }
+                        )
+
+                        // Reading Theme & Reading Font buttons (free pickers with all unique styles)
+                        FullWidthReadingThemeButton(
+                            activeTheme = activeReadingTheme,
+                            activeFont = activeReadingFont,
+                            isDarkTheme = isDarkTheme,
+                            onClick = { showThemePicker = true }
+                        )
+
+                        FullWidthReadingFontButton(
+                            activeTheme = activeReadingTheme,
+                            activeFont = activeReadingFont,
+                            isDarkTheme = isDarkTheme,
+                            onClick = { showFontPicker = true }
                         )
 
                         // Test Currency Boost card
@@ -395,6 +425,26 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (showThemePicker) {
+        ReadingThemePickerDialog(
+            activeTheme = activeReadingTheme,
+            activeFont = activeReadingFont,
+            isDarkTheme = isDarkTheme,
+            onSelectTheme = onSelectReadingTheme,
+            onDismiss = { showThemePicker = false }
+        )
+    }
+
+    if (showFontPicker) {
+        ReadingFontPickerDialog(
+            activeTheme = activeReadingTheme,
+            activeFont = activeReadingFont,
+            isDarkTheme = isDarkTheme,
+            onSelectFont = onSelectReadingFont,
+            onDismiss = { showFontPicker = false }
+        )
+    }
 }
 
 @Composable
@@ -480,6 +530,162 @@ private fun FullWidthDarkThemeToggleButton(
                     uncheckedBorderColor = ClayBorder
                 ),
                 modifier = Modifier.testTag("settings_dark_theme_switch")
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullWidthReadingThemeButton(
+    activeTheme: ReadingPaperTheme,
+    activeFont: ReadingFontOption,
+    isDarkTheme: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = remember(activeTheme, isDarkTheme) {
+        activeTheme.resolvePalette(appDarkTheme = isDarkTheme)
+    }
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClayCardBottom,
+        lipColor = ClayWhiteLip,
+        cornerRadius = 22.dp,
+        lipHeight = 5.dp,
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .testTag("settings_reading_theme_button")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = palette.paperBg,
+                border = BorderStroke(1.5.dp, palette.paperEdge),
+                modifier = Modifier.size(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Aa",
+                        fontFamily = activeFont.toFontFamily(),
+                        fontSize = (16f * activeFont.sizeScale.coerceIn(0.88f, 1.1f)).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.ink,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_reading_theme_title),
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 18.sp,
+                    color = ClayInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${activeTheme.label} · ${activeTheme.subtitle} (${ReadingPaperTheme.entries.size} styles)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayMutedInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = ClayMutedInk,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullWidthReadingFontButton(
+    activeTheme: ReadingPaperTheme,
+    activeFont: ReadingFontOption,
+    isDarkTheme: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = remember(activeTheme, isDarkTheme) {
+        activeTheme.resolvePalette(appDarkTheme = isDarkTheme)
+    }
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClayCardBottom,
+        lipColor = ClayWhiteLip,
+        cornerRadius = 22.dp,
+        lipHeight = 5.dp,
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .testTag("settings_reading_font_button")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ClayGreenContainer,
+                border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.4f)),
+                modifier = Modifier.size(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Aa",
+                        fontFamily = activeFont.toFontFamily(),
+                        fontSize = (18f * activeFont.sizeScale.coerceIn(0.88f, 1.16f)).sp,
+                        color = palette.ink.takeIf { !isDarkTheme && activeTheme == ReadingPaperTheme.WARM_CREAM }
+                            ?: OnClayGreenContainer,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_reading_font_title),
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 18.sp,
+                    color = ClayInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${activeFont.label} · ${activeFont.subtitle} (${ReadingFontOption.entries.size} fonts)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayMutedInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = ClayMutedInk,
+                modifier = Modifier.size(24.dp)
             )
         }
     }

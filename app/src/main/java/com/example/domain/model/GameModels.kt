@@ -307,16 +307,24 @@ enum class ReadingPaperTheme(
     val id: String,
     val label: String,
     val subtitle: String,
-    val coinCost: Int
+    val coinCost: Int = 0
 ) {
-    WARM_CREAM(id = "warm_cream", label = "Warm Cream", subtitle = "Classic paper", coinCost = 0),
-    VINTAGE_SEPIA(id = "vintage_sepia", label = "Vintage Sepia", subtitle = "Aged book", coinCost = 400),
-    SAGE_MINT(id = "sage_mint", label = "Sage Mint", subtitle = "Calm focus", coinCost = 500),
-    SOFT_LAVENDER(id = "soft_lavender", label = "Soft Lavender", subtitle = "Gentle tint", coinCost = 600),
-    SKY_BREEZE(id = "sky_breeze", label = "Sky Breeze", subtitle = "Crisp daylight", coinCost = 650),
-    MIDNIGHT_INK(id = "midnight_ink", label = "Midnight Ink", subtitle = "Night slate", coinCost = 900);
+    WARM_CREAM(id = "warm_cream", label = "Warm Cream", subtitle = "Classic paper"),
+    PARCHMENT_GOLD(id = "parchment_gold", label = "Parchment Gold", subtitle = "Antique scroll"),
+    VINTAGE_SEPIA(id = "vintage_sepia", label = "Vintage Sepia", subtitle = "Aged book"),
+    PEACH_LINEN(id = "peach_linen", label = "Peach Linen", subtitle = "Warm apricot"),
+    ROSE_QUARTZ(id = "rose_quartz", label = "Rose Quartz", subtitle = "Dusty blush"),
+    SAGE_MINT(id = "sage_mint", label = "Sage Mint", subtitle = "Calm focus"),
+    MATCHA_LEAF(id = "matcha_leaf", label = "Matcha Leaf", subtitle = "Earthy olive"),
+    SKY_BREEZE(id = "sky_breeze", label = "Sky Breeze", subtitle = "Crisp daylight"),
+    SOFT_LAVENDER(id = "soft_lavender", label = "Soft Lavender", subtitle = "Gentle tint"),
+    NEWSPRINT(id = "newsprint", label = "Broadsheet", subtitle = "Matte newsprint"),
+    SOLARIZED_SAND(id = "solarized_sand", label = "Solarized Sand", subtitle = "Amber eye-care"),
+    MIDNIGHT_INK(id = "midnight_ink", label = "Midnight Ink", subtitle = "Night slate"),
+    COFFEE_ROAST(id = "coffee_roast", label = "Espresso", subtitle = "Cozy dark roast"),
+    AMOLED_BLACK(id = "amoled_black", label = "Pure OLED", subtitle = "True pitch black");
 
-    val isFree: Boolean get() = coinCost == 0
+    val isFree: Boolean get() = true
 
     companion object {
         val DEFAULT: ReadingPaperTheme = WARM_CREAM
@@ -328,18 +336,25 @@ enum class ReadingFontOption(
     val id: String,
     val label: String,
     val subtitle: String,
-    val coinCost: Int,
+    val coinCost: Int = 0,
     val sizeScale: Float = 1.0f
 ) {
-    JAKARTA(id = "plus_jakarta_sans", label = "Clean Sans", subtitle = "Crisp default", coinCost = 0, sizeScale = 1.0f),
-    NUNITO(id = "nunito", label = "Soft Round", subtitle = "Friendly curve", coinCost = 300, sizeScale = 1.02f),
-    DM_SANS(id = "dm_sans", label = "Modern Sans", subtitle = "Tight editorial", coinCost = 350, sizeScale = 1.0f),
-    LORA(id = "lora", label = "Book Serif", subtitle = "Warm literary", coinCost = 500, sizeScale = 0.99f),
-    MERRIWEATHER(id = "merriweather", label = "Classic Press", subtitle = "Newspaper feel", coinCost = 600, sizeScale = 0.92f),
-    PLAYFAIR(id = "playfair_display", label = "Editorial", subtitle = "High contrast", coinCost = 750, sizeScale = 1.0f),
-    CAVEAT(id = "caveat", label = "Handwritten", subtitle = "Journal script", coinCost = 900, sizeScale = 1.18f);
+    JAKARTA(id = "plus_jakarta_sans", label = "Clean Sans", subtitle = "Crisp default", sizeScale = 1.0f),
+    LEXEND(id = "lexend", label = "Focus Sans", subtitle = "Effortless flow", sizeScale = 0.96f),
+    ATKINSON(id = "atkinson_hyperlegible", label = "Clear Print", subtitle = "Max legibility", sizeScale = 0.98f),
+    NUNITO(id = "nunito", label = "Soft Round", subtitle = "Friendly curve", sizeScale = 1.02f),
+    DM_SANS(id = "dm_sans", label = "Modern Sans", subtitle = "Tight editorial", sizeScale = 1.0f),
+    LORA(id = "lora", label = "Book Serif", subtitle = "Warm literary", sizeScale = 0.99f),
+    LITERATA(id = "literata", label = "E-Reader", subtitle = "Novel standard", sizeScale = 0.98f),
+    MERRIWEATHER(id = "merriweather", label = "Classic Press", subtitle = "Newspaper feel", sizeScale = 0.92f),
+    CORMORANT(id = "cormorant_garamond", label = "Royal Serif", subtitle = "Fine elegance", sizeScale = 1.08f),
+    PLAYFAIR(id = "playfair_display", label = "Editorial", subtitle = "High contrast", sizeScale = 1.0f),
+    JETBRAINS_MONO(id = "jetbrains_mono", label = "Code Mono", subtitle = "Fixed-width", sizeScale = 0.90f),
+    SPACE_MONO(id = "space_mono", label = "Typewriter", subtitle = "Retro drafting", sizeScale = 0.89f),
+    PATRICK_HAND(id = "patrick_hand", label = "Ink Pen", subtitle = "Neat notebook", sizeScale = 1.08f),
+    CAVEAT(id = "caveat", label = "Handwritten", subtitle = "Journal script", sizeScale = 1.18f);
 
-    val isFree: Boolean get() = coinCost == 0
+    val isFree: Boolean get() = true
 
     companion object {
         val DEFAULT: ReadingFontOption = JAKARTA
@@ -674,22 +689,14 @@ data class ReadingPreferences(
     val activeReadingFontId: String = ReadingFontOption.DEFAULT.id
 ) {
     val activeReadingTheme: ReadingPaperTheme
-        get() {
-            val chosen = ReadingPaperTheme.fromId(activeReadingThemeId)
-            return if (chosen.isFree || chosen.id in ownedReadingThemes) chosen else ReadingPaperTheme.DEFAULT
-        }
+        get() = ReadingPaperTheme.fromId(activeReadingThemeId)
 
     val activeReadingFont: ReadingFontOption
-        get() {
-            val chosen = ReadingFontOption.fromId(activeReadingFontId)
-            return if (chosen.isFree || chosen.id in ownedReadingFonts) chosen else ReadingFontOption.DEFAULT
-        }
+        get() = ReadingFontOption.fromId(activeReadingFontId)
 
-    fun isReadingThemeOwned(theme: ReadingPaperTheme): Boolean =
-        theme.isFree || theme.id in ownedReadingThemes
+    fun isReadingThemeOwned(theme: ReadingPaperTheme): Boolean = true
 
-    fun isReadingFontOwned(font: ReadingFontOption): Boolean =
-        font.isFree || font.id in ownedReadingFonts
+    fun isReadingFontOwned(font: ReadingFontOption): Boolean = true
 
     fun monthlyCalendarState(nowMs: Long = System.currentTimeMillis()): MonthlyCalendarState =
         MonthlyCheckInSpec.resolveState(

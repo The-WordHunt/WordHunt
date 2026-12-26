@@ -80,8 +80,6 @@ import com.example.domain.model.DiamondBundle
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.MonthlyCheckInSpec
-import com.example.domain.model.ReadingFontOption
-import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
@@ -135,8 +133,6 @@ fun ShopScreen(
     onMissedDayAdRecovery: (Int) -> Unit,
     onUnlockNextBatch: () -> Unit,
     onPurchaseDiamondBundle: (DiamondBundle, onPurchased: (DiamondBundle) -> Unit) -> Unit,
-    onSelectReadingTheme: (ReadingPaperTheme, onPurchased: (Int) -> Unit) -> Unit = { _, _ -> },
-    onSelectReadingFont: (ReadingFontOption, onPurchased: (Int) -> Unit) -> Unit = { _, _ -> },
     onDismissFeedback: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -168,7 +164,7 @@ fun ShopScreen(
                 Snackbar(
                     snackbarData = data,
                     containerColor = ClayInk,
-                    contentColor = Color.White,
+                    contentColor = ClayCanvas,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.testTag("shop_feedback_snackbar")
                 )
@@ -443,38 +439,7 @@ fun ShopScreen(
                         }
                     }
 
-                    // Section 4 — Reading Cosmetics (Paper Themes & Fonts)
-                    item(key = "shop_reading_cosmetics", contentType = "shop_cosmetics_card") {
-                        ShopCosmeticsSection(
-                            preferences = preferences,
-                            onSelectTheme = { theme ->
-                                onSelectReadingTheme(theme) { coinsSpent ->
-                                    if (coinsSpent > 0) {
-                                        fxController.emit(
-                                            RewardFxEvent.SpendTick(
-                                                type = RewardCurrencyType.COIN,
-                                                amount = coinsSpent
-                                            )
-                                        )
-                                    }
-                                }
-                            },
-                            onSelectFont = { font ->
-                                onSelectReadingFont(font) { coinsSpent ->
-                                    if (coinsSpent > 0) {
-                                        fxController.emit(
-                                            RewardFxEvent.SpendTick(
-                                                type = RewardCurrencyType.COIN,
-                                                amount = coinsSpent
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        )
-                    }
-
-                    // Section 5 — Star-Gated Batch Unlock Info
+                    // Section 4 — Star-Gated Batch Unlock Info
                     item(key = "shop_buy_with_coins_unlock", contentType = "shop_unlock_card") {
                         ClayCard(
                             topColor = ClayWhite,

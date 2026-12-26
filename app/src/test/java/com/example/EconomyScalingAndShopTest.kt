@@ -357,33 +357,31 @@ class EconomyScalingAndShopTest {
         val defaultPrefs = ReadingPreferences()
         assertEquals(ReadingPaperTheme.WARM_CREAM, defaultPrefs.activeReadingTheme)
         assertEquals(ReadingFontOption.JAKARTA, defaultPrefs.activeReadingFont)
-        assertTrue(defaultPrefs.isReadingThemeOwned(ReadingPaperTheme.WARM_CREAM))
-        assertFalse(defaultPrefs.isReadingThemeOwned(ReadingPaperTheme.VINTAGE_SEPIA))
-        assertTrue(defaultPrefs.isReadingFontOwned(ReadingFontOption.JAKARTA))
-        assertFalse(defaultPrefs.isReadingFontOwned(ReadingFontOption.LORA))
+        assertTrue(ReadingPaperTheme.entries.size >= 12)
+        assertTrue(ReadingFontOption.entries.size >= 12)
+        assertTrue(ReadingPaperTheme.entries.all { it.isFree && it.coinCost == 0 })
+        assertTrue(ReadingFontOption.entries.all { it.isFree && it.coinCost == 0 })
+        assertTrue(ReadingPaperTheme.entries.all { defaultPrefs.isReadingThemeOwned(it) })
+        assertTrue(ReadingFontOption.entries.all { defaultPrefs.isReadingFontOwned(it) })
 
-        // Unowned active IDs safely fall back to free defaults
-        val unownedActive = ReadingPreferences(
-            activeReadingThemeId = ReadingPaperTheme.MIDNIGHT_INK.id,
-            activeReadingFontId = ReadingFontOption.CAVEAT.id
+        // Any valid theme/font resolves directly without purchase gating
+        val chosen = ReadingPreferences(
+            activeReadingThemeId = ReadingPaperTheme.AMOLED_BLACK.id,
+            activeReadingFontId = ReadingFontOption.JETBRAINS_MONO.id
         )
-        assertEquals(ReadingPaperTheme.DEFAULT, unownedActive.activeReadingTheme)
-        assertEquals(ReadingFontOption.DEFAULT, unownedActive.activeReadingFont)
+        assertEquals(ReadingPaperTheme.AMOLED_BLACK, chosen.activeReadingTheme)
+        assertEquals(ReadingFontOption.JETBRAINS_MONO, chosen.activeReadingFont)
 
-        // Owned IDs resolve cleanly
-        val ownedActive = ReadingPreferences(
-            ownedReadingThemes = setOf(ReadingPaperTheme.DEFAULT.id, ReadingPaperTheme.SAGE_MINT.id),
-            activeReadingThemeId = ReadingPaperTheme.SAGE_MINT.id,
-            ownedReadingFonts = setOf(ReadingFontOption.DEFAULT.id, ReadingFontOption.LORA.id),
-            activeReadingFontId = ReadingFontOption.LORA.id
+        // Unknown/removed IDs safely fall back to defaults
+        val unknown = ReadingPreferences(
+            activeReadingThemeId = "unknown_theme_id",
+            activeReadingFontId = "unknown_font_id"
         )
-        assertEquals(ReadingPaperTheme.SAGE_MINT, ownedActive.activeReadingTheme)
-        assertEquals(ReadingFontOption.LORA, ownedActive.activeReadingFont)
+        assertEquals(ReadingPaperTheme.DEFAULT, unknown.activeReadingTheme)
+        assertEquals(ReadingFontOption.DEFAULT, unknown.activeReadingFont)
 
-        // All paid cosmetics have positive coin costs and unique IDs
+        // All IDs are unique
         assertEquals(ReadingPaperTheme.entries.size, ReadingPaperTheme.entries.map { it.id }.toSet().size)
         assertEquals(ReadingFontOption.entries.size, ReadingFontOption.entries.map { it.id }.toSet().size)
-        assertTrue(ReadingPaperTheme.entries.filterNot { it.isFree }.all { it.coinCost > 0 })
-        assertTrue(ReadingFontOption.entries.filterNot { it.isFree }.all { it.coinCost > 0 })
     }
 }

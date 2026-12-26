@@ -745,51 +745,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun purchaseOrEquipReadingTheme(
-        theme: ReadingPaperTheme,
-        onPurchased: (coinsSpent: Int) -> Unit = {}
-    ) {
+    fun selectReadingTheme(theme: ReadingPaperTheme) {
         viewModelScope.launch {
-            val outcome = prefsRepository.purchaseOrEquipReadingTheme(theme)
-            val costLabel = java.text.NumberFormat.getIntegerInstance(Locale.US).format(theme.coinCost)
-            when {
-                outcome.success && outcome.purchasedNow -> {
-                    onPurchased(outcome.coinsSpent)
-                    _shopFeedbackMessage.value = "Bought & equipped ${theme.label}!"
-                    scheduleBackgroundCloudPush()
-                }
-                outcome.success -> {
-                    _shopFeedbackMessage.value = "Equipped ${theme.label}."
-                    scheduleBackgroundCloudPush()
-                }
-                else -> {
-                    _shopFeedbackMessage.value = "Need $costLabel Coins for ${theme.label}."
-                }
-            }
+            prefsRepository.selectReadingTheme(theme)
+            scheduleBackgroundCloudPush()
         }
     }
 
-    fun purchaseOrEquipReadingFont(
-        font: ReadingFontOption,
-        onPurchased: (coinsSpent: Int) -> Unit = {}
-    ) {
+    fun selectReadingFont(font: ReadingFontOption) {
         viewModelScope.launch {
-            val outcome = prefsRepository.purchaseOrEquipReadingFont(font)
-            val costLabel = java.text.NumberFormat.getIntegerInstance(Locale.US).format(font.coinCost)
-            when {
-                outcome.success && outcome.purchasedNow -> {
-                    onPurchased(outcome.coinsSpent)
-                    _shopFeedbackMessage.value = "Bought & equipped ${font.label}!"
-                    scheduleBackgroundCloudPush()
-                }
-                outcome.success -> {
-                    _shopFeedbackMessage.value = "Equipped ${font.label}."
-                    scheduleBackgroundCloudPush()
-                }
-                else -> {
-                    _shopFeedbackMessage.value = "Need $costLabel Coins for ${font.label}."
-                }
-            }
+            prefsRepository.selectReadingFont(font)
+            scheduleBackgroundCloudPush()
         }
     }
 
@@ -973,9 +939,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             if (suppressAutoSaveForActiveLevel) return
             val hasProgress = session.targetWords.any { it.found } ||
                 state.hintsUsed > 0 ||
-                state.shrinkCount > 0 ||
-                state.mistakes > 0 ||
-                _elapsedSeconds.value >= 5
+                state.clueHelperCount > 0 ||
+                state.revealerCount > 0 ||
+                state.shrinkCount > 0
             if (!hasProgress) return
 
             val snapshot = buildLevelSnapshot(state, session)
@@ -1378,7 +1344,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             PlayKind.LEVELS -> {
                 val visibleEnd = readingPreferences.value.visibleCampaignLevelEnd
                 val nextInBatch = activeCampaignLevel + 1
-                val targetNext = if (_gameState.value.unlockedNextLevel && nextInBatch <= visibleEnd) {
+                if (!_gameState.value.isCompleted) {
+                    saveActiveUnfinishedLevelIfNeeded()
+                }
+                val targetNext = if (nextInBatch <= visibleEnd) {
                     nextInBatch
                 } else {
                     readingPreferences.value.nextRecommendedCampaignLevel

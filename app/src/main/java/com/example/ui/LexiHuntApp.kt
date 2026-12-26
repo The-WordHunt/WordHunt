@@ -382,12 +382,6 @@ fun LexiHuntApp(
                 onPurchaseDiamondBundle = { bundle, onPurchased ->
                     viewModel.purchaseDiamondBundle(bundle = bundle, onPurchased = onPurchased)
                 },
-                onSelectReadingTheme = { theme, onPurchased ->
-                    viewModel.purchaseOrEquipReadingTheme(theme = theme, onPurchased = onPurchased)
-                },
-                onSelectReadingFont = { font, onPurchased ->
-                    viewModel.purchaseOrEquipReadingFont(font = font, onPurchased = onPurchased)
-                },
                 onDismissFeedback = viewModel::clearShopFeedback
             )
         }
@@ -442,9 +436,13 @@ fun LexiHuntApp(
         composable(ROUTE_SETTINGS) { settingsEntry ->
             SettingsScreen(
                 isDarkTheme = preferences.darkThemeEnabled,
+                activeReadingTheme = preferences.activeReadingTheme,
+                activeReadingFont = preferences.activeReadingFont,
                 coins = preferences.coins,
                 diamonds = preferences.diamonds,
                 onToggleDarkTheme = viewModel::setDarkThemeEnabled,
+                onSelectReadingTheme = viewModel::selectReadingTheme,
+                onSelectReadingFont = viewModel::selectReadingFont,
                 onGrantTestCurrency = {
                     viewModel.grantTestCurrency()
                 },

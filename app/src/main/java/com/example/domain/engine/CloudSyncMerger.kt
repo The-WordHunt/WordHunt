@@ -267,7 +267,7 @@ object CloudSyncMerger {
         } else {
             cloud.activeReadingThemeId.ifBlank { localSnap.activeReadingThemeId }
         }
-        val mergedActiveThemeId = if (preferredThemeId in mergedOwnedThemes) {
+        val mergedActiveThemeId = if (preferredThemeId in validThemeIds) {
             preferredThemeId
         } else {
             ReadingPaperTheme.DEFAULT.id
@@ -283,7 +283,7 @@ object CloudSyncMerger {
         } else {
             cloud.activeReadingFontId.ifBlank { localSnap.activeReadingFontId }
         }
-        val mergedActiveFontId = if (preferredFontId in mergedOwnedFonts) {
+        val mergedActiveFontId = if (preferredFontId in validFontIds) {
             preferredFontId
         } else {
             ReadingFontOption.DEFAULT.id

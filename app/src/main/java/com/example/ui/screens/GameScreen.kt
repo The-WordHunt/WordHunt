@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -78,10 +80,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -102,6 +106,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -117,10 +122,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.example.R
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.firebase.MultiplayerLiveHudState
-import com.example.domain.engine.BatchCatalog
 import com.example.domain.engine.ClueHelperEngine
 import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.domain.engine.LevelMasteryTier
@@ -375,49 +381,6 @@ fun GameScreen(
             }
         }
 
-        // Batch heading pill shown ONLY on the first level of any 100-level batch (e.g., Level 1, 101, 201)
-        val firstBatchInfo = remember(session?.gameMode, session?.levelSpec?.levelNumber) {
-            if (session != null &&
-                session.gameMode == GameMode.LEVELS &&
-                BatchCatalog.isFirstLevelOfBatch(session.levelSpec.levelNumber)
-            ) {
-                BatchCatalog.infoForLevel(session.levelSpec.levelNumber)
-            } else {
-                null
-            }
-        }
-        AnimatedVisibility(
-            visible = firstBatchInfo != null &&
-                foundToastWord == null &&
-                !gameState.isCompleted &&
-                multiplayerHud == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 14.dp)
-        ) {
-            firstBatchInfo?.let { batch ->
-                Surface(
-                    shape = CircleShape,
-                    color = ClayGreenContainer,
-                    border = BorderStroke(1.2.dp, ClayGreen.copy(alpha = 0.45f)),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.testTag("game_batch_heading_pill")
-                ) {
-                    Text(
-                        text = "Batch ${batch.batchNumber} · ${batch.heading}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = OnClayGreenContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                    )
-                }
-            }
-        }
-
         // Bouncy Word-Found Celebration Pill
         AnimatedVisibility(
             visible = foundToastWord != null && !gameState.isCompleted,
@@ -459,7 +422,16 @@ fun GameScreen(
             }
         }
 
-        // Status banner if needed
+        // Status banner auto-dismisses after an ideal readable duration (OK still dismisses immediately)
+        val latestOnDismissBanner by rememberUpdatedState(onDismissBanner)
+        LaunchedEffect(gameState.statusBanner) {
+            val activeBanner = gameState.statusBanner
+            if (!activeBanner.isNullOrBlank()) {
+                val readDurationMs = ((activeBanner.length * 45L) + 1_800L).coerceIn(3_200L, 5_500L)
+                delay(readDurationMs)
+                latestOnDismissBanner()
+            }
+        }
         AnimatedVisibility(
             visible = gameState.statusBanner != null,
             enter = fadeIn(),
@@ -1148,30 +1120,6 @@ private fun TargetWordsIntroDialog(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        val introBatchInfo = remember(session.gameMode, session.levelSpec.levelNumber) {
-                            if (session.gameMode == GameMode.LEVELS &&
-                                BatchCatalog.isFirstLevelOfBatch(session.levelSpec.levelNumber)
-                            ) {
-                                BatchCatalog.infoForLevel(session.levelSpec.levelNumber)
-                            } else {
-                                null
-                            }
-                        }
-                        if (introBatchInfo != null) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = ClayGreenContainer,
-                                border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.4f)),
-                                modifier = Modifier.testTag("intro_batch_heading_badge")
-                            ) {
-                                Text(
-                                    text = "Batch ${introBatchInfo.batchNumber} · ${introBatchInfo.heading}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = OnClayGreenContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
                         Text(
                             text = when (session.gameMode) {
                                 GameMode.LEVELS -> "Level ${session.levelSpec.levelNumber}"
@@ -1829,13 +1777,23 @@ private fun GameSettingsGearDialog(
                         )
                     }
 
+                    val isLevelsMode = session.gameMode == GameMode.LEVELS
+                    val isDailyMode = session.gameMode == GameMode.DAILY
+                    val canAdvanceLevel = session.levelSpec.levelNumber < preferences.visibleCampaignLevelEnd
+                    val nextActionLabel = when {
+                        isLevelsMode -> "Next Level"
+                        isDailyMode -> "Replay Daily"
+                        else -> "Next Passage"
+                    }
+
                     PopupClayActionTile(
                         icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                        label = "Next Passage",
+                        label = nextActionLabel,
                         topColor = ClayGreenContainer,
                         bottomColor = ClayGreenTileBottom,
                         lipColor = ClayGreenTileLip,
                         contentTint = OnClayGreenContainer,
+                        enabled = !isLevelsMode || canAdvanceLevel,
                         onClick = onNextPassage,
                         modifier = Modifier
                             .weight(1f)
@@ -2410,15 +2368,40 @@ private fun VictoryDialog(
         onDismissRequest = {},
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
             dismissOnBackPress = false,
             dismissOnClickOutside = false
         )
     ) {
+        val dialogView = LocalView.current
+        SideEffect {
+            val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
+            if (dialogWindow != null) {
+                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+                dialogWindow.setLayout(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT
+                )
+                dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                dialogWindow.setDimAmount(0f)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val attrs = dialogWindow.attributes
+                    attrs.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    dialogWindow.attributes = attrs
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val attrs = dialogWindow.attributes
+                    attrs.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    dialogWindow.attributes = attrs
+                }
+            }
+        }
         RewardFxHost(
             controller = dialogFxController,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.42f))
+                .background(Color.Black.copy(alpha = 0.48f))
                 .onGloballyPositioned { coords ->
                     dialogWidthPx = coords.size.width.toFloat()
                     dialogHeightPx = coords.size.height.toFloat()
@@ -2427,6 +2410,7 @@ private fun VictoryDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .safeDrawingPadding()
                     .padding(horizontal = 20.dp, vertical = 24.dp),
                 contentAlignment = Alignment.Center
             ) {
