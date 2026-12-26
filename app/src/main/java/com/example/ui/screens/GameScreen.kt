@@ -1366,14 +1366,9 @@ private fun GameSettingsGearDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "CLAY TOOLS & ACTIONS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ClayRed
-                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1564,15 +1559,15 @@ private fun GameSettingsGearDialog(
                     val huntHelperNote = when {
                         clueHelperSelectMode -> "Tap any highlighted clue above to reveal its exact word."
                         gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint."
-                        gameState.clueHelperRevealedIds.isNotEmpty() -> "Solved clues are shown on the target list above."
-                        clueLockedByLevel -> "Clue Helper unlocks at Hunt LV 1+ when non-Direct clues appear."
-                        else -> "Using fewer free assists keeps more of the 50/50 Assist Discipline score."
+                        else -> null
                     }
-                    Text(
-                        text = huntHelperNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ClayMutedInk
-                    )
+                    if (huntHelperNote != null) {
+                        Text(
+                            text = huntHelperNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClayMutedInk
+                        )
+                    }
                 } else if (session.gameMode == GameMode.LEVELS) {
                     val nextHintCost = HuntCoinEconomy.nextLevelsHintCoinCost(gameState.highlighterCount)
                     val nextClueCost = HuntCoinEconomy.nextLevelsClueHelperCoinCost(gameState.clueHelperCount)
@@ -1603,12 +1598,6 @@ private fun GameSettingsGearDialog(
                         else -> "Clue"
                     }
                     val revealTitle = if (!hasUnfoundTarget) "Done" else "Reveal"
-
-                    Text(
-                        text = "Coins-only doubling (H 20 · C 40 · R 60). Using Revealer caps rating at 2★.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ClayMutedInk
-                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1683,14 +1672,15 @@ private fun GameSettingsGearDialog(
                         clueHelperSelectMode -> "Tap any highlighted clue above to spend $nextClueCost c and reveal its word."
                         insufficientHintMsg != null -> insufficientHintMsg
                         gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint."
-                        gameState.clueHelperRevealedIds.isNotEmpty() -> "Solved clues are shown on your target list above."
-                        else -> "Each assist doubles its own price independently."
+                        else -> null
                     }
-                    Text(
-                        text = helperNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (insufficientHintMsg != null && !clueHelperSelectMode) ClayRed else ClayMutedInk
-                    )
+                    if (helperNote != null) {
+                        Text(
+                            text = helperNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (insufficientHintMsg != null && !clueHelperSelectMode) ClayRed else ClayMutedInk
+                        )
+                    }
                 } else {
                     val nextHintCost = HuntCoinEconomy.nextHintCoinCost(gameState.hintsUsed)
                     val canUseHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint
@@ -1703,12 +1693,6 @@ private fun GameSettingsGearDialog(
                     val revealCost = HuntCoinEconomy.EXACT_REVEAL_DIAMOND_COST
                     val canExactReveal = !gameState.isCompleted && hasUnfoundTarget
                     val revealLabel = if (!hasUnfoundTarget) "All Found" else "Reveal ($revealCost 💎)"
-
-                    Text(
-                        text = "Daily rule: Solve today's dispatch cleanly for your streak bonus.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ClayMutedInk
-                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1746,13 +1730,15 @@ private fun GameSettingsGearDialog(
                     val helperNote = when {
                         gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
                         gameState.hasActiveHint -> "Find the highlighted word to unlock the next hint (or use Reveal)."
-                        else -> "Hints use Coins (25, 50, 100…)."
+                        else -> null
                     }
-                    Text(
-                        text = helperNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (helperNote.startsWith("Need ")) ClayRed else ClayMutedInk
-                    )
+                    if (helperNote != null) {
+                        Text(
+                            text = helperNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (helperNote.startsWith("Need ")) ClayRed else ClayMutedInk
+                        )
+                    }
                 }
 
                 Row(
