@@ -499,7 +499,11 @@ object PuzzleGenerator {
             }
             val hasOfflineClue = OfflineLexicon.entryFor(norm) != null ||
                 (WordClueKind.RHYME in levelSpec.allowedClueKinds && OfflineLexicon.findOfflineRhyme(norm) != null)
-            val lexiconBonus = if (needsLexiconClue && !isProperNoun && hasOfflineClue) 14 else 0
+            val lexiconBonus = when {
+                !needsLexiconClue || isProperNoun || !hasOfflineClue -> 0
+                isWordSwarmMode && deterministicSeed != null -> 4
+                else -> 14
+            }
 
             val handcraftedBonus = if (isHandcrafted) 40 else 0
             val strictLengthPriority = if (norm in fallbackRelaxedNorms) -8 else 8
@@ -523,7 +527,12 @@ object PuzzleGenerator {
             }
         }
 
-        val tieSalt = (wordTokens.size * 1315423911) xor (wordTokens.firstOrNull()?.normalizedWord?.hashCode() ?: 0)
+        val baseSalt = (wordTokens.size * 1315423911) xor (wordTokens.firstOrNull()?.normalizedWord?.hashCode() ?: 0)
+        val tieSalt = if (deterministicSeed != null) {
+            baseSalt xor deterministicSeed.toInt() xor (deterministicSeed ushr 32).toInt()
+        } else {
+            baseSalt
+        }
         val candidates = bestPerRoot.values.sortedWith(
             compareByDescending<CandidateInfo> { it.score }
                 .thenBy { nonAlphabeticalTieKey(it.normalized, tieSalt) }

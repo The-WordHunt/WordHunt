@@ -20,26 +20,95 @@ import java.util.zip.GZIPInputStream
  */
 class WordSwarmGenerator(private val context: Context? = null) {
 
-    private val fullLexiconPool: List<String> by lazy { buildFullPool() }
+    @Volatile
+    private var cdnWords: List<String> = emptyList()
+
+    @Volatile
+    private var cachedFullPool: List<String>? = null
+
+    private val poolLock = Any()
+
+    val hasCdnWords: Boolean
+        get() = cdnWords.isNotEmpty()
+
+    fun setCdnWords(words: List<String>) {
+        if (words.isEmpty()) return
+        synchronized(poolLock) {
+            if (words.size == cdnWords.size && words.firstOrNull() == cdnWords.firstOrNull() && words.lastOrNull() == cdnWords.lastOrNull()) {
+                return
+            }
+            cdnWords = words
+            cachedFullPool = null
+        }
+    }
+
+    private fun getFullPool(): List<String> {
+        cachedFullPool?.let { return it }
+        synchronized(poolLock) {
+            cachedFullPool?.let { return it }
+            return buildFullPool().also { cachedFullPool = it }
+        }
+    }
 
     fun generateDocument(
         levelSpec: LevelSpec,
-        attemptIndex: Int = 0
+        attemptIndex: Int = 0,
+        randomSeed: Long? = null,
+        excludeRecentWords: Set<String> = emptySet()
     ): PassageDocument {
         val targetCount = levelSpec.targetWordCount.coerceIn(4, 15)
         val desiredWords = levelSpec.maxPassageWords.coerceIn(300, 5_000)
         val safeAttempt = attemptIndex.coerceAtLeast(0)
         val profile = levelSpec.difficultyProfile
 
-        val pool = fullLexiconPool
+        val pool = getFullPool()
         if (pool.isEmpty()) {
             return LoremScrambleGenerator.generateLoremDocument(levelSpec)
         }
 
-        // Partition pool into 3 length bands and weight by level rarity preference
-        val shortBand = pool.filter { it.length in 3..4 }
-        val mediumBand = pool.filter { it.length in 5..7 }
-        val longBand = pool.filter { it.length >= 8 }
+        val effectiveSeed: Long = randomSeed
+            ?: ((safeAttempt.toLong() + 1L) * 0x9E3779B97F4A7C15uL.toLong() xor
+                (levelSpec.levelNumber.toLong() + 7L) * 0xBF58476D1CE4E5B9uL.toLong())
+        val rng = kotlin.random.Random(effectiveSeed)
+
+        val totalPoolSize = pool.size
+        val targetSliceSize = (desiredWords * 6).coerceIn(4_500, 18_000).coerceAtMost(totalPoolSize)
+        val stride = nextCoprimeStride(
+            seed = ((effectiveSeed and 0x7FFF_FFFFL).toInt() % 997) + safeAttempt + 3,
+            modulus = totalPoolSize
+        )
+        val startOffset = rng.nextInt(totalPoolSize)
+        val canExcludeRecent = excludeRecentWords.isNotEmpty() &&
+            (totalPoolSize - excludeRecentWords.size) >= desiredWords + 100
+
+        // Sample a fresh slice from the full pool (O(slice) even when CDN provides 60k–100k+ words)
+        val sampledSlice = ArrayList<String>(targetSliceSize)
+        val seenSampled = HashSet<String>(targetSliceSize * 2)
+        var sampleStep = 0
+        val maxSampleSteps = (targetSliceSize * 2).coerceAtMost(totalPoolSize)
+        while (sampledSlice.size < targetSliceSize && sampleStep < maxSampleSteps) {
+            val idx = ((startOffset.toLong() + sampleStep.toLong() * stride.toLong()) % totalPoolSize).toInt()
+            val candidate = pool[idx]
+            sampleStep++
+            if (canExcludeRecent && candidate in excludeRecentWords) continue
+            if (seenSampled.add(candidate)) {
+                sampledSlice.add(candidate)
+            }
+        }
+        // Guarantee minimum pool if exclusions or small pool left us short
+        if (sampledSlice.size < desiredWords.coerceAtMost(totalPoolSize)) {
+            for (word in pool) {
+                if (seenSampled.add(word)) {
+                    sampledSlice.add(word)
+                    if (sampledSlice.size >= targetSliceSize) break
+                }
+            }
+        }
+
+        // Partition sampled slice into 3 length bands, shuffle each band, then interleave & weight by rarity
+        val shortBand = sampledSlice.filter { it.length in 3..4 }.shuffled(rng)
+        val mediumBand = sampledSlice.filter { it.length in 5..7 }.shuffled(rng)
+        val longBand = sampledSlice.filter { it.length >= 8 }.shuffled(rng)
 
         val commonPool = mutableListOf<String>()
         val standardPool = mutableListOf<String>()
@@ -51,6 +120,9 @@ class WordSwarmGenerator(private val context: Context? = null) {
                 VocabRarity.RARE_LITERARY -> rarePool.add(w)
             }
         }
+        commonPool.shuffle(rng)
+        standardPool.shuffle(rng)
+        rarePool.shuffle(rng)
 
         val orderedPool = when (profile.rarityPreference) {
             com.example.domain.model.RarityPreference.COMMON ->
@@ -60,23 +132,15 @@ class WordSwarmGenerator(private val context: Context? = null) {
             com.example.domain.model.RarityPreference.RARE_LITERARY ->
                 (rarePool + standardPool + commonPool).distinct()
         }
-        val totalPoolSize = orderedPool.size.coerceAtLeast(1)
-
-        // P&C coprime stride + cyclic offset rotates the wall slice on every play
-        val stride = nextCoprimeStride(safeAttempt + 3, totalPoolSize)
-        val startOffset = ((safeAttempt.toLong() * (desiredWords / 3).coerceAtLeast(37)) % totalPoolSize).toInt()
+        val orderedSize = orderedPool.size.coerceAtLeast(1)
 
         val chosenWords = ArrayList<String>(desiredWords)
         val uniqueInWall = HashSet<String>(desiredWords * 2)
-
-        var step = 0
-        while (uniqueInWall.size < desiredWords && step < totalPoolSize * 2) {
-            val idx = ((startOffset.toLong() + step.toLong() * stride.toLong()) % totalPoolSize).toInt()
-            val candidate = orderedPool[idx]
+        for (candidate in orderedPool) {
             if (uniqueInWall.add(candidate)) {
                 chosenWords.add(candidate)
+                if (chosenWords.size >= desiredWords) break
             }
-            step++
         }
 
         // Add prefix-neighbor lookalike decoys scaled by decoyPressure
@@ -102,8 +166,9 @@ class WordSwarmGenerator(private val context: Context? = null) {
                 }
             }
         }
+        val fillStart = rng.nextInt(orderedSize)
         while (wallWords.size < desiredWords) {
-            val idx = ((startOffset + wallWords.size * 13) % totalPoolSize)
+            val idx = ((fillStart + wallWords.size * 13) % orderedSize)
             wallWords.add(orderedPool[idx])
         }
 
@@ -120,7 +185,7 @@ class WordSwarmGenerator(private val context: Context? = null) {
             val sentences = mutableListOf<String>()
             var sentIdx = 0
             while (wordCursor < paraLimit) {
-                val sentenceLen = 10 + ((p * 5 + sentIdx * 3 + safeAttempt) % 7)
+                val sentenceLen = 10 + ((p * 5 + sentIdx * 3 + rng.nextInt(7)) % 7)
                 val endIdx = (wordCursor + sentenceLen).coerceAtMost(paraLimit)
                 val slice = wallWords.subList(wordCursor, endIdx).toMutableList()
                 wordCursor = endIdx
@@ -143,7 +208,7 @@ class WordSwarmGenerator(private val context: Context? = null) {
 
         return PassageDocument(
             id = "swarm_${safeAttempt}_${levelSpec.levelNumber}_${System.currentTimeMillis()}",
-            title = "${swarmTitles[safeAttempt % swarmTitles.size]} · Lv ${levelSpec.levelNumber}",
+            title = "Meaningful Words · Lv ${levelSpec.levelNumber}",
             subtitle = "Meaningful Words · $exactWordCount words ($distinctCount unique, $targetCount targets)",
             source = PassageSource.CURATED,
             theme = PassageTheme.WORD_SWARM,
@@ -168,7 +233,8 @@ class WordSwarmGenerator(private val context: Context? = null) {
     }
 
     private fun buildFullPool(): List<String> {
-        val collected = LinkedHashSet<String>(9_500)
+        val cdnSnapshot = cdnWords
+        val collected = LinkedHashSet<String>((cdnSnapshot.size + 9_500).coerceAtLeast(9_500))
 
         fun addIfClean(raw: String) {
             val norm = PuzzleGenerator.normalizeWord(raw)
@@ -180,13 +246,16 @@ class WordSwarmGenerator(private val context: Context? = null) {
         // 1. Optional expanded dictionary asset if bundled
         tryLoadAssetWords().forEach(::addIfClean)
 
-        // 2. All curated 3-4 letter, common, standard, and literary entries in OfflineLexicon
+        // 2. Massive CDN data-repo dictionary vocabulary (cached on disk after first sync)
+        cdnSnapshot.forEach(::addIfClean)
+
+        // 3. Curated 3-4 letter, common, standard, and literary entries in OfflineLexicon
         OfflineLexicon.allKnownWords().forEach(::addIfClean)
 
-        // 3. Curated multi-length meaningful words (3 to 11 letters)
+        // 4. Curated multi-length meaningful words (3 to 11 letters)
         extraMeaningfulWords.forEach(::addIfClean)
 
-        // 4. Clean meaningful words extracted from bundled CuratedPassages
+        // 5. Clean meaningful words extracted from bundled CuratedPassages
         val wordRegex = Regex("""[A-Za-z]{3,}""")
         for (doc in CuratedPassages.all) {
             wordRegex.findAll(doc.cleanedBody).forEach { match ->
@@ -194,7 +263,7 @@ class WordSwarmGenerator(private val context: Context? = null) {
             }
         }
 
-        // 5. Supplement from Open English WordNet so even 5,000-word Lv 10 walls stay 100% unique
+        // 6. Supplement from Open English WordNet so offline launches without CDN stay rich & unique
         if (collected.size < 6_500) {
             OfflineLexicon.sampleWordNetSingleWords(limit = 7_500).forEach(::addIfClean)
         }

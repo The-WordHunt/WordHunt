@@ -331,7 +331,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private var lastPlayKind: PlayKind = PlayKind.HUNT
     private var lastSelectedTopic: HuntTopic = HuntTopicsCatalog.all.first()
     private var activeCampaignLevel: Int = 1
-    private var wordSwarmAttemptCount: Int = 0
+    private val recentWordSwarmTargets = ArrayDeque<String>()
     private var activeHuntAttemptKey: String? = null
 
     init {
@@ -1181,31 +1181,59 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             } else {
                 PlayKind.HUNT
             }
+            val isSwarm = theme == PassageTheme.WORD_SWARM
             _loadingState.value = LoadingUiState(
                 isLoading = true,
-                statusText = "Typesetting ${theme.label}..."
+                statusText = if (isSwarm) "Loading dictionary words..." else "Typesetting ${theme.label}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
             val attemptKey = "mode_${theme.name}_lv_${effectiveLevel}"
             activeHuntAttemptKey = attemptKey
-            val modeAttempt = if (theme == PassageTheme.WORD_SWARM) {
-                wordSwarmAttemptCount++
+            val modeAttempt = if (isSwarm) {
+                prefsRepository.consumeHuntAttempt("mode_WORD_SWARM_global")
             } else {
                 prefsRepository.consumeHuntAttempt(attemptKey)
             }
+            val swarmSeed = if (isSwarm) kotlin.random.Random.nextLong() else null
+            val excludedSwarmWords = if (isSwarm) recentWordSwarmTargets.toSet() else emptySet()
             val fetched = passageRepository.fetchForThemeAndLevel(
                 theme = theme,
                 levelSpec = levelSpec,
                 excludeDocumentId = currentDocId,
-                attemptIndex = modeAttempt
+                attemptIndex = modeAttempt,
+                randomSeed = swarmSeed,
+                excludeRecentWords = excludedSwarmWords,
+                onDictSyncProgress = { done, total ->
+                    if (isSwarm && total > 0) {
+                        val msg = if (done < total) {
+                            "Loading dictionary words ($done/$total)..."
+                        } else {
+                            "Building Meaningful Words..."
+                        }
+                        _loadingState.value = LoadingUiState(isLoading = true, statusText = msg)
+                    }
+                }
             )
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
                 levelSpec = levelSpec,
                 isJourneyMode = false,
                 gameMode = GameMode.HUNT,
-                attemptIndex = modeAttempt
+                attemptIndex = modeAttempt,
+                deterministicSeed = swarmSeed
             )
+            if (isSwarm) {
+                for (target in session.targetWords) {
+                    val norm = target.normalizedWord
+                    if (norm.isNotBlank()) {
+                        recentWordSwarmTargets.remove(norm)
+                        recentWordSwarmTargets.addLast(norm)
+                    }
+                }
+                while (recentWordSwarmTargets.size > 80) {
+                    recentWordSwarmTargets.removeFirst()
+                }
+            }
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(
                 session = session,

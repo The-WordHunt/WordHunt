@@ -33,6 +33,7 @@ import okhttp3.Request
 import okio.BufferedSource
 import okio.buffer
 import okio.source
+import com.squareup.moshi.JsonReader
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -41,6 +42,7 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPInputStream
 
 /**
@@ -78,6 +80,7 @@ class CdnPackManager(
     )
 
     private val manifestMutex = Mutex()
+    private val dictWordlistMutex = Mutex()
     private val packMutexes = ConcurrentHashMap<String, Mutex>()
 
     private val cacheLock = Any()
@@ -209,6 +212,204 @@ class CdnPackManager(
             if (ready != null) return ready
         }
         return null
+    }
+
+    /**
+     * Ensures all CDN dictionary packs (`dict_*.json.gz`) listed in `manifest.json` are downloaded
+     * and SHA-256 verified on disk, then streams out only their clean alphabetic keys into a single
+     * compact cache file (`word_swarm/cdn_words_cache.txt`) for instant offline Word Swarm play.
+     */
+    suspend fun ensureAllDictionaryWordsLoaded(
+        onProgress: (downloaded: Int, total: Int) -> Unit = { _, _ -> }
+    ): List<String> = dictWordlistMutex.withLock {
+        val cacheFile = File(cacheRootDir, "word_swarm/cdn_words_cache.txt")
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (baseUrl.isNotBlank()) {
+            refreshManifest(force = false)
+        } else {
+            readCachedManifest()
+        }
+
+        val descriptors = manifest?.dictionaryPacks.orEmpty()
+            .filter { it.id.isNotBlank() && it.path.isNotBlank() }
+        val manifestSig = if (descriptors.isNotEmpty()) {
+            buildDictManifestSignature(manifest?.contentVersion.orEmpty(), descriptors)
+        } else {
+            null
+        }
+
+        val existingCache = withContext(Dispatchers.IO) { readCachedWordlistFile(cacheFile) }
+        if (manifestSig != null && existingCache != null && existingCache.first == manifestSig && existingCache.second.isNotEmpty()) {
+            onProgress(descriptors.size, descriptors.size)
+            return@withLock existingCache.second
+        }
+
+        if (descriptors.isEmpty()) {
+            // Offline with no manifest: return existing cached wordlist or scan any local dict/*.json.gz packs.
+            if (existingCache != null && existingCache.second.isNotEmpty()) {
+                return@withLock existingCache.second
+            }
+            return@withLock withContext(Dispatchers.IO) {
+                scanLocalDictFilesForWords(File(cacheRootDir, "dict"))
+            }
+        }
+
+        val total = descriptors.size
+        val completedCount = AtomicInteger(0)
+        val semaphore = Semaphore(DICT_DOWNLOAD_CONCURRENCY)
+
+        val readyFiles = coroutineScope {
+            descriptors.map { desc ->
+                async(Dispatchers.IO) {
+                    val relativePath = runCatching { sanitizeRelativePath(desc.path) }.getOrNull()
+                        ?: return@async null.also { onProgress(completedCount.incrementAndGet(), total) }
+                    val localFile = File(cacheRootDir, relativePath)
+                    val available = semaphore.withPermit {
+                        mutexForPack(desc.id).withLock {
+                            ensureLocalPackFile(
+                                packId = desc.id,
+                                localFile = localFile,
+                                baseUrl = baseUrl,
+                                remotePath = desc.path,
+                                expectedSha256 = desc.sha256,
+                                allowNetwork = baseUrl.isNotBlank(),
+                                onUpdated = {
+                                    synchronized(cacheLock) { parsedDictCache.remove(desc.id) }
+                                }
+                            )
+                        }
+                    }
+                    onProgress(completedCount.incrementAndGet(), total)
+                    if (available && localFile.isFile) localFile else null
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+        if (readyFiles.isEmpty()) {
+            return@withLock existingCache?.second.orEmpty()
+        }
+
+        val extracted = withContext(Dispatchers.IO) {
+            val collected = LinkedHashSet<String>(65_536)
+            existingCache?.second?.forEach { if (isCleanSwarmWord(it)) collected.add(it) }
+            for (file in readyFiles) {
+                extractDictPackKeys(file, collected)
+            }
+            val wordList = collected.toList()
+            val allPacksPresent = readyFiles.size == total && manifestSig != null
+            val sigToWrite = if (allPacksPresent) {
+                manifestSig!!
+            } else {
+                "partial:${readyFiles.size}/$total"
+            }
+            if (wordList.isNotEmpty()) {
+                writeCachedWordlistFile(cacheFile, sigToWrite, wordList)
+            }
+            wordList
+        }
+        extracted
+    }
+
+    private fun buildDictManifestSignature(
+        contentVersion: String,
+        descriptors: List<DictPackDescriptor>
+    ): String {
+        val raw = buildString {
+            append(contentVersion.trim())
+            append('|')
+            descriptors
+                .sortedBy { it.id }
+                .forEach { d ->
+                    append(d.id).append(':').append(d.sha256.trim().lowercase(Locale.ROOT)).append(';')
+                }
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.toHexLower()
+    }
+
+    private fun readCachedWordlistFile(file: File): Pair<String, List<String>>? {
+        if (!file.isFile || file.length() <= 0L) return null
+        return runCatching {
+            file.bufferedReader(Charsets.UTF_8).use { reader ->
+                val header = reader.readLine()?.trim().orEmpty()
+                if (!header.startsWith("#sig=")) return@use null
+                val sig = header.removePrefix("#sig=").trim()
+                val words = ArrayList<String>(40_000)
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    val clean = line.trim().lowercase(Locale.ROOT)
+                    if (isCleanSwarmWord(clean)) {
+                        words.add(clean)
+                    }
+                }
+                if (words.isEmpty()) null else sig to words
+            }
+        }.getOrNull()
+    }
+
+    private fun writeCachedWordlistFile(
+        targetFile: File,
+        signature: String,
+        words: List<String>
+    ) {
+        val parent = targetFile.parentFile ?: return
+        if (!parent.exists() && !parent.mkdirs() && !parent.isDirectory) return
+        val tmpFile = File(parent, "${targetFile.name}.tmp")
+        runCatching {
+            tmpFile.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write("#sig=")
+                writer.write(signature)
+                writer.newLine()
+                for (w in words) {
+                    writer.write(w)
+                    writer.newLine()
+                }
+                writer.flush()
+            }
+            moveAtomically(tmpFile, targetFile)
+        }.onFailure {
+            tmpFile.delete()
+        }
+    }
+
+    private fun scanLocalDictFilesForWords(dictDir: File): List<String> {
+        if (!dictDir.isDirectory) return emptyList()
+        val files = dictDir.listFiles { f -> f.isFile && (f.name.endsWith(".json.gz") || f.name.endsWith(".json")) }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        if (files.isEmpty()) return emptyList()
+        val collected = LinkedHashSet<String>(40_000)
+        for (file in files) {
+            extractDictPackKeys(file, collected)
+        }
+        return collected.toList()
+    }
+
+    private fun extractDictPackKeys(file: File, out: MutableSet<String>) {
+        val source = openPackBufferedSource(file) ?: return
+        runCatching {
+            source.use { buffered ->
+                JsonReader.of(buffered).use { reader ->
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        val key = reader.nextName().trim().lowercase(Locale.ROOT)
+                        reader.skipValue()
+                        if (isCleanSwarmWord(key)) {
+                            out.add(key)
+                        }
+                    }
+                    reader.endObject()
+                }
+            }
+        }
+    }
+
+    private fun isCleanSwarmWord(word: String): Boolean {
+        if (word.length !in 3..16) return false
+        for (ch in word) {
+            if (ch !in 'a'..'z') return false
+        }
+        return true
     }
 
     suspend fun getOrFetchCampaignLevel(level: Int): PassageDocument? {
@@ -1187,5 +1388,6 @@ class CdnPackManager(
         private const val MAX_CACHED_DICT_BUCKETS = 2
         private const val MAX_CACHED_LEVEL_BATCHES = 1
         private const val MAX_CACHED_FEED_PACKS = 3
+        private const val DICT_DOWNLOAD_CONCURRENCY = 3
     }
 }

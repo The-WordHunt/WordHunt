@@ -49,6 +49,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.example.R
 import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.model.GameMode
+import com.example.domain.model.PassageTheme
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
 import com.example.domain.model.ReadingFontOption
@@ -205,7 +206,7 @@ private fun buildNativePreparedChunks(
         NativePreparedChunk(
             index = idx,
             block = block,
-            title = if (idx == 0) title else null,
+            title = if (idx == 0 && title.isNotBlank()) title else null,
             isFirst = idx == 0,
             isLast = idx == chunks.lastIndex,
             continuesSameParagraphBelow = continuesBelow,
@@ -261,10 +262,11 @@ internal fun NativePaperPassageReader(
         splitSentencesIntoReadingChunks(session.visibleSentences, maxSentencesPerChunk = 5)
     }
 
-    val preparedChunks = remember(readingChunks, session.document.title, colors) {
+    val displayTitle = if (session.document.theme == PassageTheme.WORD_SWARM) "" else session.document.title
+    val preparedChunks = remember(readingChunks, displayTitle, colors) {
         buildNativePreparedChunks(
             chunks = readingChunks,
-            title = session.document.title,
+            title = displayTitle,
             gapColorArgb = colors.gapMarkerFg,
             charcoalInkArgb = colors.charcoalInk
         )

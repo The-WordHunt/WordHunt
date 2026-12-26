@@ -175,7 +175,10 @@ class PassageRepository(
         theme: PassageTheme,
         levelSpec: LevelSpec,
         excludeDocumentId: String? = null,
-        attemptIndex: Int = 0
+        attemptIndex: Int = 0,
+        randomSeed: Long? = null,
+        excludeRecentWords: Set<String> = emptySet(),
+        onDictSyncProgress: (downloaded: Int, total: Int) -> Unit = { _, _ -> }
     ): FetchResult {
         if (theme == PassageTheme.LOREM_IPSUM) {
             return withContext(Dispatchers.Default) {
@@ -189,8 +192,29 @@ class PassageRepository(
         }
         if (theme == PassageTheme.WORD_SWARM) {
             OfflineLexicon.ensureLoaded(appContext)
+            var offlineNote: String? = null
+            val cdn = cdnPackManager
+            if (cdn != null) {
+                val cdnWords = runCatching {
+                    cdn.ensureAllDictionaryWordsLoaded(onProgress = onDictSyncProgress)
+                }.getOrDefault(emptyList())
+                if (cdnWords.isNotEmpty()) {
+                    wordSwarmGenerator.setCdnWords(cdnWords)
+                } else if (!wordSwarmGenerator.hasCdnWords) {
+                    offlineNote = "Offline mode — using built-in words. Connect once to sync full dictionary."
+                }
+            }
             return withContext(Dispatchers.Default) {
-                FetchResult(wordSwarmGenerator.generateDocument(levelSpec, attemptIndex))
+                FetchResult(
+                    document = wordSwarmGenerator.generateDocument(
+                        levelSpec = levelSpec,
+                        attemptIndex = attemptIndex,
+                        randomSeed = randomSeed,
+                        excludeRecentWords = excludeRecentWords
+                    ),
+                    usedFallback = offlineNote != null,
+                    statusNote = offlineNote
+                )
             }
         }
 
@@ -497,7 +521,8 @@ class PassageRepository(
         isJourneyMode: Boolean,
         gameMode: GameMode = if (isJourneyMode) GameMode.LEVELS else GameMode.HUNT,
         attemptIndex: Int = 0,
-        allowNetworkLookup: Boolean = gameMode != GameMode.LEVELS
+        allowNetworkLookup: Boolean = gameMode != GameMode.LEVELS,
+        deterministicSeed: Long? = null
     ): PuzzleSession {
         OfflineLexicon.ensureLoaded(appContext)
         val baseSession = withContext(Dispatchers.Default) {
@@ -506,7 +531,8 @@ class PassageRepository(
                 levelSpec = levelSpec,
                 isJourneyMode = isJourneyMode,
                 gameMode = gameMode,
-                attemptIndex = attemptIndex
+                attemptIndex = attemptIndex,
+                deterministicSeed = deterministicSeed
             )
         }
         val enrichedTargets = clueEnricher.enrichTargets(
