@@ -306,6 +306,50 @@ enum class DiamondBundle(
     }
 }
 
+enum class ReadingPaperTheme(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val coinCost: Int
+) {
+    WARM_CREAM(id = "warm_cream", label = "Warm Cream", subtitle = "Classic paper", coinCost = 0),
+    VINTAGE_SEPIA(id = "vintage_sepia", label = "Vintage Sepia", subtitle = "Aged book", coinCost = 400),
+    SAGE_MINT(id = "sage_mint", label = "Sage Mint", subtitle = "Calm focus", coinCost = 500),
+    SOFT_LAVENDER(id = "soft_lavender", label = "Soft Lavender", subtitle = "Gentle tint", coinCost = 600),
+    SKY_BREEZE(id = "sky_breeze", label = "Sky Breeze", subtitle = "Crisp daylight", coinCost = 650),
+    MIDNIGHT_INK(id = "midnight_ink", label = "Midnight Ink", subtitle = "Night slate", coinCost = 900);
+
+    val isFree: Boolean get() = coinCost == 0
+
+    companion object {
+        val DEFAULT: ReadingPaperTheme = WARM_CREAM
+        fun fromId(id: String?): ReadingPaperTheme = entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+enum class ReadingFontOption(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val coinCost: Int,
+    val sizeScale: Float = 1.0f
+) {
+    JAKARTA(id = "plus_jakarta_sans", label = "Clean Sans", subtitle = "Crisp default", coinCost = 0, sizeScale = 1.0f),
+    NUNITO(id = "nunito", label = "Soft Round", subtitle = "Friendly curve", coinCost = 300, sizeScale = 1.02f),
+    DM_SANS(id = "dm_sans", label = "Modern Sans", subtitle = "Tight editorial", coinCost = 350, sizeScale = 1.0f),
+    LORA(id = "lora", label = "Book Serif", subtitle = "Warm literary", coinCost = 500, sizeScale = 0.99f),
+    MERRIWEATHER(id = "merriweather", label = "Classic Press", subtitle = "Newspaper feel", coinCost = 600, sizeScale = 0.92f),
+    PLAYFAIR(id = "playfair_display", label = "Editorial", subtitle = "High contrast", coinCost = 750, sizeScale = 1.0f),
+    CAVEAT(id = "caveat", label = "Handwritten", subtitle = "Journal script", coinCost = 900, sizeScale = 1.18f);
+
+    val isFree: Boolean get() = coinCost == 0
+
+    companion object {
+        val DEFAULT: ReadingFontOption = JAKARTA
+        fun fromId(id: String?): ReadingFontOption = entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
 enum class CalendarDayState {
     CLAIMED,
     TODAY,
@@ -651,8 +695,30 @@ data class ReadingPreferences(
     val monthlyCycleNumber: Int = 1,
     val monthlyCycleStartEpochDay: Long = -1L,
     val monthlyClaimedDays: Set<Int> = emptySet(),
-    val monthlyLastClaimEpochDay: Long = -1L
+    val monthlyLastClaimEpochDay: Long = -1L,
+    val ownedReadingThemes: Set<String> = setOf(ReadingPaperTheme.DEFAULT.id),
+    val activeReadingThemeId: String = ReadingPaperTheme.DEFAULT.id,
+    val ownedReadingFonts: Set<String> = setOf(ReadingFontOption.DEFAULT.id),
+    val activeReadingFontId: String = ReadingFontOption.DEFAULT.id
 ) {
+    val activeReadingTheme: ReadingPaperTheme
+        get() {
+            val chosen = ReadingPaperTheme.fromId(activeReadingThemeId)
+            return if (chosen.isFree || chosen.id in ownedReadingThemes) chosen else ReadingPaperTheme.DEFAULT
+        }
+
+    val activeReadingFont: ReadingFontOption
+        get() {
+            val chosen = ReadingFontOption.fromId(activeReadingFontId)
+            return if (chosen.isFree || chosen.id in ownedReadingFonts) chosen else ReadingFontOption.DEFAULT
+        }
+
+    fun isReadingThemeOwned(theme: ReadingPaperTheme): Boolean =
+        theme.isFree || theme.id in ownedReadingThemes
+
+    fun isReadingFontOwned(font: ReadingFontOption): Boolean =
+        font.isFree || font.id in ownedReadingFonts
+
     fun monthlyCalendarState(nowMs: Long = System.currentTimeMillis()): MonthlyCalendarState =
         MonthlyCheckInSpec.resolveState(
             storedCycleNumber = monthlyCycleNumber,

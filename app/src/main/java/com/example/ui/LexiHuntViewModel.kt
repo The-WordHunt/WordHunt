@@ -56,6 +56,8 @@ import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
+import com.example.domain.model.ReadingFontOption
+import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.ShrinkLevel
 import com.example.domain.model.TargetDisplayMode
@@ -739,6 +741,50 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             } else {
                 _shopFeedbackMessage.value =
                     "Need $costLabel Coins to buy +${bundle.diamonds} 💎."
+            }
+        }
+    }
+
+    fun purchaseOrEquipReadingTheme(
+        theme: ReadingPaperTheme,
+        onPurchased: (coinsSpent: Int) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val outcome = prefsRepository.purchaseOrEquipReadingTheme(theme)
+            val costLabel = java.text.NumberFormat.getIntegerInstance(Locale.US).format(theme.coinCost)
+            when {
+                outcome.success && outcome.purchasedNow -> {
+                    onPurchased(outcome.coinsSpent)
+                    _shopFeedbackMessage.value = "Bought & equipped ${theme.label}!"
+                }
+                outcome.success -> {
+                    _shopFeedbackMessage.value = "Equipped ${theme.label}."
+                }
+                else -> {
+                    _shopFeedbackMessage.value = "Need $costLabel Coins for ${theme.label}."
+                }
+            }
+        }
+    }
+
+    fun purchaseOrEquipReadingFont(
+        font: ReadingFontOption,
+        onPurchased: (coinsSpent: Int) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val outcome = prefsRepository.purchaseOrEquipReadingFont(font)
+            val costLabel = java.text.NumberFormat.getIntegerInstance(Locale.US).format(font.coinCost)
+            when {
+                outcome.success && outcome.purchasedNow -> {
+                    onPurchased(outcome.coinsSpent)
+                    _shopFeedbackMessage.value = "Bought & equipped ${font.label}!"
+                }
+                outcome.success -> {
+                    _shopFeedbackMessage.value = "Equipped ${font.label}."
+                }
+                else -> {
+                    _shopFeedbackMessage.value = "Need $costLabel Coins for ${font.label}."
+                }
             }
         }
     }

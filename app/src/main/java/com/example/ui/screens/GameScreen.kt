@@ -180,11 +180,13 @@ import com.example.ui.theme.ClayYellowLip
 import com.example.ui.theme.ClayYellowTileBottom
 import com.example.ui.theme.ClayYellowTileLip
 import com.example.ui.theme.FredokaFontFamily
+import com.example.ui.theme.LocalClayDarkTheme
 import com.example.ui.theme.NunitoFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
+import com.example.ui.theme.resolvePalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -334,17 +336,24 @@ fun GameScreen(
         }
     }
 
+    val isDarkTheme = LocalClayDarkTheme.current
+    val activePaperTheme = preferences.activeReadingTheme
+    val activeFontOption = preferences.activeReadingFont
+    val readerPalette = remember(activePaperTheme, isDarkTheme) {
+        activePaperTheme.resolvePalette(appDarkTheme = isDarkTheme)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PdfViewerCanvasBg)
+            .background(readerPalette.backdrop)
     ) {
         if (session == null) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Select a passage to begin.", style = MaterialTheme.typography.bodyLarge, color = ClayInk)
+                Text("Select a passage to begin.", style = MaterialTheme.typography.bodyLarge, color = readerPalette.ink)
             }
         } else {
             // Native RecyclerView + StaticLayout Warm Paper Reader with crisp reflowable px text
@@ -356,6 +365,8 @@ fun GameScreen(
                 NativePaperPassageReader(
                     session = session,
                     fontSizeSp = preferences.fontSizeSp,
+                    paperTheme = activePaperTheme,
+                    fontOption = activeFontOption,
                     activeHintTokenIds = gameState.activeHintTokenIds,
                     wrongTokenId = gameState.wrongTokenId,
                     onWordTapped = onWordTapped,
@@ -607,7 +618,7 @@ fun GameScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(PdfViewerCanvasBg.copy(alpha = 0.88f)),
+                    .background(readerPalette.backdrop.copy(alpha = 0.88f)),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(color = ClayBlue, strokeWidth = 3.dp)
@@ -2351,28 +2362,26 @@ private fun VictoryDialog(
         if (gameState.coinsEarned > 0 || gameState.diamondsEarned > 0) {
             launch {
                 delay(220L)
-                val flyStartY = dialogHeightPx * 0.56f
+                val burstOriginY = dialogHeightPx * 0.44f
                 if (gameState.coinsEarned > 0) {
                     dialogFxController.emit(
-                        RewardFxEvent.FlyCurrency(
+                        RewardFxEvent.BurstCurrency(
                             type = RewardCurrencyType.COIN,
                             amount = gameState.coinsEarned,
-                            startX = cx - 24f,
-                            startY = flyStartY,
-                            endX = dialogWidthPx * 0.80f,
-                            endY = dialogHeightPx * 0.08f
+                            originX = cx - 28f,
+                            originY = burstOriginY,
+                            withSparkles = true
                         )
                     )
                 }
                 if (gameState.diamondsEarned > 0) {
                     dialogFxController.emit(
-                        RewardFxEvent.FlyCurrency(
+                        RewardFxEvent.BurstCurrency(
                             type = RewardCurrencyType.DIAMOND,
                             amount = gameState.diamondsEarned,
-                            startX = cx + 24f,
-                            startY = flyStartY,
-                            endX = dialogWidthPx * 0.89f,
-                            endY = dialogHeightPx * 0.08f
+                            originX = cx + 28f,
+                            originY = burstOriginY,
+                            withSparkles = true
                         )
                     )
                 }

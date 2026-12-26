@@ -62,6 +62,7 @@ import kotlin.random.Random
 object RewardFxMath {
     const val MAX_CONFETTI_PARTICLES = 96
     const val MAX_FLYING_SPRITES = 24
+    const val MAX_BURST_SPRITES = 24
     const val MIN_FRAME_DT_SECONDS = 0f
     const val MAX_FRAME_DT_SECONDS = 0.05f
     const val STAR_POP_INITIAL_DELAY_MS = 180L
@@ -120,6 +121,17 @@ object RewardFxMath {
             amount <= 20 -> min(5, safeMax)
             amount <= 40 -> min(6, safeMax)
             amount <= 80 -> min(7, safeMax)
+            else -> safeMax
+        }
+    }
+
+    fun burstSpriteCountFor(amount: Int, maxCount: Int = 10): Int {
+        if (amount <= 0) return 0
+        val safeMax = maxCount.coerceIn(1, MAX_BURST_SPRITES)
+        return when {
+            amount == 1 -> min(4, safeMax)
+            amount <= 5 -> min(6, safeMax)
+            amount <= 15 -> min(8, safeMax)
             else -> safeMax
         }
     }
@@ -226,6 +238,17 @@ sealed interface RewardFxEvent {
         val onComplete: (() -> Unit)? = null
     ) : RewardFxEvent
 
+    data class BurstCurrency(
+        val type: RewardCurrencyType,
+        val amount: Int,
+        val originInWindow: Offset? = null,
+        val originX: Float? = null,
+        val originY: Float? = null,
+        val spriteCount: Int = RewardFxMath.burstSpriteCountFor(amount),
+        val withSparkles: Boolean = true,
+        val onComplete: (() -> Unit)? = null
+    ) : RewardFxEvent
+
     data class ClaimShowcase(
         val title: String,
         val subtitle: String = "",
@@ -292,6 +315,24 @@ internal class FlyingCurrencySprite {
     var onBurstComplete: (() -> Unit)? = null
 }
 
+internal class CurrencyBurstParticle {
+    var active = false
+    var type: RewardCurrencyType = RewardCurrencyType.COIN
+    var x = 0f
+    var y = 0f
+    var vx = 0f
+    var vy = 0f
+    var gravity = 0f
+    var drag = 0.96f
+    var rotationDeg = 0f
+    var rotationSpeed = 0f
+    var ageSec = 0f
+    var lifeSec = 0.9f
+    var baseSizePx = 30f
+    var isFinalOfBurst = false
+    var onBurstComplete: (() -> Unit)? = null
+}
+
 private val StandardConfettiPalette = arrayOf(
     ClayBlue,
     ClayYellow,
@@ -309,6 +350,22 @@ private val GoldenConfettiPalette = arrayOf(
     Color(0xFFFFB74D), // Warm amber
     ClayBlue,
     Color(0xFFFF8A65), // Clay coral accent
+    ClayGreen
+)
+
+private val CoinSparklePalette = arrayOf(
+    ClayYellow,
+    ClayYellowTop,
+    Color(0xFFFFF2A6),
+    Color(0xFFFFB74D),
+    Color(0xFFFFE082)
+)
+
+private val DiamondSparklePalette = arrayOf(
+    ClayBlue,
+    Color(0xFF7CB4FF),
+    Color(0xFFB3E5FC),
+    Color(0xFFE1F5FE),
     ClayGreen
 )
 
@@ -338,6 +395,7 @@ class RewardFxController internal constructor(
     private val random = Random(System.nanoTime())
     internal val confettiPool = Array(RewardFxMath.MAX_CONFETTI_PARTICLES) { ConfettiParticle() }
     internal val flyPool = Array(RewardFxMath.MAX_FLYING_SPRITES) { FlyingCurrencySprite() }
+    internal val burstPool = Array(RewardFxMath.MAX_BURST_SPRITES) { CurrencyBurstParticle() }
 
     private var hostOriginInWindow: Offset = Offset.Zero
     private var hostWidthPx: Float = 0f
@@ -437,7 +495,7 @@ class RewardFxController internal constructor(
         if (ctx != null && isSystemAnimationDisabled(ctx)) return
 
         val launchStartX = startX ?: (if (hostWidthPx > 0f) hostWidthPx * 0.5f else 540f)
-        val launchStartY = startY ?: (if (hostHeightPx > 0f) hostHeightPx * 0.54f else 1040f)
+        val launchStartY = startY ?: (if (hostHeightPx > 0f) hostHeightPx * 0.42f else 820f)
 
         if (coinsEarned > 0) {
             val fromCoins = (currentCoins - coinsEarned).coerceAtLeast(0)
@@ -447,11 +505,12 @@ class RewardFxController internal constructor(
                 targetAmount = currentCoins
             )
             emit(
-                RewardFxEvent.FlyCurrency(
+                RewardFxEvent.BurstCurrency(
                     type = RewardCurrencyType.COIN,
                     amount = coinsEarned,
-                    startX = launchStartX - 24f * densityScale,
-                    startY = launchStartY
+                    originX = launchStartX - 28f * densityScale,
+                    originY = launchStartY,
+                    withSparkles = true
                 )
             )
         }
@@ -463,11 +522,12 @@ class RewardFxController internal constructor(
                 targetAmount = currentDiamonds
             )
             emit(
-                RewardFxEvent.FlyCurrency(
+                RewardFxEvent.BurstCurrency(
                     type = RewardCurrencyType.DIAMOND,
                     amount = diamondsEarned,
-                    startX = launchStartX + 24f * densityScale,
-                    startY = launchStartY
+                    originX = launchStartX + 28f * densityScale,
+                    originY = launchStartY,
+                    withSparkles = true
                 )
             )
         }
@@ -521,6 +581,7 @@ class RewardFxController internal constructor(
         when (event) {
             is RewardFxEvent.BurstConfetti -> spawnConfetti(event)
             is RewardFxEvent.FlyCurrency -> spawnFlyCurrency(event)
+            is RewardFxEvent.BurstCurrency -> spawnBurstCurrency(event)
             is RewardFxEvent.SpendTick -> {
                 triggerPillPulse(event.type, upward = false)
                 event.onPulse?.invoke()
@@ -544,6 +605,7 @@ class RewardFxController internal constructor(
                 repeat(event.spriteCount.coerceAtLeast(1)) { event.onSpriteArrived?.invoke() }
                 event.onComplete?.invoke()
             }
+            is RewardFxEvent.BurstCurrency -> event.onComplete?.invoke()
             is RewardFxEvent.ClaimShowcase -> event.onComplete?.invoke()
             is RewardFxEvent.BadgeUnlock -> event.onComplete?.invoke()
             is RewardFxEvent.SpendTick -> event.onPulse?.invoke()
@@ -694,6 +756,124 @@ class RewardFxController internal constructor(
         }
     }
 
+    private fun spawnBurstCurrency(event: RewardFxEvent.BurstCurrency) {
+        val count = event.spriteCount.coerceIn(0, RewardFxMath.MAX_BURST_SPRITES)
+        triggerPillPulse(event.type, upward = true)
+        if (count == 0) {
+            event.onComplete?.invoke()
+            return
+        }
+
+        val originLocal = event.originInWindow?.minus(hostOriginInWindow)
+        val fallbackX = if (hostWidthPx > 0f) hostWidthPx * 0.5f else 540f
+        val fallbackY = if (hostHeightPx > 0f) hostHeightPx * 0.54f else 1040f
+        val originX = event.originX ?: originLocal?.x ?: fallbackX
+        val originY = event.originY ?: originLocal?.y ?: fallbackY
+
+        var spawned = 0
+        var lastParticle: CurrencyBurstParticle? = null
+        val spreadAngleStart = -152f
+        val spreadAngleSpan = 124f
+        val step = if (count > 1) spreadAngleSpan / (count - 1).toFloat() else 0f
+
+        for (i in burstPool.indices) {
+            if (spawned >= count) break
+            val b = burstPool[i]
+            if (b.active) continue
+
+            val baseDeg = if (count > 1) spreadAngleStart + step * spawned else -90f
+            val angleDeg = baseDeg + (random.nextFloat() - 0.5f) * 16f
+            val angleRad = angleDeg * (PI.toFloat() / 180f)
+            val speed = (280f + random.nextFloat() * 190f) * densityScale
+
+            b.active = true
+            b.type = event.type
+            b.x = originX + (random.nextFloat() - 0.5f) * 20f * densityScale
+            b.y = originY + (random.nextFloat() - 0.5f) * 14f * densityScale
+            b.vx = cos(angleRad) * speed
+            b.vy = sin(angleRad) * speed - 65f * densityScale
+            b.gravity = (680f + random.nextFloat() * 140f) * densityScale
+            b.drag = 0.968f + random.nextFloat() * 0.015f
+            b.rotationDeg = (random.nextFloat() - 0.5f) * 28f
+            b.rotationSpeed = (random.nextFloat() - 0.5f) * 220f
+            b.ageSec = 0f
+            b.lifeSec = 0.72f + random.nextFloat() * 0.28f
+            b.baseSizePx = (if (event.type == RewardCurrencyType.COIN) 28f else 26f) * densityScale *
+                (0.86f + random.nextFloat() * 0.28f)
+            b.isFinalOfBurst = false
+            b.onBurstComplete = null
+            lastParticle = b
+            spawned++
+        }
+
+        if (event.withSparkles && spawned > 0) {
+            spawnCurrencySparkles(
+                originX = originX,
+                originY = originY,
+                type = event.type,
+                sparkleCount = (count * 3).coerceIn(10, 26)
+            )
+        }
+
+        if (lastParticle != null) {
+            lastParticle.isFinalOfBurst = true
+            lastParticle.onBurstComplete = event.onComplete
+            ensureLoopRunning()
+        } else {
+            event.onComplete?.invoke()
+        }
+    }
+
+    private fun spawnCurrencySparkles(
+        originX: Float,
+        originY: Float,
+        type: RewardCurrencyType,
+        sparkleCount: Int
+    ) {
+        val palette = when (type) {
+            RewardCurrencyType.COIN -> CoinSparklePalette
+            RewardCurrencyType.DIAMOND -> DiamondSparklePalette
+        }
+        var spawned = 0
+        for (i in confettiPool.indices) {
+            if (spawned >= sparkleCount) break
+            val p = confettiPool[i]
+            if (p.active) continue
+
+            val angleDeg = -165f + random.nextFloat() * 150f
+            val angleRad = angleDeg * (PI.toFloat() / 180f)
+            val speed = (220f + random.nextFloat() * 290f) * densityScale
+
+            p.active = true
+            p.x = originX + (random.nextFloat() - 0.5f) * 28f * densityScale
+            p.y = originY + (random.nextFloat() - 0.5f) * 18f * densityScale
+            p.vx = cos(angleRad) * speed
+            p.vy = sin(angleRad) * speed - 40f * densityScale
+            p.gravity = (620f + random.nextFloat() * 180f) * densityScale
+            p.drag = 0.962f + random.nextFloat() * 0.018f
+            p.shape = when (random.nextInt(3)) {
+                0 -> ConfettiShape.DIAMOND
+                1 -> ConfettiShape.DOT
+                else -> ConfettiShape.RIBBON
+            }
+            p.sizeW = (6.5f + random.nextFloat() * 4.5f) * densityScale
+            p.sizeH = when (p.shape) {
+                ConfettiShape.RIBBON -> (4f + random.nextFloat() * 2.5f) * densityScale
+                ConfettiShape.DOT -> p.sizeW * 0.85f
+                ConfettiShape.DIAMOND -> p.sizeW * 1.05f
+            }
+            p.rotationDeg = random.nextFloat() * 360f
+            p.rotationSpeed = (random.nextFloat() - 0.5f) * 380f
+            p.wobblePhase = random.nextFloat() * (2f * PI.toFloat())
+            p.wobbleFreq = 4f + random.nextFloat() * 5f
+            p.wobbleAmp = (16f + random.nextFloat() * 28f) * densityScale
+            p.ageSec = 0f
+            p.lifeSec = 0.58f + random.nextFloat() * 0.34f
+            p.color = palette[random.nextInt(palette.size)]
+            spawned++
+        }
+    }
+
     private fun ensureLoopRunning() {
         if (!hasActiveParticles) {
             hasActiveParticles = true
@@ -738,6 +918,25 @@ class RewardFxController internal constructor(
                 done?.invoke()
                 continue
             }
+            anyAlive = true
+        }
+
+        for (i in burstPool.indices) {
+            val b = burstPool[i]
+            if (!b.active) continue
+            b.ageSec += dt
+            if (b.ageSec >= b.lifeSec) {
+                b.active = false
+                val done = if (b.isFinalOfBurst) b.onBurstComplete else null
+                b.onBurstComplete = null
+                done?.invoke()
+                continue
+            }
+            b.vx *= b.drag
+            b.vy = b.vy * b.drag + b.gravity * dt
+            b.x += b.vx * dt
+            b.y += b.vy * dt
+            b.rotationDeg += b.rotationSpeed * dt
             anyAlive = true
         }
 
@@ -830,6 +1029,7 @@ fun RewardFxHost(
 
                 drawConfettiParticles(controller.confettiPool, diamondShapePath)
                 drawFlyingCurrencies(controller.flyPool, coinPainter, diamondPainter)
+                drawBurstCurrencies(controller.burstPool, coinPainter, diamondPainter)
             }
         }
     }
@@ -922,6 +1122,40 @@ private fun DrawScope.drawFlyingCurrencies(
 
         rotate(degrees = angle, pivot = Offset(x, y)) {
             translate(left = x - half, top = y - half) {
+                with(painter) {
+                    draw(size = Size(drawSize, drawSize), alpha = alpha)
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawBurstCurrencies(
+    pool: Array<CurrencyBurstParticle>,
+    coinPainter: Painter,
+    diamondPainter: Painter
+) {
+    for (i in pool.indices) {
+        val b = pool[i]
+        if (!b.active) continue
+        val norm = (b.ageSec / b.lifeSec).coerceIn(0f, 1f)
+        val scale = when {
+            norm < 0.16f -> 0.35f + 0.75f * RewardFxMath.easeOutBack(norm / 0.16f)
+            norm > 0.72f -> max(0.38f, 1.0f - (norm - 0.72f) / 0.28f * 0.62f)
+            else -> 1.0f
+        }
+        val alpha = if (norm > 0.68f) ((1f - norm) / 0.32f).coerceIn(0f, 1f) else 1f
+        if (alpha <= 0.01f) continue
+
+        val drawSize = b.baseSizePx * scale
+        val half = drawSize * 0.5f
+        val painter = when (b.type) {
+            RewardCurrencyType.COIN -> coinPainter
+            RewardCurrencyType.DIAMOND -> diamondPainter
+        }
+
+        rotate(degrees = b.rotationDeg, pivot = Offset(b.x, b.y)) {
+            translate(left = b.x - half, top = b.y - half) {
                 with(painter) {
                     draw(size = Size(drawSize, drawSize), alpha = alpha)
                 }

@@ -30,13 +30,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -84,7 +89,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ShopMonthlyCalendarCard(
     calendarState: MonthlyCalendarState,
-    onClaimToday: () -> Unit,
+    onClaimToday: (originInWindow: Offset?) -> Unit,
     onMissedDayAdRecovery: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -106,6 +111,8 @@ internal fun ShopMonthlyCalendarCard(
     val remainingMs = (nextUtcMidnightMs - nowMs).coerceAtLeast(0L)
     val remainingHours = remainingMs / 3_600_000L
     val remainingMinutes = (remainingMs % 3_600_000L) / 60_000L
+    var claimButtonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var todayTileCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     ClayCard(
         topColor = ClayWhite,
@@ -206,13 +213,23 @@ internal fun ShopMonthlyCalendarCard(
                                 reward = dayReward,
                                 state = state,
                                 onClick = when (state) {
-                                    CalendarDayState.TODAY -> onClaimToday
+                                    CalendarDayState.TODAY -> {
+                                        { onClaimToday(centerInWindowOf(todayTileCoords)) }
+                                    }
                                     CalendarDayState.MISSED_RECOVERABLE -> {
                                         { onMissedDayAdRecovery(dayReward.day) }
                                     }
                                     else -> null
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (state == CalendarDayState.TODAY) {
+                                            Modifier.onGloballyPositioned { todayTileCoords = it }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                             )
                         }
                     }
@@ -237,7 +254,7 @@ internal fun ShopMonthlyCalendarCard(
             // Primary Claim CTA
             ClayButton(
                 onClick = {
-                    if (canClaim) onClaimToday()
+                    if (canClaim) onClaimToday(centerInWindowOf(claimButtonCoords))
                 },
                 enabled = canClaim,
                 topColor = ClayGreenTop,
@@ -246,6 +263,7 @@ internal fun ShopMonthlyCalendarCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
+                    .onGloballyPositioned { claimButtonCoords = it }
                     .testTag("shop_daily_claim_button")
             ) {
                 Row(
@@ -404,4 +422,14 @@ private fun MonthlyCalendarDayTile(
             }
         }
     }
+}
+
+private fun centerInWindowOf(coords: LayoutCoordinates?): Offset? {
+    val c = coords ?: return null
+    if (!c.isAttached) return null
+    val pos = c.positionInWindow()
+    return Offset(
+        x = pos.x + c.size.width * 0.5f,
+        y = pos.y + c.size.height * 0.5f
+    )
 }

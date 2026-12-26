@@ -51,15 +51,11 @@ import com.example.domain.engine.PuzzleGenerator
 import com.example.domain.model.GameMode
 import com.example.domain.model.PassageToken
 import com.example.domain.model.PuzzleSession
-import com.example.ui.theme.ClayBlue
-import com.example.ui.theme.ClayGreen
-import com.example.ui.theme.ClayGreenLip
-import com.example.ui.theme.ClayRed
-import com.example.ui.theme.ClayYellowContainer
+import com.example.domain.model.ReadingFontOption
+import com.example.domain.model.ReadingPaperTheme
 import com.example.ui.theme.LocalClayDarkTheme
-import com.example.ui.theme.ReadingCharcoalInk
-import com.example.ui.theme.ReadingPaperEdge
-import com.example.ui.theme.ReadingPaperWarm
+import com.example.ui.theme.fontResId
+import com.example.ui.theme.resolvePalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -226,6 +222,8 @@ private fun ReadingChunkBlock.blockStartsNewParagraphCompat(): Boolean = startsN
 internal fun NativePaperPassageReader(
     session: PuzzleSession,
     fontSizeSp: Float,
+    paperTheme: ReadingPaperTheme = ReadingPaperTheme.DEFAULT,
+    fontOption: ReadingFontOption = ReadingFontOption.DEFAULT,
     activeHintTokenIds: Set<String>,
     wrongTokenId: String?,
     onWordTapped: (PassageToken) -> Unit,
@@ -238,20 +236,24 @@ internal fun NativePaperPassageReader(
     val navBottomPx = WindowInsets.navigationBars.getBottom(density)
 
     val isDarkTheme = LocalClayDarkTheme.current
-    val colors = remember(isDarkTheme) {
+    val resolvedPalette = remember(paperTheme, isDarkTheme) {
+        paperTheme.resolvePalette(appDarkTheme = isDarkTheme)
+    }
+    val colors = remember(resolvedPalette) {
         NativeChunkColors(
-            paperWarm = ReadingPaperWarm.toArgb(),
-            paperEdge = ReadingPaperEdge.toArgb(),
-            charcoalInk = ReadingCharcoalInk.toArgb(),
-            foundFg = if (isDarkTheme) ClayGreen.toArgb() else ClayGreenLip.toArgb(),
-            wrongFg = ClayRed.toArgb(),
-            hintBg = ClayYellowContainer.toArgb(),
-            gapMarkerFg = ClayBlue.copy(alpha = if (isDarkTheme) 0.90f else 0.78f).toArgb()
+            paperWarm = resolvedPalette.paperBg.toArgb(),
+            paperEdge = resolvedPalette.paperEdge.toArgb(),
+            charcoalInk = resolvedPalette.ink.toArgb(),
+            foundFg = resolvedPalette.foundFg.toArgb(),
+            wrongFg = resolvedPalette.wrongFg.toArgb(),
+            hintBg = resolvedPalette.hintBg.toArgb(),
+            gapMarkerFg = resolvedPalette.gapMarkerFg.toArgb()
         )
     }
 
-    val plusJakartaTypeface = remember(context) {
-        runCatching { ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) }.getOrNull()
+    val effectiveFontSizeSp = fontSizeSp * fontOption.sizeScale
+    val baseTypeface = remember(context, fontOption) {
+        runCatching { ResourcesCompat.getFont(context, fontOption.fontResId()) }.getOrNull()
             ?: Typeface.SANS_SERIF
     }
 
@@ -319,11 +321,11 @@ internal fun NativePaperPassageReader(
     val latestOnWordTapped by rememberUpdatedState(onWordTapped)
     val latestOnWordLongPressed by rememberUpdatedState(onWordLongPressed)
 
-    val controller = remember(context, colors, plusJakartaTypeface) {
+    val controller = remember(context, colors, baseTypeface) {
         NativeReaderController(
             context = context,
             colors = colors,
-            baseTypeface = plusJakartaTypeface,
+            baseTypeface = baseTypeface,
             onTokenTapped = { token -> latestOnWordTapped(token) },
             onTokenLongPressed = { token -> latestOnWordLongPressed(token) }
         )
@@ -376,7 +378,7 @@ internal fun NativePaperPassageReader(
                     foundTokenIds = foundTokenIds,
                     hintTokenIds = activeHintTokenIds,
                     wrongTokenId = wrongTokenId,
-                    fontSizeSp = fontSizeSp,
+                    fontSizeSp = effectiveFontSizeSp,
                     allowLongPress = allowLongPress
                 )
             }

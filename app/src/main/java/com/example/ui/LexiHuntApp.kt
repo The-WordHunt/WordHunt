@@ -36,8 +36,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavHostController
+import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -111,9 +115,13 @@ fun LexiHuntApp(
 
     NavHost(
         navController = navController,
-        startDestination = ROUTE_HOME
+        startDestination = ROUTE_HOME,
+        enterTransition = { fadeIn(animationSpec = tween(durationMillis = 200)) },
+        exitTransition = { fadeOut(animationSpec = tween(durationMillis = 180)) },
+        popEnterTransition = { fadeIn(animationSpec = tween(durationMillis = 200)) },
+        popExitTransition = { fadeOut(animationSpec = tween(durationMillis = 180)) }
     ) {
-        composable(ROUTE_HOME) {
+        composable(ROUTE_HOME) { homeEntry ->
             val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
             val savedHuntSummaries by viewModel.savedHuntSummaries.collectAsStateWithLifecycle()
             val authUser by viewModel.authUser.collectAsStateWithLifecycle()
@@ -131,11 +139,11 @@ fun LexiHuntApp(
                 todayDateKey = viewModel.todayDateKey(),
                 onPlayHuntMode = { theme ->
                     viewModel.playHuntMode(theme) {
-                        navController.navigate(ROUTE_GAME)
+                        navController.safeNavigateSingleTop(ROUTE_GAME)
                     }
                 },
                 onOpenTopics = {
-                    navController.navigate(ROUTE_TOPICS)
+                    navController.safeNavigate(ROUTE_TOPICS, homeEntry)
                 },
                 onPlayCampaignLevel = { level ->
                     viewModel.openCampaignLevel(
@@ -144,23 +152,21 @@ fun LexiHuntApp(
                             pendingResumeLevel = summary
                         },
                         onReady = {
-                            navController.navigate(ROUTE_GAME)
+                            navController.safeNavigateSingleTop(ROUTE_GAME)
                         }
                     )
                 },
                 onOpenBatchLevels = { batchNumber ->
-                    navController.navigate("$ROUTE_BATCH_LEVELS/$batchNumber") {
-                        launchSingleTop = true
-                    }
+                    navController.safeNavigate("$ROUTE_BATCH_LEVELS/$batchNumber", homeEntry)
                 },
                 onPlayDailyChallenge = {
                     viewModel.playDailyChallenge {
-                        navController.navigate(ROUTE_GAME)
+                        navController.safeNavigateSingleTop(ROUTE_GAME)
                     }
                 },
                 onPlaySpecificPassage = { doc ->
                     viewModel.playSpecificPassage(doc) {
-                        navController.navigate(ROUTE_GAME)
+                        navController.safeNavigateSingleTop(ROUTE_GAME)
                     }
                 },
                 onStartInlineCustomText = { title, rawBody, onError ->
@@ -168,28 +174,26 @@ fun LexiHuntApp(
                         title = title,
                         rawText = rawBody,
                         onReady = {
-                            navController.navigate(ROUTE_GAME)
+                            navController.safeNavigateSingleTop(ROUTE_GAME)
                         },
                         onError = onError
                     )
                 },
                 onOpenPasteText = {
-                    navController.navigate(ROUTE_PASTE)
+                    navController.safeNavigate(ROUTE_PASTE, homeEntry)
                 },
                 onOpenShop = {
-                    navController.navigate(ROUTE_SHOP)
+                    navController.safeNavigate(ROUTE_SHOP, homeEntry)
                 },
                 onOpenSettings = {
-                    navController.navigate(ROUTE_SETTINGS) {
-                        launchSingleTop = true
-                    }
+                    navController.safeNavigate(ROUTE_SETTINGS, homeEntry)
                 },
                 onUpdateCustomLevel = viewModel::setCustomLevel,
                 onUpdateHuntMood = viewModel::setHuntMood,
                 savedHuntSummaries = savedHuntSummaries,
                 onResumeSavedHunt = { savedId ->
                     viewModel.resumeSavedHunt(savedId) {
-                        navController.navigate(ROUTE_GAME)
+                        navController.safeNavigateSingleTop(ROUTE_GAME)
                     }
                 },
                 onDeleteSavedHunt = viewModel::deleteSavedHunt,
@@ -218,24 +222,24 @@ fun LexiHuntApp(
             )
         }
 
-        composable(ROUTE_TOPICS) {
+        composable(ROUTE_TOPICS) { topicsEntry ->
             val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
             TopicsScreen(
                 customLevel = preferences.customLevel,
                 loadingState = loadingState,
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safePopBack(topicsEntry) },
                 onSelectTopic = { topic ->
                     viewModel.playHuntTopic(
                         topic = topic,
                         onOfflineUnavailable = { offlineGateState = OfflineGateDialogState(it) }
                     ) {
-                        navController.navigate(ROUTE_GAME)
+                        navController.safeNavigateSingleTop(ROUTE_GAME)
                     }
                 }
             )
         }
 
-        composable(ROUTE_GAME) {
+        composable(ROUTE_GAME) { gameEntry ->
             val gameState by viewModel.gameState.collectAsStateWithLifecycle()
             val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
             val wordMeaningState by viewModel.wordMeaningState.collectAsStateWithLifecycle()
@@ -248,26 +252,26 @@ fun LexiHuntApp(
                 wordMeaningState = wordMeaningState,
                 onBack = {
                     viewModel.saveActiveUnfinishedLevelIfNeeded()
-                    navController.popBackStack(ROUTE_HOME, inclusive = false)
+                    navController.safePopToHome(gameEntry)
                 },
                 onSaveAndExitHunt = {
                     viewModel.saveActiveHuntAndExit {
-                        navController.popBackStack(ROUTE_HOME, inclusive = false)
+                        navController.safePopToHome()
                     }
                 },
                 onDiscardAndExitHunt = {
                     viewModel.discardActiveHuntAndExit {
-                        navController.popBackStack(ROUTE_HOME, inclusive = false)
+                        navController.safePopToHome()
                     }
                 },
                 onSaveAndExitLevels = {
                     viewModel.saveActiveLevelAndExit {
-                        navController.popBackStack(ROUTE_HOME, inclusive = false)
+                        navController.safePopToHome()
                     }
                 },
                 onDiscardAndExitLevels = {
                     viewModel.discardActiveLevelAndExit {
-                        navController.popBackStack(ROUTE_HOME, inclusive = false)
+                        navController.safePopToHome()
                     }
                 },
                 onSaveProgress = viewModel::saveActiveUnfinishedLevelIfNeeded,
@@ -325,7 +329,7 @@ fun LexiHuntApp(
                 onClearError = viewModel::clearMpError,
                 onLeaveLobby = {
                     viewModel.leaveOrCancelMpRoom()
-                    navController.popBackStack(ROUTE_HOME, inclusive = false)
+                    navController.safePopToHome()
                 }
             )
         }
@@ -337,21 +341,21 @@ fun LexiHuntApp(
                 onRematch = { viewModel.requestMpRematch() },
                 onBackToOnline = {
                     viewModel.exitMpResults()
-                    navController.popBackStack(ROUTE_HOME, inclusive = false)
+                    navController.safePopToHome()
                 }
             )
         }
 
-        composable(ROUTE_PASTE) {
+        composable(ROUTE_PASTE) { pasteEntry ->
             PasteTextScreen(
                 customLevel = preferences.customLevel,
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safePopBack(pasteEntry) },
                 onStartCustomPuzzle = { title, body, onError ->
                     viewModel.startCustomTextPassage(
                         title = title,
                         rawText = body,
                         onReady = {
-                            navController.navigate(ROUTE_GAME) {
+                            navController.safeNavigateSingleTop(ROUTE_GAME) {
                                 popUpTo(ROUTE_HOME)
                             }
                         },
@@ -361,14 +365,14 @@ fun LexiHuntApp(
             )
         }
 
-        composable(ROUTE_SHOP) {
+        composable(ROUTE_SHOP) { shopEntry ->
             val shopFeedbackMessage by viewModel.shopFeedbackMessage.collectAsStateWithLifecycle()
             ShopScreen(
                 preferences = preferences,
                 feedbackMessage = shopFeedbackMessage,
                 onBack = {
                     viewModel.clearShopFeedback()
-                    navController.popBackStack()
+                    navController.safePopBack(shopEntry)
                 },
                 onClaimMonthlyDay = { onClaimed ->
                     viewModel.claimMonthlyCalendarDay(onClaimed = onClaimed)
@@ -377,6 +381,12 @@ fun LexiHuntApp(
                 onUnlockNextBatch = viewModel::purchaseEarlyBatchUnlock,
                 onPurchaseDiamondBundle = { bundle, onPurchased ->
                     viewModel.purchaseDiamondBundle(bundle = bundle, onPurchased = onPurchased)
+                },
+                onSelectReadingTheme = { theme, onPurchased ->
+                    viewModel.purchaseOrEquipReadingTheme(theme = theme, onPurchased = onPurchased)
+                },
+                onSelectReadingFont = { font, onPurchased ->
+                    viewModel.purchaseOrEquipReadingFont(font = font, onPurchased = onPurchased)
                 },
                 onDismissFeedback = viewModel::clearShopFeedback
             )
@@ -421,15 +431,15 @@ fun LexiHuntApp(
                             pendingResumeLevel = summary
                         },
                         onReady = {
-                            navController.navigate(ROUTE_GAME)
+                            navController.safeNavigateSingleTop(ROUTE_GAME)
                         }
                     )
                 },
-                onBack = { navController.popBackStack() }
+                onBack = { navController.safePopBack(backStackEntry) }
             )
         }
 
-        composable(ROUTE_SETTINGS) {
+        composable(ROUTE_SETTINGS) { settingsEntry ->
             SettingsScreen(
                 isDarkTheme = preferences.darkThemeEnabled,
                 coins = preferences.coins,
@@ -439,7 +449,7 @@ fun LexiHuntApp(
                     viewModel.grantTestCurrency()
                 },
                 onBack = {
-                    navController.popBackStack()
+                    navController.safePopBack(settingsEntry)
                 }
             )
         }
@@ -523,7 +533,7 @@ fun LexiHuntApp(
                                 val level = summary.levelNumber
                                 pendingResumeLevel = null
                                 viewModel.restartCampaignLevel(level) {
-                                    navController.navigate(ROUTE_GAME)
+                                    navController.safeNavigateSingleTop(ROUTE_GAME)
                                 }
                             },
                             containerColor = ClayRedContainer,
@@ -539,7 +549,7 @@ fun LexiHuntApp(
                                 val level = summary.levelNumber
                                 pendingResumeLevel = null
                                 viewModel.resumeCampaignLevel(level) {
-                                    navController.navigate(ROUTE_GAME)
+                                    navController.safeNavigateSingleTop(ROUTE_GAME)
                                 }
                             },
                             topColor = ClayBlueTop,
@@ -577,4 +587,42 @@ fun LexiHuntApp(
             }
         }
     }
+}
+
+private fun NavHostController.safeNavigate(
+    route: String,
+    sourceEntry: NavBackStackEntry,
+    builder: NavOptionsBuilder.() -> Unit = {}
+) {
+    if (!sourceEntry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+    if (currentDestination?.route == route) return
+    navigate(route) {
+        launchSingleTop = true
+        builder()
+    }
+}
+
+private fun NavHostController.safeNavigateSingleTop(
+    route: String,
+    builder: NavOptionsBuilder.() -> Unit = {}
+) {
+    if (currentDestination?.route == route) return
+    navigate(route) {
+        launchSingleTop = true
+        builder()
+    }
+}
+
+private fun NavHostController.safePopBack(sourceEntry: NavBackStackEntry) {
+    if (!sourceEntry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+    if (currentDestination?.route == ROUTE_HOME) return
+    if (previousBackStackEntry == null) return
+    popBackStack()
+}
+
+private fun NavHostController.safePopToHome(sourceEntry: NavBackStackEntry? = null) {
+    if (sourceEntry != null && !sourceEntry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+    if (currentDestination?.route == ROUTE_HOME) return
+    if (previousBackStackEntry == null) return
+    popBackStack(ROUTE_HOME, inclusive = false)
 }

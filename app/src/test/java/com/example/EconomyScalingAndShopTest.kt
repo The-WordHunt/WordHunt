@@ -9,6 +9,8 @@ import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.MonthlyCheckInSpec
 import com.example.domain.model.PassageSource
+import com.example.domain.model.ReadingFontOption
+import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -348,5 +350,40 @@ class EconomyScalingAndShopTest {
         assertEquals(pack20, DiamondBundle.fromId("diamonds_20"))
 
         assertNull(DiamondBundle.fromId("diamonds_99"))
+    }
+
+    @Test
+    fun readingCosmetics_defaultsOwnershipAndFallbacks() {
+        val defaultPrefs = ReadingPreferences()
+        assertEquals(ReadingPaperTheme.WARM_CREAM, defaultPrefs.activeReadingTheme)
+        assertEquals(ReadingFontOption.JAKARTA, defaultPrefs.activeReadingFont)
+        assertTrue(defaultPrefs.isReadingThemeOwned(ReadingPaperTheme.WARM_CREAM))
+        assertFalse(defaultPrefs.isReadingThemeOwned(ReadingPaperTheme.VINTAGE_SEPIA))
+        assertTrue(defaultPrefs.isReadingFontOwned(ReadingFontOption.JAKARTA))
+        assertFalse(defaultPrefs.isReadingFontOwned(ReadingFontOption.LORA))
+
+        // Unowned active IDs safely fall back to free defaults
+        val unownedActive = ReadingPreferences(
+            activeReadingThemeId = ReadingPaperTheme.MIDNIGHT_INK.id,
+            activeReadingFontId = ReadingFontOption.CAVEAT.id
+        )
+        assertEquals(ReadingPaperTheme.DEFAULT, unownedActive.activeReadingTheme)
+        assertEquals(ReadingFontOption.DEFAULT, unownedActive.activeReadingFont)
+
+        // Owned IDs resolve cleanly
+        val ownedActive = ReadingPreferences(
+            ownedReadingThemes = setOf(ReadingPaperTheme.DEFAULT.id, ReadingPaperTheme.SAGE_MINT.id),
+            activeReadingThemeId = ReadingPaperTheme.SAGE_MINT.id,
+            ownedReadingFonts = setOf(ReadingFontOption.DEFAULT.id, ReadingFontOption.LORA.id),
+            activeReadingFontId = ReadingFontOption.LORA.id
+        )
+        assertEquals(ReadingPaperTheme.SAGE_MINT, ownedActive.activeReadingTheme)
+        assertEquals(ReadingFontOption.LORA, ownedActive.activeReadingFont)
+
+        // All paid cosmetics have positive coin costs and unique IDs
+        assertEquals(ReadingPaperTheme.entries.size, ReadingPaperTheme.entries.map { it.id }.toSet().size)
+        assertEquals(ReadingFontOption.entries.size, ReadingFontOption.entries.map { it.id }.toSet().size)
+        assertTrue(ReadingPaperTheme.entries.filterNot { it.isFree }.all { it.coinCost > 0 })
+        assertTrue(ReadingFontOption.entries.filterNot { it.isFree }.all { it.coinCost > 0 })
     }
 }

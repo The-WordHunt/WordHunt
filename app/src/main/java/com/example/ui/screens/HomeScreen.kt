@@ -118,7 +118,7 @@ import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayCoinIcon
 import com.example.ui.components.ClayDiamondIcon
-import com.example.ui.components.ClayThemeBadgeIcon
+import androidx.annotation.DrawableRes
 import com.example.ui.components.ClayThemePalette
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.FloatingNewspaperDock
@@ -754,7 +754,7 @@ private fun HuntTabContent(
                 HuntModeFullWidthCard(
                     title = "Meaningful Words",
                     subtitle = "Pure vocabulary wall",
-                    badgeTheme = PassageTheme.WORD_SWARM,
+                    iconRes = R.drawable.ic_hunt_meaningful_words,
                     palette = clayPaletteForTheme(PassageTheme.WORD_SWARM),
                     onClick = { onPlayHuntMode(PassageTheme.WORD_SWARM) },
                     modifier = Modifier.testTag("hunt_mode_meaningful_words")
@@ -766,7 +766,7 @@ private fun HuntTabContent(
                 HuntModeFullWidthCard(
                     title = "Lorem Ipsum",
                     subtitle = "Pronounceable P&C text",
-                    badgeTheme = PassageTheme.LOREM_IPSUM,
+                    iconRes = R.drawable.ic_hunt_lorem_ipsum,
                     palette = clayPaletteForTheme(PassageTheme.LOREM_IPSUM),
                     onClick = { onPlayHuntMode(PassageTheme.LOREM_IPSUM) },
                     modifier = Modifier.testTag("hunt_mode_lorem_ipsum")
@@ -778,7 +778,7 @@ private fun HuntTabContent(
                 HuntModeFullWidthCard(
                     title = "Gibberish",
                     subtitle = "26-letter P&C clusters",
-                    badgeTheme = PassageTheme.GIBBERISH,
+                    iconRes = R.drawable.ic_hunt_gibberish,
                     palette = clayPaletteForTheme(PassageTheme.GIBBERISH),
                     onClick = { onPlayHuntMode(PassageTheme.GIBBERISH) },
                     modifier = Modifier.testTag("hunt_mode_gibberish")
@@ -790,7 +790,7 @@ private fun HuntTabContent(
                 HuntModeFullWidthCard(
                     title = "Topics",
                     subtitle = "${HuntTopicsCatalog.all.size} knowledge topics · Browse all",
-                    badgeTheme = PassageTheme.BIOLOGY,
+                    iconRes = R.drawable.ic_hunt_topics,
                     palette = ClayThemePalette(ClayGreenTop, ClayGreen, ClayGreenLip, ClayGreenContainer, OnClayGreenContainer),
                     onClick = onOpenTopics,
                     modifier = Modifier.testTag("hunt_mode_topics")
@@ -1230,7 +1230,7 @@ private fun HuntQuotaMiniChip(
 private fun HuntModeFullWidthCard(
     title: String,
     subtitle: String,
-    badgeTheme: PassageTheme,
+    @DrawableRes iconRes: Int,
     palette: ClayThemePalette,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1254,11 +1254,10 @@ private fun HuntModeFullWidthCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ClayThemeBadgeIcon(
-                theme = badgeTheme,
-                palette = palette,
-                selected = false,
-                modifier = Modifier.size(44.dp)
+            Image(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(46.dp)
             )
             Column(
                 modifier = Modifier.weight(1f),

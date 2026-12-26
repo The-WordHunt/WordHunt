@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MonetizationOn
-import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,10 +43,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,10 +54,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -76,6 +79,8 @@ import com.example.R
 import com.example.domain.model.DiamondBundle
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
+import com.example.domain.model.ReadingFontOption
+import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
@@ -85,12 +90,10 @@ import com.example.ui.components.LocalRewardFxController
 import com.example.ui.components.NoOverscroll
 import com.example.ui.components.RewardCurrencyType
 import com.example.ui.components.RewardFxEvent
-import com.example.ui.components.RewardFxLazyAnchor
 import com.example.ui.components.RewardFxMath
 import com.example.ui.components.SectionKicker
 import com.example.ui.components.formatIntegerUs
 import com.example.ui.components.isSystemAnimationDisabled
-import com.example.ui.components.rewardFxLazyAnchor
 import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
@@ -100,7 +103,6 @@ import com.example.ui.theme.ClayBlueTileLip
 import com.example.ui.theme.ClayBlueTop
 import com.example.ui.theme.ClayBorder
 import com.example.ui.theme.ClayCanvas
-import com.example.ui.theme.ClayCardBorder
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
 import com.example.ui.theme.ClayGreenLip
@@ -113,12 +115,10 @@ import com.example.ui.theme.ClaySubtleInk
 import com.example.ui.theme.ClaySurfaceHigh
 import com.example.ui.theme.ClayWhite
 import com.example.ui.theme.ClayWhiteLip
-import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
 import com.example.ui.theme.ClayYellowTileBottom
 import com.example.ui.theme.ClayYellowTileLip
-import com.example.ui.theme.ClayYellowTop
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
@@ -133,6 +133,8 @@ fun ShopScreen(
     onMissedDayAdRecovery: (Int) -> Unit,
     onUnlockNextBatch: () -> Unit,
     onPurchaseDiamondBundle: (DiamondBundle, onPurchased: (DiamondBundle) -> Unit) -> Unit,
+    onSelectReadingTheme: (ReadingPaperTheme, onPurchased: (Int) -> Unit) -> Unit = { _, _ -> },
+    onSelectReadingFont: (ReadingFontOption, onPurchased: (Int) -> Unit) -> Unit = { _, _ -> },
     onDismissFeedback: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -150,14 +152,6 @@ fun ShopScreen(
     }
 
     val allBatchesUnlocked = preferences.visibleCampaignLevelEnd >= LevelSpec.MAX_CAMPAIGN_LEVEL
-    val coinAnchor = remember { RewardFxLazyAnchor() }
-    val diamondAnchor = remember { RewardFxLazyAnchor() }
-    DisposableEffect(Unit) {
-        onDispose {
-            coinAnchor.clear()
-            diamondAnchor.clear()
-        }
-    }
     val formatCount: (Int) -> String = ::formatIntegerUs
 
     Scaffold(
@@ -228,22 +222,6 @@ fun ShopScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(Brush.verticalGradient(listOf(ClayYellowTop, ClayYellow)))
-                        .border(1.dp, ClayCardBorder, RoundedCornerShape(15.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Storefront,
-                        contentDescription = null,
-                        tint = OnClayYellowContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
             }
 
             Box(
@@ -283,7 +261,6 @@ fun ShopScreen(
                                     lipColor = ClayYellowTileLip,
                                     textColor = OnClayYellowContainer,
                                     fxCurrencyType = RewardCurrencyType.COIN,
-                                    fxLazyAnchor = coinAnchor,
                                     numericAmount = preferences.coins,
                                     modifier = Modifier
                                         .weight(1f)
@@ -299,7 +276,6 @@ fun ShopScreen(
                                     lipColor = ClayBlueTileLip,
                                     textColor = OnClayBlueContainer,
                                     fxCurrencyType = RewardCurrencyType.DIAMOND,
-                                    fxLazyAnchor = diamondAnchor,
                                     numericAmount = preferences.diamonds,
                                     modifier = Modifier
                                         .weight(1f)
@@ -327,23 +303,25 @@ fun ShopScreen(
                         }
                         ShopMonthlyCalendarCard(
                             calendarState = monthlyState,
-                            onClaimToday = {
+                            onClaimToday = { origin ->
                                 onClaimMonthlyDay { coinsReward, diamondsReward ->
                                     if (coinsReward > 0) {
-                                        coinAnchor.syncTo(fxController, RewardCurrencyType.COIN)
                                         fxController.emit(
-                                            RewardFxEvent.FlyCurrency(
+                                            RewardFxEvent.BurstCurrency(
                                                 type = RewardCurrencyType.COIN,
-                                                amount = coinsReward
+                                                amount = coinsReward,
+                                                originInWindow = origin,
+                                                withSparkles = true
                                             )
                                         )
                                     }
                                     if (diamondsReward > 0) {
-                                        diamondAnchor.syncTo(fxController, RewardCurrencyType.DIAMOND)
                                         fxController.emit(
-                                            RewardFxEvent.FlyCurrency(
+                                            RewardFxEvent.BurstCurrency(
                                                 type = RewardCurrencyType.DIAMOND,
-                                                amount = diamondsReward
+                                                amount = diamondsReward,
+                                                originInWindow = origin,
+                                                withSparkles = true
                                             )
                                         )
                                     }
@@ -422,10 +400,8 @@ fun ShopScreen(
                                                     DiamondBundleGridTile(
                                                         bundle = bundle,
                                                         currentCoins = preferences.coins,
-                                                        onPurchase = {
+                                                        onPurchase = { origin ->
                                                             onPurchaseDiamondBundle(bundle) { purchased ->
-                                                                coinAnchor.syncTo(fxController, RewardCurrencyType.COIN)
-                                                                diamondAnchor.syncTo(fxController, RewardCurrencyType.DIAMOND)
                                                                 fxController.emit(
                                                                     RewardFxEvent.SpendTick(
                                                                         type = RewardCurrencyType.COIN,
@@ -433,9 +409,11 @@ fun ShopScreen(
                                                                     )
                                                                 )
                                                                 fxController.emit(
-                                                                    RewardFxEvent.FlyCurrency(
+                                                                    RewardFxEvent.BurstCurrency(
                                                                         type = RewardCurrencyType.DIAMOND,
-                                                                        amount = purchased.diamonds
+                                                                        amount = purchased.diamonds,
+                                                                        originInWindow = origin,
+                                                                        withSparkles = true
                                                                     )
                                                                 )
                                                             }
@@ -451,7 +429,38 @@ fun ShopScreen(
                         }
                     }
 
-                    // Section 4 — Star-Gated Batch Unlock Info
+                    // Section 4 — Reading Cosmetics (Paper Themes & Fonts)
+                    item(key = "shop_reading_cosmetics", contentType = "shop_cosmetics_card") {
+                        ShopCosmeticsSection(
+                            preferences = preferences,
+                            onSelectTheme = { theme ->
+                                onSelectReadingTheme(theme) { coinsSpent ->
+                                    if (coinsSpent > 0) {
+                                        fxController.emit(
+                                            RewardFxEvent.SpendTick(
+                                                type = RewardCurrencyType.COIN,
+                                                amount = coinsSpent
+                                            )
+                                        )
+                                    }
+                                }
+                            },
+                            onSelectFont = { font ->
+                                onSelectReadingFont(font) { coinsSpent ->
+                                    if (coinsSpent > 0) {
+                                        fxController.emit(
+                                            RewardFxEvent.SpendTick(
+                                                type = RewardCurrencyType.COIN,
+                                                amount = coinsSpent
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    // Section 5 — Star-Gated Batch Unlock Info
                     item(key = "shop_buy_with_coins_unlock", contentType = "shop_unlock_card") {
                         ClayCard(
                             topColor = ClayWhite,
@@ -659,7 +668,6 @@ private fun ShopBalanceTile(
     textColor: Color,
     modifier: Modifier = Modifier,
     fxCurrencyType: RewardCurrencyType? = null,
-    fxLazyAnchor: RewardFxLazyAnchor? = null,
     numericAmount: Int? = null
 ) {
     val fx = LocalRewardFxController.current
@@ -699,9 +707,6 @@ private fun ShopBalanceTile(
         cornerRadius = 22.dp,
         lipHeight = 5.dp,
         modifier = modifier
-            .then(
-                if (fxLazyAnchor != null) Modifier.rewardFxLazyAnchor(fxLazyAnchor) else Modifier
-            )
             .graphicsLayer {
                 if (fxCurrencyType != null) {
                     val s = fx.pillScale(fxCurrencyType)
@@ -835,13 +840,14 @@ private fun PureReadMilestoneStrip(
 private fun DiamondBundleGridTile(
     bundle: DiamondBundle,
     currentCoins: Int,
-    onPurchase: () -> Unit,
+    onPurchase: (originInWindow: Offset?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val canAfford = currentCoins >= bundle.coinCost
     val hasDiscount = bundle.discountPct > 0
     val originalCost = bundle.diamonds * HuntCoinEconomy.COINS_PER_DIAMOND
     val shortfall = (bundle.coinCost - currentCoins).coerceAtLeast(0)
+    var buyButtonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val diamondTitle = if (bundle.diamonds == 1) {
         stringResource(R.string.shop_bundle_title_singular)
     } else {
@@ -934,7 +940,16 @@ private fun DiamondBundleGridTile(
             }
 
             ClayButton(
-                onClick = onPurchase,
+                onClick = {
+                    val c = buyButtonCoords
+                    val origin = if (c != null && c.isAttached) {
+                        val pos = c.positionInWindow()
+                        Offset(pos.x + c.size.width * 0.5f, pos.y + c.size.height * 0.5f)
+                    } else {
+                        null
+                    }
+                    onPurchase(origin)
+                },
                 enabled = canAfford,
                 topColor = ClayBlueTop,
                 baseColor = ClayBlue,
@@ -944,6 +959,7 @@ private fun DiamondBundleGridTile(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
+                    .onGloballyPositioned { buyButtonCoords = it }
                     .testTag("shop_buy_diamond_${bundle.diamonds}")
             ) {
                 Row(

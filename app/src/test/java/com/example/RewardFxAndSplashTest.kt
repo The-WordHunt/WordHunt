@@ -36,6 +36,18 @@ class RewardFxAndSplashTest {
     }
 
     @Test
+    fun burstSpriteCounts_handleZeroTypicalAndMaxCaps() {
+        assertEquals(0, RewardFxMath.burstSpriteCountFor(0))
+        assertEquals(0, RewardFxMath.burstSpriteCountFor(-10))
+        assertEquals(4, RewardFxMath.burstSpriteCountFor(1))
+        assertEquals(6, RewardFxMath.burstSpriteCountFor(5))
+        assertEquals(8, RewardFxMath.burstSpriteCountFor(10))
+        assertEquals(10, RewardFxMath.burstSpriteCountFor(20))
+        assertEquals(5, RewardFxMath.burstSpriteCountFor(100, maxCount = 5))
+        assertTrue(RewardFxMath.burstSpriteCountFor(10_000, maxCount = 99) <= RewardFxMath.MAX_BURST_SPRITES)
+    }
+
+    @Test
     fun victoryConfettiConfig_matchesAllGameOutcomes() {
         val bestKept = RewardFxMath.victoryConfettiConfig(
             isLevels = true,

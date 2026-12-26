@@ -1,0 +1,120 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Soft ambient clay ground shadow -->
+    <path
+        android:fillColor="#2EB52D20"
+        android:pathData="M10,42.2 C10,40.7 16.3,39.5 24,39.5 C31.7,39.5 38,40.7 38,42.2 C38,43.7 31.7,44.9 24,44.9 C16.3,44.9 10,43.7 10,42.2 Z" />
+
+    <!-- Back-left tilted cream letter tile (Z) -->
+    <group
+        android:pivotX="14.5"
+        android:pivotY="18"
+        android:rotation="-14">
+        <path
+            android:fillColor="#FFE0A49C"
+            android:pathData="M6.5,11.5 C6.5,9.6 8.1,8 10,8 L19,8 C20.9,8 22.5,9.6 22.5,11.5 L22.5,25.5 C22.5,27.4 20.9,29 19,29 L10,29 C8.1,29 6.5,27.4 6.5,25.5 Z" />
+        <path android:pathData="M6.5,9.8 C6.5,7.9 8.1,6.3 10,6.3 L19,6.3 C20.9,6.3 22.5,7.9 22.5,9.8 L22.5,23.2 C22.5,25.1 20.9,26.7 19,26.7 L10,26.7 C8.1,26.7 6.5,25.1 6.5,23.2 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="20"
+                    android:endY="26"
+                    android:startX="8"
+                    android:startY="7"
+                    android:type="linear">
+                    <item android:color="#FFFFFFFF" android:offset="0.0" />
+                    <item android:color="#FFFFE4E0" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Crisp Z glyph -->
+        <path
+            android:fillColor="#FFD13B2E"
+            android:pathData="M11.2,12.2 L17.8,12.2 C18.4,12.2 18.8,12.6 18.8,13.2 C18.8,13.6 18.6,13.9 18.3,14.1 L13.8,18.7 L17.9,18.7 C18.5,18.7 18.9,19.1 18.9,19.7 C18.9,20.3 18.5,20.7 17.9,20.7 L11.1,20.7 C10.5,20.7 10.1,20.3 10.1,19.7 C10.1,19.3 10.3,19 10.6,18.8 L15.1,14.2 L11.2,14.2 C10.6,14.2 10.2,13.8 10.2,13.2 C10.2,12.6 10.6,12.2 11.2,12.2 Z" />
+    </group>
+
+    <!-- Back-right tilted blush-coral letter tile (X) -->
+    <group
+        android:pivotX="34"
+        android:pivotY="17"
+        android:rotation="15">
+        <path
+            android:fillColor="#FFC94A3E"
+            android:pathData="M26,10.5 C26,8.6 27.6,7 29.5,7 L38.5,7 C40.4,7 42,8.6 42,10.5 L42,24.5 C42,26.4 40.4,28 38.5,28 L29.5,28 C27.6,28 26,26.4 26,24.5 Z" />
+        <path android:pathData="M26,8.8 C26,6.9 27.6,5.3 29.5,5.3 L38.5,5.3 C40.4,5.3 42,6.9 42,8.8 L42,22.2 C42,24.1 40.4,25.7 38.5,25.7 L29.5,25.7 C27.6,25.7 26,24.1 26,22.2 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="40"
+                    android:endY="25"
+                    android:startX="28"
+                    android:startY="6"
+                    android:type="linear">
+                    <item android:color="#FFFFC4BC" android:offset="0.0" />
+                    <item android:color="#FFFF8E82" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Crisp X glyph -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M30.5,11.4 C30.9,11 31.6,11 32,11.4 L34,13.4 L36,11.4 C36.4,11 37.1,11 37.5,11.4 C37.9,11.8 37.9,12.5 37.5,12.9 L35.5,14.9 L37.5,16.9 C37.9,17.3 37.9,18 37.5,18.4 C37.1,18.8 36.4,18.8 36,18.4 L34,16.4 L32,18.4 C31.6,18.8 30.9,18.8 30.5,18.4 C30.1,18 30.1,17.3 30.5,16.9 L32.5,14.9 L30.5,12.9 C30.1,12.5 30.1,11.8 30.5,11.4 Z" />
+    </group>
+
+    <!-- Front center prominent puffy coral-red tile (?) -->
+    <group
+        android:pivotX="24"
+        android:pivotY="30"
+        android:rotation="-3">
+        <!-- Extruded thick lip -->
+        <path android:pathData="M14.5,22 C14.5,19.5 16.5,17.5 19,17.5 L29,17.5 C31.5,17.5 33.5,19.5 33.5,22 L33.5,37.8 C33.5,40.3 31.5,42.3 29,42.3 L19,42.3 C16.5,42.3 14.5,40.3 14.5,37.8 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="24"
+                    android:endY="42.3"
+                    android:startX="24"
+                    android:startY="22"
+                    android:type="linear">
+                    <item android:color="#FFD13527" android:offset="0.0" />
+                    <item android:color="#FFA62519" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Puffy tile face -->
+        <path android:pathData="M14.5,19.8 C14.5,17.3 16.5,15.3 19,15.3 L29,15.3 C31.5,15.3 33.5,17.3 33.5,19.8 L33.5,34.8 C33.5,37.3 31.5,39.3 29,39.3 L19,39.3 C16.5,39.3 14.5,37.3 14.5,34.8 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerX="19.5"
+                    android:centerY="19.5"
+                    android:gradientRadius="24"
+                    android:type="radial">
+                    <item android:color="#FFFFA59B" android:offset="0.0" />
+                    <item android:color="#FFEA4335" android:offset="0.65" />
+                    <item android:color="#FFC93224" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Glossy specular highlight on top-left corner -->
+        <path
+            android:fillColor="#B8FFFFFF"
+            android:pathData="M16.8,18.4 C18.1,17.2 20,16.9 21.8,17.1 C22.3,17.2 22.6,17.7 22.3,18.2 C22.1,18.6 21.6,18.8 21.1,18.7 C19.8,18.6 18.6,18.8 17.7,19.6 C17.3,19.9 16.7,19.8 16.5,19.3 C16.3,18.9 16.5,18.6 16.8,18.4 Z" />
+        <!-- Bold playful white ? mark -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M24,20.2 C26.6,20.2 28.4,21.7 28.4,23.9 C28.4,25.5 27.6,26.6 26.2,27.5 C25.4,28 25.1,28.5 25.1,29.3 C25.1,30 24.6,30.5 23.9,30.5 C23.2,30.5 22.7,30 22.7,29.2 C22.7,27.5 23.5,26.5 24.8,25.7 C25.6,25.2 26,24.7 26,24 C26,23 25.2,22.4 24,22.4 C22.9,22.4 22.1,22.9 21.7,23.8 C21.5,24.4 20.8,24.7 20.2,24.4 C19.6,24.2 19.3,23.5 19.6,22.9 C20.4,21.2 22,20.2 24,20.2 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M23.9,32.2 A1.55,1.55 0 1,1 23.89,32.2 Z" />
+    </group>
+
+    <!-- Playful tiny floating clay sparks -->
+    <path
+        android:fillColor="#FFFFB74D"
+        android:pathData="M9.6,33.2 A1.7,1.7 0 1,1 9.59,33.2 Z" />
+    <path
+        android:fillColor="#FFFF8E82"
+        android:pathData="M39.5,31.5 A1.5,1.5 0 1,1 39.49,31.5 Z" />
+</vector>

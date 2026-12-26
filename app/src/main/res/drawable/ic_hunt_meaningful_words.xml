@@ -1,0 +1,128 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Soft ambient clay ground shadow -->
+    <path
+        android:fillColor="#2A1D4EB5"
+        android:pathData="M8,41.5 C8,39.8 15.2,38.5 24,38.5 C32.8,38.5 40,39.8 40,41.5 C40,43.2 32.8,44.5 24,44.5 C15.2,44.5 8,43.2 8,41.5 Z" />
+
+    <!-- Thick 3D extruded royal-blue hardcover lip -->
+    <path android:pathData="M7,12.5 C7,10.3 8.8,8.5 11,8.5 L37,8.5 C39.2,8.5 41,10.3 41,12.5 L41,37 C41,39.2 39.2,41 37,41 L27.2,41 C25.8,41 25.2,42 24,42 C22.8,42 22.2,41 20.8,41 L11,41 C8.8,41 7,39.2 7,37 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="24"
+                android:endY="42"
+                android:startX="24"
+                android:startY="18"
+                android:type="linear">
+                <item android:color="#FF2C6BE0" android:offset="0.0" />
+                <item android:color="#FF1E52B8" android:offset="0.6" />
+                <item android:color="#FF153D8C" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Main puffy blue book hardcover -->
+    <path android:pathData="M7,10.5 C7,8.3 8.8,6.5 11,6.5 L37,6.5 C39.2,6.5 41,8.3 41,10.5 L41,34.5 C41,36.7 39.2,38.5 37,38.5 L27.2,38.5 C25.8,38.5 25.2,39.5 24,39.5 C22.8,39.5 22.2,38.5 20.8,38.5 L11,38.5 C8.8,38.5 7,36.7 7,34.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="16"
+                android:centerY="11"
+                android:gradientRadius="36"
+                android:type="radial">
+                <item android:color="#FF8EC0FF" android:offset="0.0" />
+                <item android:color="#FF4285F4" android:offset="0.58" />
+                <item android:color="#FF255FC7" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Left open cream page -->
+    <path android:pathData="M10.5,11.2 C10.5,10 11.5,9.1 12.7,9.2 C16.6,9.5 20.5,10.3 23.4,12.2 L23.4,34.8 C20.4,33.2 16.5,32.6 12.4,32.5 C11.3,32.5 10.5,31.6 10.5,30.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="23.4"
+                android:endY="22"
+                android:startX="10.5"
+                android:startY="18"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFF4F8FF" android:offset="0.72" />
+                <item android:color="#FFD8E6FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Right open cream page -->
+    <path android:pathData="M37.5,11.2 C37.5,10 36.5,9.1 35.3,9.2 C31.4,9.5 27.5,10.3 24.6,12.2 L24.6,34.8 C27.6,33.2 31.5,32.6 35.6,32.5 C36.7,32.5 37.5,31.6 37.5,30.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="37.5"
+                android:endY="22"
+                android:startX="24.6"
+                android:startY="18"
+                android:type="linear">
+                <item android:color="#FFD4E3FF" android:offset="0.0" />
+                <item android:color="#FFF2F7FF" android:offset="0.32" />
+                <item android:color="#FFFFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center spine shadow -->
+    <path
+        android:fillColor="#FF2053B3"
+        android:pathData="M23.1,12 C23.6,11.8 24.4,11.8 24.9,12 L24.9,35.4 C24.4,35.1 23.6,35.1 23.1,35.4 Z" />
+
+    <!-- Left page: highlighted meaningful word pill -->
+    <path
+        android:fillColor="#FF4285F4"
+        android:pathData="M13.5,14.6 C13.5,13.7 14.2,13 15.1,13 L19.8,13.5 C20.6,13.6 21.1,14.3 21,15.1 C20.9,15.9 20.2,16.4 19.4,16.3 L14.9,15.8 C14.1,15.7 13.5,15.2 13.5,14.6 Z" />
+
+    <!-- Left page: neat vocabulary lines -->
+    <path
+        android:fillColor="#FF8CB7FA"
+        android:pathData="M13.3,19.1 C13.3,18.4 13.9,17.9 14.6,18 L20.1,18.6 C20.8,18.7 21.3,19.3 21.2,20 C21.1,20.7 20.5,21.1 19.8,21 L14.4,20.4 C13.8,20.3 13.3,19.7 13.3,19.1 Z" />
+    <path
+        android:fillColor="#FFB4D1FC"
+        android:pathData="M13.3,23.6 C13.3,22.9 13.9,22.4 14.6,22.5 L19.4,23 C20.1,23.1 20.5,23.7 20.4,24.4 C20.3,25.1 19.7,25.5 19,25.4 L14.4,24.9 C13.8,24.8 13.3,24.2 13.3,23.6 Z" />
+    <path
+        android:fillColor="#FFB4D1FC"
+        android:pathData="M13.3,28 C13.3,27.3 13.9,26.8 14.6,26.9 L18.2,27.3 C18.9,27.4 19.3,28 19.2,28.7 C19.1,29.3 18.5,29.7 17.9,29.6 L14.4,29.2 C13.8,29.1 13.3,28.6 13.3,28 Z" />
+
+    <!-- Right page: neat vocabulary lines -->
+    <path
+        android:fillColor="#FF8CB7FA"
+        android:pathData="M27.3,14.9 C27.2,14.2 27.7,13.6 28.4,13.5 L33.4,13 C34.1,12.9 34.7,13.4 34.7,14.1 C34.7,14.8 34.2,15.3 33.5,15.4 L28.7,15.9 C28,16 27.4,15.5 27.3,14.9 Z" />
+    <path
+        android:fillColor="#FF4285F4"
+        android:pathData="M27.3,19.7 C27.2,19 27.7,18.4 28.4,18.3 L33.2,17.8 C34,17.7 34.6,18.3 34.6,19.1 C34.6,19.8 34.1,20.4 33.4,20.5 L28.8,21 C28.1,21.1 27.4,20.5 27.3,19.7 Z" />
+    <path
+        android:fillColor="#FFB4D1FC"
+        android:pathData="M27.3,24.4 C27.2,23.7 27.7,23.1 28.4,23 L32.2,22.6 C32.9,22.5 33.5,23 33.5,23.7 C33.5,24.4 33,24.9 32.3,25 L28.7,25.4 C28,25.5 27.4,25 27.3,24.4 Z" />
+
+    <!-- Warm golden clay bookmark ribbon peeking on right page -->
+    <path android:pathData="M31.6,27 L35.8,27 L35.8,40.4 C35.8,41.1 35,41.4 34.5,41 L33.7,40.3 L32.9,41 C32.4,41.4 31.6,41.1 31.6,40.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="33.7"
+                android:endY="41.2"
+                android:startX="33.7"
+                android:startY="27"
+                android:type="linear">
+                <item android:color="#FFFFE27A" android:offset="0.0" />
+                <item android:color="#FFFBBC05" android:offset="0.6" />
+                <item android:color="#FFD99500" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glossy clay specular shine on top-left page -->
+    <path
+        android:fillColor="#CFFFFFFF"
+        android:pathData="M11.6,10.6 C13.2,10.2 15.1,10.3 16.5,10.7 C17,10.8 17.2,11.3 16.9,11.6 C16.6,11.9 16,12 15.5,11.9 C14.2,11.5 12.8,11.5 11.9,11.8 C11.4,11.9 11.1,11.6 11.1,11.2 C11.1,10.9 11.3,10.7 11.6,10.6 Z" />
+</vector>

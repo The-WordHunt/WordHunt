@@ -26,6 +26,8 @@ import com.example.domain.model.MonthlyCheckInSpec
 import com.example.domain.model.MultiplayerSpec
 import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
+import com.example.domain.model.ReadingFontOption
+import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.TargetDisplayMode
 import kotlinx.coroutines.flow.Flow
@@ -114,6 +116,13 @@ data class SpendDiamondsOutcome(
     val diamondsRemaining: Int
 )
 
+data class CosmeticPurchaseOutcome(
+    val success: Boolean,
+    val purchasedNow: Boolean,
+    val coinsSpent: Int,
+    val coinsRemaining: Int
+)
+
 class PreferencesRepository(private val context: Context) {
 
     private object Keys {
@@ -163,6 +172,10 @@ class PreferencesRepository(private val context: Context) {
         val MONTHLY_CYCLE_START_EPOCH_DAY = longPreferencesKey("monthly_cycle_start_epoch_day")
         val MONTHLY_CLAIMED_DAYS = stringSetPreferencesKey("monthly_claimed_days")
         val MONTHLY_LAST_CLAIM_EPOCH_DAY = longPreferencesKey("monthly_last_claim_epoch_day")
+        val OWNED_READING_THEMES = stringSetPreferencesKey("owned_reading_themes")
+        val ACTIVE_READING_THEME = stringPreferencesKey("active_reading_theme")
+        val OWNED_READING_FONTS = stringSetPreferencesKey("owned_reading_fonts")
+        val ACTIVE_READING_FONT = stringPreferencesKey("active_reading_font")
     }
 
     val preferences: Flow<ReadingPreferences> = context.readingPrefsDataStore.data.map { prefs ->
@@ -231,6 +244,20 @@ class PreferencesRepository(private val context: Context) {
             ?.toSet()
             ?: emptySet()
         val monthlyLastClaimEpochDay = prefs[Keys.MONTHLY_LAST_CLAIM_EPOCH_DAY] ?: -1L
+        val ownedThemes = (prefs[Keys.OWNED_READING_THEMES] ?: emptySet()) + ReadingPaperTheme.DEFAULT.id
+        val rawActiveTheme = ReadingPaperTheme.fromId(prefs[Keys.ACTIVE_READING_THEME])
+        val activeThemeId = if (rawActiveTheme.isFree || rawActiveTheme.id in ownedThemes) {
+            rawActiveTheme.id
+        } else {
+            ReadingPaperTheme.DEFAULT.id
+        }
+        val ownedFonts = (prefs[Keys.OWNED_READING_FONTS] ?: emptySet()) + ReadingFontOption.DEFAULT.id
+        val rawActiveFont = ReadingFontOption.fromId(prefs[Keys.ACTIVE_READING_FONT])
+        val activeFontId = if (rawActiveFont.isFree || rawActiveFont.id in ownedFonts) {
+            rawActiveFont.id
+        } else {
+            ReadingFontOption.DEFAULT.id
+        }
 
         ReadingPreferences(
             fontSizeSp = fontSize,
@@ -267,7 +294,11 @@ class PreferencesRepository(private val context: Context) {
             monthlyCycleNumber = monthlyCycleNumber,
             monthlyCycleStartEpochDay = monthlyCycleStartEpochDay,
             monthlyClaimedDays = monthlyClaimedDays,
-            monthlyLastClaimEpochDay = monthlyLastClaimEpochDay
+            monthlyLastClaimEpochDay = monthlyLastClaimEpochDay,
+            ownedReadingThemes = ownedThemes,
+            activeReadingThemeId = activeThemeId,
+            ownedReadingFonts = ownedFonts,
+            activeReadingFontId = activeFontId
         )
     }
 
@@ -321,6 +352,96 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDarkThemeEnabled(enabled: Boolean) {
         context.readingPrefsDataStore.edit { it[Keys.DARK_THEME_ENABLED] = enabled }
+    }
+
+    suspend fun purchaseOrEquipReadingTheme(theme: ReadingPaperTheme): CosmeticPurchaseOutcome {
+        var outcome = CosmeticPurchaseOutcome(
+            success = false,
+            purchasedNow = false,
+            coinsSpent = 0,
+            coinsRemaining = 0
+        )
+        context.readingPrefsDataStore.edit { prefs ->
+            val currentCoins = currentCoinsOf(prefs)
+            val owned = (prefs[Keys.OWNED_READING_THEMES] ?: emptySet()) + ReadingPaperTheme.DEFAULT.id
+            if (theme.isFree || theme.id in owned) {
+                prefs[Keys.ACTIVE_READING_THEME] = theme.id
+                outcome = CosmeticPurchaseOutcome(
+                    success = true,
+                    purchasedNow = false,
+                    coinsSpent = 0,
+                    coinsRemaining = currentCoins
+                )
+                return@edit
+            }
+            if (currentCoins < theme.coinCost) {
+                outcome = CosmeticPurchaseOutcome(
+                    success = false,
+                    purchasedNow = false,
+                    coinsSpent = 0,
+                    coinsRemaining = currentCoins
+                )
+                return@edit
+            }
+            val remaining = currentCoins - theme.coinCost
+            prefs[Keys.COINS] = remaining
+            prefs[Keys.COINS_INITIALIZED] = true
+            prefs[Keys.OWNED_READING_THEMES] = owned + theme.id
+            prefs[Keys.ACTIVE_READING_THEME] = theme.id
+            markCloudDirty(prefs)
+            outcome = CosmeticPurchaseOutcome(
+                success = true,
+                purchasedNow = true,
+                coinsSpent = theme.coinCost,
+                coinsRemaining = remaining
+            )
+        }
+        return outcome
+    }
+
+    suspend fun purchaseOrEquipReadingFont(font: ReadingFontOption): CosmeticPurchaseOutcome {
+        var outcome = CosmeticPurchaseOutcome(
+            success = false,
+            purchasedNow = false,
+            coinsSpent = 0,
+            coinsRemaining = 0
+        )
+        context.readingPrefsDataStore.edit { prefs ->
+            val currentCoins = currentCoinsOf(prefs)
+            val owned = (prefs[Keys.OWNED_READING_FONTS] ?: emptySet()) + ReadingFontOption.DEFAULT.id
+            if (font.isFree || font.id in owned) {
+                prefs[Keys.ACTIVE_READING_FONT] = font.id
+                outcome = CosmeticPurchaseOutcome(
+                    success = true,
+                    purchasedNow = false,
+                    coinsSpent = 0,
+                    coinsRemaining = currentCoins
+                )
+                return@edit
+            }
+            if (currentCoins < font.coinCost) {
+                outcome = CosmeticPurchaseOutcome(
+                    success = false,
+                    purchasedNow = false,
+                    coinsSpent = 0,
+                    coinsRemaining = currentCoins
+                )
+                return@edit
+            }
+            val remaining = currentCoins - font.coinCost
+            prefs[Keys.COINS] = remaining
+            prefs[Keys.COINS_INITIALIZED] = true
+            prefs[Keys.OWNED_READING_FONTS] = owned + font.id
+            prefs[Keys.ACTIVE_READING_FONT] = font.id
+            markCloudDirty(prefs)
+            outcome = CosmeticPurchaseOutcome(
+                success = true,
+                purchasedNow = true,
+                coinsSpent = font.coinCost,
+                coinsRemaining = remaining
+            )
+        }
+        return outcome
     }
 
     suspend fun recordHuntSolved(
