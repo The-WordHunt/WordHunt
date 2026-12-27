@@ -723,17 +723,18 @@ private fun OfflineDictionaryCard(
     onDownload: () -> Unit,
     onCancel: () -> Unit
 ) {
-    val isComplete = status.isComplete
+    val isComplete = status.isStatusLoaded && status.isComplete
     val isDownloading = status.isDownloading
-    val hasPartial = !isComplete && status.downloadedPacks > 0
-    val showProgress = isDownloading || status.downloadedPacks > 0
+    val hasPartial = status.isStatusLoaded && !isComplete && status.downloadedPacks > 0
+    val showProgress = isDownloading || (status.isStatusLoaded && status.downloadedPacks > 0)
 
     val animatedProgress by animateFloatAsState(
         targetValue = status.progressFraction,
         animationSpec = tween(durationMillis = 260),
         label = "offline_dict_progress"
     )
-    val percent = (animatedProgress * 100f).toInt().coerceIn(0, 100)
+    val displayedProgress = if (isDownloading) animatedProgress else status.progressFraction
+    val percent = (displayedProgress * 100f).toInt().coerceIn(0, 100)
 
     val badgeBg = if (isComplete) ClayGreenContainer else ClayBlueContainer
     val badgeBorder = if (isComplete) ClayGreen.copy(alpha = 0.4f) else ClayBlue.copy(alpha = 0.4f)
@@ -753,6 +754,7 @@ private fun OfflineDictionaryCard(
             status.downloadedPacks,
             status.totalPacks
         )
+        !status.isStatusLoaded -> "Checking offline dictionary status..."
         isComplete -> stringResource(
             R.string.settings_offline_dict_desc_ready,
             status.totalPacks
@@ -869,7 +871,7 @@ private fun OfflineDictionaryCard(
                         }
                     }
                     LinearProgressIndicator(
-                        progress = { animatedProgress },
+                        progress = { displayedProgress },
                         color = if (isComplete) ClayGreen else ClayBlue,
                         trackColor = ClaySoftTray,
                         gapSize = 0.dp,
@@ -881,7 +883,7 @@ private fun OfflineDictionaryCard(
                             .testTag("settings_offline_dict_progress")
                     )
                 }
-            } else if (sizeLabel != null) {
+            } else if (sizeLabel != null && status.isStatusLoaded) {
                 Text(
                     text = sizeLabel,
                     style = MaterialTheme.typography.labelSmall,
@@ -890,7 +892,7 @@ private fun OfflineDictionaryCard(
                 )
             }
 
-            if (!isComplete) {
+            if (isDownloading || (status.isStatusLoaded && !isComplete)) {
                 val buttonLabel = when {
                     isDownloading -> stringResource(R.string.settings_offline_dict_btn_cancel)
                     hasPartial -> stringResource(

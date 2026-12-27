@@ -591,6 +591,10 @@ class PassageRepository(
         return cdn.downloadAllDictionaryPacks(onProgress = onProgress)
     }
 
+    fun cancelOfflineDictionaryDownload() {
+        cdnPackManager?.cancelActiveDictDownload()
+    }
+
     suspend fun reloadCachedSwarmWordlist() {
         val cdn = cdnPackManager ?: return
         val cached = runCatching { cdn.loadCachedWordlistOnly() }.getOrDefault(emptyList())

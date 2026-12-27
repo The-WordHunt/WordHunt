@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.BufferedSource
@@ -43,6 +44,8 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPInputStream
@@ -89,6 +92,14 @@ class CdnPackManager(
     private val manifestMutex = Mutex()
     private val dictWordlistMutex = Mutex()
     private val packMutexes = ConcurrentHashMap<String, Mutex>()
+    private val dictCancelRequested = AtomicBoolean(false)
+    private val activeDictCall = AtomicReference<Call?>(null)
+
+    /** Immediately aborts any in-flight offline dictionary HTTP request and stops remaining packs. */
+    fun cancelActiveDictDownload() {
+        dictCancelRequested.set(true)
+        activeDictCall.getAndSet(null)?.cancel()
+    }
 
     private val cacheLock = Any()
     private val parsedDictCache = object : LinkedHashMap<String, Map<String, CdnDictionaryEntry>>(3, 0.75f, true) {
@@ -427,7 +438,8 @@ class CdnPackManager(
                 totalPacks = DEFAULT_DICT_PACK_COUNT,
                 downloadedBytes = bytes,
                 totalBytes = 0L,
-                isDownloading = false
+                isDownloading = false,
+                isStatusLoaded = true
             )
         }
 
@@ -454,7 +466,8 @@ class CdnPackManager(
             totalPacks = descriptors.size,
             downloadedBytes = downloadedBytes,
             totalBytes = totalBytes,
-            isDownloading = false
+            isDownloading = false,
+            isStatusLoaded = true
         )
     }
 
@@ -466,6 +479,7 @@ class CdnPackManager(
     suspend fun downloadAllDictionaryPacks(
         onProgress: (OfflineDictStatus) -> Unit = {}
     ): Result<OfflineDictStatus> = dictWordlistMutex.withLock {
+        dictCancelRequested.set(false)
         val baseUrl = resolveBaseUrl()
         val manifest = if (baseUrl.isNotBlank()) {
             refreshManifest(force = false)
@@ -488,6 +502,7 @@ class CdnPackManager(
 
         var downloadedPacks = 0
         var downloadedBytes = 0L
+        var newlyDownloadedPacks = 0
         val verifiedFiles = ArrayList<File>(totalPacks)
         val pendingDescriptors = ArrayList<DictPackDescriptor>(totalPacks)
 
@@ -513,6 +528,9 @@ class CdnPackManager(
         try {
             for (desc in pendingDescriptors) {
                 coroutineContext.ensureActive()
+                if (dictCancelRequested.get()) {
+                    throw kotlinx.coroutines.CancellationException("Offline dictionary download canceled")
+                }
                 val label = desc.id.replace('_', ' ').uppercase(Locale.US)
                 onProgress(
                     OfflineDictStatus(
@@ -521,7 +539,8 @@ class CdnPackManager(
                         downloadedBytes = downloadedBytes,
                         totalBytes = totalBytes,
                         isDownloading = true,
-                        activePackLabel = label
+                        activePackLabel = label,
+                        isStatusLoaded = true
                     )
                 )
 
@@ -539,18 +558,24 @@ class CdnPackManager(
                         remotePath = desc.path,
                         expectedSha256 = desc.sha256,
                         allowNetwork = baseUrl.isNotBlank(),
+                        trackForDictCancel = true,
                         onUpdated = {
                             synchronized(cacheLock) { parsedDictCache.remove(desc.id) }
                         }
                     )
                 }
+                if (dictCancelRequested.get()) {
+                    throw kotlinx.coroutines.CancellationException("Offline dictionary download canceled")
+                }
                 if (ok && localFile.isFile) {
                     downloadedPacks++
+                    newlyDownloadedPacks++
                     downloadedBytes += localFile.length().takeIf { it > 0L } ?: desc.compressedBytes.coerceAtLeast(0L)
                     verifiedFiles.add(localFile)
                 } else {
                     failedCount++
                 }
+                coroutineContext.ensureActive()
                 onProgress(
                     OfflineDictStatus(
                         downloadedPacks = downloadedPacks,
@@ -558,13 +583,15 @@ class CdnPackManager(
                         downloadedBytes = downloadedBytes,
                         totalBytes = totalBytes,
                         isDownloading = pendingDescriptors.last() != desc,
-                        activePackLabel = if (pendingDescriptors.last() != desc) label else null
+                        activePackLabel = if (pendingDescriptors.last() != desc) label else null,
+                        isStatusLoaded = true
                     )
                 )
             }
         } finally {
-            // Persist extracted words from all verified packs so far even if canceled/partial.
-            if (verifiedFiles.isNotEmpty()) {
+            activeDictCall.getAndSet(null)
+            // Persist extracted words only when at least one new pack finished verifying.
+            if (newlyDownloadedPacks > 0 && verifiedFiles.isNotEmpty()) {
                 withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
                     val collected = LinkedHashSet<String>(65_536)
                     readCachedWordlistFile(cacheFile)?.second?.forEach { if (isCleanSwarmWord(it)) collected.add(it) }
@@ -591,7 +618,8 @@ class CdnPackManager(
             totalBytes = totalBytes,
             isDownloading = false,
             activePackLabel = null,
-            errorMessage = errorMsg
+            errorMessage = errorMsg,
+            isStatusLoaded = true
         )
         onProgress(finalStatus)
         Result.success(finalStatus)
@@ -1353,6 +1381,7 @@ class CdnPackManager(
         expectedSha256: String?,
         allowNetwork: Boolean = true,
         skipNetworkIfVerified: Boolean = false,
+        trackForDictCancel: Boolean = false,
         onUpdated: () -> Unit
     ): Boolean {
         val installedSha = runCatching { cdnStateStore.getInstalledPackSha(packId) }.getOrNull()
@@ -1372,7 +1401,8 @@ class CdnPackManager(
             downloadAndVerifyAtomically(
                 url = "$baseUrl/${remotePath.trimStart('/')}",
                 targetFile = localFile,
-                expectedSha256 = expectedSha256
+                expectedSha256 = expectedSha256,
+                trackForDictCancel = trackForDictCancel
             )
         }
 
@@ -1388,8 +1418,10 @@ class CdnPackManager(
     private fun downloadAndVerifyAtomically(
         url: String,
         targetFile: File,
-        expectedSha256: String
+        expectedSha256: String,
+        trackForDictCancel: Boolean = false
     ): Boolean {
+        if (trackForDictCancel && dictCancelRequested.get()) return false
         val parent = targetFile.parentFile ?: return false
         if (!parent.exists() && !parent.mkdirs() && !parent.isDirectory) return false
         val tmpFile = File(parent, "${targetFile.name}.tmp")
@@ -1397,6 +1429,7 @@ class CdnPackManager(
             tmpFile.delete()
         }
 
+        var trackedCall: Call? = null
         return runCatching {
             val req = Request.Builder()
                 .url(url)
@@ -1406,7 +1439,17 @@ class CdnPackManager(
                 .get()
                 .build()
 
-            client.newCall(req).execute().use { resp ->
+            val call = client.newCall(req)
+            if (trackForDictCancel) {
+                trackedCall = call
+                activeDictCall.set(call)
+                if (dictCancelRequested.get()) {
+                    call.cancel()
+                    return@runCatching false
+                }
+            }
+
+            call.execute().use { resp ->
                 if (!resp.isSuccessful) {
                     tmpFile.delete()
                     return@use false
@@ -1422,6 +1465,10 @@ class CdnPackManager(
                     tmpFile.outputStream().use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         while (true) {
+                            if (trackForDictCancel && dictCancelRequested.get()) {
+                                tmpFile.delete()
+                                return@use false
+                            }
                             val read = input.read(buffer)
                             if (read <= 0) break
                             totalBytes += read
@@ -1459,6 +1506,10 @@ class CdnPackManager(
         }.getOrElse {
             tmpFile.delete()
             false
+        }.also {
+            if (trackedCall != null) {
+                activeDictCall.compareAndSet(trackedCall, null)
+            }
         }
     }
 

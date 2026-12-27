@@ -396,6 +396,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             // Preload compact cached Word Swarm wordlist (disk-only, zero network/gzip) so first play is fast.
             runCatching { passageRepository.reloadCachedSwarmWordlist() }
             runCatching {
+                val cachedStatus = passageRepository.getOfflineDictStatus(allowManifestRefresh = false)
+                if (offlineDictJob?.isActive != true) {
+                    _offlineDictStatus.value = cachedStatus
+                }
+            }
+            runCatching {
                 val manifest = cdnPackManager.refreshManifest(force = false)
                 if (manifest != null) {
                     val currentLevel = runCatching {
@@ -1502,13 +1508,49 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
         val displayWord = token.text.trim().ifBlank { token.normalizedWord }
             .replaceFirstChar { it.uppercaseChar() }
+        val isLikelyProperNoun = isLikelyProperNounInSession(token.normalizedWord, session)
+        val articleTitle = session.document.title.takeIf { it.isNotBlank() }
+        val safeSourceUrl = session.document.sourceUrl?.trim()
+            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
         meaningLookupJob?.cancel()
         _wordMeaningState.value = WordMeaningState.Loading(displayWord)
         meaningLookupJob = viewModelScope.launch {
             passageRepository.observeWordMeaning(token.text).collect { nextState ->
-                _wordMeaningState.value = nextState
+                _wordMeaningState.value = if (nextState is WordMeaningState.NotFound) {
+                    nextState.copy(
+                        isLikelyProperNoun = isLikelyProperNoun,
+                        articleTitle = articleTitle,
+                        sourceUrl = safeSourceUrl
+                    )
+                } else {
+                    nextState
+                }
             }
         }
+    }
+
+    private fun isLikelyProperNounInSession(normalizedWord: String, session: PuzzleSession): Boolean {
+        if (normalizedWord.isBlank()) return false
+        var totalCount = 0
+        var capCount = 0
+        var midSentenceCapCount = 0
+        for (sentence in session.visibleSentences) {
+            var wordIndexInSentence = 0
+            for (t in sentence.tokens) {
+                if (!t.isWord) continue
+                if (t.normalizedWord == normalizedWord) {
+                    totalCount++
+                    if (t.text.firstOrNull()?.isUpperCase() == true) {
+                        capCount++
+                        if (wordIndexInSentence > 0) {
+                            midSentenceCapCount++
+                        }
+                    }
+                }
+                wordIndexInSentence++
+            }
+        }
+        return totalCount > 0 && capCount == totalCount && midSentenceCapCount > 0
     }
 
     fun dismissWordMeaning() {
@@ -2278,11 +2320,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
         offlineDictJob = viewModelScope.launch {
             _offlineDictStatus.update {
-                it.copy(isDownloading = true, activePackLabel = "manifest", errorMessage = null)
+                it.copy(isDownloading = true, activePackLabel = "manifest", errorMessage = null, isStatusLoaded = true)
             }
             try {
                 val result = passageRepository.downloadOfflineDictionaryPacks { progress ->
-                    _offlineDictStatus.value = progress
+                    if (offlineDictJob?.isActive == true || !progress.isDownloading) {
+                        _offlineDictStatus.value = progress
+                    }
                 }
                 result.onSuccess { finalStatus ->
                     _offlineDictStatus.value = finalStatus
@@ -2296,13 +2340,15 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 }
                 passageRepository.reloadCachedSwarmWordlist()
             } catch (_: CancellationException) {
-                val latest = passageRepository.getOfflineDictStatus(allowManifestRefresh = false)
-                _offlineDictStatus.value = latest.copy(
-                    isDownloading = false,
-                    activePackLabel = null,
-                    errorMessage = null
-                )
-                passageRepository.reloadCachedSwarmWordlist()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    val latest = passageRepository.getOfflineDictStatus(allowManifestRefresh = false)
+                    _offlineDictStatus.value = latest.copy(
+                        isDownloading = false,
+                        activePackLabel = null,
+                        errorMessage = null
+                    )
+                    passageRepository.reloadCachedSwarmWordlist()
+                }
             } finally {
                 offlineDictJob = null
             }
@@ -2310,7 +2356,16 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun cancelOfflineDictionaryDownload() {
+        passageRepository.cancelOfflineDictionaryDownload()
         offlineDictJob?.cancel()
+        _offlineDictStatus.update {
+            it.copy(
+                isDownloading = false,
+                activePackLabel = null,
+                errorMessage = null,
+                isStatusLoaded = true
+            )
+        }
     }
 
     fun clearMemoryCaches() {

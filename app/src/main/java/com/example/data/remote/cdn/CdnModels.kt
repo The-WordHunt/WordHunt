@@ -30,7 +30,8 @@ data class OfflineDictStatus(
     val totalBytes: Long = 0L,
     val isDownloading: Boolean = false,
     val activePackLabel: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val isStatusLoaded: Boolean = false
 ) {
     val isComplete: Boolean
         get() = totalPacks > 0 && downloadedPacks >= totalPacks

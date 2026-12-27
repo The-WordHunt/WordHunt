@@ -740,7 +740,7 @@ private fun HuntTabContent(
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
                     title = "Pseudo",
-                    subtitle = "Pronounceable P&C text",
+                    subtitle = "Pronounceable text",
                     iconRes = R.drawable.ic_hunt_lorem_ipsum,
                     palette = clayPaletteForTheme(PassageTheme.LOREM_IPSUM),
                     onClick = { onPlayHuntMode(PassageTheme.LOREM_IPSUM) },
@@ -752,7 +752,7 @@ private fun HuntTabContent(
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
                     title = "Gibberish",
-                    subtitle = "26-letter P&C clusters",
+                    subtitle = "26-letter clusters",
                     iconRes = R.drawable.ic_hunt_gibberish,
                     palette = clayPaletteForTheme(PassageTheme.GIBBERISH),
                     onClick = { onPlayHuntMode(PassageTheme.GIBBERISH) },

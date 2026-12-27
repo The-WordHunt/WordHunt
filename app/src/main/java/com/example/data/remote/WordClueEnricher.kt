@@ -59,7 +59,10 @@ sealed interface WordMeaningState {
 
     data class NotFound(
         override val word: String,
-        val isOffline: Boolean = false
+        val isOffline: Boolean = false,
+        val isLikelyProperNoun: Boolean = false,
+        val articleTitle: String? = null,
+        val sourceUrl: String? = null
     ) : WordMeaningState
 }
 

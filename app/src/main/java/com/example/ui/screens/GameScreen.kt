@@ -3,8 +3,11 @@ package com.example.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -57,12 +60,16 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.OndemandVideo
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -424,7 +431,7 @@ fun GameScreen(
             }
         }
 
-        // Status banner auto-dismisses after an ideal readable duration (OK still dismisses immediately)
+        // Status banner auto-dismisses after an ideal readable duration (tapping the pill dismisses immediately)
         val latestOnDismissBanner by rememberUpdatedState(onDismissBanner)
         LaunchedEffect(gameState.statusBanner) {
             val activeBanner = gameState.statusBanner
@@ -445,28 +452,26 @@ fun GameScreen(
         ) {
             gameState.statusBanner?.let { banner ->
                 Surface(
+                    onClick = onDismissBanner,
                     shape = RoundedCornerShape(50),
                     color = ClayWhite.copy(alpha = 0.97f),
                     border = BorderStroke(1.2.dp, ClayBorder),
-                    shadowElevation = 6.dp
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("game_status_banner")
+                        .semantics { contentDescription = "$banner. Tap to dismiss." }
                 ) {
-                    Row(
-                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = banner,
                             style = MaterialTheme.typography.bodySmall,
                             color = ClayInk,
-                            modifier = Modifier.weight(1f, fill = false)
+                            textAlign = TextAlign.Center
                         )
-                        TextButton(
-                            onClick = onDismissBanner,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) {
-                            Text("OK", style = MaterialTheme.typography.labelSmall, color = ClayBlue)
-                        }
                     }
                 }
             }
@@ -1665,16 +1670,8 @@ private fun GameSettingsGearDialog(
                         )
                     }
 
-                    val insufficientHintMsg = when {
-                        gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
-                        hasUnfoundTarget && !gameState.hasActiveHint && !canAffordReveal -> "Need $nextRevealCost c for Revealer (you have ${preferences.coins} c)."
-                        hasEligibleClueTarget && !canAffordClue -> "Need $nextClueCost c for Clue Helper (you have ${preferences.coins} c)."
-                        hasUnfoundTarget && !gameState.hasActiveHint && !canAffordHint -> "Need $nextHintCost c for Hint (you have ${preferences.coins} c)."
-                        else -> null
-                    }
                     val helperNote = when {
                         clueHelperSelectMode -> "Tap any highlighted clue above to spend $nextClueCost c and reveal its word."
-                        insufficientHintMsg != null -> insufficientHintMsg
                         gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint or Reveal."
                         else -> null
                     }
@@ -1682,7 +1679,7 @@ private fun GameSettingsGearDialog(
                         Text(
                             text = helperNote,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (insufficientHintMsg != null && !clueHelperSelectMode) ClayRed else ClayMutedInk
+                            color = ClayMutedInk
                         )
                     }
                 } else {
@@ -1735,16 +1732,16 @@ private fun GameSettingsGearDialog(
                         )
                     }
 
-                    val helperNote = when {
-                        gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
-                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint or Reveal."
-                        else -> null
+                    val helperNote = if (gameState.hasActiveHint) {
+                        "Find the highlighted word to unlock the next Hint or Reveal."
+                    } else {
+                        null
                     }
                     if (helperNote != null) {
                         Text(
                             text = helperNote,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (helperNote.startsWith("Need ")) ClayRed else ClayMutedInk
+                            color = ClayMutedInk
                         )
                     }
                 }
@@ -2484,26 +2481,28 @@ private fun VictoryDialog(
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = when {
-                                    isLevels && gameState.unlockedNewBatch ->
-                                        "${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★ reached! The next ${LevelSpec.BATCH_SIZE} levels are now open."
-                                    isLevels && gameState.lastLevelCappedByRevealer ->
-                                        "Cleared! Using Revealer caps this level at 2★. Replay without Revealer to earn 5★."
-                                    isLevels && gameState.lastLevelIsBestKept ->
-                                        "Best Kept: ${gameState.lastLevelBestStars}★ (${gameState.lastLevelBestAccuracyPct}%) · Replay awarded 0 c / 0 💎."
-                                    isLevels ->
-                                        "Earn ${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★/${LevelSpec.BATCH_MAX_STARS}★ in this batch to unlock the next ${LevelSpec.BATCH_SIZE} levels."
-                                    isDaily ->
-                                        "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
-                                    session.document.source == PassageSource.CUSTOM ->
-                                        "All ${session.targetWords.size} words found in \"${session.document.title}\". Custom pasted text doesn't award coins."
-                                    else ->
-                                        "All ${session.targetWords.size} words found in \"${session.document.title}\"."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = ClayMutedInk
-                            )
+                            val victorySubtitle = when {
+                                isLevels && gameState.unlockedNewBatch ->
+                                    "${LevelSpec.BATCH_UNLOCK_STARS_THRESHOLD}★ reached! The next ${LevelSpec.BATCH_SIZE} levels are now open."
+                                isLevels && gameState.lastLevelCappedByRevealer ->
+                                    "Cleared! Using Revealer caps this level at 2★. Replay without Revealer to earn 5★."
+                                isLevels && gameState.lastLevelIsBestKept ->
+                                    "Best Kept: ${gameState.lastLevelBestStars}★ (${gameState.lastLevelBestAccuracyPct}%) · Replay awarded 0 c / 0 💎."
+                                isLevels -> null
+                                isDaily ->
+                                    "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
+                                session.document.source == PassageSource.CUSTOM ->
+                                    "All ${session.targetWords.size} words found in \"${session.document.title}\". Custom pasted text doesn't award coins."
+                                else ->
+                                    "All ${session.targetWords.size} words found in \"${session.document.title}\"."
+                            }
+                            if (victorySubtitle != null) {
+                                Text(
+                                    text = victorySubtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ClayMutedInk
+                                )
+                            }
                             if (isLevels && earnedStars > 0) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
@@ -2846,6 +2845,7 @@ private fun WordMeaningDialog(
     state: WordMeaningState,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -2882,8 +2882,16 @@ private fun WordMeaningDialog(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                    contentDescription = "Word Dictionary",
+                                    imageVector = if (state is WordMeaningState.NotFound && state.isLikelyProperNoun) {
+                                        Icons.Rounded.Public
+                                    } else {
+                                        Icons.AutoMirrored.Rounded.MenuBook
+                                    },
+                                    contentDescription = if (state is WordMeaningState.NotFound && state.isLikelyProperNoun) {
+                                        "Proper Noun Lookup"
+                                    } else {
+                                        "Word Dictionary"
+                                    },
                                     tint = ClayBlue,
                                     modifier = Modifier.size(21.dp)
                                 )
@@ -2898,21 +2906,27 @@ private fun WordMeaningDialog(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (state is WordMeaningState.Ready) {
-                                val subtitle = when {
+                            val subtitle = when (state) {
+                                is WordMeaningState.Ready -> when {
                                     !state.phonetic.isNullOrBlank() -> state.phonetic
                                     state.meanings.size <= 1 && !state.partOfSpeech.isNullOrBlank() -> state.partOfSpeech
                                     else -> null
                                 }
-                                if (subtitle != null) {
-                                    Text(
-                                        text = subtitle,
-                                        fontFamily = NunitoFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp,
-                                        color = ClayBlue
-                                    )
+                                is WordMeaningState.NotFound -> if (state.isLikelyProperNoun) {
+                                    "Name / Historical Term"
+                                } else {
+                                    "No Dictionary Entry"
                                 }
+                                is WordMeaningState.Loading -> null
+                            }
+                            if (subtitle != null) {
+                                Text(
+                                    text = subtitle,
+                                    fontFamily = NunitoFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = ClayBlue
+                                )
                             }
                         }
                     }
@@ -3103,13 +3117,124 @@ private fun WordMeaningDialog(
                         }
                     }
                     is WordMeaningState.NotFound -> {
-                        Text(
-                            text = "No offline or live dictionary entry found right now for \"${state.word}\". Try again when connected!",
-                            fontFamily = NunitoFontFamily,
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
-                            color = ClayMutedInk
-                        )
+                        val infoTitle = if (state.isLikelyProperNoun) {
+                            "Not a standard dictionary word"
+                        } else {
+                            "No dictionary entry found"
+                        }
+                        val infoBody = when {
+                            state.isLikelyProperNoun && !state.articleTitle.isNullOrBlank() ->
+                                "\"${state.word}\" looks like a proper noun, place, person, or historical name from \"${state.articleTitle}\". Check Wikipedia or the web to learn its story."
+                            state.isLikelyProperNoun ->
+                                "\"${state.word}\" looks like a proper noun, place, person, or historical name. Check Wikipedia or the web to learn its story."
+                            else ->
+                                "No offline or live dictionary entry was found for \"${state.word}\". It may be a rare, historical, or non-standard spelling — try searching below."
+                        }
+                        val wikiUrl = "https://en.wikipedia.org/wiki/Special:Search?search=${Uri.encode(state.word)}"
+                        val webQuery = if (state.isLikelyProperNoun && !state.articleTitle.isNullOrBlank()) {
+                            "${state.word} ${state.articleTitle}"
+                        } else {
+                            "${state.word} meaning"
+                        }
+                        val webSearchUrl = "https://www.google.com/search?q=${Uri.encode(webQuery)}"
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = ClayBlueContainer.copy(alpha = 0.42f),
+                                border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = null,
+                                        tint = ClayBlue,
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .size(18.dp)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = infoTitle,
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 14.sp,
+                                            color = ClayInk
+                                        )
+                                        Text(
+                                            text = infoBody,
+                                            fontFamily = NunitoFontFamily,
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 19.sp,
+                                            color = ClayMutedInk
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ClayDialogPill(
+                                    label = "Wikipedia",
+                                    onClick = { openExternalLookupUrl(context, wikiUrl) },
+                                    containerColor = ClayGreenContainer,
+                                    contentColor = OnClayGreenContainer,
+                                    borderColor = ClayGreen.copy(alpha = 0.4f),
+                                    icon = Icons.Rounded.Public,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("meaning_wikipedia_button")
+                                )
+                                ClayDialogPill(
+                                    label = "Web Search",
+                                    onClick = { openExternalLookupUrl(context, webSearchUrl) },
+                                    containerColor = ClayYellowContainer,
+                                    contentColor = OnClayYellowContainer,
+                                    borderColor = ClayYellow.copy(alpha = 0.5f),
+                                    icon = Icons.Rounded.Search,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("meaning_web_search_button")
+                                )
+                            }
+
+                            if (!state.sourceUrl.isNullOrBlank()) {
+                                TextButton(
+                                    onClick = { openExternalLookupUrl(context, state.sourceUrl) },
+                                    modifier = Modifier
+                                        .align(Alignment.CenterHorizontally)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("meaning_source_article_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OpenInNew,
+                                        contentDescription = null,
+                                        tint = ClayBlue,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Open Source Article",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ClayBlue
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -3133,5 +3258,17 @@ private fun WordMeaningDialog(
             }
         }
     }
+}
+
+private fun openExternalLookupUrl(context: Context, url: String) {
+    val parsed = runCatching { Uri.parse(url) }.getOrNull()
+    if (parsed == null || (parsed.scheme != "https" && parsed.scheme != "http")) return
+    val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
+        if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+        .onFailure {
+            Toast.makeText(context, "No browser app found to open this link.", Toast.LENGTH_SHORT).show()
+        }
 }
 
