@@ -142,6 +142,7 @@ import com.example.domain.model.TargetWord
 import com.example.domain.model.WordClueKind
 import com.example.ui.GameUiState
 import com.example.ui.LoadingUiState
+import com.example.ui.components.BlockingLoadingOverlay
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayCoinIcon
@@ -232,7 +233,8 @@ fun GameScreen(
     onDismissBanner: () -> Unit,
     onUpdateFontSize: (Float) -> Unit,
     multiplayerHud: MultiplayerLiveHudState? = null,
-    onForfeitMultiplayer: () -> Unit = {}
+    onForfeitMultiplayer: () -> Unit = {},
+    onCancelLoading: () -> Unit = {}
 ) {
     val session = gameState.session
     var showSettingsPopup by remember { mutableStateOf(false) }
@@ -586,14 +588,11 @@ fun GameScreen(
         }
 
         if (loadingState.isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(readerPalette.backdrop.copy(alpha = 0.88f)),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = ClayBlue, strokeWidth = 3.dp)
-            }
+            BlockingLoadingOverlay(
+                statusText = loadingState.statusText,
+                onCancel = onCancelLoading,
+                backdropColor = readerPalette.backdrop
+            )
         }
     }
 

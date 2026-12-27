@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.example.domain.engine.HuntTopic
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.ui.LoadingUiState
+import com.example.ui.components.BlockingLoadingOverlay
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayThemeBadgeIcon
 import com.example.ui.components.ClayThemePalette
@@ -77,7 +78,8 @@ fun TopicsScreen(
     customLevel: Int,
     loadingState: LoadingUiState,
     onBack: () -> Unit,
-    onSelectTopic: (HuntTopic) -> Unit
+    onSelectTopic: (HuntTopic) -> Unit,
+    onCancelLoading: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -186,35 +188,10 @@ fun TopicsScreen(
             }
 
             if (loadingState.isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(ClayCanvas.copy(alpha = 0.88f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ClayCard(
-                        cornerRadius = 22.dp,
-                        lipHeight = 5.dp,
-                        modifier = Modifier.padding(horizontal = 32.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = ClayBlue,
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Text(
-                                text = loadingState.statusText,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = ClayInk
-                            )
-                        }
-                    }
-                }
+                BlockingLoadingOverlay(
+                    statusText = loadingState.statusText,
+                    onCancel = onCancelLoading
+                )
             }
         }
     }

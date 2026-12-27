@@ -298,6 +298,32 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     private val _loadingState = MutableStateFlow(LoadingUiState())
     val loadingState: StateFlow<LoadingUiState> = _loadingState.asStateFlow()
+    private var activeLoadingJob: Job? = null
+    private var loadingRequestToken: Long = 0L
+
+    private fun launchSessionLoad(block: suspend (token: Long) -> Unit) {
+        activeLoadingJob?.cancel()
+        val token = ++loadingRequestToken
+        val job = viewModelScope.launch {
+            try {
+                block(token)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } finally {
+                if (loadingRequestToken == token) {
+                    _loadingState.value = LoadingUiState(isLoading = false)
+                }
+            }
+        }
+        activeLoadingJob = job
+    }
+
+    fun cancelPendingLoad() {
+        loadingRequestToken++
+        activeLoadingJob?.cancel()
+        activeLoadingJob = null
+        _loadingState.value = LoadingUiState(isLoading = false)
+    }
 
     private val _wordMeaningState = MutableStateFlow<WordMeaningState?>(null)
     val wordMeaningState: StateFlow<WordMeaningState?> = _wordMeaningState.asStateFlow()
@@ -842,16 +868,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun resumeCampaignLevel(level: Int, onReady: () -> Unit) {
-        viewModelScope.launch {
+        launchSessionLoad { token ->
             val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
             _loadingState.value = LoadingUiState(
                 isLoading = true,
                 statusText = "Resuming Level $safeLevel..."
             )
             val snapshot = unfinishedLevelStore.load(safeLevel)
+            if (loadingRequestToken != token) return@launchSessionLoad
             if (snapshot == null) {
                 playCampaignLevel(safeLevel, onReady)
-                return@launch
+                return@launchSessionLoad
             }
             activeCampaignLevel = safeLevel
             lastPlayKind = PlayKind.LEVELS
@@ -1060,16 +1087,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun resumeSavedHunt(id: String, onReady: () -> Unit) {
-        viewModelScope.launch {
+        launchSessionLoad { token ->
             _loadingState.value = LoadingUiState(
                 isLoading = true,
                 statusText = "Resuming saved Hunt..."
             )
             val snapshot = savedHuntStore.load(id)
+            if (loadingRequestToken != token) return@launchSessionLoad
             if (snapshot == null) {
                 _loadingState.value = LoadingUiState(isLoading = false)
                 refreshSavedHunts()
-                return@launch
+                return@launchSessionLoad
             }
             suppressAutoSaveForActiveHunt = false
             lastPlayKind = PlayKind.HUNT
@@ -1109,7 +1137,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun playCampaignLevel(level: Int = readingPreferences.value.nextRecommendedCampaignLevel, onReady: () -> Unit) {
-        viewModelScope.launch {
+        launchSessionLoad { token ->
             val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
             val levelSpec = LevelSpec.forCampaignLevel(safeLevel)
             activeCampaignLevel = safeLevel
@@ -1119,6 +1147,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Opening Level $safeLevel..."
             )
             val fetched = passageRepository.fetchOfflineCampaignLevel(safeLevel)
+            if (loadingRequestToken != token) return@launchSessionLoad
             val attemptIndex = prefsRepository.consumeCampaignLevelAttempt(safeLevel)
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
@@ -1127,6 +1156,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 gameMode = GameMode.LEVELS,
                 attemptIndex = attemptIndex
             )
+            if (loadingRequestToken != token) return@launchSessionLoad
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, fetched.statusNote)
             onReady()
@@ -1138,7 +1168,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun playDailyChallenge(onReady: () -> Unit) {
-        viewModelScope.launch {
+        launchSessionLoad { token ->
             val dateKey = todayDateKey()
             val daySeed = (System.currentTimeMillis() / 86_400_000L).toInt().coerceAtLeast(1)
             val levelSpec = LevelSpec.forDailyChallenge(daySeed)
@@ -1148,12 +1178,14 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 statusText = "Setting Today's Daily Edition..."
             )
             val fetched = passageRepository.fetchDailyChallenge(dateKey, levelSpec)
+            if (loadingRequestToken != token) return@launchSessionLoad
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
                 levelSpec = levelSpec,
                 isJourneyMode = false,
                 gameMode = GameMode.DAILY
             )
+            if (loadingRequestToken != token) return@launchSessionLoad
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(session, fetched.statusNote)
             onReady()
@@ -1169,8 +1201,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun playHuntMode(theme: PassageTheme, onReady: () -> Unit) {
-        viewModelScope.launch {
+        launchSessionLoad { token ->
             prefsRepository.setTheme(theme)
+            if (loadingRequestToken != token) return@launchSessionLoad
             val prefs = readingPreferences.value
             val topicKey = HuntAdaptiveEngine.topicKeyFor(PassageSource.CURATED, theme)
             val hiddenTier = prefs.hiddenTierForTopic(topicKey)
@@ -1200,6 +1233,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             } else {
                 prefsRepository.consumeHuntAttempt(attemptKey)
             }
+            if (loadingRequestToken != token) return@launchSessionLoad
             val swarmSeed = if (isSwarm) kotlin.random.Random.nextLong() else null
             val excludedSwarmWords = if (isSwarm) recentWordSwarmTargets.toSet() else emptySet()
             val fetched = passageRepository.fetchForThemeAndLevel(
@@ -1210,6 +1244,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 randomSeed = swarmSeed,
                 excludeRecentWords = excludedSwarmWords
             )
+            if (loadingRequestToken != token) return@launchSessionLoad
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
                 levelSpec = levelSpec,
@@ -1218,6 +1253,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 attemptIndex = modeAttempt,
                 deterministicSeed = swarmSeed
             )
+            if (loadingRequestToken != token) return@launchSessionLoad
             if (isSwarm) {
                 for (target in session.targetWords) {
                     val norm = target.normalizedWord
@@ -1247,11 +1283,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         onOfflineUnavailable: (String) -> Unit = {},
         onReady: () -> Unit
     ) {
-        viewModelScope.launch {
+        launchSessionLoad { token ->
             val online = isOnline()
             if (!online && !passageRepository.hasCachedTopicPack(topic.id)) {
-                onOfflineUnavailable(topic.title)
-                return@launch
+                if (loadingRequestToken == token) {
+                    onOfflineUnavailable(topic.title)
+                }
+                return@launchSessionLoad
             }
             lastSelectedTopic = topic
             lastPlayKind = PlayKind.TOPIC
@@ -1275,6 +1313,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             activeHuntAttemptKey = attemptKey
             val topicAttempt = prefsRepository.consumeHuntAttempt(attemptKey)
             val recentTopicIds = prefsRepository.getRecentTopicArticleIds(topic.id)
+            if (loadingRequestToken != token) return@launchSessionLoad
             val fetched = passageRepository.fetchForHuntTopic(
                 topic = topic,
                 levelSpec = levelSpec,
@@ -1283,6 +1322,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 excludeDocumentIds = recentTopicIds,
                 allowNetwork = online
             )
+            if (loadingRequestToken != token) return@launchSessionLoad
             prefsRepository.recordRecentTopicArticle(topic.id, fetched.document.id)
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
@@ -1292,6 +1332,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 attemptIndex = topicAttempt,
                 allowNetworkLookup = online
             )
+            if (loadingRequestToken != token) return@launchSessionLoad
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(
                 session = session,
@@ -1305,7 +1346,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun playSpecificPassage(document: PassageDocument, onReady: () -> Unit) {
-        viewModelScope.launch {
+        launchSessionLoad { token ->
             val prefs = readingPreferences.value
             val isCustom = document.source == com.example.domain.model.PassageSource.CUSTOM
             val topicKey = if (isCustom) {
@@ -1326,6 +1367,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val attemptKey = huntAttemptKeyFor(document, effectiveLevel)
             activeHuntAttemptKey = attemptKey
             val docAttempt = prefsRepository.consumeHuntAttempt(attemptKey)
+            if (loadingRequestToken != token) return@launchSessionLoad
             _loadingState.value = LoadingUiState(isLoading = true, statusText = "Building clues...")
             val session = passageRepository.buildEnrichedSession(
                 document = document,
@@ -1334,6 +1376,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 gameMode = GameMode.HUNT,
                 attemptIndex = docAttempt
             )
+            if (loadingRequestToken != token) return@launchSessionLoad
             _loadingState.value = LoadingUiState(isLoading = false)
             activateSession(
                 session = session,

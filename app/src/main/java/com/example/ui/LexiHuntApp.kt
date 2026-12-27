@@ -218,7 +218,8 @@ fun LexiHuntApp(
                 onAcceptInvite = viewModel::accept1v1Invite,
                 onDeclineInvite = viewModel::decline1v1Invite,
                 onJoinRoomByCode = viewModel::joinDuelRoomByCode,
-                onClearMpError = viewModel::clearMpError
+                onClearMpError = viewModel::clearMpError,
+                onCancelLoading = viewModel::cancelPendingLoad
             )
         }
 
@@ -235,7 +236,8 @@ fun LexiHuntApp(
                     ) {
                         navController.safeNavigateSingleTop(ROUTE_GAME)
                     }
-                }
+                },
+                onCancelLoading = viewModel::cancelPendingLoad
             )
         }
 
@@ -288,6 +290,7 @@ fun LexiHuntApp(
                 onReplayPassage = viewModel::replayCurrentPassage,
                 onDismissBanner = viewModel::dismissBanner,
                 onUpdateFontSize = viewModel::setFontSize,
+                onCancelLoading = viewModel::cancelPendingLoad,
                 multiplayerHud = mpLiveHud,
                 onForfeitMultiplayer = viewModel::forfeitActiveMultiplayerMatch
             )

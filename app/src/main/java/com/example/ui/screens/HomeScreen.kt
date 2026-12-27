@@ -114,6 +114,7 @@ import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.TargetDisplayMode
 import com.example.ui.CloudSyncUiState
 import com.example.ui.LoadingUiState
+import com.example.ui.components.BlockingLoadingOverlay
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayCoinIcon
@@ -208,7 +209,8 @@ fun HomeScreen(
     onAcceptInvite: (MultiplayerInviteDoc) -> Unit = {},
     onDeclineInvite: (String) -> Unit = {},
     onJoinRoomByCode: (String) -> Unit = {},
-    onClearMpError: () -> Unit = {}
+    onClearMpError: () -> Unit = {},
+    onCancelLoading: () -> Unit = {}
 ) {
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
@@ -492,35 +494,10 @@ fun HomeScreen(
         }
 
         if (loadingState.isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(ClayCanvas.copy(alpha = 0.88f)),
-                contentAlignment = Alignment.Center
-            ) {
-                ClayCard(
-                    cornerRadius = 22.dp,
-                    lipHeight = 5.dp,
-                    modifier = Modifier.padding(horizontal = 32.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            color = ClayBlue,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(
-                            text = loadingState.statusText,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = ClayInk
-                        )
-                    }
-                }
-            }
+            BlockingLoadingOverlay(
+                statusText = loadingState.statusText,
+                onCancel = onCancelLoading
+            )
         }
     }
 }
