@@ -434,12 +434,19 @@ fun LexiHuntApp(
         }
 
         composable(ROUTE_SETTINGS) { settingsEntry ->
+            val offlineDictStatus by viewModel.offlineDictStatus.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) {
+                viewModel.refreshOfflineDictStatus(allowManifestRefresh = true)
+            }
             SettingsScreen(
                 isDarkTheme = preferences.darkThemeEnabled,
                 activeReadingTheme = preferences.activeReadingTheme,
                 activeReadingFont = preferences.activeReadingFont,
                 coins = preferences.coins,
                 diamonds = preferences.diamonds,
+                offlineDictStatus = offlineDictStatus,
+                onDownloadOfflineDict = viewModel::startOfflineDictionaryDownload,
+                onCancelOfflineDict = viewModel::cancelOfflineDictionaryDownload,
                 onToggleDarkTheme = viewModel::setDarkThemeEnabled,
                 onSelectReadingTheme = viewModel::selectReadingTheme,
                 onSelectReadingFont = viewModel::selectReadingFont,

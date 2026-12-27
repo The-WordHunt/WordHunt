@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -25,11 +28,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AddCircle
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -48,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -64,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.remote.cdn.OfflineDictStatus
 import com.example.domain.model.ReadingFontOption
 import com.example.domain.model.ReadingPaperTheme
 import com.example.ui.components.ClayButton
@@ -75,6 +85,8 @@ import com.example.ui.components.formatIntegerUs
 import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
+import com.example.ui.theme.ClayBlueLip
+import com.example.ui.theme.ClayBlueTop
 import com.example.ui.theme.ClayBorder
 import com.example.ui.theme.ClayCanvas
 import com.example.ui.theme.ClayCardBottom
@@ -84,6 +96,9 @@ import com.example.ui.theme.ClayGreenLip
 import com.example.ui.theme.ClayGreenTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
+import com.example.ui.theme.ClayRed
+import com.example.ui.theme.ClayRedLip
+import com.example.ui.theme.ClayRedTop
 import com.example.ui.theme.ClaySoftTray
 import com.example.ui.theme.ClayWhite
 import com.example.ui.theme.ClayWhiteLip
@@ -95,6 +110,7 @@ import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayYellowContainer
 import com.example.ui.theme.resolvePalette
 import com.example.ui.theme.toFontFamily
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
@@ -104,6 +120,9 @@ fun SettingsScreen(
     activeReadingFont: ReadingFontOption = ReadingFontOption.DEFAULT,
     coins: Int = 0,
     diamonds: Int = 0,
+    offlineDictStatus: OfflineDictStatus = OfflineDictStatus(),
+    onDownloadOfflineDict: () -> Unit = {},
+    onCancelOfflineDict: () -> Unit = {},
     onToggleDarkTheme: (Boolean) -> Unit,
     onSelectReadingTheme: (ReadingPaperTheme) -> Unit = {},
     onSelectReadingFont: (ReadingFontOption) -> Unit = {},
@@ -220,6 +239,13 @@ fun SettingsScreen(
                             activeFont = activeReadingFont,
                             isDarkTheme = isDarkTheme,
                             onClick = { showFontPicker = true }
+                        )
+
+                        // Offline Dictionary packs downloader with live progress bar
+                        OfflineDictionaryCard(
+                            status = offlineDictStatus,
+                            onDownload = onDownloadOfflineDict,
+                            onCancel = onCancelOfflineDict
                         )
 
                         // Test Currency Boost card
@@ -690,3 +716,273 @@ private fun FullWidthReadingFontButton(
         }
     }
 }
+
+@Composable
+private fun OfflineDictionaryCard(
+    status: OfflineDictStatus,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val isComplete = status.isComplete
+    val isDownloading = status.isDownloading
+    val hasPartial = !isComplete && status.downloadedPacks > 0
+    val showProgress = isDownloading || status.downloadedPacks > 0
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = status.progressFraction,
+        animationSpec = tween(durationMillis = 260),
+        label = "offline_dict_progress"
+    )
+    val percent = (animatedProgress * 100f).toInt().coerceIn(0, 100)
+
+    val badgeBg = if (isComplete) ClayGreenContainer else ClayBlueContainer
+    val badgeBorder = if (isComplete) ClayGreen.copy(alpha = 0.4f) else ClayBlue.copy(alpha = 0.4f)
+    val badgeTint = if (isComplete) OnClayGreenContainer else OnClayBlueContainer
+    val badgeIcon = if (isComplete) Icons.Rounded.CloudDone else Icons.Rounded.CloudDownload
+
+    val cardBottomColor = when {
+        isComplete -> ClayGreenContainer.copy(alpha = 0.4f)
+        isDownloading -> ClayBlueContainer.copy(alpha = 0.35f)
+        else -> ClayCardBottom
+    }
+
+    val descriptionText = when {
+        isDownloading -> stringResource(
+            R.string.settings_offline_dict_desc_downloading,
+            status.activePackLabel ?: "...",
+            status.downloadedPacks,
+            status.totalPacks
+        )
+        isComplete -> stringResource(
+            R.string.settings_offline_dict_desc_ready,
+            status.totalPacks
+        )
+        hasPartial -> stringResource(
+            R.string.settings_offline_dict_desc_partial,
+            status.downloadedPacks,
+            status.totalPacks
+        )
+        else -> stringResource(R.string.settings_offline_dict_desc_idle)
+    }
+
+    val sizeLabel = remember(status.downloadedBytes, status.totalBytes, isComplete) {
+        when {
+            status.totalBytes > 0L && status.downloadedBytes > 0L && !isComplete ->
+                "${formatMegabytes(status.downloadedBytes)} / ${formatMegabytes(status.totalBytes)}"
+            status.totalBytes > 0L ->
+                formatMegabytes(status.totalBytes)
+            status.downloadedBytes > 0L ->
+                formatMegabytes(status.downloadedBytes)
+            else -> null
+        }
+    }
+
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = cardBottomColor,
+        lipColor = ClayWhiteLip,
+        cornerRadius = 22.dp,
+        lipHeight = 5.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_offline_dict_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = badgeBg,
+                    border = BorderStroke(1.dp, badgeBorder),
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = badgeIcon,
+                            contentDescription = null,
+                            tint = badgeTint,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_offline_dict_title),
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 18.sp,
+                            color = ClayInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = badgeBg,
+                            border = BorderStroke(1.dp, badgeBorder)
+                        ) {
+                            Text(
+                                text = "${status.downloadedPacks}/${status.totalPacks}",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = badgeTint,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = descriptionText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClayMutedInk,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!status.errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = status.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClayRed,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (showProgress) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "$percent%",
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isComplete) OnClayGreenContainer else OnClayBlueContainer
+                        )
+                        if (sizeLabel != null) {
+                            Text(
+                                text = sizeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ClayMutedInk,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { animatedProgress },
+                        color = if (isComplete) ClayGreen else ClayBlue,
+                        trackColor = ClaySoftTray,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .testTag("settings_offline_dict_progress")
+                    )
+                }
+            } else if (sizeLabel != null) {
+                Text(
+                    text = sizeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClayMutedInk,
+                    maxLines = 1
+                )
+            }
+
+            val buttonLabel = when {
+                isDownloading -> stringResource(R.string.settings_offline_dict_btn_cancel)
+                isComplete -> stringResource(R.string.settings_offline_dict_btn_ready)
+                hasPartial -> stringResource(
+                    R.string.settings_offline_dict_btn_resume,
+                    status.downloadedPacks,
+                    status.totalPacks
+                )
+                else -> stringResource(R.string.settings_offline_dict_btn_download)
+            }
+            val buttonIcon = when {
+                isDownloading -> Icons.Rounded.Close
+                isComplete -> Icons.Rounded.CheckCircle
+                else -> Icons.Rounded.CloudDownload
+            }
+            val btnTop = when {
+                isDownloading -> ClayRedTop
+                isComplete -> ClayGreenTop
+                else -> ClayBlueTop
+            }
+            val btnBase = when {
+                isDownloading -> ClayRed
+                isComplete -> ClayGreen
+                else -> ClayBlue
+            }
+            val btnLip = when {
+                isDownloading -> ClayRedLip
+                isComplete -> ClayGreenLip
+                else -> ClayBlueLip
+            }
+
+            ClayButton(
+                onClick = if (isDownloading) onCancel else onDownload,
+                enabled = !isComplete,
+                topColor = btnTop,
+                baseColor = btnBase,
+                lipColor = btnLip,
+                contentColor = Color.White,
+                cornerRadius = 16.dp,
+                lipHeight = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_offline_dict_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = buttonIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = buttonLabel,
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 15.5.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatMegabytes(bytes: Long): String {
+    val mb = bytes.coerceAtLeast(0L) / (1024.0 * 1024.0)
+    return String.format(Locale.US, "%.1f MB", mb)
+}
+

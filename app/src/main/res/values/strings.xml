@@ -117,6 +117,15 @@
     <string name="settings_reading_font_sample">The curious reader spots hidden words.</string>
     <string name="settings_reading_picker_done">Done</string>
     <string name="settings_reading_selected_badge">Selected</string>
+    <string name="settings_offline_dict_title">Offline Dictionary</string>
+    <string name="settings_offline_dict_desc_idle">Rich definitions, examples &amp; synonyms offline</string>
+    <string name="settings_offline_dict_desc_ready">All %1$d packs ready for offline play</string>
+    <string name="settings_offline_dict_desc_downloading">Downloading %1$s (%2$d/%3$d)…</string>
+    <string name="settings_offline_dict_desc_partial">%1$d of %2$d packs saved offline</string>
+    <string name="settings_offline_dict_btn_download">Download</string>
+    <string name="settings_offline_dict_btn_resume">Resume (%1$d/%2$d)</string>
+    <string name="settings_offline_dict_btn_cancel">Cancel</string>
+    <string name="settings_offline_dict_btn_ready">Downloaded</string>
     <string name="settings_test_boost_title">Test Currency</string>
     <string name="settings_test_boost_desc">Add Coins &amp; Diamonds to test app features</string>
     <string name="settings_test_boost_button">+10,000 Coins · +20 Diamonds</string>

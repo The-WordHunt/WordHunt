@@ -17,6 +17,7 @@ import com.example.data.remote.WikiRemoteSource
 import com.example.data.remote.WordClueEnricher
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.cdn.CdnPackManager
+import com.example.data.remote.cdn.OfflineDictStatus
 import com.example.domain.engine.HuntTopic
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.LoremScrambleGenerator
@@ -192,16 +193,11 @@ class PassageRepository(
         }
         if (theme == PassageTheme.WORD_SWARM) {
             OfflineLexicon.ensureLoaded(appContext)
-            var offlineNote: String? = null
             val cdn = cdnPackManager
-            if (cdn != null) {
-                val cdnWords = runCatching {
-                    cdn.ensureAllDictionaryWordsLoaded(onProgress = onDictSyncProgress)
-                }.getOrDefault(emptyList())
-                if (cdnWords.isNotEmpty()) {
-                    wordSwarmGenerator.setCdnWords(cdnWords)
-                } else if (!wordSwarmGenerator.hasCdnWords) {
-                    offlineNote = "Offline mode — using built-in words. Connect once to sync full dictionary."
+            if (cdn != null && !wordSwarmGenerator.hasCdnWords) {
+                val cachedWords = runCatching { cdn.loadCachedWordlistOnly() }.getOrDefault(emptyList())
+                if (cachedWords.isNotEmpty()) {
+                    wordSwarmGenerator.setCdnWords(cachedWords)
                 }
             }
             return withContext(Dispatchers.Default) {
@@ -211,9 +207,7 @@ class PassageRepository(
                         attemptIndex = attemptIndex,
                         randomSeed = randomSeed,
                         excludeRecentWords = excludeRecentWords
-                    ),
-                    usedFallback = offlineNote != null,
-                    statusNote = offlineNote
+                    )
                 )
             }
         }
@@ -562,5 +556,28 @@ class PassageRepository(
             cleanedBody = cleaned,
             wordCount = count
         )
+    }
+
+    suspend fun getOfflineDictStatus(allowManifestRefresh: Boolean = false): OfflineDictStatus {
+        val cdn = cdnPackManager ?: return OfflineDictStatus()
+        return runCatching {
+            cdn.getOfflineDictStatus(allowManifestRefresh = allowManifestRefresh)
+        }.getOrDefault(OfflineDictStatus())
+    }
+
+    suspend fun downloadOfflineDictionaryPacks(
+        onProgress: (OfflineDictStatus) -> Unit = {}
+    ): Result<OfflineDictStatus> {
+        val cdn = cdnPackManager
+            ?: return Result.failure(IllegalStateException("Offline dictionary is not configured."))
+        return cdn.downloadAllDictionaryPacks(onProgress = onProgress)
+    }
+
+    suspend fun reloadCachedSwarmWordlist() {
+        val cdn = cdnPackManager ?: return
+        val cached = runCatching { cdn.loadCachedWordlistOnly() }.getOrDefault(emptyList())
+        if (cached.isNotEmpty()) {
+            wordSwarmGenerator.setCdnWords(cached)
+        }
     }
 }

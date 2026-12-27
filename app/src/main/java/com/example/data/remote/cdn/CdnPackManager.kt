@@ -23,11 +23,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.BufferedSource
@@ -296,9 +298,8 @@ class CdnPackManager(
                 extractDictPackKeys(file, collected)
             }
             val wordList = collected.toList()
-            val allPacksPresent = readyFiles.size == total && manifestSig != null
-            val sigToWrite = if (allPacksPresent) {
-                manifestSig!!
+            val sigToWrite = if (readyFiles.size == total && manifestSig != null) {
+                manifestSig
             } else {
                 "partial:${readyFiles.size}/$total"
             }
@@ -308,6 +309,221 @@ class CdnPackManager(
             wordList
         }
         extracted
+    }
+
+    /**
+     * Reads already-cached CDN words from disk without any network calls or gzip parsing.
+     * Used by Meaningful Words (`WORD_SWARM`) so opening a game stays instant (<0.5s).
+     */
+    suspend fun loadCachedWordlistOnly(): List<String> = withContext(Dispatchers.IO) {
+        val cacheFile = File(cacheRootDir, "word_swarm/cdn_words_cache.txt")
+        readCachedWordlistFile(cacheFile)?.second.orEmpty()
+    }
+
+    /**
+     * Inspects local disk state against the cached (or optionally refreshed) CDN manifest to
+     * report exact offline dictionary pack progress for Settings.
+     */
+    suspend fun getOfflineDictStatus(allowManifestRefresh: Boolean = false): OfflineDictStatus {
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (allowManifestRefresh && baseUrl.isNotBlank()) {
+            refreshManifest(force = false)
+        } else {
+            readCachedManifest()
+        }
+
+        val descriptors = manifest?.dictionaryPacks.orEmpty()
+            .filter { it.id.isNotBlank() && it.path.isNotBlank() }
+
+        if (descriptors.isEmpty()) {
+            val dictDir = File(cacheRootDir, "dict")
+            val localFiles = withContext(Dispatchers.IO) {
+                dictDir.listFiles { f -> f.isFile && (f.name.endsWith(".json.gz") || f.name.endsWith(".json")) }
+                    ?.toList()
+                    .orEmpty()
+            }
+            val bytes = localFiles.sumOf { it.length().coerceAtLeast(0L) }
+            return OfflineDictStatus(
+                downloadedPacks = localFiles.size.coerceAtMost(DEFAULT_DICT_PACK_COUNT),
+                totalPacks = DEFAULT_DICT_PACK_COUNT,
+                downloadedBytes = bytes,
+                totalBytes = 0L,
+                isDownloading = false
+            )
+        }
+
+        var downloadedPacks = 0
+        var downloadedBytes = 0L
+        var totalBytes = 0L
+
+        for (desc in descriptors) {
+            val expectedBytes = desc.compressedBytes.coerceAtLeast(0L)
+            totalBytes += expectedBytes
+            val relativePath = runCatching { sanitizeRelativePath(desc.path) }.getOrNull() ?: continue
+            val localFile = File(cacheRootDir, relativePath)
+            val installedSha = runCatching { cdnStateStore.getInstalledPackSha(desc.id) }.getOrNull()
+            val verified = localFile.isFile && !installedSha.isNullOrBlank() &&
+                (desc.sha256.isBlank() || installedSha.equals(desc.sha256, ignoreCase = true))
+            if (verified) {
+                downloadedPacks++
+                downloadedBytes += localFile.length().takeIf { it > 0L } ?: expectedBytes
+            }
+        }
+
+        return OfflineDictStatus(
+            downloadedPacks = downloadedPacks,
+            totalPacks = descriptors.size,
+            downloadedBytes = downloadedBytes,
+            totalBytes = totalBytes,
+            isDownloading = false
+        )
+    }
+
+    /**
+     * Sequentially downloads and SHA-256 verifies all missing `dict_*.json.gz` packs (most-used
+     * starting letters first) so the Settings progress bar stays accurate, memory stays tiny,
+     * and canceling resumes cleanly from the remaining packs.
+     */
+    suspend fun downloadAllDictionaryPacks(
+        onProgress: (OfflineDictStatus) -> Unit = {}
+    ): Result<OfflineDictStatus> = dictWordlistMutex.withLock {
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (baseUrl.isNotBlank()) {
+            refreshManifest(force = false)
+        } else {
+            readCachedManifest()
+        }
+
+        val rawDescriptors = manifest?.dictionaryPacks.orEmpty()
+            .filter { it.id.isNotBlank() && it.path.isNotBlank() }
+
+        if (rawDescriptors.isEmpty()) {
+            return@withLock Result.failure(
+                IllegalStateException("Couldn't reach the dictionary server. Check your internet connection and retry.")
+            )
+        }
+
+        val descriptors = rawDescriptors.sortedBy { dictPriorityRank(it.bucket, it.id) }
+        val totalPacks = descriptors.size
+        val totalBytes = descriptors.sumOf { it.compressedBytes.coerceAtLeast(0L) }
+
+        var downloadedPacks = 0
+        var downloadedBytes = 0L
+        val verifiedFiles = ArrayList<File>(totalPacks)
+        val pendingDescriptors = ArrayList<DictPackDescriptor>(totalPacks)
+
+        for (desc in descriptors) {
+            val relativePath = runCatching { sanitizeRelativePath(desc.path) }.getOrNull() ?: continue
+            val localFile = File(cacheRootDir, relativePath)
+            val installedSha = runCatching { cdnStateStore.getInstalledPackSha(desc.id) }.getOrNull()
+            val verified = localFile.isFile && !installedSha.isNullOrBlank() &&
+                (desc.sha256.isBlank() || installedSha.equals(desc.sha256, ignoreCase = true))
+            if (verified) {
+                downloadedPacks++
+                downloadedBytes += localFile.length().takeIf { it > 0L } ?: desc.compressedBytes.coerceAtLeast(0L)
+                verifiedFiles.add(localFile)
+            } else {
+                pendingDescriptors.add(desc)
+            }
+        }
+
+        var failedCount = 0
+        val cacheFile = File(cacheRootDir, "word_swarm/cdn_words_cache.txt")
+        val manifestSig = buildDictManifestSignature(manifest?.contentVersion.orEmpty(), descriptors)
+
+        try {
+            for (desc in pendingDescriptors) {
+                coroutineContext.ensureActive()
+                val label = desc.id.replace('_', ' ').uppercase(Locale.US)
+                onProgress(
+                    OfflineDictStatus(
+                        downloadedPacks = downloadedPacks,
+                        totalPacks = totalPacks,
+                        downloadedBytes = downloadedBytes,
+                        totalBytes = totalBytes,
+                        isDownloading = true,
+                        activePackLabel = label
+                    )
+                )
+
+                val relativePath = runCatching { sanitizeRelativePath(desc.path) }.getOrNull()
+                if (relativePath == null) {
+                    failedCount++
+                    continue
+                }
+                val localFile = File(cacheRootDir, relativePath)
+                val ok = mutexForPack(desc.id).withLock {
+                    ensureLocalPackFile(
+                        packId = desc.id,
+                        localFile = localFile,
+                        baseUrl = baseUrl,
+                        remotePath = desc.path,
+                        expectedSha256 = desc.sha256,
+                        allowNetwork = baseUrl.isNotBlank(),
+                        onUpdated = {
+                            synchronized(cacheLock) { parsedDictCache.remove(desc.id) }
+                        }
+                    )
+                }
+                if (ok && localFile.isFile) {
+                    downloadedPacks++
+                    downloadedBytes += localFile.length().takeIf { it > 0L } ?: desc.compressedBytes.coerceAtLeast(0L)
+                    verifiedFiles.add(localFile)
+                } else {
+                    failedCount++
+                }
+                onProgress(
+                    OfflineDictStatus(
+                        downloadedPacks = downloadedPacks,
+                        totalPacks = totalPacks,
+                        downloadedBytes = downloadedBytes,
+                        totalBytes = totalBytes,
+                        isDownloading = pendingDescriptors.last() != desc,
+                        activePackLabel = if (pendingDescriptors.last() != desc) label else null
+                    )
+                )
+            }
+        } finally {
+            // Persist extracted words from all verified packs so far even if canceled/partial.
+            if (verifiedFiles.isNotEmpty()) {
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                    val collected = LinkedHashSet<String>(65_536)
+                    readCachedWordlistFile(cacheFile)?.second?.forEach { if (isCleanSwarmWord(it)) collected.add(it) }
+                    for (file in verifiedFiles) {
+                        extractDictPackKeys(file, collected)
+                    }
+                    if (collected.isNotEmpty()) {
+                        val sig = if (verifiedFiles.size >= totalPacks) manifestSig else "partial:${verifiedFiles.size}/$totalPacks"
+                        writeCachedWordlistFile(cacheFile, sig, collected.toList())
+                    }
+                }
+            }
+        }
+
+        val errorMsg = if (failedCount > 0 && downloadedPacks < totalPacks) {
+            "Saved $downloadedPacks/$totalPacks packs. Tap Resume to retry remaining."
+        } else {
+            null
+        }
+        val finalStatus = OfflineDictStatus(
+            downloadedPacks = downloadedPacks,
+            totalPacks = totalPacks,
+            downloadedBytes = downloadedBytes,
+            totalBytes = totalBytes,
+            isDownloading = false,
+            activePackLabel = null,
+            errorMessage = errorMsg
+        )
+        onProgress(finalStatus)
+        Result.success(finalStatus)
+    }
+
+    private fun dictPriorityRank(bucket: String, id: String): Int {
+        val ch = bucket.lowercase(Locale.ROOT).firstOrNull()
+            ?: id.removePrefix("dict_").lowercase(Locale.ROOT).firstOrNull()
+            ?: return 99
+        val idx = COMMON_LETTER_ORDER.indexOf(ch)
+        return if (idx >= 0) idx else 50 + ch.code
     }
 
     private fun buildDictManifestSignature(
@@ -1389,5 +1605,7 @@ class CdnPackManager(
         private const val MAX_CACHED_LEVEL_BATCHES = 1
         private const val MAX_CACHED_FEED_PACKS = 3
         private const val DICT_DOWNLOAD_CONCURRENCY = 3
+        private const val DEFAULT_DICT_PACK_COUNT = 26
+        private const val COMMON_LETTER_ORDER = "scpabmrtdefilghnouwjkqvxyz"
     }
 }

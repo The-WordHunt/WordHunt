@@ -23,6 +23,30 @@ data class CdnManifest(
 )
 
 @Immutable
+data class OfflineDictStatus(
+    val downloadedPacks: Int = 0,
+    val totalPacks: Int = 26,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val isDownloading: Boolean = false,
+    val activePackLabel: String? = null,
+    val errorMessage: String? = null
+) {
+    val isComplete: Boolean
+        get() = totalPacks > 0 && downloadedPacks >= totalPacks
+
+    val progressFraction: Float
+        get() = when {
+            isComplete -> 1f
+            totalBytes > 0L && downloadedBytes > 0L ->
+                (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            totalPacks > 0 ->
+                (downloadedPacks.toFloat() / totalPacks.toFloat()).coerceIn(0f, 1f)
+            else -> 0f
+        }
+}
+
+@Immutable
 @JsonClass(generateAdapter = true)
 data class DictPackDescriptor(
     val id: String,

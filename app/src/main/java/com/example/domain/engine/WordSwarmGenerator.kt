@@ -263,10 +263,8 @@ class WordSwarmGenerator(private val context: Context? = null) {
             }
         }
 
-        // 6. Supplement from Open English WordNet so offline launches without CDN stay rich & unique
-        if (collected.size < 6_500) {
-            OfflineLexicon.sampleWordNetSingleWords(limit = 7_500).forEach(::addIfClean)
-        }
+        // 6. Include the full bundled Open English WordNet vocabulary (~50k–68k clean words, 0 extra APK size)
+        OfflineLexicon.sampleWordNetSingleWords(limit = 70_000).forEach(::addIfClean)
 
         return collected.toList()
     }

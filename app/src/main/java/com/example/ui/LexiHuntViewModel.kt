@@ -18,6 +18,8 @@ import com.example.data.local.ThemePrefs
 import com.example.data.local.UnfinishedLevelStore
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.cdn.CdnPackManager
+import com.example.data.remote.cdn.OfflineDictStatus
+import kotlinx.coroutines.CancellationException
 import com.example.data.remote.firebase.AuthRepository
 import com.example.data.remote.firebase.AuthUser
 import com.example.data.remote.firebase.CloudSyncRepository
@@ -318,6 +320,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _friendSearchError = MutableStateFlow<String?>(null)
     val friendSearchError: StateFlow<String?> = _friendSearchError.asStateFlow()
 
+    private val _offlineDictStatus = MutableStateFlow(OfflineDictStatus())
+    val offlineDictStatus: StateFlow<OfflineDictStatus> = _offlineDictStatus.asStateFlow()
+
     private var isProcessingPaidAction = false
 
     private enum class PlayKind { LEVELS, HUNT, TOPIC, LOREM, DAILY }
@@ -327,6 +332,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private var meaningLookupJob: Job? = null
     private var cloudSyncJob: Job? = null
     private var friendSearchJob: Job? = null
+    private var offlineDictJob: Job? = null
     private var lastSyncedUid: String? = null
     private var lastPlayKind: PlayKind = PlayKind.HUNT
     private var lastSelectedTopic: HuntTopic = HuntTopicsCatalog.all.first()
@@ -1184,7 +1190,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val isSwarm = theme == PassageTheme.WORD_SWARM
             _loadingState.value = LoadingUiState(
                 isLoading = true,
-                statusText = if (isSwarm) "Loading dictionary words..." else "Typesetting ${theme.label}..."
+                statusText = if (isSwarm) "Building Meaningful Words..." else "Typesetting ${theme.label}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
             val attemptKey = "mode_${theme.name}_lv_${effectiveLevel}"
@@ -1202,17 +1208,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 excludeDocumentId = currentDocId,
                 attemptIndex = modeAttempt,
                 randomSeed = swarmSeed,
-                excludeRecentWords = excludedSwarmWords,
-                onDictSyncProgress = { done, total ->
-                    if (isSwarm && total > 0) {
-                        val msg = if (done < total) {
-                            "Loading dictionary words ($done/$total)..."
-                        } else {
-                            "Building Meaningful Words..."
-                        }
-                        _loadingState.value = LoadingUiState(isLoading = true, statusText = msg)
-                    }
-                }
+                excludeRecentWords = excludedSwarmWords
             )
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
@@ -2213,6 +2209,65 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
     fun exitMpResults() { multiplayerCoordinator?.exitResultsToOnline() }
 
+    fun refreshOfflineDictStatus(allowManifestRefresh: Boolean = true) {
+        if (offlineDictJob?.isActive == true) return
+        viewModelScope.launch {
+            val status = passageRepository.getOfflineDictStatus(allowManifestRefresh = allowManifestRefresh)
+            if (offlineDictJob?.isActive != true) {
+                _offlineDictStatus.value = status
+            }
+        }
+    }
+
+    fun startOfflineDictionaryDownload() {
+        if (offlineDictJob?.isActive == true) return
+        if (!isOnline()) {
+            _offlineDictStatus.update {
+                it.copy(
+                    isDownloading = false,
+                    activePackLabel = null,
+                    errorMessage = "No internet connection. Connect and try again."
+                )
+            }
+            return
+        }
+        offlineDictJob = viewModelScope.launch {
+            _offlineDictStatus.update {
+                it.copy(isDownloading = true, activePackLabel = "manifest", errorMessage = null)
+            }
+            try {
+                val result = passageRepository.downloadOfflineDictionaryPacks { progress ->
+                    _offlineDictStatus.value = progress
+                }
+                result.onSuccess { finalStatus ->
+                    _offlineDictStatus.value = finalStatus
+                }.onFailure { err ->
+                    val latest = passageRepository.getOfflineDictStatus(allowManifestRefresh = false)
+                    _offlineDictStatus.value = latest.copy(
+                        isDownloading = false,
+                        activePackLabel = null,
+                        errorMessage = err.message ?: "Download failed. Try again."
+                    )
+                }
+                passageRepository.reloadCachedSwarmWordlist()
+            } catch (_: CancellationException) {
+                val latest = passageRepository.getOfflineDictStatus(allowManifestRefresh = false)
+                _offlineDictStatus.value = latest.copy(
+                    isDownloading = false,
+                    activePackLabel = null,
+                    errorMessage = null
+                )
+                passageRepository.reloadCachedSwarmWordlist()
+            } finally {
+                offlineDictJob = null
+            }
+        }
+    }
+
+    fun cancelOfflineDictionaryDownload() {
+        offlineDictJob?.cancel()
+    }
+
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
@@ -2220,6 +2275,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         meaningLookupJob?.cancel()
         cloudSyncJob?.cancel()
         friendSearchJob?.cancel()
+        offlineDictJob?.cancel()
         multiplayerCoordinator?.release()
         authRepository.release()
     }
