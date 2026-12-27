@@ -476,7 +476,7 @@ fun LexiHuntApp(
             },
             text = {
                 Text(
-                    text = "${gateState.featureLabel} isn't cached on this device yet. Connect to the internet once to download it — after that it will also play offline.\n\nAlready-cached Topics, Meaningful Words, Lorem Ipsum, Gibberish, Paste Your Own Text, and Levels remain playable offline.",
+                    text = "${gateState.featureLabel} isn't cached on this device yet. Connect to the internet once to download it — after that it will also play offline.\n\nAlready-cached Topics, Real Words, Pseudo, Gibberish, Paste Your Own Text, and Levels remain playable offline.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClayMutedInk
                 )

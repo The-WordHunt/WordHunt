@@ -1225,7 +1225,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val isSwarm = theme == PassageTheme.WORD_SWARM
             _loadingState.value = LoadingUiState(
                 isLoading = true,
-                statusText = if (isSwarm) "Building Meaningful Words..." else "Typesetting ${theme.label}..."
+                statusText = if (isSwarm) "Building Real Words..." else "Typesetting ${theme.label}..."
             )
             val currentDocId = _gameState.value.session?.document?.id
             val attemptKey = "mode_${theme.name}_lv_${effectiveLevel}"

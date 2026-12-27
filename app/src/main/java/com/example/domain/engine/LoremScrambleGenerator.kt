@@ -183,7 +183,7 @@ object LoremScrambleGenerator {
         return PassageDocument(
             id = "${if (isPureLorem) "lorem" else "gibberish"}_${lvl}_${System.currentTimeMillis()}_${rng.nextInt(100, 999)}",
             title = "${(if (isPureLorem) loremTitles else gibberishTitles)[rng.nextInt(if (isPureLorem) loremTitles.size else gibberishTitles.size)]} · Hunt Lv $lvl",
-            subtitle = "${if (isPureLorem) "Lorem Ipsum" else "Gibberish"} • $exactWordCount words",
+            subtitle = "${if (isPureLorem) "Pseudo" else "Gibberish"} • $exactWordCount words",
             source = PassageSource.CURATED,
             theme = modeTheme,
             cleanedBody = bodyText,

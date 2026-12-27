@@ -818,36 +818,14 @@ private fun OfflineDictionaryCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_offline_dict_title),
-                            fontFamily = FredokaFontFamily,
-                            fontSize = 18.sp,
-                            color = ClayInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = badgeBg,
-                            border = BorderStroke(1.dp, badgeBorder)
-                        ) {
-                            Text(
-                                text = "${status.downloadedPacks}/${status.totalPacks}",
-                                fontFamily = FredokaFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = badgeTint,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
+                    Text(
+                        text = stringResource(R.string.settings_offline_dict_title),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 18.sp,
+                        color = ClayInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         text = descriptionText,
                         style = MaterialTheme.typography.bodySmall,

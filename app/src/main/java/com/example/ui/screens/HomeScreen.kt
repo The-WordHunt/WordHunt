@@ -727,7 +727,7 @@ private fun HuntTabContent(
         item(key = "hunt_mode_item_meaningful", contentType = "hunt_mode_card") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
-                    title = "Meaningful Words",
+                    title = "Real Words",
                     subtitle = "Pure vocabulary wall",
                     iconRes = R.drawable.ic_hunt_meaningful_words,
                     palette = clayPaletteForTheme(PassageTheme.WORD_SWARM),
@@ -739,7 +739,7 @@ private fun HuntTabContent(
         item(key = "hunt_mode_item_lorem", contentType = "hunt_mode_card") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HuntModeFullWidthCard(
-                    title = "Lorem Ipsum",
+                    title = "Pseudo",
                     subtitle = "Pronounceable P&C text",
                     iconRes = R.drawable.ic_hunt_lorem_ipsum,
                     palette = clayPaletteForTheme(PassageTheme.LOREM_IPSUM),

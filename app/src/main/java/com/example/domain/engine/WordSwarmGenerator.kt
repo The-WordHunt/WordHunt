@@ -220,8 +220,8 @@ class WordSwarmGenerator(private val context: Context? = null) {
 
         return PassageDocument(
             id = "swarm_${safeAttempt}_${levelSpec.levelNumber}_${System.currentTimeMillis()}",
-            title = "Meaningful Words · Lv ${levelSpec.levelNumber}",
-            subtitle = "Meaningful Words · $exactWordCount words ($distinctCount unique, $targetCount targets)",
+            title = "Real Words · Lv ${levelSpec.levelNumber}",
+            subtitle = "Real Words · $exactWordCount words ($distinctCount unique, $targetCount targets)",
             source = PassageSource.CURATED,
             theme = PassageTheme.WORD_SWARM,
             cleanedBody = bodyText,

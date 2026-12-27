@@ -35,8 +35,8 @@ enum class PassageTheme(
     LITERATURE("Stories & Novels", "Literature", listOf("detective", "voyage", "library", "adventure", "mystery")),
     TECHNOLOGY("Technology & AI", "Tech", listOf("neural network", "cryptography", "typography", "robotics", "quantum")),
     WORLD("Culture & Earth", "World", listOf("architecture", "geology", "glacier", "typography", "urban transit")),
-    WORD_SWARM("Meaningful Words", "Swarm", listOf("vocabulary", "words", "lexicon")),
-    LOREM_IPSUM("Lorem Ipsum", "Lorem", listOf("lorem", "ipsum", "latin")),
+    WORD_SWARM("Real Words", "Real", listOf("vocabulary", "words", "lexicon")),
+    LOREM_IPSUM("Pseudo", "Pseudo", listOf("pseudo", "syllables", "latin")),
     GIBBERISH("Gibberish", "Gibberish", listOf("scramble", "gibberish", "cipher"))
 }
 
