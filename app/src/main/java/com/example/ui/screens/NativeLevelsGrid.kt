@@ -991,7 +991,7 @@ private class ClayLevelCellView(
         this.levelText = level.toString()
         this.showBadgeRow = isCleared || this.stars > 0
         this.starsText = if (this.stars > 0) {
-            "★".repeat(this.stars) + "☆".repeat(LevelStarRating.MAX_STARS - this.stars)
+            "★".repeat(this.stars)
         } else {
             ""
         }

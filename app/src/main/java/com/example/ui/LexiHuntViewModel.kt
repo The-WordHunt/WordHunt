@@ -1799,17 +1799,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                         seedKey = seedKey
                     )
                     _gameState.update {
-                        val nextFreeLeft = (it.remainingFreeHints - 1).coerceAtLeast(0)
                         it.copy(
                             activeHintZones = mapOf(targetToHint.id to zoneTokenIds),
                             hintsUsed = it.hintsUsed + 1,
                             freeHintsUsed = if (isHuntMode) it.freeHintsUsed + 1 else it.freeHintsUsed,
                             score = (it.score - 20).coerceAtLeast(0),
-                            statusBanner = when {
-                                isHuntMode -> "Hint active (Free · $nextFreeLeft left). Find the highlighted word!"
-                                cost > 0 -> "Hint active (-$cost coins). Find the highlighted word to unlock the next hint."
-                                else -> "Hint active — find the highlighted word to unlock the next hint."
-                            }
+                            statusBanner = "Find your word into highlighted words."
                         )
                     }
                     val coordinator = multiplayerCoordinator
@@ -1952,18 +1947,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             if (latestSession != null && !latest.isCompleted && target.id !in latest.clueHelperRevealedIds) {
                 val solvedText = ClueHelperEngine.buildSolvedClueText(target)
                 _gameState.update {
-                    val nextFreeLeft = (it.remainingFreeClueHelpers - 1).coerceAtLeast(0)
                     it.copy(
                         hintsUsed = it.hintsUsed + 1,
                         clueHelperCount = it.clueHelperCount + 1,
                         freeClueHelpersUsed = if (isHuntMode) it.freeClueHelpersUsed + 1 else it.freeClueHelpersUsed,
                         clueHelperRevealedIds = it.clueHelperRevealedIds + target.id,
                         score = (it.score - 25).coerceAtLeast(0),
-                        statusBanner = if (isHuntMode) {
-                            "Clue Solved (Free · $nextFreeLeft left): $solvedText"
-                        } else {
-                            "Clue Solved (-$cost coins): $solvedText"
-                        }
+                        statusBanner = solvedText
                     )
                 }
                 val coordinator = multiplayerCoordinator
@@ -2025,6 +2015,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             onResult(false)
             return
         }
+        if (currentState.activeHintZones.isNotEmpty()) {
+            _gameState.update {
+                it.copy(statusBanner = "Find the highlighted word first.")
+            }
+            onResult(false)
+            return
+        }
         val isHuntMode = session.gameMode == GameMode.HUNT
         if (isHuntMode) {
             if (currentState.huntAssistQuota.revealers <= 0) {
@@ -2042,9 +2039,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 return
             }
         }
-        val activeTargetId = currentState.activeHintZones.keys.firstOrNull()
-        val targetToReveal = session.targetWords.firstOrNull { !it.found && it.id == activeTargetId }
-            ?: session.targetWords.firstOrNull { !it.found }
+        val targetToReveal = session.targetWords.firstOrNull { !it.found }
             ?: run {
                 onResult(false)
                 return
@@ -2063,13 +2058,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val latest = _gameState.value
             if (latest.session != null && !latest.isCompleted) {
                 _gameState.update {
-                    val nextFreeLeft = (it.remainingFreeRevealers - 1).coerceAtLeast(0)
                     it.copy(
                         activeHintZones = mapOf(targetToReveal.id to setOf(exactToken.id)),
                         hintsUsed = it.hintsUsed + 1,
                         revealerCount = it.revealerCount + 1,
                         freeRevealersUsed = it.freeRevealersUsed + 1,
-                        statusBanner = "Exact word revealed (Free · $nextFreeLeft left). Tap it to collect!"
+                        statusBanner = "Word revealed, find and tap it."
                     )
                 }
                 saveActiveUnfinishedLevelIfNeeded()
@@ -2095,13 +2089,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                         onResult(false)
                     } else {
                         val latest = _gameState.value
-                        if (latest.session != null && !latest.isCompleted) {
+                        if (latest.session != null && !latest.isCompleted && latest.activeHintZones.isEmpty()) {
                             _gameState.update {
                                 it.copy(
                                     activeHintZones = mapOf(targetToReveal.id to setOf(exactToken.id)),
                                     hintsUsed = it.hintsUsed + 1,
                                     revealerCount = it.revealerCount + 1,
-                                    statusBanner = "Exact word revealed (-$cost c). Using Revealer caps this level at 2★."
+                                    statusBanner = "Word revealed, find and tap it."
                                 )
                             }
                             saveActiveUnfinishedLevelIfNeeded()
@@ -2131,13 +2125,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     onResult(false)
                 } else {
                     val latest = _gameState.value
-                    if (latest.session != null && !latest.isCompleted) {
+                    if (latest.session != null && !latest.isCompleted && latest.activeHintZones.isEmpty()) {
                         _gameState.update {
                             it.copy(
                                 activeHintZones = mapOf(targetToReveal.id to setOf(exactToken.id)),
                                 hintsUsed = it.hintsUsed + 1,
                                 revealerCount = it.revealerCount + 1,
-                                statusBanner = "Exact word revealed (-$cost 💎). Tap it to collect!"
+                                statusBanner = "Word revealed, find and tap it."
                             )
                         }
                         val coordinator = multiplayerCoordinator

@@ -1433,7 +1433,7 @@ private fun GameSettingsGearDialog(
                             (hasEligibleClueTarget && !clueLockedByLevel && cluesLeft > 0)
                         )
                     val revealLockedByLevel = quota.revealers <= 0
-                    val canReveal = !gameState.isCompleted && hasUnfoundTarget && !revealLockedByLevel && revealsLeft > 0
+                    val canReveal = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && !revealLockedByLevel && revealsLeft > 0
 
                     val hintLabel = when {
                         !hasUnfoundTarget -> "Done"
@@ -1450,6 +1450,7 @@ private fun GameSettingsGearDialog(
                     val revealLabel = when {
                         !hasUnfoundTarget -> "Done"
                         revealLockedByLevel -> "LV 5+"
+                        gameState.hasActiveHint -> "Find!"
                         else -> "Reveal ($revealsLeft)"
                     }
 
@@ -1557,7 +1558,7 @@ private fun GameSettingsGearDialog(
 
                     val huntHelperNote = when {
                         clueHelperSelectMode -> "Tap any highlighted clue above to reveal its exact word."
-                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint."
+                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint or Reveal."
                         else -> null
                     }
                     if (huntHelperNote != null) {
@@ -1583,7 +1584,7 @@ private fun GameSettingsGearDialog(
                         clueHelperSelectMode ||
                             (hasEligibleClueTarget && canAffordClue)
                         )
-                    val canUseReveal = !gameState.isCompleted && hasUnfoundTarget && canAffordReveal
+                    val canUseReveal = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && canAffordReveal
 
                     val hintTitle = when {
                         !hasUnfoundTarget -> "Done"
@@ -1596,7 +1597,11 @@ private fun GameSettingsGearDialog(
                         !hasEligibleClueTarget -> "No Clues"
                         else -> "Clue"
                     }
-                    val revealTitle = if (!hasUnfoundTarget) "Done" else "Reveal"
+                    val revealTitle = when {
+                        !hasUnfoundTarget -> "Done"
+                        gameState.hasActiveHint -> "Find!"
+                        else -> "Reveal"
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1643,7 +1648,7 @@ private fun GameSettingsGearDialog(
                             icon = Icons.Rounded.Visibility,
                             title = revealTitle,
                             coinCost = nextRevealCost,
-                            showPrice = hasUnfoundTarget,
+                            showPrice = hasUnfoundTarget && !gameState.hasActiveHint,
                             affordable = canAffordReveal,
                             topColor = ClayBlueContainer,
                             bottomColor = ClayBlueTileBottom,
@@ -1662,7 +1667,7 @@ private fun GameSettingsGearDialog(
 
                     val insufficientHintMsg = when {
                         gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
-                        hasUnfoundTarget && !canAffordReveal -> "Need $nextRevealCost c for Revealer (you have ${preferences.coins} c)."
+                        hasUnfoundTarget && !gameState.hasActiveHint && !canAffordReveal -> "Need $nextRevealCost c for Revealer (you have ${preferences.coins} c)."
                         hasEligibleClueTarget && !canAffordClue -> "Need $nextClueCost c for Clue Helper (you have ${preferences.coins} c)."
                         hasUnfoundTarget && !gameState.hasActiveHint && !canAffordHint -> "Need $nextHintCost c for Hint (you have ${preferences.coins} c)."
                         else -> null
@@ -1670,7 +1675,7 @@ private fun GameSettingsGearDialog(
                     val helperNote = when {
                         clueHelperSelectMode -> "Tap any highlighted clue above to spend $nextClueCost c and reveal its word."
                         insufficientHintMsg != null -> insufficientHintMsg
-                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint."
+                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint or Reveal."
                         else -> null
                     }
                     if (helperNote != null) {
@@ -1690,8 +1695,12 @@ private fun GameSettingsGearDialog(
                     }
 
                     val revealCost = HuntCoinEconomy.EXACT_REVEAL_DIAMOND_COST
-                    val canExactReveal = !gameState.isCompleted && hasUnfoundTarget
-                    val revealLabel = if (!hasUnfoundTarget) "All Found" else "Reveal ($revealCost 💎)"
+                    val canExactReveal = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint
+                    val revealLabel = when {
+                        !hasUnfoundTarget -> "All Found"
+                        gameState.hasActiveHint -> "Find Reveal"
+                        else -> "Reveal ($revealCost 💎)"
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1728,7 +1737,7 @@ private fun GameSettingsGearDialog(
 
                     val helperNote = when {
                         gameState.statusBanner?.startsWith("Need ") == true -> gameState.statusBanner
-                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next hint (or use Reveal)."
+                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint or Reveal."
                         else -> null
                     }
                     if (helperNote != null) {
