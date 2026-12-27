@@ -912,69 +912,53 @@ private fun OfflineDictionaryCard(
                 )
             }
 
-            val buttonLabel = when {
-                isDownloading -> stringResource(R.string.settings_offline_dict_btn_cancel)
-                isComplete -> stringResource(R.string.settings_offline_dict_btn_ready)
-                hasPartial -> stringResource(
-                    R.string.settings_offline_dict_btn_resume,
-                    status.downloadedPacks,
-                    status.totalPacks
-                )
-                else -> stringResource(R.string.settings_offline_dict_btn_download)
-            }
-            val buttonIcon = when {
-                isDownloading -> Icons.Rounded.Close
-                isComplete -> Icons.Rounded.CheckCircle
-                else -> Icons.Rounded.CloudDownload
-            }
-            val btnTop = when {
-                isDownloading -> ClayRedTop
-                isComplete -> ClayGreenTop
-                else -> ClayBlueTop
-            }
-            val btnBase = when {
-                isDownloading -> ClayRed
-                isComplete -> ClayGreen
-                else -> ClayBlue
-            }
-            val btnLip = when {
-                isDownloading -> ClayRedLip
-                isComplete -> ClayGreenLip
-                else -> ClayBlueLip
-            }
+            if (!isComplete) {
+                val buttonLabel = when {
+                    isDownloading -> stringResource(R.string.settings_offline_dict_btn_cancel)
+                    hasPartial -> stringResource(
+                        R.string.settings_offline_dict_btn_resume,
+                        status.downloadedPacks,
+                        status.totalPacks
+                    )
+                    else -> stringResource(R.string.settings_offline_dict_btn_download)
+                }
+                val buttonIcon = if (isDownloading) Icons.Rounded.Close else Icons.Rounded.CloudDownload
+                val btnTop = if (isDownloading) ClayRedTop else ClayBlueTop
+                val btnBase = if (isDownloading) ClayRed else ClayBlue
+                val btnLip = if (isDownloading) ClayRedLip else ClayBlueLip
 
-            ClayButton(
-                onClick = if (isDownloading) onCancel else onDownload,
-                enabled = !isComplete,
-                topColor = btnTop,
-                baseColor = btnBase,
-                lipColor = btnLip,
-                contentColor = Color.White,
-                cornerRadius = 16.dp,
-                lipHeight = 4.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("settings_offline_dict_button")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ClayButton(
+                    onClick = if (isDownloading) onCancel else onDownload,
+                    topColor = btnTop,
+                    baseColor = btnBase,
+                    lipColor = btnLip,
+                    contentColor = Color.White,
+                    cornerRadius = 16.dp,
+                    lipHeight = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_offline_dict_button")
                 ) {
-                    Icon(
-                        imageVector = buttonIcon,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Text(
-                        text = buttonLabel,
-                        fontFamily = FredokaFontFamily,
-                        fontSize = 15.5.sp,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = buttonIcon,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = buttonLabel,
+                            fontFamily = FredokaFontFamily,
+                            fontSize = 15.5.sp,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

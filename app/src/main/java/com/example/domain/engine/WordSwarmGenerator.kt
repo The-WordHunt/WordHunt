@@ -34,7 +34,12 @@ class WordSwarmGenerator(private val context: Context? = null) {
     fun setCdnWords(words: List<String>) {
         if (words.isEmpty()) return
         synchronized(poolLock) {
-            if (words.size == cdnWords.size && words.firstOrNull() == cdnWords.firstOrNull() && words.lastOrNull() == cdnWords.lastOrNull()) {
+            val mid = words.size / 2
+            if (words.size == cdnWords.size &&
+                words.firstOrNull() == cdnWords.firstOrNull() &&
+                words.lastOrNull() == cdnWords.lastOrNull() &&
+                words.getOrNull(mid) == cdnWords.getOrNull(mid)
+            ) {
                 return
             }
             cdnWords = words
@@ -72,7 +77,7 @@ class WordSwarmGenerator(private val context: Context? = null) {
         val rng = kotlin.random.Random(effectiveSeed)
 
         val totalPoolSize = pool.size
-        val targetSliceSize = (desiredWords * 6).coerceIn(4_500, 18_000).coerceAtMost(totalPoolSize)
+        val targetSliceSize = (desiredWords * 3).coerceIn(2_000, 6_000).coerceAtMost(totalPoolSize)
         val stride = nextCoprimeStride(
             seed = ((effectiveSeed and 0x7FFF_FFFFL).toInt() % 997) + safeAttempt + 3,
             modulus = totalPoolSize
@@ -126,22 +131,25 @@ class WordSwarmGenerator(private val context: Context? = null) {
 
         val orderedPool = when (profile.rarityPreference) {
             com.example.domain.model.RarityPreference.COMMON ->
-                (commonPool + standardPool + rarePool).distinct()
+                ArrayList<String>(commonPool.size + standardPool.size + rarePool.size).apply {
+                    addAll(commonPool)
+                    addAll(standardPool)
+                    addAll(rarePool)
+                }
             com.example.domain.model.RarityPreference.BALANCED ->
                 interleaveBands(commonPool, standardPool, rarePool)
             com.example.domain.model.RarityPreference.RARE_LITERARY ->
-                (rarePool + standardPool + commonPool).distinct()
+                ArrayList<String>(rarePool.size + standardPool.size + commonPool.size).apply {
+                    addAll(rarePool)
+                    addAll(standardPool)
+                    addAll(commonPool)
+                }
         }
         val orderedSize = orderedPool.size.coerceAtLeast(1)
 
-        val chosenWords = ArrayList<String>(desiredWords)
-        val uniqueInWall = HashSet<String>(desiredWords * 2)
-        for (candidate in orderedPool) {
-            if (uniqueInWall.add(candidate)) {
-                chosenWords.add(candidate)
-                if (chosenWords.size >= desiredWords) break
-            }
-        }
+        val chosenCount = desiredWords.coerceAtMost(orderedPool.size)
+        val chosenWords = orderedPool.subList(0, chosenCount)
+        val uniqueInWall = HashSet<String>(chosenCount * 2).apply { addAll(chosenWords) }
 
         // Add prefix-neighbor lookalike decoys scaled by decoyPressure
         val decoyInterval = when (profile.decoyPressure) {
@@ -150,7 +158,11 @@ class WordSwarmGenerator(private val context: Context? = null) {
             com.example.domain.model.DecoyPressure.HIGH -> 5
         }
         val prefixLen = if (profile.decoyPressure == com.example.domain.model.DecoyPressure.HIGH) 3 else 2
-        val byPrefix = orderedPool.groupBy { it.take(prefixLen) }
+        val byPrefix = if (decoyInterval != Int.MAX_VALUE) {
+            orderedPool.groupBy { it.take(prefixLen) }
+        } else {
+            emptyMap()
+        }
 
         val wallWords = ArrayList<String>(desiredWords + 40)
         var cursor = 0
@@ -229,7 +241,15 @@ class WordSwarmGenerator(private val context: Context? = null) {
             if (i < mediumBand.size) result.add(mediumBand[i])
             if (i < longBand.size) result.add(longBand[i])
         }
-        return result.distinct()
+        return result
+    }
+
+    private fun isFastCleanLowerWord(word: String): Boolean {
+        if (word.length < 3) return false
+        for (ch in word) {
+            if (ch !in 'a'..'z') return false
+        }
+        return true
     }
 
     private fun buildFullPool(): List<String> {
@@ -237,6 +257,10 @@ class WordSwarmGenerator(private val context: Context? = null) {
         val collected = LinkedHashSet<String>((cdnSnapshot.size + 9_500).coerceAtLeast(9_500))
 
         fun addIfClean(raw: String) {
+            if (isFastCleanLowerWord(raw)) {
+                if (raw !in swarmStopWords) collected.add(raw)
+                return
+            }
             val norm = PuzzleGenerator.normalizeWord(raw)
             if (norm.length >= 3 && norm !in swarmStopWords) {
                 collected.add(norm)
@@ -263,8 +287,8 @@ class WordSwarmGenerator(private val context: Context? = null) {
             }
         }
 
-        // 6. Include the full bundled Open English WordNet vocabulary (~50k–68k clean words, 0 extra APK size)
-        OfflineLexicon.sampleWordNetSingleWords(limit = 70_000).forEach(::addIfClean)
+        // 6. Include the full bundled Open English WordNet vocabulary (~50k–68k clean words, zero sort)
+        OfflineLexicon.wordNetSingleWordsUnordered(limit = 70_000).forEach(::addIfClean)
 
         return collected.toList()
     }

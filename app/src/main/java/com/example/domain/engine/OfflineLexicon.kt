@@ -3,6 +3,8 @@ package com.example.domain.engine
 import android.content.Context
 import com.example.domain.model.WordClueKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
@@ -79,15 +81,28 @@ object OfflineLexicon {
 
     suspend fun ensureLoaded(context: Context? = null) {
         if (wordNetLoaded && freqLoaded && rhymeLoaded) return
-        withContext(Dispatchers.IO) {
-            ensureLoadedBlocking(context)
+        coroutineScope {
+            if (!wordNetLoaded) {
+                launch(Dispatchers.IO) { loadWordNetBlocking(context) }
+            }
+            if (!freqLoaded) {
+                launch(Dispatchers.IO) { loadFreqBlocking(context) }
+            }
+            if (!rhymeLoaded) {
+                launch(Dispatchers.IO) { ensureRhymeLoadedBlocking(context) }
+            }
         }
     }
 
     suspend fun ensureCoreLoaded(context: Context? = null) {
         if (wordNetLoaded && freqLoaded) return
-        withContext(Dispatchers.IO) {
-            ensureCoreLoadedBlocking(context)
+        coroutineScope {
+            if (!wordNetLoaded) {
+                launch(Dispatchers.IO) { loadWordNetBlocking(context) }
+            }
+            if (!freqLoaded) {
+                launch(Dispatchers.IO) { loadFreqBlocking(context) }
+            }
         }
     }
 
@@ -104,53 +119,58 @@ object OfflineLexicon {
     }
 
     fun ensureCoreLoadedBlocking(context: Context? = null) {
-        if (!wordNetLoaded) {
-            synchronized(wordNetLock) {
-                if (!wordNetLoaded) {
-                    openAssetStream(context, wordNetAssetCandidates)?.let { stream ->
-                        runCatching {
-                            openBufferedAssetReader(stream).use { reader ->
-                                var line = reader.readLine()
-                                while (line != null) {
-                                    val tabIdx = line.indexOf('\t')
-                                    if (tabIdx > 0) {
-                                        val word = line.substring(0, tabIdx)
-                                        val packed = line.substring(tabIdx + 1)
-                                        wordNetRawMap[word] = packed
-                                    }
-                                    line = reader.readLine()
+        loadWordNetBlocking(context)
+        loadFreqBlocking(context)
+    }
+
+    private fun loadWordNetBlocking(context: Context?) {
+        if (wordNetLoaded) return
+        synchronized(wordNetLock) {
+            if (!wordNetLoaded) {
+                openAssetStream(context, wordNetAssetCandidates)?.let { stream ->
+                    runCatching {
+                        openBufferedAssetReader(stream).use { reader ->
+                            var line = reader.readLine()
+                            while (line != null) {
+                                val tabIdx = line.indexOf('\t')
+                                if (tabIdx > 0) {
+                                    val word = line.substring(0, tabIdx)
+                                    val packed = line.substring(tabIdx + 1)
+                                    wordNetRawMap[word] = packed
                                 }
+                                line = reader.readLine()
                             }
                         }
-                        if (wordNetRawMap.isNotEmpty()) {
-                            wordNetLoaded = true
-                        }
+                    }
+                    if (wordNetRawMap.isNotEmpty()) {
+                        wordNetLoaded = true
                     }
                 }
             }
         }
+    }
 
-        if (!freqLoaded) {
-            synchronized(freqLock) {
-                if (!freqLoaded) {
-                    openAssetStream(context, wordFreqAssetCandidates)?.let { stream ->
-                        runCatching {
-                            openBufferedAssetReader(stream).use { reader ->
-                                var rank = 0
-                                var line = reader.readLine()
-                                while (line != null) {
-                                    val w = line.trim().lowercase(Locale.ROOT)
-                                    if (w.isNotEmpty()) {
-                                        freqRankMap.putIfAbsent(w, rank)
-                                        rank++
-                                    }
-                                    line = reader.readLine()
+    private fun loadFreqBlocking(context: Context?) {
+        if (freqLoaded) return
+        synchronized(freqLock) {
+            if (!freqLoaded) {
+                openAssetStream(context, wordFreqAssetCandidates)?.let { stream ->
+                    runCatching {
+                        openBufferedAssetReader(stream).use { reader ->
+                            var rank = 0
+                            var line = reader.readLine()
+                            while (line != null) {
+                                val w = line.trim().lowercase(Locale.ROOT)
+                                if (w.isNotEmpty()) {
+                                    freqRankMap.putIfAbsent(w, rank)
+                                    rank++
                                 }
+                                line = reader.readLine()
                             }
                         }
-                        if (freqRankMap.isNotEmpty()) {
-                            freqLoaded = true
-                        }
+                    }
+                    if (freqRankMap.isNotEmpty()) {
+                        freqLoaded = true
                     }
                 }
             }
@@ -392,6 +412,30 @@ object OfflineLexicon {
             if (result.size >= limit) break
         }
         return result
+    }
+
+    /**
+     * Zero-sort scan of clean single-word WordNet entries for large randomized pools (e.g. Word Swarm),
+     * avoiding the overhead of sorting tens of thousands of frequency pairs when callers shuffle/stride.
+     */
+    fun wordNetSingleWordsUnordered(limit: Int = 70_000): List<String> {
+        if (!wordNetLoaded) loadWordNetBlocking(null)
+        if (wordNetRawMap.isEmpty() || limit <= 0) return emptyList()
+        val result = ArrayList<String>(limit.coerceAtMost(wordNetRawMap.size))
+        for (word in wordNetRawMap.keys) {
+            if (word.length in 3..12 && isAsciiLower(word)) {
+                result.add(word)
+                if (result.size >= limit) break
+            }
+        }
+        return result
+    }
+
+    private fun isAsciiLower(word: String): Boolean {
+        for (ch in word) {
+            if (ch !in 'a'..'z') return false
+        }
+        return true
     }
 
     fun wordNetSize(): Int {

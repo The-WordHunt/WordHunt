@@ -2907,37 +2907,6 @@ private fun WordMeaningDialog(
                             }
                         }
                     }
-
-                    if (state is WordMeaningState.Ready) {
-                        val badgeContainer = when (state.sourceLabel) {
-                            "OFFLINE" -> ClayGreenContainer
-                            "CACHED" -> ClayYellowContainer
-                            "CDN" -> ClaySoftTray
-                            else -> ClayBlueContainer
-                        }
-                        val badgeContent = when (state.sourceLabel) {
-                            "OFFLINE" -> OnClayGreenContainer
-                            "CACHED" -> OnClayYellowContainer
-                            "CDN" -> OnClayBlueContainer
-                            else -> OnClayBlueContainer
-                        }
-                        val badgeText = when (state.sourceLabel) {
-                            "CDN" -> "CDN PACK"
-                            else -> state.sourceLabel
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = badgeContainer
-                        ) {
-                            Text(
-                                text = badgeText,
-                                fontFamily = FredokaFontFamily,
-                                fontSize = 11.sp,
-                                color = badgeContent,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
                 }
 
                 if (state is WordMeaningState.Ready && state.isRefreshingDetails) {
@@ -2951,7 +2920,7 @@ private fun WordMeaningDialog(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Fetching full multi-sense dictionary entry...",
+                            text = "Loading more details...",
                             fontFamily = NunitoFontFamily,
                             fontSize = 12.sp,
                             color = ClayMutedInk
@@ -3075,7 +3044,7 @@ private fun WordMeaningDialog(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        state.synonyms.take(6).forEach { syn ->
+                                        state.synonyms.take(10).forEach { syn ->
                                             Surface(
                                                 shape = CircleShape,
                                                 color = ClayGreenContainer
@@ -3105,7 +3074,7 @@ private fun WordMeaningDialog(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        state.antonyms.take(6).forEach { ant ->
+                                        state.antonyms.take(10).forEach { ant ->
                                             Surface(
                                                 shape = CircleShape,
                                                 color = ClayRedContainer

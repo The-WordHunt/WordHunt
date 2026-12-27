@@ -94,26 +94,57 @@ class WordClueEnricher(
         // 2. Persistent Room cache hit (detailed entry fetched earlier, works 100% offline)
         val dbCached = readFromRoomCache(norm, displayWord)
         if (dbCached != null) {
-            meaningCache[norm] = dbCached
-            emit(dbCached)
+            val mergedDb = mergeWithOfflineEntry(dbCached, OfflineLexicon.entryFor(norm))
+                .copy(word = displayWord, isRefreshingDetails = false)
+            meaningCache[norm] = mergedDb
+            emit(mergedDb)
             return@flow
         }
 
-        // 3. Immediate offline WordNet preview while checking Layer 2 CDN / Layer 3 live dictionary
+        val offlineEntry = OfflineLexicon.entryFor(norm)
         val offlinePreview = buildOfflinePreview(norm, displayWord)
+        val cdnManager = cdnPackManager
+        val hasLocalPack = cdnManager?.let {
+            runCatching { it.hasCachedDictPack(norm) }.getOrDefault(false)
+        } ?: false
+
+        // 3. Check already-downloaded local CDN pack first (ZERO network, ZERO manifest refresh)
+        if (hasLocalPack) {
+            val localCdnEntry = runCatching { cdnManager.getCachedDictPackEntry(norm) }.getOrNull()
+            if (localCdnEntry != null) {
+                val merged = mergeWithOfflineEntry(localCdnEntry, offlineEntry)
+                    .copy(
+                        word = displayWord,
+                        sourceLabel = "CDN",
+                        isRefreshingDetails = false
+                    )
+                meaningCache[norm] = merged
+                emit(merged)
+                return@flow
+            }
+            // Pack is already downloaded locally; if Offline WordNet has this word, stop immediately with zero network wait.
+            if (offlinePreview != null) {
+                val readyOffline = offlinePreview.copy(isRefreshingDetails = false)
+                meaningCache[norm] = readyOffline
+                emit(readyOffline)
+                return@flow
+            }
+        }
+
+        // 4. Immediate offline preview while fetching missing pack / rare word online
         if (offlinePreview != null) {
             emit(offlinePreview.copy(isRefreshingDetails = true))
         } else {
             emit(WordMeaningState.Loading(displayWord))
         }
 
-        // 4. Layer 2: Static CDN pack lookup (on-disk cache or SHA-256 verified batch download)
-        if (cdnPackManager != null) {
+        // 5. Remote CDN pack fetch ONLY when this letter's pack is not yet downloaded on disk
+        if (!hasLocalPack && cdnManager != null) {
             val cdnEntry = withTimeoutOrNull(8_000L) {
-                runCatching { cdnPackManager.getOrFetchDictPackEntry(norm) }.getOrNull()
+                runCatching { cdnManager.getOrFetchDictPackEntry(norm) }.getOrNull()
             }
             if (cdnEntry != null) {
-                val enrichedCdn = mergeWithOfflineEntry(cdnEntry, OfflineLexicon.entryFor(norm))
+                val enrichedCdn = mergeWithOfflineEntry(cdnEntry, offlineEntry)
                     .copy(
                         word = displayWord,
                         sourceLabel = "CDN",
@@ -126,16 +157,17 @@ class WordClueEnricher(
             }
         }
 
-        // 5. Layer 3: Live API fallback (rare cache miss only)
+        // 6. Live API fallback (only when pack wasn't downloaded or word is missing from both Offline & local CDN)
         val remote = withTimeoutOrNull(3_800L) {
             fetchRichMeaningOnline(norm, displayWord)
         }
 
         if (remote != null) {
-            val enriched = mergeWithOfflineEntry(remote, OfflineLexicon.entryFor(norm))
+            val enriched = mergeWithOfflineEntry(remote, offlineEntry)
+                .copy(word = displayWord, isRefreshingDetails = false)
             meaningCache[norm] = enriched
             persistToRoomCache(norm, enriched)
-            emit(enriched.copy(isRefreshingDetails = false))
+            emit(enriched)
             return@flow
         }
 
@@ -156,9 +188,28 @@ class WordClueEnricher(
 
         meaningCache[norm]?.let { return it.copy(word = displayWord, isRefreshingDetails = false) }
 
+        val offlineEntry = OfflineLexicon.entryFor(norm)
+
         readFromRoomCache(norm, displayWord)?.let { dbCached ->
-            meaningCache[norm] = dbCached
-            return dbCached
+            val merged = mergeWithOfflineEntry(dbCached, offlineEntry)
+                .copy(word = displayWord, isRefreshingDetails = false)
+            meaningCache[norm] = merged
+            return merged
+        }
+
+        val cdnManager = cdnPackManager
+        val hasLocalPack = cdnManager?.let {
+            runCatching { it.hasCachedDictPack(norm) }.getOrDefault(false)
+        } ?: false
+
+        if (hasLocalPack) {
+            val localCdn = runCatching { cdnManager.getCachedDictPackEntry(norm) }.getOrNull()
+            if (localCdn != null) {
+                val merged = mergeWithOfflineEntry(localCdn, offlineEntry)
+                    .copy(word = displayWord, sourceLabel = "CDN", isRefreshingDetails = false)
+                meaningCache[norm] = merged
+                return merged
+            }
         }
 
         buildOfflinePreview(norm, displayWord)?.let { offline ->
@@ -166,12 +217,12 @@ class WordClueEnricher(
             return offline
         }
 
-        if (cdnPackManager != null) {
+        if (!hasLocalPack && cdnManager != null) {
             val cdnEntry = withTimeoutOrNull(6_000L) {
-                runCatching { cdnPackManager.getOrFetchDictPackEntry(norm) }.getOrNull()
+                runCatching { cdnManager.getOrFetchDictPackEntry(norm) }.getOrNull()
             }
             if (cdnEntry != null) {
-                val enrichedCdn = mergeWithOfflineEntry(cdnEntry, OfflineLexicon.entryFor(norm))
+                val enrichedCdn = mergeWithOfflineEntry(cdnEntry, offlineEntry)
                     .copy(word = displayWord, sourceLabel = "CDN", isRefreshingDetails = false)
                 meaningCache[norm] = enrichedCdn
                 persistToRoomCache(norm, enrichedCdn)
@@ -184,7 +235,8 @@ class WordClueEnricher(
         }
 
         if (remote != null) {
-            val enriched = mergeWithOfflineEntry(remote, OfflineLexicon.entryFor(norm))
+            val enriched = mergeWithOfflineEntry(remote, offlineEntry)
+                .copy(word = displayWord, isRefreshingDetails = false)
             meaningCache[norm] = enriched
             persistToRoomCache(norm, enriched)
             return enriched
@@ -259,18 +311,98 @@ class WordClueEnricher(
         offlineEntry: com.example.domain.engine.LexiconEntry?
     ): WordMeaningState.Ready {
         if (offlineEntry == null) return remote
-        val mergedSyns = (remote.synonyms + listOfNotNull(offlineEntry.synonym?.replaceFirstChar { it.uppercaseChar() }))
+        val offlineSyns = listOfNotNull(offlineEntry.synonym?.replaceFirstChar { it.uppercaseChar() })
+        val offlineAnts = listOfNotNull(offlineEntry.antonym?.replaceFirstChar { it.uppercaseChar() })
+        val mergedSyns = (remote.synonyms + offlineSyns)
             .distinctBy { it.lowercase(Locale.ROOT) }
-            .take(8)
-        val mergedAnts = (remote.antonyms + listOfNotNull(offlineEntry.antonym?.replaceFirstChar { it.uppercaseChar() }))
+            .take(10)
+        val mergedAnts = (remote.antonyms + offlineAnts)
             .distinctBy { it.lowercase(Locale.ROOT) }
-            .take(8)
+            .take(10)
+
+        val offlineDef = offlineEntry.definition?.trim()?.takeIf { it.isNotBlank() }
+            ?.replaceFirstChar { it.uppercaseChar() }
+        val mergedMeanings = if (offlineDef == null) {
+            remote.meanings
+        } else {
+            val existingDefs = remote.meanings.flatMap { g -> g.senses.map { it.definition } }
+                .ifEmpty { listOfNotNull(remote.definition.takeIf { it.isNotBlank() }) }
+            val isDuplicate = existingDefs.any { isNearDuplicateDefinition(it, offlineDef) }
+            if (isDuplicate) {
+                remote.meanings
+            } else {
+                val offlinePos = expandPosTag(offlineEntry.partOfSpeech) ?: "Meaning"
+                val offlineSense = WordMeaningSense(
+                    definition = offlineDef,
+                    synonyms = offlineSyns,
+                    antonyms = offlineAnts
+                )
+                val baseGroups = if (remote.meanings.isNotEmpty()) {
+                    remote.meanings
+                } else {
+                    listOf(
+                        WordMeaningGroup(
+                            partOfSpeech = expandPosTag(remote.partOfSpeech) ?: "Meaning",
+                            senses = listOf(WordMeaningSense(definition = remote.definition)),
+                            synonyms = remote.synonyms,
+                            antonyms = remote.antonyms
+                        )
+                    )
+                }
+                val matchIdx = baseGroups.indexOfFirst { it.partOfSpeech.equals(offlinePos, ignoreCase = true) }
+                if (matchIdx >= 0) {
+                    baseGroups.mapIndexed { idx, group ->
+                        if (idx == matchIdx) {
+                            group.copy(
+                                senses = group.senses + offlineSense,
+                                synonyms = (group.synonyms + offlineSyns).distinctBy { it.lowercase(Locale.ROOT) },
+                                antonyms = (group.antonyms + offlineAnts).distinctBy { it.lowercase(Locale.ROOT) }
+                            )
+                        } else {
+                            group
+                        }
+                    }
+                } else {
+                    baseGroups + WordMeaningGroup(
+                        partOfSpeech = offlinePos,
+                        senses = listOf(offlineSense),
+                        synonyms = offlineSyns,
+                        antonyms = offlineAnts
+                    )
+                }
+            }
+        }
+
         return remote.copy(
+            partOfSpeech = remote.partOfSpeech ?: expandPosTag(offlineEntry.partOfSpeech),
+            definition = remote.definition.ifBlank { offlineDef.orEmpty() },
             synonym = remote.synonym ?: mergedSyns.firstOrNull(),
             antonym = remote.antonym ?: mergedAnts.firstOrNull(),
+            meanings = mergedMeanings,
             synonyms = mergedSyns,
             antonyms = mergedAnts
         )
+    }
+
+    private fun isNearDuplicateDefinition(a: String, b: String): Boolean {
+        val normA = normalizeDefText(a)
+        val normB = normalizeDefText(b)
+        if (normA.isEmpty() || normB.isEmpty()) return false
+        if (normA == normB || normA.contains(normB) || normB.contains(normA)) return true
+
+        val wordsA = normA.split(' ').filter { it.length >= 3 }.toSet()
+        val wordsB = normB.split(' ').filter { it.length >= 3 }.toSet()
+        if (wordsA.isEmpty() || wordsB.isEmpty()) return false
+        val intersection = wordsA.count { it in wordsB }
+        val union = (wordsA.size + wordsB.size) - intersection
+        return union > 0 && (intersection.toFloat() / union.toFloat()) >= 0.78f
+    }
+
+    private fun normalizeDefText(raw: String): String {
+        return raw.lowercase(Locale.ROOT)
+            .replace(Regex("""[^a-z0-9\s]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
     }
 
     private suspend fun fetchRichMeaningOnline(
@@ -682,6 +814,11 @@ class WordClueEnricher(
             return target.copy(clueKind = resolvedKind, clueDisplay = display)
         }
 
+        // Check locally downloaded CDN dictionary packs (zero network wait) before hitting live APIs.
+        resolveFromCachedCdnDict(target.normalizedWord, kind)?.let { (resolvedKind, display) ->
+            return target.copy(clueKind = resolvedKind, clueDisplay = display)
+        }
+
         val lenHint = OfflineLexicon.letterCountHint(target.normalizedWord)
 
         val resolved: Pair<WordClueKind, String>? = if (!allowNetworkLookup) {
@@ -753,6 +890,64 @@ class WordClueEnricher(
             else -> target.blankedDisplay
         }
         return target.copy(clueKind = fallbackKind, clueDisplay = fallbackText)
+    }
+
+    private suspend fun resolveFromCachedCdnDict(
+        word: String,
+        kind: WordClueKind
+    ): Pair<WordClueKind, String>? {
+        val manager = cdnPackManager ?: return null
+        val ready = runCatching { manager.getCachedDictPackEntry(word) }.getOrNull() ?: return null
+        val targetRoot = PuzzleGenerator.canonicalRoot(word)
+        val lenHint = OfflineLexicon.letterCountHint(word)
+
+        fun isSafeClueWord(candidate: String): Boolean {
+            val clean = candidate.trim()
+            if (clean.isBlank() || clean.contains(' ')) return false
+            val normCand = clean.lowercase(Locale.ROOT)
+            if (normCand == word || normCand.contains(word) || word.contains(normCand)) return false
+            if (targetRoot.length >= 4) {
+                val candRoot = PuzzleGenerator.canonicalRoot(normCand)
+                if (normCand.contains(targetRoot) || word.contains(candRoot)) return false
+            }
+            return true
+        }
+
+        fun pickSafeDefinition(): String? {
+            for (group in ready.meanings) {
+                val posPrefix = group.partOfSpeech.trim()
+                    .takeIf { it.isNotBlank() && !it.equals("Meaning", ignoreCase = true) }
+                    ?.let { "[${it.lowercase(Locale.ROOT).take(4)}] " }
+                    .orEmpty()
+                for (sense in group.senses) {
+                    val rawDef = sense.definition.trim()
+                    if (rawDef.length !in 12..110) continue
+                    val lowerDef = rawDef.lowercase(Locale.ROOT)
+                    if (lowerDef.contains(word) || (targetRoot.length >= 4 && lowerDef.contains(targetRoot))) continue
+                    return "$posPrefix$rawDef $lenHint".trim()
+                }
+            }
+            return null
+        }
+
+        val safeSyns = ready.synonyms.filter(::isSafeClueWord).take(2)
+        val safeAnt = ready.antonyms.firstOrNull(::isSafeClueWord)
+
+        return when (kind) {
+            WordClueKind.SYNONYM -> when {
+                safeSyns.isNotEmpty() -> WordClueKind.SYNONYM to formatSynonymClue(safeSyns, lenHint)
+                else -> pickSafeDefinition()?.let { WordClueKind.DEFINITION to it }
+            }
+            WordClueKind.ANTONYM -> when {
+                safeAnt != null ->
+                    WordClueKind.ANTONYM to "Opposite of \"${safeAnt.replaceFirstChar(Char::uppercaseChar)}\" $lenHint".trim()
+                safeSyns.isNotEmpty() -> WordClueKind.SYNONYM to formatSynonymClue(safeSyns, lenHint)
+                else -> pickSafeDefinition()?.let { WordClueKind.DEFINITION to it }
+            }
+            WordClueKind.DEFINITION, WordClueKind.RHYME ->
+                pickSafeDefinition()?.let { WordClueKind.DEFINITION to it }
+            else -> null
+        }
     }
 
     private fun formatSynonymClue(synonyms: List<String>, lenHint: String): String {

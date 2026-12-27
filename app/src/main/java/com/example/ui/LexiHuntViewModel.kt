@@ -393,6 +393,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             // Dictionary/rhyme assets load lazily inside PassageRepository when a puzzle starts
             // to keep cold start and tab scrolling free of 250k-entry HashMap GC pauses.
             delay(1_500L)
+            // Preload compact cached Word Swarm wordlist (disk-only, zero network/gzip) so first play is fast.
+            runCatching { passageRepository.reloadCachedSwarmWordlist() }
             runCatching {
                 val manifest = cdnPackManager.refreshManifest(force = false)
                 if (manifest != null) {
@@ -1251,6 +1253,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 isJourneyMode = false,
                 gameMode = GameMode.HUNT,
                 attemptIndex = modeAttempt,
+                allowNetworkLookup = !isSwarm,
                 deterministicSeed = swarmSeed
             )
             if (loadingRequestToken != token) return@launchSessionLoad

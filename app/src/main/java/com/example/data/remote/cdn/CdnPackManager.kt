@@ -216,6 +216,67 @@ class CdnPackManager(
         return null
     }
 
+    private suspend fun resolveLocalDictFile(norm: String): Pair<String, File>? {
+        val bucket = dictBucketFor(norm)
+        val packId = "dict_$bucket"
+        val manifest = readCachedManifest()
+        val descriptor = manifest?.dictionaryPacks?.firstOrNull {
+            it.id == packId || it.bucket.equals(bucket, ignoreCase = true)
+        }
+        val relativePath = runCatching {
+            sanitizeRelativePath(descriptor?.path ?: "dict/$packId.json.gz")
+        }.getOrNull() ?: return null
+        return packId to File(cacheRootDir, relativePath)
+    }
+
+    /**
+     * Checks if the dictionary pack for [normalizedWord]'s starting letter is already present on disk.
+     */
+    suspend fun hasCachedDictPack(normalizedWord: String): Boolean {
+        val norm = PuzzleGenerator.normalizeWord(normalizedWord)
+        if (norm.isBlank()) return false
+        val (_, localFile) = resolveLocalDictFile(norm) ?: return false
+        return localFile.isFile && localFile.length() > 0L
+    }
+
+    /**
+     * Disk/memory-only dictionary lookup against already-downloaded `dict_*.json.gz` packs.
+     * Performs zero network calls and never refreshes `manifest.json`, keeping clue enrichment fast.
+     */
+    suspend fun getCachedDictPackEntry(normalizedWord: String): WordMeaningState.Ready? {
+        val norm = PuzzleGenerator.normalizeWord(normalizedWord)
+        if (norm.isBlank()) return null
+
+        val (packId, localFile) = resolveLocalDictFile(norm) ?: return null
+        if (!localFile.isFile || localFile.length() <= 0L) return null
+
+        val dictMap = mutexForPack(packId).withLock {
+            synchronized(cacheLock) {
+                parsedDictCache[packId]?.let { return@withLock it }
+            }
+            val parsed = withContext(Dispatchers.IO) {
+                openPackBufferedSource(localFile)?.use { source ->
+                    parseDictPackSource(source)
+                }
+            } ?: return@withLock null
+            synchronized(cacheLock) {
+                parsedDictCache[packId] = parsed
+            }
+            parsed
+        } ?: return null
+
+        val candidates = buildList {
+            add(norm)
+            addAll(OfflineLexicon.candidateLemmas(norm))
+        }
+        for (candidate in candidates) {
+            val entry = dictMap[candidate] ?: continue
+            val ready = mapDictionaryEntryToReady(entry, fallbackWord = norm)
+            if (ready != null) return ready.copy(isOffline = true)
+        }
+        return null
+    }
+
     /**
      * Ensures all CDN dictionary packs (`dict_*.json.gz`) listed in `manifest.json` are downloaded
      * and SHA-256 verified on disk, then streams out only their clean alphabetic keys into a single
