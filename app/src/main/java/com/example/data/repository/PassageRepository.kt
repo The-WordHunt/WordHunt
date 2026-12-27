@@ -44,7 +44,8 @@ import kotlin.math.abs
 data class FetchResult(
     val document: PassageDocument,
     val usedFallback: Boolean = false,
-    val statusNote: String? = null
+    val statusNote: String? = null,
+    val includedDocumentIds: List<String> = listOf(document.id)
 )
 
 class PassageRepository(
@@ -77,6 +78,13 @@ class PassageRepository(
     suspend fun lookupWordMeaning(word: String): WordMeaningState {
         OfflineLexicon.ensureLoaded(appContext)
         return clueEnricher.lookupWordMeaning(word)
+    }
+
+    /** Releases transient in-memory caches; Room cache and verified CDN disk files stay intact. */
+    fun clearMemoryCaches() {
+        clueEnricher.clearMemoryCache()
+        wordSwarmGenerator.clearMemoryCache()
+        cdnPackManager?.clearMemoryCaches()
     }
 
     fun getCuratedPassages(): List<PassageDocument> = CuratedPassages.all
@@ -307,6 +315,13 @@ class PassageRepository(
         return runCatching { manager.hasCachedTopicPack(topicId) }.getOrDefault(false)
     }
 
+    /**
+     * Checks whether a cached topic pack has a newer manifest SHA-256 and updates it
+     * without blocking [fetchForHuntTopic] (which stays cache-first for verified packs).
+     */
+    suspend fun refreshTopicPackIfStale(topicId: String): Boolean =
+        cdnPackManager?.refreshTopicPackIfStale(topicId) ?: false
+
     suspend fun fetchForHuntTopic(
         topic: HuntTopic,
         levelSpec: LevelSpec,
@@ -342,18 +357,20 @@ class PassageRepository(
             if (!excludeDocumentId.isNullOrBlank()) add(excludeDocumentId)
         }
 
-        val cdnTopicDoc = cdnPackManager?.let { manager ->
+        val cdnTopicSelection = cdnPackManager?.let { manager ->
             runCatching {
-                manager.getOrFetchTopicPassage(
+                manager.getOrFetchTopicPassageSelection(
                     topicId = activeTopic.id,
                     attemptIndex = attemptIndex,
                     maxWords = wordCap,
                     excludeDocumentId = excludeDocumentId,
                     excludeDocumentIds = combinedExcludes,
-                    allowNetwork = allowNetwork
+                    allowNetwork = allowNetwork,
+                    allowTopicStitching = true
                 )
             }.getOrNull()
         }
+        val cdnTopicDoc = cdnTopicSelection?.document
         if (cdnTopicDoc != null && cdnTopicDoc.wordCount >= 110 && cdnTopicDoc.cleanedBody.isNotBlank()) {
             val sourceTag = when (cdnTopicDoc.source) {
                 PassageSource.NEWS -> "Fresh News"
@@ -365,7 +382,8 @@ class PassageRepository(
                 document = cdnTopicDoc.copy(
                     subtitle = "${activeTopic.title} · $sourceTag · ${cdnTopicDoc.wordCount} words"
                 ),
-                statusNote = if (!allowNetwork) "Offline mode — playing cached ${activeTopic.title}." else null
+                statusNote = if (!allowNetwork) "Offline mode — playing cached ${activeTopic.title}." else null,
+                includedDocumentIds = cdnTopicSelection.includedDocumentIds.ifEmpty { listOf(cdnTopicDoc.id) }
             )
         }
 

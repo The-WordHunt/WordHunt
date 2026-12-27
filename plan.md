@@ -22,7 +22,7 @@
 
 ## Stepwise Implementation Plan
 
-- [ ] **Step 1 — Cache-First Topic Pack Loading (No Blocking Manifest Wait)**
+- [x] **Step 1 — Cache-First Topic Pack Loading (No Blocking Manifest Wait)**
   - **Files:**
     - `app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt` (`resolveTopicPackInfo`, `getOrFetchTopicPassage`, `ensureAndReadFeedPack`)
     - `app/src/main/java/com/example/data/repository/PassageRepository.kt` (`fetchForHuntTopic`)
@@ -32,7 +32,7 @@
     - Preserve existing `allowNetwork = false` offline fallback behavior and `surprise_mix` cached pool selection in `PassageRepository.fetchForHuntTopic()`.
   - **Acceptance:** A topic pack already verified on disk opens immediately from RAM/disk with zero blocking HTTP request to `manifest.json`.
 
-- [ ] **Step 2 — High-Level Topic Word-Budget Sizing & Multi-Article Combining**
+- [x] **Step 2 — High-Level Topic Word-Budget Sizing & Multi-Article Combining**
   - **Files:**
     - `app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt` (`getOrFetchTopicPassage`, `selectFeedArticleDocument`)
     - `app/src/main/java/com/example/data/repository/PassageRepository.kt` (`fetchForHuntTopic`, `FetchResult` if needed)
@@ -43,7 +43,7 @@
     - Surface all included article IDs alongside the returned passage so `LexiHuntViewModel` calls `recordRecentTopicArticle` for **every** stitched article (not just the lead article), preventing stitched stories from immediately repeating on the next run.
   - **Acceptance:** Mid/high Hunt level topic runs fill closer to the level's word budget without exceeding `maxWords`, contain zero duplicate articles within a single passage, and record every included article ID.
 
-- [ ] **Step 3 — Smooth Exhaustion & Wrap-Around Rotation**
+- [x] **Step 3 — Smooth Exhaustion & Wrap-Around Rotation**
   - **Files:**
     - `app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt` (`selectFeedArticleDocument`)
     - `app/src/main/java/com/example/data/local/PreferencesRepository.kt` (`recordRecentTopicArticle` — verify signature/limits only if needed)
@@ -53,7 +53,7 @@
     - Preserve existing DataStore keys and backward compatibility for stored `TOPIC_RECENT_ARTICLES` entries.
   - **Acceptance:** Exhausting a topic pack wraps smoothly without crashes, nulls, duplicate stitched sections, or immediate back-to-back repeats.
 
-- [ ] **Step 4 — Unit Tests & Build Verification**
+- [x] **Step 4 — Unit Tests & Build Verification**
   - **Files:**
     - `app/src/test/java/com/example/...` (add focused tests in `PuzzleEngineTest.kt` or a dedicated `TopicsPackLoadingTest.kt`)
   - **Test cases:**
@@ -67,5 +67,44 @@
 
 ---
 
+## Locked Upcoming Plan — Tier 1 RAM Optimization + `freqRankMap` Compaction *(Safe, Low-Risk)*
+
+> Scope: Safe memory bounds, `onTrimMemory()` cleanup, duplicate-list elimination, and zero-API-change `freqRankMap` compaction (sorted `Array<String>` + parallel `IntArray`). The heavier SQLite/disk migration for WordNet & Rhyme stays parked in `discussion.md` Section 13.
+
+- [x] **Step 5 — Bound `WordClueEnricher.meaningCache` with LRU**
+  - **Files:** `app/src/main/java/com/example/data/remote/WordClueEnricher.kt`
+  - **Changes:** Replace the unbounded `ConcurrentHashMap<String, WordMeaningState.Ready>` with a synchronized LRU `LinkedHashMap` capped at `180` entries and add `clearMemoryCache()` (Room cache & `OfflineLexicon` stay intact).
+
+- [x] **Step 6 — Drop Duplicate `cdnWords` List in `WordSwarmGenerator`**
+  - **Files:** `app/src/main/java/com/example/domain/engine/WordSwarmGenerator.kt`
+  - **Changes:** After `cachedFullPool` is built, keep only a compact signature (`size + first/mid/last`) for change detection and release the duplicate raw `cdnWords` list reference; add `clearMemoryCache()` helper.
+
+- [x] **Step 7 — Wire `onTrimMemory()` Across App Caches**
+  - **Files:**
+    - `app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt` (`clearMemoryCaches()`)
+    - `app/src/main/java/com/example/MainActivity.kt` (`onTrimMemory(level)`)
+  - **Changes:** Clear parsed CDN packs/dict buckets/level batch, `WordClueEnricher.meaningCache`, and `WordSwarmGenerator.cachedFullPool` on `TRIM_MEMORY_UI_HIDDEN` / `TRIM_MEMORY_BACKGROUND` / `TRIM_MEMORY_RUNNING_LOW`. All disk/Room files remain safe and reload transparently.
+
+- [x] **Step 8 — Compact `OfflineLexicon.freqRankMap` (Sorted Arrays + Binary Search)**
+  - **Files:** `app/src/main/java/com/example/domain/engine/OfflineLexicon.kt`
+  - **Changes:** Replace `ConcurrentHashMap<String, Int>` (`80,000` boxed `Int`s) with a sorted `Array<String>` + parallel `IntArray` looked up via `Arrays.binarySearch`, preserving identical `rarityOf()` / `allKnownWords()` / frequency behavior and zero-change public API.
+
+- [x] **Step 9 — Unit Tests & Build Verification**
+  - **Files:** `app/src/test/java/com/example/...`
+  - **Test cases:** LRU eviction cap + `clearMemoryCache()` on `meaningCache`, `WordSwarmGenerator` signature dedup & reload safety, `CdnPackManager.clearMemoryCaches()` re-parsing from disk without network calls, and `OfflineLexicon` frequency/rarity parity after array compaction.
+  - **Verification:** Run `./gradlew :app:testDebugUnitTest` and `compile_applet`.
+
+---
+
 ## Progress Log
 - `2026-12-27`: Created `plan.md` capturing the locked stepwise Topics CDN cache-first loading, high-level word-budget sizing/stitching, wrap-around rotation, and test plan (no code changes yet).
+- `2026-12-27`: Completed **Step 1** — made `CdnPackManager.resolveTopicPackInfo()` & `getOrFetchTopicPassage()` cache-first so verified on-disk topic packs open immediately from RAM/disk with zero blocking HTTP call to `manifest.json` (even past the 6h TTL), kept manifest/SHA-256 fallback recovery for missing/corrupt/empty packs, added `refreshTopicPackIfStale()` helper across `CdnPackManager` & `PassageRepository`, and preserved `allowNetwork = false` offline fallback + `surprise_mix` cached pool selection. Also archived both RAM optimization fix tiers into `discussion.md` Section 13.
+- `2026-12-27`: Completed **Step 2** — added `TopicPassageSelection`, `getOrFetchTopicPassageSelection()`, and `selectFeedArticleSelection()` in `CdnPackManager` so mid/high Hunt topic budgets (`>= 600w`) prefer cohesive unseen articles (`>= 70%` budget, min `450w`) first and stitch additional unique topic articles with `———` headline dividers without exceeding `maxWords`; surfaced `includedDocumentIds` through `FetchResult` (`PassageRepository`) and recorded every stitched article ID in `LexiHuntViewModel`.
+- `2026-12-27`: Completed **Step 3** — hardened exhaustion wrap-around in `selectFeedArticleSelection()` (`eligible.distinctBy { it.id }`, lead fallback chain `rankedLeadPool → excludeImmediate → eligible`, and stitched extras strictly ordered `unseen (rotated) → excludeImmediate → eligible` without duplicates). Verified `PreferencesRepository.recordRecentTopicArticle()` (`maxPerTopic = 160`, max `60` topics, `TOPIC_RECENT_ARTICLES`) remains backward-compatible with zero schema edits.
+- `2026-12-27`: Completed **Step 4** — added `app/src/test/java/com/example/TopicsPackLoadingTest.kt` (5 tests: cache-first zero-manifest-HTTP past 6h TTL + `refreshTopicPackIfStale`, cohesive-first & duplicate-safe high-level stitching within `maxWords`, recording/excluding all stitched IDs via `PassageRepository.fetchForHuntTopic`, exhaustion wrap-around + `< 110w` lead fallback, and corrupt pack recovery).
+- `2026-12-27`: Locked **Tier 1 RAM Optimization (Steps 5–8)** into `plan.md` (not implemented yet). Tier 2 stays parked pending risk review.
+- `2026-12-27`: Added **Step 8 (`OfflineLexicon.freqRankMap` compaction)** into `plan.md` (renumbered verification to **Step 9**) and completed **Step 5** — replaced unbounded `ConcurrentHashMap` in `WordClueEnricher` with synchronized access-ordered LRU `LinkedHashMap` (`MAX_MEANING_CACHE_ENTRIES = 180`), added `clearMemoryCache()` + `cachedMeaningCount()`.
+- `2026-12-27`: Completed **Step 6** — replaced retained `cdnWords` list in `WordSwarmGenerator` with `pendingCdnWords` + compact `WordListSignature`, released `pendingCdnWords` immediately once `cachedFullPool` is built, kept `hasCdnWords` accurate via `cdnSignature`, and added `clearMemoryCache()` so `PassageRepository` reloads from disk transparently after trim.
+- `2026-12-27`: Completed **Step 7** — added `clearMemoryCaches()` to `CdnPackManager`, `PassageRepository`, and `LexiHuntViewModel` (also called in `onCleared()`), and wired `MainActivity.onTrimMemory(level)` to release parsed CDN packs, dict buckets, level batch, `meaningCache`, and `WordSwarmGenerator` pool on `TRIM_MEMORY_UI_HIDDEN` / `TRIM_MEMORY_BACKGROUND` / `TRIM_MEMORY_RUNNING_LOW` / `TRIM_MEMORY_RUNNING_CRITICAL`.
+- `2026-12-27`: Completed **Step 8** — replaced `OfflineLexicon.freqRankMap` (`ConcurrentHashMap<String, Int>`, ~80k boxed `Int`s) with immutable `@Volatile FrequencyIndex` (`Array<String>` sorted + parallel primitive `IntArray` looked up via `Arrays.binarySearch`), keeping public API and rank semantics identical.
+- `2026-12-27`: Completed **Step 9** — added `app/src/test/java/com/example/RamOptimizationTest.kt` (4 tests covering `meaningCache` LRU cap & clear, `WordSwarmGenerator` raw CDN list release & trim reset, `CdnPackManager.clearMemoryCaches()` zero-network disk reload, and `OfflineLexicon` compacted frequency parity).

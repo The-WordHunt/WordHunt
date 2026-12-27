@@ -20,8 +20,8 @@ import com.squareup.moshi.Types
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.LinkedHashMap
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 data class WordMeaningSense(
     val definition: String,
@@ -68,11 +68,35 @@ class WordClueEnricher(
     private val wordMeaningCacheDao: WordMeaningCacheDao? = null,
     private val cdnPackManager: CdnPackManager? = null
 ) {
-    private val meaningCache = ConcurrentHashMap<String, WordMeaningState.Ready>()
+    private val meaningCacheLock = Any()
+    private val meaningCache = object : LinkedHashMap<String, WordMeaningState.Ready>(
+        64,
+        0.75f,
+        true
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, WordMeaningState.Ready>?
+        ): Boolean = size > MAX_MEANING_CACHE_ENTRIES
+    }
     private val moshi = Moshi.Builder().build()
     private val jsonListAdapter = moshi.adapter<List<Any?>>(
         Types.newParameterizedType(List::class.java, Any::class.java)
     )
+
+    private fun getCachedMeaning(norm: String): WordMeaningState.Ready? =
+        synchronized(meaningCacheLock) { meaningCache[norm] }
+
+    private fun putCachedMeaning(norm: String, value: WordMeaningState.Ready) {
+        synchronized(meaningCacheLock) { meaningCache[norm] = value }
+    }
+
+    /** Clears only the in-memory LRU cache; Room cache and OfflineLexicon stay intact. */
+    fun clearMemoryCache() {
+        synchronized(meaningCacheLock) { meaningCache.clear() }
+    }
+
+    internal fun cachedMeaningCount(): Int =
+        synchronized(meaningCacheLock) { meaningCache.size }
 
     fun observeWordMeaning(rawWord: String): Flow<WordMeaningState> = flow {
         val norm = PuzzleGenerator.normalizeWord(rawWord)
@@ -84,7 +108,7 @@ class WordClueEnricher(
         }
 
         // 1. In-memory rich cache hit (already upgraded or cached)
-        meaningCache[norm]?.let { cached ->
+        getCachedMeaning(norm)?.let { cached ->
             if (!cached.isOffline || cached.meanings.size >= 2 || cached.sourceLabel == "CACHED" || cached.sourceLabel == "CDN") {
                 emit(cached.copy(word = displayWord, isRefreshingDetails = false))
                 return@flow
@@ -96,7 +120,7 @@ class WordClueEnricher(
         if (dbCached != null) {
             val mergedDb = mergeWithOfflineEntry(dbCached, OfflineLexicon.entryFor(norm))
                 .copy(word = displayWord, isRefreshingDetails = false)
-            meaningCache[norm] = mergedDb
+            putCachedMeaning(norm, mergedDb)
             emit(mergedDb)
             return@flow
         }
@@ -118,14 +142,14 @@ class WordClueEnricher(
                         sourceLabel = "CDN",
                         isRefreshingDetails = false
                     )
-                meaningCache[norm] = merged
+                putCachedMeaning(norm, merged)
                 emit(merged)
                 return@flow
             }
             // Pack is already downloaded locally; if Offline WordNet has this word, stop immediately with zero network wait.
             if (offlinePreview != null) {
                 val readyOffline = offlinePreview.copy(isRefreshingDetails = false)
-                meaningCache[norm] = readyOffline
+                putCachedMeaning(norm, readyOffline)
                 emit(readyOffline)
                 return@flow
             }
@@ -150,7 +174,7 @@ class WordClueEnricher(
                         sourceLabel = "CDN",
                         isRefreshingDetails = false
                     )
-                meaningCache[norm] = enrichedCdn
+                putCachedMeaning(norm, enrichedCdn)
                 persistToRoomCache(norm, enrichedCdn)
                 emit(enrichedCdn)
                 return@flow
@@ -165,7 +189,7 @@ class WordClueEnricher(
         if (remote != null) {
             val enriched = mergeWithOfflineEntry(remote, offlineEntry)
                 .copy(word = displayWord, isRefreshingDetails = false)
-            meaningCache[norm] = enriched
+            putCachedMeaning(norm, enriched)
             persistToRoomCache(norm, enriched)
             emit(enriched)
             return@flow
@@ -186,14 +210,14 @@ class WordClueEnricher(
             return WordMeaningState.NotFound(displayWord)
         }
 
-        meaningCache[norm]?.let { return it.copy(word = displayWord, isRefreshingDetails = false) }
+        getCachedMeaning(norm)?.let { return it.copy(word = displayWord, isRefreshingDetails = false) }
 
         val offlineEntry = OfflineLexicon.entryFor(norm)
 
         readFromRoomCache(norm, displayWord)?.let { dbCached ->
             val merged = mergeWithOfflineEntry(dbCached, offlineEntry)
                 .copy(word = displayWord, isRefreshingDetails = false)
-            meaningCache[norm] = merged
+            putCachedMeaning(norm, merged)
             return merged
         }
 
@@ -207,13 +231,13 @@ class WordClueEnricher(
             if (localCdn != null) {
                 val merged = mergeWithOfflineEntry(localCdn, offlineEntry)
                     .copy(word = displayWord, sourceLabel = "CDN", isRefreshingDetails = false)
-                meaningCache[norm] = merged
+                putCachedMeaning(norm, merged)
                 return merged
             }
         }
 
         buildOfflinePreview(norm, displayWord)?.let { offline ->
-            meaningCache[norm] = offline
+            putCachedMeaning(norm, offline)
             return offline
         }
 
@@ -224,7 +248,7 @@ class WordClueEnricher(
             if (cdnEntry != null) {
                 val enrichedCdn = mergeWithOfflineEntry(cdnEntry, offlineEntry)
                     .copy(word = displayWord, sourceLabel = "CDN", isRefreshingDetails = false)
-                meaningCache[norm] = enrichedCdn
+                putCachedMeaning(norm, enrichedCdn)
                 persistToRoomCache(norm, enrichedCdn)
                 return enrichedCdn
             }
@@ -237,7 +261,7 @@ class WordClueEnricher(
         if (remote != null) {
             val enriched = mergeWithOfflineEntry(remote, offlineEntry)
                 .copy(word = displayWord, isRefreshingDetails = false)
-            meaningCache[norm] = enriched
+            putCachedMeaning(norm, enriched)
             persistToRoomCache(norm, enriched)
             return enriched
         }
@@ -1026,5 +1050,9 @@ class WordClueEnricher(
                 null
             }
         }.getOrNull()
+    }
+
+    companion object {
+        const val MAX_MEANING_CACHE_ENTRIES = 180
     }
 }

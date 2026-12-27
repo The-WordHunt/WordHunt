@@ -20,8 +20,18 @@ import java.util.zip.GZIPInputStream
  */
 class WordSwarmGenerator(private val context: Context? = null) {
 
+    private data class WordListSignature(
+        val size: Int,
+        val first: String?,
+        val middle: String?,
+        val last: String?
+    )
+
     @Volatile
-    private var cdnWords: List<String> = emptyList()
+    private var pendingCdnWords: List<String> = emptyList()
+
+    @Volatile
+    private var cdnSignature: WordListSignature? = null
 
     @Volatile
     private var cachedFullPool: List<String>? = null
@@ -29,29 +39,55 @@ class WordSwarmGenerator(private val context: Context? = null) {
     private val poolLock = Any()
 
     val hasCdnWords: Boolean
-        get() = cdnWords.isNotEmpty()
+        get() = cdnSignature != null
 
     fun setCdnWords(words: List<String>) {
         if (words.isEmpty()) return
+        val newSig = signatureOf(words)
         synchronized(poolLock) {
-            val mid = words.size / 2
-            if (words.size == cdnWords.size &&
-                words.firstOrNull() == cdnWords.firstOrNull() &&
-                words.lastOrNull() == cdnWords.lastOrNull() &&
-                words.getOrNull(mid) == cdnWords.getOrNull(mid)
-            ) {
+            if (newSig == cdnSignature && (cachedFullPool != null || pendingCdnWords.isNotEmpty())) {
                 return
             }
-            cdnWords = words
+            pendingCdnWords = words
+            cdnSignature = newSig
             cachedFullPool = null
         }
+    }
+
+    /** Clears in-memory pool and staged CDN words; disk cache reloads automatically on next play. */
+    fun clearMemoryCache() {
+        synchronized(poolLock) {
+            pendingCdnWords = emptyList()
+            cdnSignature = null
+            cachedFullPool = null
+        }
+    }
+
+    internal fun hasRetainedRawCdnWords(): Boolean =
+        synchronized(poolLock) { pendingCdnWords.isNotEmpty() }
+
+    internal fun isFullPoolCached(): Boolean =
+        synchronized(poolLock) { cachedFullPool != null }
+
+    private fun signatureOf(words: List<String>): WordListSignature {
+        val mid = words.size / 2
+        return WordListSignature(
+            size = words.size,
+            first = words.firstOrNull(),
+            middle = words.getOrNull(mid),
+            last = words.lastOrNull()
+        )
     }
 
     private fun getFullPool(): List<String> {
         cachedFullPool?.let { return it }
         synchronized(poolLock) {
             cachedFullPool?.let { return it }
-            return buildFullPool().also { cachedFullPool = it }
+            val built = buildFullPool(pendingCdnWords)
+            cachedFullPool = built
+            // Release raw duplicate CDN list immediately once merged into cachedFullPool.
+            pendingCdnWords = emptyList()
+            return built
         }
     }
 
@@ -252,8 +288,7 @@ class WordSwarmGenerator(private val context: Context? = null) {
         return true
     }
 
-    private fun buildFullPool(): List<String> {
-        val cdnSnapshot = cdnWords
+    private fun buildFullPool(cdnSnapshot: List<String>): List<String> {
         val collected = LinkedHashSet<String>((cdnSnapshot.size + 9_500).coerceAtLeast(9_500))
 
         fun addIfClean(raw: String) {

@@ -1021,17 +1021,32 @@ class CdnPackManagerTest {
                 cacheRootDir = cacheDir
             )
 
-            // Excluding t1 & t2 even with attemptIndex=0 must pick unseen t3, single-topic only (no digest)
-            val picked = manager.getOrFetchTopicPassage(
+            // Excluding t1 & t2 even with attemptIndex=0 must pick unseen t3 as the lead article.
+            val singlePicked = manager.getOrFetchTopicPassageSelection(
+                topicId = "biology_genetics",
+                attemptIndex = 0,
+                maxWords = 1_500,
+                excludeDocumentIds = setOf("cdn_topic_biology_genetics_t1", "cdn_topic_biology_genetics_t2"),
+                allowTopicStitching = false
+            )
+            assertNotNull(singlePicked)
+            assertEquals("cdn_topic_biology_genetics_t3", singlePicked!!.document.id)
+            assertEquals(listOf("cdn_topic_biology_genetics_t3"), singlePicked.includedDocumentIds)
+            assertFalse("Single-article mode must not add ——— divider", singlePicked.document.cleanedBody.contains("———"))
+            assertFalse("Topic subtitle must not say Digest", singlePicked.document.subtitle.contains("Digest"))
+
+            val stitchedPicked = manager.getOrFetchTopicPassageSelection(
                 topicId = "biology_genetics",
                 attemptIndex = 0,
                 maxWords = 1_500,
                 excludeDocumentIds = setOf("cdn_topic_biology_genetics_t1", "cdn_topic_biology_genetics_t2")
             )
-            assertNotNull(picked)
-            assertEquals("cdn_topic_biology_genetics_t3", picked!!.id)
-            assertFalse("Topic pack must remain single-article (no ——— digest divider)", picked.cleanedBody.contains("———"))
-            assertFalse("Topic subtitle must not say Digest", picked.subtitle.contains("Digest"))
+            assertNotNull(stitchedPicked)
+            assertEquals("cdn_topic_biology_genetics_t3", stitchedPicked!!.document.id)
+            assertTrue("High-level topic budget should stitch short articles cleanly", stitchedPicked.document.cleanedBody.contains("———"))
+            assertTrue("Stitched passage must not exceed maxWords", stitchedPicked.document.wordCount <= 1_500)
+            assertEquals(stitchedPicked.includedDocumentIds.size, stitchedPicked.includedDocumentIds.toSet().size)
+            assertFalse("Topic subtitle must not say Digest", stitchedPicked.document.subtitle.contains("Digest"))
         } finally {
             tempDir.deleteRecursively()
         }

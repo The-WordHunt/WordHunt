@@ -399,3 +399,30 @@
 - **Future:** Real **AdMob Rewarded Ads** SDK + consent flow (powers Hunt extra assists + Shop missed-day calendar recovery).
 - **Manual One-Time Action:** Publish hardened `firestore.rules` to `gen-lang-client-0530616075` DB `ai-studio-android-wordhunt-4951a574-4d26-4e91-ad65-88b2346e90ef`.
 - **Archive Note (2026-12-26):** `plan.md` was removed after archiving all completed steps, progress log entries, specs snapshot, and upcoming sessions here. Create a fresh `plan.md` whenever we lock the next feature batch from this section.
+
+---
+
+## 13. Parked Discussion — RAM Optimization Fixes (2026-12-27)
+
+> **Status:** Saved for later discussion (do **not** implement yet).
+
+### Context / Measured Baseline
+- Asset disk → uncompressed raw text sizes verified on disk:
+  - `wordnet_lexicon.bin`: `1.76 MB` gz → `5.20 MB` raw (`68,810` lines) → estimated **~18–25 MB** ART heap in `ConcurrentHashMap<String, String>`.
+  - `word_freq.bin`: `312 KB` gz → `0.61 MB` raw (`80,000` lines) → estimated **~8–12 MB** ART heap in `ConcurrentHashMap<String, Int>` (boxed `Int` overhead).
+  - `cmudict_rhyme.bin`: `302.5 KB` gz → `0.77 MB` raw (`9,049` buckets, `wordToRhymeBuckets` init cap `92,000`) → estimated **~12–18 MB** ART heap.
+  - `CdnPackManager` LRU caches: already bounded (`3` feed packs, `2` dict buckets, `1` level batch).
+  - `WordSwarmGenerator`: holds both `cdnWords` and `cachedFullPool` copies in RAM during gameplay.
+  - `WordClueEnricher.meaningCache`: unbounded `ConcurrentHashMap`.
+  - No `onTrimMemory()` / `onLowMemory()` handler exists anywhere in `app/src/main/`.
+
+### Fix Tier 1 — Quick, Zero-Risk Fixes *(No feature or gameplay change)*
+1. **Bound `WordClueEnricher.meaningCache`:** Replace unbounded `ConcurrentHashMap` with a synchronized LRU `LinkedHashMap` capped at **`150–200` entries** (other words remain in Room cache / `OfflineLexicon`).
+2. **Drop duplicate `cdnWords` copy in `WordSwarmGenerator`:** After `cachedFullPool` is built, retain only a tiny signature (`size + first/mid/last`) for change detection and release the raw `cdnWords` list reference (saves ~5–10 MB when Word Swarm is active).
+3. **Add `onTrimMemory()` hook:** Add `clearMemoryCaches()` helpers on `CdnPackManager`, `WordClueEnricher`, and `WordSwarmGenerator`, and invoke them from `MainActivity.onTrimMemory(level)` on `TRIM_MEMORY_UI_HIDDEN` / `TRIM_MEMORY_BACKGROUND` / `TRIM_MEMORY_RUNNING_LOW`. All backing files stay safe on disk/Room and reload transparently when needed.
+4. **Optional tighter LRU caps:** Consider `parsedDictCache` `2 → 1` bucket and/or `parsedFeedPackCache` `3 → 2` packs (keeping `3` is smoother for quick topic switching once `onTrimMemory()` clears them in background).
+
+### Fix Tier 2 — Deep Fix *(Largest RAM gain: ~30–45 MB)*
+1. **Compact `OfflineLexicon.freqRankMap`:** Replace `ConcurrentHashMap<String, Int>` (`80k` boxed `Int`s) with a sorted `Array<String>` + parallel `IntArray` (binary search) to cut frequency lookup memory by ~3–4×.
+2. **Long-term indexed storage:** Move WordNet (`68.8k`), frequency (`80k`), and rhyme (`9k` buckets) lookups out of permanent RAM `ConcurrentHashMap`s into an **indexed pre-populated SQLite DB** (or offset-indexed binary file) queried on demand, keeping only active screen words in RAM (**~35–50 MB saved**).
+

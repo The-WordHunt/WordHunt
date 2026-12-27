@@ -1326,7 +1326,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 allowNetwork = online
             )
             if (loadingRequestToken != token) return@launchSessionLoad
-            prefsRepository.recordRecentTopicArticle(topic.id, fetched.document.id)
+            val recordedIds = fetched.includedDocumentIds
+                .ifEmpty { listOf(fetched.document.id) }
+                .distinct()
+            recordedIds.forEach { docId ->
+                prefsRepository.recordRecentTopicArticle(topic.id, docId)
+            }
             val session = passageRepository.buildEnrichedSession(
                 document = fetched.document,
                 levelSpec = levelSpec,
@@ -2314,6 +2319,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         offlineDictJob?.cancel()
     }
 
+    fun clearMemoryCaches() {
+        passageRepository.clearMemoryCaches()
+    }
+
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
@@ -2324,5 +2333,6 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         offlineDictJob?.cancel()
         multiplayerCoordinator?.release()
         authRepository.release()
+        passageRepository.clearMemoryCaches()
     }
 }

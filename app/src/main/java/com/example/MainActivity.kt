@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.ComponentCallbacks2
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -25,6 +26,8 @@ import com.example.ui.theme.LexiHuntTheme
 import com.example.ui.theme.updateClayPalette
 
 class MainActivity : ComponentActivity() {
+    private var activeViewModel: LexiHuntViewModel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val initialDark = ThemePrefs.isDarkThemeEnabled(this)
         updateClayPalette(initialDark)
@@ -36,6 +39,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val viewModel: LexiHuntViewModel = viewModel()
+            DisposableEffect(viewModel) {
+                activeViewModel = viewModel
+                onDispose {
+                    if (activeViewModel === viewModel) {
+                        activeViewModel = null
+                    }
+                }
+            }
             val preferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
             val isDark = preferences.darkThemeEnabled
             var showColdStartSplash by rememberSaveable { mutableStateOf(true) }
@@ -58,6 +69,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            activeViewModel?.clearMemoryCaches()
+        }
+    }
+
+    override fun onDestroy() {
+        activeViewModel = null
+        super.onDestroy()
     }
 
     private fun applySystemBars(isDark: Boolean) {

@@ -10,6 +10,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.util.Arrays
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
@@ -61,11 +62,27 @@ object OfflineLexicon {
         val words: Array<String>
     )
 
+    private class FrequencyIndex(
+        val words: Array<String>,
+        val ranks: IntArray
+    ) {
+        val size: Int get() = words.size
+        fun isNotEmpty(): Boolean = words.isNotEmpty()
+        fun rankOf(word: String): Int {
+            val idx = Arrays.binarySearch(words, word)
+            return if (idx >= 0) ranks[idx] else -1
+        }
+        companion object {
+            val EMPTY = FrequencyIndex(emptyArray(), IntArray(0))
+        }
+    }
+
     private val entries: Map<String, LexiconEntry> by lazy { buildEntries() }
     private val commonWordSet: Set<String> by lazy { buildCommonWordSet() }
     private val literaryWordSet: Set<String> by lazy { buildLiteraryWordSet() }
     private val wordNetRawMap = ConcurrentHashMap<String, String>(72_000)
-    private val freqRankMap = ConcurrentHashMap<String, Int>(85_000)
+    @Volatile
+    private var freqIndex: FrequencyIndex = FrequencyIndex.EMPTY
     private val rhymeBuckets = ArrayList<RhymeBucket>(9_200)
     private val wordToRhymeBuckets = ConcurrentHashMap<String, IntArray>(92_000)
 
@@ -155,6 +172,7 @@ object OfflineLexicon {
         synchronized(freqLock) {
             if (!freqLoaded) {
                 openAssetStream(context, wordFreqAssetCandidates)?.let { stream ->
+                    val tempMap = HashMap<String, Int>(85_000)
                     runCatching {
                         openBufferedAssetReader(stream).use { reader ->
                             var rank = 0
@@ -162,14 +180,20 @@ object OfflineLexicon {
                             while (line != null) {
                                 val w = line.trim().lowercase(Locale.ROOT)
                                 if (w.isNotEmpty()) {
-                                    freqRankMap.putIfAbsent(w, rank)
+                                    if (!tempMap.containsKey(w)) {
+                                        tempMap[w] = rank
+                                    }
                                     rank++
                                 }
                                 line = reader.readLine()
                             }
                         }
                     }
-                    if (freqRankMap.isNotEmpty()) {
+                    if (tempMap.isNotEmpty()) {
+                        val words = tempMap.keys.toTypedArray()
+                        Arrays.sort(words)
+                        val ranks = IntArray(words.size) { i -> tempMap[words[i]] ?: Int.MAX_VALUE }
+                        freqIndex = FrequencyIndex(words, ranks)
                         freqLoaded = true
                     }
                 }
@@ -304,19 +328,20 @@ object OfflineLexicon {
         if (norm in commonWordSet) return VocabRarity.COMMON
         if (norm in literaryWordSet) return VocabRarity.RARE_LITERARY
 
-        if (freqRankMap.isNotEmpty()) {
-            var bestRank = freqRankMap[norm]
-            if (bestRank == null || bestRank >= COMMON_FREQ_CUTOFF) {
+        val freq = freqIndex
+        if (freq.isNotEmpty()) {
+            var bestRank = freq.rankOf(norm)
+            if (bestRank < 0 || bestRank >= COMMON_FREQ_CUTOFF) {
                 for (lemma in candidateLemmas(norm)) {
-                    val lemmaRank = freqRankMap[lemma]
-                    if (lemmaRank != null && (bestRank == null || lemmaRank < bestRank)) {
+                    val lemmaRank = freq.rankOf(lemma)
+                    if (lemmaRank >= 0 && (bestRank < 0 || lemmaRank < bestRank)) {
                         bestRank = lemmaRank
                     }
                 }
             }
             return when {
-                bestRank != null && bestRank < COMMON_FREQ_CUTOFF -> VocabRarity.COMMON
-                bestRank != null && bestRank < STANDARD_FREQ_CUTOFF -> VocabRarity.STANDARD
+                bestRank in 0 until COMMON_FREQ_CUTOFF -> VocabRarity.COMMON
+                bestRank in 0 until STANDARD_FREQ_CUTOFF -> VocabRarity.STANDARD
                 else -> VocabRarity.RARE_LITERARY
             }
         }
@@ -391,10 +416,11 @@ object OfflineLexicon {
         if (wordNetRawMap.isEmpty()) return emptyList()
         val ranked = ArrayList<Pair<Int, String>>(limit.coerceAtMost(wordNetRawMap.size))
         val unranked = ArrayList<String>(1_024)
+        val freq = freqIndex
         for (word in wordNetRawMap.keys) {
             if (word.length in 3..12 && word.all { it in 'a'..'z' }) {
-                val rank = freqRankMap[word]
-                if (rank != null) {
+                val rank = freq.rankOf(word)
+                if (rank >= 0) {
                     ranked.add(rank to word)
                 } else if (unranked.size < limit) {
                     unranked.add(word)
@@ -456,7 +482,7 @@ object OfflineLexicon {
 
     fun frequencyIndexSize(): Int {
         if (!freqLoaded) ensureCoreLoadedBlocking(null)
-        return freqRankMap.size
+        return freqIndex.size
     }
 
     fun findOfflineRhyme(normalizedWord: String): String? {

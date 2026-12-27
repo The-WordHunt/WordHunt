@@ -47,6 +47,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPInputStream
 
+data class TopicPassageSelection(
+    val document: PassageDocument,
+    val includedDocumentIds: List<String>
+)
+
 /**
  * Layer 2 CDN client backed by static `.json.gz` packs + `manifest.json` on GitHub/jsDelivr.
  *
@@ -100,6 +105,19 @@ class CdnPackManager(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CdnFeedPackPayload>?): Boolean {
             return size > MAX_CACHED_FEED_PACKS
         }
+    }
+
+    /** Clears only parsed in-memory LRU caches; verified `.json.gz` disk files stay intact. */
+    fun clearMemoryCaches() {
+        synchronized(cacheLock) {
+            parsedDictCache.clear()
+            parsedLevelBatchCache.clear()
+            parsedFeedPackCache.clear()
+        }
+    }
+
+    internal fun cachedPackCounts(): Triple<Int, Int, Int> = synchronized(cacheLock) {
+        Triple(parsedDictCache.size, parsedLevelBatchCache.size, parsedFeedPackCache.size)
     }
 
     private fun mutexForPack(packId: String): Mutex =
@@ -769,20 +787,10 @@ class CdnPackManager(
         return localFile.isFile && !installedSha.isNullOrBlank()
     }
 
-    private suspend fun resolveTopicPackInfo(
-        topicId: String,
-        allowNetwork: Boolean
-    ): Triple<String, File, FeedPackDescriptor?>? {
-        val cleanId = topicId.trim()
-        if (cleanId.isBlank() || cleanId == "surprise_mix") return null
-
-        val baseUrl = resolveBaseUrl()
-        val manifest = if (allowNetwork && baseUrl.isNotBlank()) {
-            refreshManifest(force = false)
-        } else {
-            readCachedManifest()
-        }
-
+    private fun resolveTopicDescriptor(
+        manifest: CdnManifest?,
+        cleanId: String
+    ): Triple<String, File, FeedPackDescriptor?> {
         val defaultPackId = if (cleanId.startsWith("topic_")) cleanId else "topic_$cleanId"
         val descriptor = manifest?.topicPacks?.firstOrNull {
             it.categoryId.equals(cleanId, ignoreCase = true) ||
@@ -795,9 +803,69 @@ class CdnPackManager(
         return Triple(packId, localFile, descriptor)
     }
 
+    private suspend fun resolveTopicPackInfo(
+        topicId: String,
+        allowNetwork: Boolean,
+        preferCacheFirst: Boolean = true
+    ): Triple<String, File, FeedPackDescriptor?>? {
+        val cleanId = topicId.trim()
+        if (cleanId.isBlank() || cleanId == "surprise_mix") return null
+
+        val cachedManifest = readCachedManifest()
+        val cachedInfo = resolveTopicDescriptor(cachedManifest, cleanId)
+        val (cachedPackId, cachedLocalFile, _) = cachedInfo
+        if (preferCacheFirst && hasVerifiedDiskPack(cachedPackId, cachedLocalFile)) {
+            return cachedInfo
+        }
+
+        if (!allowNetwork) {
+            return cachedInfo
+        }
+
+        val baseUrl = resolveBaseUrl()
+        if (baseUrl.isBlank()) {
+            return cachedInfo
+        }
+
+        val manifest = refreshManifest(force = false) ?: cachedManifest
+        return resolveTopicDescriptor(manifest, cleanId)
+    }
+
     suspend fun hasCachedTopicPack(topicId: String): Boolean {
-        val (packId, localFile, _) = resolveTopicPackInfo(topicId, allowNetwork = false) ?: return false
+        val (packId, localFile, _) = resolveTopicPackInfo(
+            topicId = topicId,
+            allowNetwork = false,
+            preferCacheFirst = true
+        ) ?: return false
         return hasVerifiedDiskPack(packId, localFile)
+    }
+
+    suspend fun refreshTopicPackIfStale(topicId: String): Boolean {
+        val cleanId = topicId.trim()
+        if (cleanId.isBlank() || cleanId == "surprise_mix") return false
+        val baseUrl = resolveBaseUrl()
+        if (baseUrl.isBlank()) return false
+
+        val (packId, localFile, descriptor) = resolveTopicPackInfo(
+            topicId = cleanId,
+            allowNetwork = true,
+            preferCacheFirst = false
+        ) ?: return false
+
+        return mutexForPack(packId).withLock {
+            ensureLocalPackFile(
+                packId = packId,
+                localFile = localFile,
+                baseUrl = baseUrl,
+                remotePath = descriptor?.path,
+                expectedSha256 = descriptor?.sha256,
+                allowNetwork = true,
+                skipNetworkIfVerified = false,
+                onUpdated = {
+                    synchronized(cacheLock) { parsedFeedPackCache.remove(packId) }
+                }
+            )
+        }
     }
 
     suspend fun getOrFetchTopicPassage(
@@ -807,30 +875,95 @@ class CdnPackManager(
         excludeDocumentId: String? = null,
         excludeDocumentIds: Set<String> = emptySet(),
         allowNetwork: Boolean = true
-    ): PassageDocument? {
+    ): PassageDocument? = getOrFetchTopicPassageSelection(
+        topicId = topicId,
+        attemptIndex = attemptIndex,
+        maxWords = maxWords,
+        excludeDocumentId = excludeDocumentId,
+        excludeDocumentIds = excludeDocumentIds,
+        allowNetwork = allowNetwork
+    )?.document
+
+    suspend fun getOrFetchTopicPassageSelection(
+        topicId: String,
+        attemptIndex: Int = 0,
+        maxWords: Int = 1_400,
+        excludeDocumentId: String? = null,
+        excludeDocumentIds: Set<String> = emptySet(),
+        allowNetwork: Boolean = true,
+        allowTopicStitching: Boolean = true
+    ): TopicPassageSelection? {
         val cleanId = topicId.trim()
         val baseUrl = resolveBaseUrl()
-        val (packId, localFile, descriptor) = resolveTopicPackInfo(cleanId, allowNetwork = allowNetwork)
-            ?: return null
+        val (packId, localFile, descriptor) = resolveTopicPackInfo(
+            topicId = cleanId,
+            allowNetwork = allowNetwork,
+            preferCacheFirst = true
+        ) ?: return null
 
+        val hadVerifiedDiskPack = hasVerifiedDiskPack(packId, localFile)
         val payload = ensureAndReadFeedPack(
             packId = packId,
             localFile = localFile,
             baseUrl = baseUrl,
             remotePath = descriptor?.path,
             expectedSha256 = descriptor?.sha256,
-            allowNetwork = allowNetwork
+            allowNetwork = allowNetwork,
+            preferCachedDisk = allowNetwork && hadVerifiedDiskPack
+        )
+
+        val selected = payload?.let {
+            selectFeedArticleSelection(
+                articles = it.articles,
+                attemptIndex = attemptIndex,
+                maxWords = maxWords,
+                excludeDocumentId = excludeDocumentId,
+                excludeDocumentIds = excludeDocumentIds,
+                docIdPrefix = "cdn_topic_$cleanId",
+                isNewsPack = false,
+                allowNewsDigest = false,
+                allowTopicStitching = allowTopicStitching
+            )
+        }
+        if (selected != null) return selected
+
+        // If a cache-first local pack turned out corrupt/unreadable or lacked eligible articles,
+        // retry once via manifest refresh and SHA-256 verification when online.
+        if (!allowNetwork || baseUrl.isBlank() || !hadVerifiedDiskPack) {
+            return null
+        }
+
+        if (payload == null) {
+            runCatching { localFile.delete() }
+            synchronized(cacheLock) { parsedFeedPackCache.remove(packId) }
+        }
+
+        val (refreshedPackId, refreshedFile, refreshedDescriptor) = resolveTopicPackInfo(
+            topicId = cleanId,
+            allowNetwork = true,
+            preferCacheFirst = false
         ) ?: return null
 
-        return selectFeedArticleDocument(
-            articles = payload.articles,
+        val refreshedPayload = ensureAndReadFeedPack(
+            packId = refreshedPackId,
+            localFile = refreshedFile,
+            baseUrl = baseUrl,
+            remotePath = refreshedDescriptor?.path,
+            expectedSha256 = refreshedDescriptor?.sha256,
+            allowNetwork = true,
+            preferCachedDisk = false
+        ) ?: return null
+
+        return selectFeedArticleSelection(
+            articles = refreshedPayload.articles,
             attemptIndex = attemptIndex,
             maxWords = maxWords,
             excludeDocumentId = excludeDocumentId,
             excludeDocumentIds = excludeDocumentIds,
             docIdPrefix = "cdn_topic_$cleanId",
             isNewsPack = false,
-            allowNewsDigest = false
+            allowNewsDigest = false,
+            allowTopicStitching = allowTopicStitching
         )
     }
 
@@ -1180,7 +1313,8 @@ class CdnPackManager(
         baseUrl: String,
         remotePath: String?,
         expectedSha256: String?,
-        allowNetwork: Boolean = true
+        allowNetwork: Boolean = true,
+        preferCachedDisk: Boolean = false
     ): CdnFeedPackPayload? = mutexForPack(packId).withLock {
         val synced = ensureLocalPackFile(
             packId = packId,
@@ -1189,6 +1323,7 @@ class CdnPackManager(
             remotePath = remotePath,
             expectedSha256 = expectedSha256,
             allowNetwork = allowNetwork,
+            skipNetworkIfVerified = preferCachedDisk,
             onUpdated = {
                 synchronized(cacheLock) { parsedFeedPackCache.remove(packId) }
             }
@@ -1217,6 +1352,7 @@ class CdnPackManager(
         remotePath: String?,
         expectedSha256: String?,
         allowNetwork: Boolean = true,
+        skipNetworkIfVerified: Boolean = false,
         onUpdated: () -> Unit
     ): Boolean {
         val installedSha = runCatching { cdnStateStore.getInstalledPackSha(packId) }.getOrNull()
@@ -1224,7 +1360,7 @@ class CdnPackManager(
         val matchesManifest = expectedSha256.isNullOrBlank() ||
             installedSha.equals(expectedSha256, ignoreCase = true)
 
-        if (hasVerifiedDiskFile && matchesManifest) {
+        if (hasVerifiedDiskFile && (skipNetworkIfVerified || matchesManifest)) {
             return true
         }
 
@@ -1447,7 +1583,7 @@ class CdnPackManager(
         )
     }
 
-    private fun selectFeedArticleDocument(
+    private fun selectFeedArticleSelection(
         articles: List<CdnFeedArticle>,
         attemptIndex: Int,
         maxWords: Int,
@@ -1455,9 +1591,12 @@ class CdnPackManager(
         docIdPrefix: String,
         isNewsPack: Boolean,
         excludeDocumentIds: Set<String> = emptySet(),
-        allowNewsDigest: Boolean = false
-    ): PassageDocument? {
-        val eligible = articles.filter { it.title.isNotBlank() && it.body.isNotBlank() }
+        allowNewsDigest: Boolean = false,
+        allowTopicStitching: Boolean = false
+    ): TopicPassageSelection? {
+        val eligible = articles
+            .filter { it.title.isNotBlank() && it.body.isNotBlank() }
+            .distinctBy { it.id }
         if (eligible.isEmpty()) return null
 
         val excludeImmediate = if (!excludeDocumentId.isNullOrBlank()) {
@@ -1479,48 +1618,82 @@ class CdnPackManager(
         }
 
         val safeMaxWords = maxWords.coerceIn(250, 5_000)
+        fun estimatedWords(article: CdnFeedArticle): Int =
+            if (article.wordCount > 0) article.wordCount else TextCleaner.countWords(article.body)
 
-        // For medium/high word budgets, prioritize longer cohesive articles while still rotating by attemptIndex.
-        val rankedLeadPool = if (safeMaxWords >= 600) {
+        // For medium/high Hunt topic budgets, prefer a single cohesive unseen article meeting
+        // a sensible word-count floor first; otherwise lead with the longest available article.
+        val rankedLeadPool = if (safeMaxWords >= 600 && !isNewsPack) {
+            val cohesiveFloor = (safeMaxWords * 7 / 10).coerceAtLeast(450)
+            val cohesivePool = unseenCandidates.filter { estimatedWords(it) >= cohesiveFloor }
+            if (cohesivePool.isNotEmpty()) {
+                cohesivePool.sortedWith(
+                    compareByDescending<CdnFeedArticle> { it.publishedDate }
+                        .thenByDescending { estimatedWords(it) }
+                )
+            } else {
+                unseenCandidates.sortedWith(
+                    compareByDescending<CdnFeedArticle> { estimatedWords(it) }
+                        .thenByDescending { it.publishedDate }
+                )
+            }
+        } else if (safeMaxWords >= 600) {
             unseenCandidates.sortedWith(
                 compareByDescending<CdnFeedArticle> { it.publishedDate }
-                    .thenByDescending { if (it.wordCount > 0) it.wordCount else TextCleaner.countWords(it.body) }
+                    .thenByDescending { estimatedWords(it) }
             )
         } else {
             unseenCandidates
         }
 
-        val startIdx = attemptIndex.coerceAtLeast(0) % rankedLeadPool.size
-        var leadArticle: CdnFeedArticle? = null
-        var leadDoc: PassageDocument? = null
-        for (offset in rankedLeadPool.indices) {
-            val candidate = rankedLeadPool[(startIdx + offset) % rankedLeadPool.size]
-            val doc = mapFeedArticleToDocument(
-                article = candidate,
-                docId = "${docIdPrefix}_${candidate.id}",
-                maxWords = safeMaxWords,
-                isNewsPack = isNewsPack
-            )
-            if (doc != null) {
-                leadArticle = candidate
-                leadDoc = doc
-                break
+        fun pickLeadFrom(pool: List<CdnFeedArticle>): Pair<CdnFeedArticle, PassageDocument>? {
+            if (pool.isEmpty()) return null
+            val start = attemptIndex.coerceAtLeast(0) % pool.size
+            for (offset in pool.indices) {
+                val candidate = pool[(start + offset) % pool.size]
+                val doc = mapFeedArticleToDocument(
+                    article = candidate,
+                    docId = "${docIdPrefix}_${candidate.id}",
+                    maxWords = safeMaxWords,
+                    isNewsPack = isNewsPack
+                )
+                if (doc != null) return candidate to doc
             }
-        }
-        if (leadArticle == null || leadDoc == null) return null
-        if (!allowNewsDigest || leadDoc.wordCount >= safeMaxWords - 90 || eligible.size <= 1) {
-            return leadDoc
+            return null
         }
 
-        // News Digest mode: append additional stories from the same beat cleanly with headline dividers.
-        val usedIds = HashSet<String>().apply { add(leadArticle.id) }
+        val (leadArticle, leadDoc) = pickLeadFrom(rankedLeadPool)
+            ?: pickLeadFrom(excludeImmediate)
+            ?: pickLeadFrom(eligible)
+            ?: return null
+
+        val singleSelection = TopicPassageSelection(
+            document = leadDoc,
+            includedDocumentIds = listOf(leadDoc.id)
+        )
+        val shouldStitch = allowNewsDigest || (allowTopicStitching && !isNewsPack && safeMaxWords >= 600)
+        if (!shouldStitch || leadDoc.wordCount >= safeMaxWords - 90 || eligible.size <= 1) {
+            return singleSelection
+        }
+
+        // Append additional unique articles from the same pack cleanly with headline dividers.
+        // Order strictly prefers unseen articles (rotated by attemptIndex), then wraps into
+        // previously played articles excluding the immediate previous lead, then eligible.
+        val usedIds = LinkedHashSet<String>().apply { add(leadArticle.id) }
         val bodyBuilder = StringBuilder(leadDoc.cleanedBody.trim())
         var totalWords = leadDoc.wordCount
         var usedCount = 1
 
         val orderedExtras = buildList {
-            for (article in rankedLeadPool) {
-                if (article.id !in usedIds) add(article)
+            if (unseenCandidates.isNotEmpty()) {
+                val start = attemptIndex.coerceAtLeast(0) % unseenCandidates.size
+                for (offset in unseenCandidates.indices) {
+                    val article = unseenCandidates[(start + offset) % unseenCandidates.size]
+                    if (article.id !in usedIds) add(article)
+                }
+            }
+            for (article in excludeImmediate) {
+                if (article.id !in usedIds && none { it.id == article.id }) add(article)
             }
             for (article in eligible) {
                 if (article.id !in usedIds && none { it.id == article.id }) add(article)
@@ -1528,6 +1701,7 @@ class CdnPackManager(
         }
 
         for (extra in orderedExtras) {
+            if (extra.id in usedIds) continue
             val budgetLeft = safeMaxWords - totalWords
             if (budgetLeft < 90) break
             val scrubbedExtra = if (isNewsPack) {
@@ -1536,28 +1710,35 @@ class CdnPackManager(
                 extra.body
             }
             val extraTitle = extra.title.trim()
-            val titleWords = TextCleaner.countWords(extraTitle)
-            if (budgetLeft - titleWords < 60) continue
-            val scaledExtra = TextCleaner.cleanCustomText(scrubbedExtra, maxWords = budgetLeft - titleWords)
+            val dividerAndTitle = if (extraTitle.isNotBlank()) "———\n\n$extraTitle" else "———"
+            val overheadWords = TextCleaner.countWords(dividerAndTitle)
+            val availableBodyBudget = budgetLeft - overheadWords
+            if (availableBodyBudget < 60) continue
+            val scaledExtra = TextCleaner.cleanCustomText(scrubbedExtra, maxWords = availableBodyBudget)
             val extraWords = TextCleaner.countWords(scaledExtra)
             if (extraWords < 60 || scaledExtra.isBlank()) continue
-            bodyBuilder.append("\n\n———\n\n")
-            if (extraTitle.isNotBlank()) {
-                bodyBuilder.append(extraTitle).append("\n\n")
-            }
-            bodyBuilder.append(scaledExtra)
+            if (totalWords + overheadWords + extraWords > safeMaxWords) continue
+            bodyBuilder.append("\n\n").append(dividerAndTitle).append("\n\n").append(scaledExtra)
             usedIds.add(extra.id)
-            totalWords += titleWords + extraWords
+            totalWords += overheadWords + extraWords
             usedCount += 1
         }
 
-        if (usedCount <= 1) return leadDoc
+        if (usedCount <= 1) return singleSelection
         val finalBody = bodyBuilder.toString().trim()
         val finalWords = TextCleaner.countWords(finalBody)
-        return leadDoc.copy(
-            cleanedBody = finalBody,
-            wordCount = finalWords,
-            subtitle = "Digest ($usedCount stories) · $finalWords words"
+        val combinedSubtitle = if (isNewsPack) {
+            "Digest ($usedCount stories) · $finalWords words"
+        } else {
+            "Combined ($usedCount articles) · $finalWords words"
+        }
+        return TopicPassageSelection(
+            document = leadDoc.copy(
+                cleanedBody = finalBody,
+                wordCount = finalWords,
+                subtitle = combinedSubtitle
+            ),
+            includedDocumentIds = usedIds.map { "${docIdPrefix}_$it" }
         )
     }
 
