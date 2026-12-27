@@ -4,12 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,12 +34,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -89,22 +93,34 @@ internal fun ReadingThemePickerDialog(
     }
     val themeRows = remember { ReadingPaperTheme.entries.chunked(2) }
 
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
     ) {
-        ClayCard(
-            topColor = ClayWhite,
-            bottomColor = ClaySoftTray,
-            lipColor = ClayWhiteLip,
-            cornerRadius = 26.dp,
-            lipHeight = 6.dp,
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .padding(horizontal = 16.dp, vertical = 24.dp)
-                .testTag("settings_theme_picker_dialog")
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { latestOnDismiss() } },
+            contentAlignment = Alignment.Center
         ) {
+            ClayCard(
+                topColor = ClayWhite,
+                bottomColor = ClaySoftTray,
+                lipColor = ClayWhiteLip,
+                cornerRadius = 26.dp,
+                lipHeight = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .padding(horizontal = 16.dp, vertical = 24.dp)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .testTag("settings_theme_picker_dialog")
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -230,6 +246,7 @@ internal fun ReadingThemePickerDialog(
                     )
                 }
             }
+            }
         }
     }
 }
@@ -247,22 +264,34 @@ internal fun ReadingFontPickerDialog(
         activeTheme.resolvePalette(appDarkTheme = isDarkTheme)
     }
 
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
     ) {
-        ClayCard(
-            topColor = ClayWhite,
-            bottomColor = ClaySoftTray,
-            lipColor = ClayWhiteLip,
-            cornerRadius = 26.dp,
-            lipHeight = 6.dp,
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .padding(horizontal = 16.dp, vertical = 24.dp)
-                .testTag("settings_font_picker_dialog")
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { latestOnDismiss() } },
+            contentAlignment = Alignment.Center
         ) {
+            ClayCard(
+                topColor = ClayWhite,
+                bottomColor = ClaySoftTray,
+                lipColor = ClayWhiteLip,
+                cornerRadius = 26.dp,
+                lipHeight = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .padding(horizontal = 16.dp, vertical = 24.dp)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .testTag("settings_font_picker_dialog")
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -372,6 +401,7 @@ internal fun ReadingFontPickerDialog(
                         color = Color.White
                     )
                 }
+            }
             }
         }
     }

@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -602,22 +602,34 @@ private fun HuntLevelInfoDialog(
     val targets = remember(safeLv) { HuntDifficultyCatalog.targetCountFor(safeLv) }
     val numberFormat = remember { NumberFormat.getIntegerInstance(Locale.US) }
 
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
     ) {
-        ClayCard(
-            topColor = ClayWhite,
-            bottomColor = ClayWhite,
-            lipColor = ClayWhiteLip,
-            cornerRadius = 26.dp,
-            lipHeight = 6.dp,
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 24.dp)
-                .heightIn(max = 620.dp)
-                .testTag("hunt_level_info_dialog")
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { latestOnDismiss() } },
+            contentAlignment = Alignment.Center
         ) {
+            ClayCard(
+                topColor = ClayWhite,
+                bottomColor = ClayWhite,
+                lipColor = ClayWhiteLip,
+                cornerRadius = 26.dp,
+                lipHeight = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 24.dp)
+                    .heightIn(max = 620.dp)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .testTag("hunt_level_info_dialog")
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -627,7 +639,7 @@ private fun HuntLevelInfoDialog(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.Start
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -639,20 +651,6 @@ private fun HuntLevelInfoDialog(
                             fontSize = 15.sp,
                             color = colors.glyph,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("hunt_level_info_close_icon")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.hunt_info_close),
-                            tint = ClayInk,
-                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -763,6 +761,7 @@ private fun HuntLevelInfoDialog(
                         color = Color.White
                     )
                 }
+            }
             }
         }
     }

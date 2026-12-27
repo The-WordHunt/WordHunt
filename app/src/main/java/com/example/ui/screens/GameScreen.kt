@@ -26,6 +26,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -109,6 +110,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -1096,19 +1098,31 @@ private fun TargetWordsIntroDialog(
     session: PuzzleSession,
     onDismiss: () -> Unit
 ) {
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
     ) {
-        ClayCard(
-            cornerRadius = 28.dp,
-            lipHeight = 6.dp,
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .widthIn(max = 520.dp)
-                .testTag("target_intro_dialog")
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { latestOnDismiss() } },
+            contentAlignment = Alignment.Center
         ) {
+            ClayCard(
+                cornerRadius = 28.dp,
+                lipHeight = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .widthIn(max = 520.dp)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .testTag("target_intro_dialog")
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1179,6 +1193,7 @@ private fun TargetWordsIntroDialog(
                     )
                 }
             }
+            }
         }
     }
 }
@@ -1217,19 +1232,31 @@ private fun GameSettingsGearDialog(
         onDismiss()
     }
 
+    val latestCloseDialog by rememberUpdatedState(closeDialog)
     Dialog(
         onDismissRequest = closeDialog,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
     ) {
-        ClayCard(
-            cornerRadius = 28.dp,
-            lipHeight = 6.dp,
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 20.dp)
-                .widthIn(max = 540.dp)
-                .testTag("settings_popup_dialog")
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { latestCloseDialog() } },
+            contentAlignment = Alignment.Center
         ) {
+            ClayCard(
+                cornerRadius = 28.dp,
+                lipHeight = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 20.dp)
+                    .widthIn(max = 540.dp)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .testTag("settings_popup_dialog")
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1280,49 +1307,6 @@ private fun GameSettingsGearDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = ClayBlue
                 )
-                if (clueHelperSelectMode) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = ClayGreenContainer,
-                        border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("clue_helper_select_banner")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Psychology,
-                                contentDescription = null,
-                                tint = OnClayGreenContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Tap a highlighted clue below to reveal its word",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = OnClayGreenContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                onClick = { clueHelperSelectMode = false },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("cancel_clue_select_button")
-                            ) {
-                                Text(
-                                    text = "Cancel",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = OnClayGreenContainer
-                                )
-                            }
-                        }
-                    }
-                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     session.targetWords.forEachIndexed { idx, target ->
                         val isClueSolved = !target.found && target.id in gameState.clueHelperRevealedIds
@@ -1802,6 +1786,7 @@ private fun GameSettingsGearDialog(
                     modifier = Modifier.testTag("font_size_slider")
                 )
             }
+            }
         }
     }
 
@@ -2109,12 +2094,12 @@ private fun LevelsPaidAssistTile(
         lipHeight = 4.dp,
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 58.dp)
+        modifier = modifier.height(58.dp)
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 8.dp),
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
         ) {
@@ -2846,19 +2831,31 @@ private fun WordMeaningDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
     ) {
-        ClayCard(
-            cornerRadius = 26.dp,
-            lipHeight = 6.dp,
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .widthIn(max = 480.dp)
-                .testTag("word_meaning_dialog")
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { latestOnDismiss() } },
+            contentAlignment = Alignment.Center
         ) {
+            ClayCard(
+                cornerRadius = 26.dp,
+                lipHeight = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .widthIn(max = 480.dp)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .testTag("word_meaning_dialog")
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3255,6 +3252,7 @@ private fun WordMeaningDialog(
                         color = Color.White
                     )
                 }
+            }
             }
         }
     }
