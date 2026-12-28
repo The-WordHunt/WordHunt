@@ -473,9 +473,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun todayDateKey(): String = GlobalChallengeSpec.utcDateKey()
+    fun todayDateKey(): String = GlobalChallengeSpec.localDateKey()
 
-    private fun yesterdayDateKey(): String = GlobalChallengeSpec.yesterdayUtcDateKey()
+    private fun yesterdayDateKey(): String = GlobalChallengeSpec.yesterdayLocalDateKey()
 
     fun globalAttemptAccess(prefs: ReadingPreferences = readingPreferences.value): GlobalAttemptAccess {
         return GlobalChallengeEngine.evaluateAttemptAccess(
@@ -1313,14 +1313,14 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         val access = globalAttemptAccess(prefs)
         when {
             access.isAlreadyCompleted -> {
-                _globalChallengeMessage.value = "You already completed today's Global Challenge ($dateKey UTC)."
+                _globalChallengeMessage.value = "You already completed today's Daily Challenge ($dateKey)."
                 return
             }
             access.isLockedOut -> {
                 val resetLabel = GlobalChallengeSpec.formatCountdownHhMm(
-                    GlobalChallengeSpec.secondsUntilNextUtcMidnight()
+                    GlobalChallengeSpec.secondsUntilNextLocalMidnight()
                 )
-                _globalChallengeMessage.value = "No retries left today. Resets in $resetLabel (00:00 UTC)."
+                _globalChallengeMessage.value = "No retries left today. Resets in $resetLabel (00:00 local time)."
                 return
             }
             access.diamondCost > 0 && !confirmDiamondSpend -> {
@@ -1353,7 +1353,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 lastPlayKind = PlayKind.DAILY
                 _loadingState.value = LoadingUiState(
                     isLoading = true,
-                    statusText = "Preparing Global Challenge (20,000 words)..."
+                    statusText = "Preparing Daily Challenge (20,000 words)..."
                 )
                 val fetched = passageRepository.fetchDailyChallenge(dateKey, levelSpec)
                 if (loadingRequestToken != token) return@launchSessionLoad

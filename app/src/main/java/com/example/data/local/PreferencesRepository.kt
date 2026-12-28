@@ -1630,7 +1630,7 @@ class PreferencesRepository(private val context: Context) {
                         allowed = false,
                         attemptNumber = used,
                         diamondsRemaining = currentDiamonds,
-                        reason = "All 3 attempts used today. Come back after 00:00 UTC."
+                        reason = "All 3 attempts used today. Come back after 00:00 (local time)."
                     )
                 }
                 currentDiamonds < safeCost -> {

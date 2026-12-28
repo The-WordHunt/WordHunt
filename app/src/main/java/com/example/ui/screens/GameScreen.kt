@@ -779,7 +779,7 @@ fun GameScreen(
             },
             text = {
                 Text(
-                    text = "This run already counts as one attempt. If you leave before finishing, your next retry costs 5 💎 (then 10 💎, then locked until 00:00 UTC).",
+                    text = "This run already counts as one attempt. If you leave before finishing, your next retry costs 5 💎 (then 10 💎, then locked until 00:00 local time).",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClayMutedInk
                 )
@@ -2600,7 +2600,7 @@ private fun VictoryDialog(
                                     "Best Kept: ${gameState.lastLevelBestStars}★ (${gameState.lastLevelBestAccuracyPct}%) · Replay awarded 0 c / 0 💎."
                                 isLevels -> null
                                 isDaily ->
-                                    "Solved ${session.targetWords.size} clues in ${formatElapsed(gameState.elapsedSeconds)} · Score synced to UTC Top 50."
+                                    "Solved ${session.targetWords.size} clues in ${formatElapsed(gameState.elapsedSeconds)} · Score synced to Daily Top 50."
                                 session.document.source == PassageSource.CUSTOM ->
                                     "All ${session.targetWords.size} words found in \"${session.document.title}\". Custom pasted text doesn't award coins."
                                 else ->
@@ -2880,7 +2880,7 @@ private fun VictoryDialog(
                                     .testTag("victory_global_done_button")
                             ) {
                                 Text(
-                                    text = "View UTC Leaderboard",
+                                    text = "View Leaderboard",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = Color.White
                                 )

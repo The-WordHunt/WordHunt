@@ -98,6 +98,12 @@
     <string name="online_tvt_title">TvT 2v2 Team Match</string>
     <string name="online_tvt_desc">2 vs 2 · Team locks once per clue · Wrong taps boost rival grace time</string>
     <string name="online_coming_next_badge">Coming Next</string>
+    <string name="profile_open_content_description">Profile</string>
+    <string name="profile_title">Profile</string>
+    <string name="profile_back_content_description">Back to Online</string>
+    <string name="daily_challenge_title">Daily Challenge</string>
+    <string name="daily_challenge_info_content_description">Daily Challenge rules and details</string>
+    <string name="daily_challenge_info_close">Got it</string>
     <string name="settings_open_content_description">Settings</string>
     <string name="settings_title">Settings</string>
     <string name="settings_back_content_description">Back to Home</string>

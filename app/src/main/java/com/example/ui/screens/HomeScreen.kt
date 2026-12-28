@@ -188,6 +188,7 @@ fun HomeScreen(
     onOpenPasteText: () -> Unit,
     onOpenShop: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     onUpdateCustomLevel: (Int) -> Unit,
     onUpdateHuntMood: (HuntMood) -> Unit = {},
     savedHuntSummaries: List<SavedHuntSummary> = emptyList(),
@@ -308,7 +309,10 @@ fun HomeScreen(
             NewspaperMasthead(
                 coins = preferences.coins,
                 diamonds = preferences.diamonds,
-                onOpenSettings = onOpenSettings
+                onOpenSettings = onOpenSettings,
+                showProfileIcon = selectedTab == 2,
+                profileAvatarId = if (authUser != null) preferences.avatarId else null,
+                onOpenProfile = onOpenProfile
             )
 
             CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
@@ -396,7 +400,8 @@ fun HomeScreen(
                             onClearGlobalMessage = onClearGlobalMessage,
                             rankBadgeInfo = rankBadgeInfo,
                             globalLeaderboardState = globalLeaderboardState,
-                            onRefreshGlobalLeaderboard = onRefreshGlobalLeaderboard
+                            onRefreshGlobalLeaderboard = onRefreshGlobalLeaderboard,
+                            onOpenProfile = onOpenProfile
                         )
                     }
                 }

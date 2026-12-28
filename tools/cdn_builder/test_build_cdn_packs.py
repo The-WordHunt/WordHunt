@@ -256,10 +256,23 @@ class BuildCdnPacksTests(unittest.TestCase):
             self.assertEqual(merged["dictionaryPacks"], original_dict)
             self.assertEqual(merged["levelBatches"], original_levels)
             self.assertEqual(merged["newsRetentionDays"], 15)
-            # 27 news beats + daily_edition + daily_deep_read = 29 newsPacks; 50 topics
+            # 27 news beats + daily_edition + daily_deep_read = 29 newsPacks; 50 topics; 1 daily encyclopedia pack
             self.assertEqual(len(merged["newsPacks"]), len(feed_sync.NEWS_BEATS) + 2)
             self.assertTrue((cdn_dir / "news" / "daily_deep_read.json.gz").is_file())
             self.assertEqual(len(merged["topicPacks"]), len(feed_sync.KNOWLEDGE_TOPICS))
+            self.assertEqual(len(merged["dailyPacks"]), 1)
+            self.assertEqual(merged["dailyPacks"][0]["id"], "daily_encyclopedia")
+            daily_enc_path = cdn_dir / "daily" / "daily_encyclopedia.json.gz"
+            self.assertTrue(daily_enc_path.is_file())
+            daily_enc_payload = json.loads(gzip.decompress(daily_enc_path.read_bytes()).decode("utf-8"))
+            self.assertTrue(len(daily_enc_payload["articles"]) >= 5)
+            daily_dates = {a["publishedDate"] for a in daily_enc_payload["articles"]}
+            self.assertIn("2026-12-18", daily_dates)
+            self.assertIn("2026-12-19", daily_dates)  # pre-published for UTC+14 midnight
+            self.assertIn("2026-12-20", daily_dates)  # 48h lead buffer
+            for art in daily_enc_payload["articles"]:
+                self.assertNotIn("In The News", art.get("sourceName", ""))
+                self.assertNotIn("RSS", art.get("sourceName", ""))
 
             # Verify sample news pack had 0..20d seeded and >15d pruned cleanly
             sample_top = json.loads(
@@ -271,8 +284,9 @@ class BuildCdnPacksTests(unittest.TestCase):
             self.assertNotIn("2026-12-02", dates)  # day 16 purged
             self.assertNotIn("2026-11-28", dates)  # day 20 purged
 
-            # 3. Run news-only sync -> keeps dictionaryPacks, levelBatches, AND topicPacks untouched
+            # 3. Run news-only sync -> keeps dictionaryPacks, levelBatches, topicPacks, AND dailyPacks untouched
             saved_topics = merged["topicPacks"]
+            saved_daily = merged["dailyPacks"]
             rc_news_only = feed_sync.main([
                 "--build-news",
                 "--sample",
@@ -292,8 +306,9 @@ class BuildCdnPacksTests(unittest.TestCase):
             self.assertEqual(after_news["dictionaryPacks"], original_dict)
             self.assertEqual(after_news["levelBatches"], original_levels)
             self.assertEqual(after_news["topicPacks"], saved_topics)
+            self.assertEqual(after_news["dailyPacks"], saved_daily)
 
-            # 4. Run dict-only rebuild -> keeps newsPacks, topicPacks, newsUpdatedAtUtc, and levelBatches intact
+            # 4. Run dict-only rebuild -> keeps newsPacks, topicPacks, dailyPacks, newsUpdatedAtUtc, and levelBatches intact
             mini_kaikki = root / "mini_kaikki.jsonl"
             mini_kaikki.write_text(
                 json.dumps({
@@ -320,6 +335,7 @@ class BuildCdnPacksTests(unittest.TestCase):
             self.assertEqual(after_dict["levelBatches"], original_levels)
             self.assertEqual(after_dict["newsPacks"], after_news["newsPacks"])
             self.assertEqual(after_dict["topicPacks"], saved_topics)
+            self.assertEqual(after_dict["dailyPacks"], saved_daily)
             self.assertEqual(after_dict["newsUpdatedAtUtc"], after_news["newsUpdatedAtUtc"])
 
     def test_colab_publish_topics_dry_run_preserves_existing_manifest(self) -> None:

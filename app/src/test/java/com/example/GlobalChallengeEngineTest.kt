@@ -126,4 +126,53 @@ class GlobalChallengeEngineTest {
         assertEquals(GlobalChallengeSpec.utcDaySeed(k1), GlobalChallengeSpec.utcDaySeed(k2))
         assertTrue(GlobalChallengeSpec.secondsUntilNextUtcMidnight(fixedMs) in 0L..86_400L)
     }
+
+    @Test
+    fun localMidnight_resetsAtPlayerTimezoneMidnight() {
+        val ist = java.util.TimeZone.getTimeZone("Asia/Kolkata") // UTC+05:30
+        val pst = java.util.TimeZone.getTimeZone("America/Los_Angeles") // UTC-08:00 in Dec
+        val kiritimati = java.util.TimeZone.getTimeZone("Pacific/Kiritimati") // UTC+14:00
+
+        // 2026-12-27 18:29:59 UTC == 2026-12-27 23:59:59 IST == 2026-12-28 08:29:59 UTC+14
+        val beforeIstMidnight = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            set(2026, java.util.Calendar.DECEMBER, 27, 18, 29, 59)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val afterIstMidnight = beforeIstMidnight + 2_000L // 2026-12-28 00:00:01 IST
+
+        assertEquals("2026-12-27", GlobalChallengeSpec.localDateKey(beforeIstMidnight, ist))
+        assertEquals("2026-12-28", GlobalChallengeSpec.localDateKey(afterIstMidnight, ist))
+        assertEquals("2026-12-27", GlobalChallengeSpec.yesterdayLocalDateKey(afterIstMidnight, ist))
+        assertEquals(1L, GlobalChallengeSpec.secondsUntilNextLocalMidnight(beforeIstMidnight, ist))
+
+        // At the exact same instant, PST is still on 2026-12-27 and Kiritimati is already on 2026-12-28
+        assertEquals("2026-12-27", GlobalChallengeSpec.localDateKey(beforeIstMidnight, pst))
+        assertEquals("2026-12-28", GlobalChallengeSpec.localDateKey(beforeIstMidnight, kiritimati))
+
+        // Attempt gate flips straight to Attempt #1 Free at local midnight
+        val lockedBefore = GlobalChallengeEngine.evaluateAttemptAccess(
+            storedDateKey = "2026-12-27",
+            currentUtcDateKey = GlobalChallengeSpec.localDateKey(beforeIstMidnight, ist),
+            storedAttemptsUsed = 3,
+            storedCompleted = false
+        )
+        val freeAfter = GlobalChallengeEngine.evaluateAttemptAccess(
+            storedDateKey = "2026-12-27",
+            currentUtcDateKey = GlobalChallengeSpec.localDateKey(afterIstMidnight, ist),
+            storedAttemptsUsed = 3,
+            storedCompleted = false
+        )
+        assertTrue(lockedBefore.isLockedOut)
+        assertTrue(freeAfter.canStart)
+        assertEquals(0, freeAfter.diamondCost)
+        assertEquals(1, freeAfter.nextAttemptNumber)
+
+        // DST spring-forward check (America/Los_Angeles 2026-03-08 is a 23-hour day)
+        val afterDst = java.util.Calendar.getInstance(pst).apply {
+            set(2026, java.util.Calendar.MARCH, 9, 0, 5, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        assertEquals("2026-03-09", GlobalChallengeSpec.localDateKey(afterDst, pst))
+        assertEquals("2026-03-08", GlobalChallengeSpec.yesterdayLocalDateKey(afterDst, pst))
+    }
 }

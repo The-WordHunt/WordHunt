@@ -2050,11 +2050,18 @@ class PuzzleEngineTest {
             assertEquals("CDN Astronomy Transit", topicResult.document.title)
             assertEquals(0, layer3Calls.get())
 
-            // 2. Daily Edition CDN hit skips Layer 3 live sources completely
+            // 2. Legacy Daily Edition CDN pack remains readable directly
+            val legacyDaily = cdnManager.getOrFetchDailyEdition("2026-12-17", maxWords = spec.maxPassageWords)
+            assertNotNull(legacyDaily)
+            assertEquals("daily_2026-12-17_d1", legacyDaily!!.id)
+            assertEquals("CDN Daily Aurora Feature", legacyDaily.title)
+            assertEquals(PassageSource.NEWS, legacyDaily.source)
+
+            // 3. Daily Challenge skips news/daily_edition when dailyPacks is absent (never serves news)
             val dailyResult = repo.fetchDailyChallenge("2026-12-17", spec)
-            assertFalse(dailyResult.usedFallback)
-            assertEquals("daily_2026-12-17_d1", dailyResult.document.id)
-            assertEquals("CDN Daily Aurora Feature", dailyResult.document.title)
+            assertTrue("Daily Challenge must never serve news", dailyResult.document.source != PassageSource.NEWS)
+            assertFalse(dailyResult.document.id.startsWith("daily_2026-12-17_"))
+            assertTrue("Expected Daily Challenge subtitle", dailyResult.document.subtitle.startsWith("Daily Challenge · 2026-12-17"))
             assertEquals(0, layer3Calls.get())
 
             // 4. Unlisted topic in manifest falls back smoothly to Layer 3 live API
@@ -2157,6 +2164,7 @@ class PuzzleEngineTest {
             assertNotNull("Expected feed manifest over real HTTP", manifest)
             assertEquals(50, manifest!!.topicPacks.size)
             assertEquals(29, manifest.newsPacks.size)
+            assertEquals(1, manifest.dailyPacks.size)
             assertEquals(15, manifest.newsRetentionDays)
 
             val spec = LevelSpec.forCustomDifficulty(5, TargetDisplayMode.MIXED)
@@ -2171,7 +2179,9 @@ class PuzzleEngineTest {
 
             val dailyResult = repo.fetchDailyChallenge("2026-12-17", spec)
             assertFalse(dailyResult.usedFallback)
-            assertTrue(dailyResult.document.id.startsWith("daily_2026-12-17_"))
+            assertTrue(dailyResult.document.id.startsWith("daily_enc_2026-12-17_"))
+            assertEquals(PassageSource.WIKIPEDIA, dailyResult.document.source)
+            assertTrue("Expected Daily Challenge subtitle", dailyResult.document.subtitle.startsWith("Daily Challenge · 2026-12-17"))
             assertTrue("Expected >= 110 words for daily challenge", dailyResult.document.wordCount >= 110)
 
             assertEquals("Expected zero Layer 3 HTTP calls when CDN packs are present", 0, layer3Calls.get())
@@ -2180,6 +2190,7 @@ class PuzzleEngineTest {
             val gzRequests = recordedAcceptEncoding.filter { it.first.endsWith(".json.gz") }
             assertEquals(2, gzRequests.size)
             assertTrue(gzRequests.all { it.second == "identity" })
+            assertTrue(gzRequests.any { it.first.endsWith("daily/daily_encyclopedia.json.gz") })
 
             // Shut down HTTP server and verify fresh CdnPackManager reads downloaded topic & daily packs offline
             server.stop(0)
@@ -2193,9 +2204,10 @@ class PuzzleEngineTest {
                 cacheRootDir = appCacheDir
             )
             val cachedTopic = offlineCdnManager.getOrFetchTopicPassage("astronomy_cosmos", attemptIndex = 0, maxWords = spec.maxPassageWords)
-            val cachedDaily = offlineCdnManager.getOrFetchDailyEdition("2026-12-17", maxWords = spec.maxPassageWords)
+            val cachedDaily = offlineCdnManager.getOrFetchDailyEncyclopedia("2026-12-17", maxWords = spec.maxPassageWords)
             assertNotNull(cachedTopic)
             assertNotNull(cachedDaily)
+            assertEquals(PassageSource.WIKIPEDIA, cachedDaily!!.source)
         } finally {
             server?.stop(0)
             tempRoot.deleteRecursively()

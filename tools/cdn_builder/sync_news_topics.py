@@ -49,6 +49,10 @@ import build_cdn_packs as cdn_base
 
 MAX_FEED_PACK_BYTES = 5 * 1024 * 1024  # 5 MiB strict cap per compressed feed .json.gz
 TOPIC_PACK_MAX_BYTES = 2 * 1024 * 1024  # 2 MiB practical mobile-friendly cap per topic pack
+DAILY_ENCYCLOPEDIA_PACK_ID = "daily_encyclopedia"
+DAILY_ENCYCLOPEDIA_REL_PATH = "daily/daily_encyclopedia.json.gz"
+DAILY_ENCYCLOPEDIA_MAX_BYTES = 4 * 1024 * 1024  # 4 MiB cap for rolling encyclopedic daily pack
+DAILY_ENCYCLOPEDIA_TARGET_WORDS = 20_000
 DEFAULT_RETENTION_DAYS = 15
 DEFAULT_PER_TOPIC = 150
 DEFAULT_MAX_ADD_PER_TOPIC = 25
@@ -1365,6 +1369,191 @@ def build_sample_daily_deep_reads(ref_date: dt.date) -> List[Dict[str, Any]]:
     return items
 
 
+def fetch_daily_encyclopedia_articles(
+    ref_date: dt.date,
+    target_words: int = DAILY_ENCYCLOPEDIA_TARGET_WORDS,
+    max_articles: int = 10,
+) -> List[Dict[str, Any]]:
+    """
+    Builds a zero-news evergreen encyclopedic Daily Challenge set for `ref_date`.
+    Combines today's Wikipedia Featured Article (`tfa` only — never `news`) with
+    rotated articles from `KNOWLEDGE_TOPICS[ref_date.toordinal() % len(KNOWLEDGE_TOPICS)]`
+    until reaching `target_words` or `max_articles`.
+    """
+    pub_str = ref_date.isoformat()
+    topic = KNOWLEDGE_TOPICS[ref_date.toordinal() % len(KNOWLEDGE_TOPICS)]
+    topic_title = str(topic.get("title") or "Encyclopedia").strip()
+    topic_theme = str(topic.get("theme") or "MIXED").strip()
+    keywords = list(topic.get("keywords") or [])
+
+    collected: List[Dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    total_words = 0
+
+    # 1. Try Wikipedia Featured Article only for today or past dates (ignores `news` and skips future dates)
+    if ref_date <= dt.datetime.now(dt.timezone.utc).date():
+        tfa_feed_url = (
+            f"https://en.wikipedia.org/api/rest_v1/feed/featured/"
+            f"{ref_date.year:04d}/{ref_date.month:02d}/{ref_date.day:02d}"
+        )
+        raw_tfa = http_get_text(tfa_feed_url, timeout=18, retries=1)
+        if raw_tfa:
+            try:
+                tfa = (json.loads(raw_tfa) or {}).get("tfa")
+                if isinstance(tfa, dict) and tfa.get("normalizedtitle"):
+                    tfa_title = str(tfa["normalizedtitle"]).strip()
+                    tfa_art = _fetch_single_wiki_extract(
+                        tfa_title,
+                        "Encyclopedia · Featured",
+                        pub_str,
+                        max_words=5_000,
+                    )
+                    if tfa_art is not None:
+                        tfa_art["id"] = f"daily_enc_{pub_str.replace('-', '')}_{tfa_art['id']}"
+                        tfa_art["theme"] = "MIXED"
+                        collected.append(tfa_art)
+                        seen_titles.add(tfa_art["title"].lower().strip())
+                        total_words += int(tfa_art.get("wordCount") or 0)
+            except Exception:
+                pass
+
+    # 2. Fill remaining words with rotated evergreen encyclopedic articles from today's topic
+    base_offset = ((ref_date.toordinal() // max(1, len(KNOWLEDGE_TOPICS))) * 3) % 15
+    for kw in keywords:
+        if total_words >= target_words or len(collected) >= max_articles:
+            break
+        candidates = fetch_wikipedia_topic_articles(
+            query=kw,
+            host="en.wikipedia.org",
+            theme=topic_theme,
+            source_name=f"Encyclopedia · {topic_title}",
+            ref_date=pub_str,
+            limit=8,
+            min_words=450,
+            max_words=4_500,
+            offset=base_offset,
+        )
+        for art in candidates:
+            title_key = str(art.get("title") or "").lower().strip()
+            if not title_key or title_key in seen_titles:
+                continue
+            seen_titles.add(title_key)
+            aid = hashlib.sha1(f"daily_enc:{pub_str}:{title_key}".encode("utf-8")).hexdigest()[:12]
+            item = dict(art)
+            item["id"] = f"daily_enc_{aid}"
+            item["subtitle"] = f"{topic_title} · {pub_str}"
+            item["sourceName"] = f"Encyclopedia · {topic_title}"
+            item["publishedDate"] = pub_str
+            item["theme"] = topic_theme
+            collected.append(item)
+            total_words += int(item.get("wordCount") or 0)
+            if total_words >= target_words or len(collected) >= max_articles:
+                break
+        time.sleep(0.15)
+
+    return collected
+
+
+def build_sample_daily_encyclopedia(ref_date: dt.date) -> List[Dict[str, Any]]:
+    """Builds deterministic offline evergreen encyclopedic Daily Challenge entries covering UTC-12..UTC+14."""
+    items: List[Dict[str, Any]] = []
+    for day_offset in range(-2, 3):
+        d = ref_date + dt.timedelta(days=day_offset)
+        d_str = d.isoformat()
+        topic = KNOWLEDGE_TOPICS[d.toordinal() % len(KNOWLEDGE_TOPICS)]
+        topic_title = str(topic.get("title") or "Encyclopedia").strip()
+        topic_theme = str(topic.get("theme") or "MIXED").strip()
+        keywords = list(topic.get("keywords") or ["science"])
+        for kw_idx in range(min(3, len(keywords))):
+            kw = keywords[kw_idx]
+            paragraphs = [
+                (
+                    f"Natural historians and scholars studying {topic_title.lower()} trace how {kw} evolved from "
+                    "patient field observation into structured archival inquiry. Across botanical collections, "
+                    "celestial atlases, geological surveys, and comparative libraries, clear documentation helped "
+                    "generations test hypotheses, preserve precise terminology, and share verified discoveries "
+                    "without relying on ephemeral headlines."
+                )
+                for _ in range(10)
+            ]
+            body = "\n\n".join(
+                f"Chapter {p_i + 1} ({kw.title()}): {p}"
+                for p_i, p in enumerate(paragraphs)
+            )
+            wc = cdn_base.count_words(body)
+            items.append({
+                "id": f"daily_enc_sample_{d_str.replace('-', '')}_{kw_idx}",
+                "title": f"{topic_title}: {kw.title()}",
+                "subtitle": f"{topic_title} · {d_str}",
+                "sourceName": f"Encyclopedia · {topic_title}",
+                "publishedDate": d_str,
+                "theme": topic_theme,
+                "wordCount": wc,
+                "body": body,
+                "sourceUrl": f"https://en.wikipedia.org/wiki/{urllib.parse.quote(kw.replace(' ', '_'))}",
+            })
+    return items
+
+
+def build_daily_encyclopedia_pack(
+    out_dir: Path,
+    ref_date: dt.date,
+    retention_days: int,
+    updated_at_utc: str,
+    sample_mode: bool,
+    existing_daily_descriptors: Optional[Sequence[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    existing_by_id: Dict[str, Dict[str, Any]] = {}
+    for desc in existing_daily_descriptors or ():
+        if isinstance(desc, dict) and desc.get("id"):
+            existing_by_id[str(desc["id"])] = desc
+
+    pack_path = out_dir / DAILY_ENCYCLOPEDIA_REL_PATH
+    existing_articles = read_existing_feed_articles(pack_path)
+    existing_dates = {
+        str(a.get("publishedDate") or "").strip()
+        for a in existing_articles
+        if isinstance(a, dict)
+    }
+
+    if sample_mode:
+        fresh_articles = build_sample_daily_encyclopedia(ref_date)
+    else:
+        # Pre-publish today + next 2 days so every timezone (UTC-12 to UTC+14) has its
+        # own challenge ready right at 00:00 local midnight.
+        fresh_articles = []
+        for ahead in (0, 1, 2):
+            target_date = ref_date + dt.timedelta(days=ahead)
+            target_str = target_date.isoformat()
+            if ahead > 0 and target_str in existing_dates:
+                continue
+            fresh_articles.extend(fetch_daily_encyclopedia_articles(target_date))
+
+    merged = prune_articles_by_retention(
+        articles=list(fresh_articles) + list(existing_articles),
+        reference_date=ref_date,
+        retention_days=retention_days,
+    )[:120]
+
+    descriptors: List[Dict[str, Any]] = []
+    if merged:
+        desc = write_feed_pack_with_cap(
+            out_dir=out_dir,
+            pack_id=DAILY_ENCYCLOPEDIA_PACK_ID,
+            category_id=DAILY_ENCYCLOPEDIA_PACK_ID,
+            rel_path=DAILY_ENCYCLOPEDIA_REL_PATH,
+            articles=merged,
+            updated_at_utc=updated_at_utc,
+            retention_days=retention_days,
+            max_compressed_bytes=DAILY_ENCYCLOPEDIA_MAX_BYTES,
+        )
+        descriptors.append(desc)
+    elif DAILY_ENCYCLOPEDIA_PACK_ID in existing_by_id and not pack_path.is_file():
+        descriptors.append(existing_by_id[DAILY_ENCYCLOPEDIA_PACK_ID])
+
+    return descriptors
+
+
 def merge_topic_articles(
     existing: Sequence[Dict[str, Any]],
     fresh: Sequence[Dict[str, Any]],
@@ -1540,10 +1729,11 @@ def build_topic_packs(
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Build WordHunt news/ & topics/ CDN packs safely.")
+    parser = argparse.ArgumentParser(description="Build WordHunt news/, topics/, and daily/ CDN packs safely.")
     parser.add_argument("--build-news", action="store_true", help="Build rolling news/*.json.gz & daily_edition.json.gz")
     parser.add_argument("--build-topics", action="store_true", help="Build topics/topic_<id>.json.gz packs")
-    parser.add_argument("--sample", action="store_true", help="Generate offline sample news & topics packs without network")
+    parser.add_argument("--build-daily", action="store_true", help="Build evergreen daily/daily_encyclopedia.json.gz pack")
+    parser.add_argument("--sample", action="store_true", help="Generate offline sample news, topics & daily packs without network")
     parser.add_argument("--days", type=int, default=DEFAULT_RETENTION_DAYS, help="Rolling retention window in days (default: 15)")
     parser.add_argument("--per-topic", type=int, default=DEFAULT_PER_TOPIC, help="Max evergreen articles per topic pack (default: 150)")
     parser.add_argument("--max-add-per-topic", type=int, default=DEFAULT_MAX_ADD_PER_TOPIC, help="Max new articles to append per topic per run (default: 25)")
@@ -1558,12 +1748,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if not args.sample and not args.build_news and not args.build_topics:
-        parser.error("Specify --sample, --build-news, and/or --build-topics.")
+    if not args.sample and not args.build_news and not args.build_topics and not args.build_daily:
+        parser.error("Specify --sample, --build-news, --build-topics, and/or --build-daily.")
 
-    # When --sample is passed alone, build both sample news and sample topics packs
-    do_news = args.build_news or (args.sample and not args.build_topics)
-    do_topics = args.build_topics or (args.sample and not args.build_news)
+    # When --sample is passed alone, build sample news, topics, and daily encyclopedia packs
+    standalone_sample = args.sample and not args.build_news and not args.build_topics and not args.build_daily
+    do_news = args.build_news or standalone_sample
+    do_topics = args.build_topics or standalone_sample
+    do_daily = args.build_daily or standalone_sample
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1610,11 +1802,23 @@ def main(argv: Optional[List[str]] = None) -> int:
             existing_descriptors=preserved_manifest.get("topicPacks") if preserved_manifest else None,
         )
 
+    daily_descriptors: Optional[List[Dict[str, Any]]] = None
+    if do_daily:
+        daily_descriptors = build_daily_encyclopedia_pack(
+            out_dir=out_dir,
+            ref_date=ref_date,
+            retention_days=args.days,
+            updated_at_utc=updated_at_utc,
+            sample_mode=args.sample,
+            existing_daily_descriptors=preserved_manifest.get("dailyPacks") if preserved_manifest else None,
+        )
+
     manifest = cdn_base.merge_preserved_manifest(
         content_version=args.content_version,
         preserved_manifest=preserved_manifest,
         news_packs=news_descriptors,
         topic_packs=topic_descriptors,
+        daily_packs=daily_descriptors,
         news_updated_at_utc=news_updated_str,
         news_retention_days=retention_days_val,
     )
@@ -1626,6 +1830,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     print(
         f"[ok] Synced feed packs in {out_dir}: "
         f"newsPacks={len(manifest['newsPacks'])}, topicPacks={len(manifest['topicPacks'])}, "
+        f"dailyPacks={len(manifest['dailyPacks'])}, "
         f"dictPacks={len(manifest['dictionaryPacks'])}, levelBatches={len(manifest['levelBatches'])}."
     )
     return 0

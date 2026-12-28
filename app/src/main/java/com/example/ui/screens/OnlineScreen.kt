@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Remove
@@ -182,7 +183,8 @@ fun OnlineTabContent(
     onClearGlobalMessage: () -> Unit = {},
     rankBadgeInfo: RankBadgeInfo? = null,
     globalLeaderboardState: GlobalLeaderboardUiState = GlobalLeaderboardUiState.Idle,
-    onRefreshGlobalLeaderboard: () -> Unit = {}
+    onRefreshGlobalLeaderboard: () -> Unit = {},
+    onOpenProfile: () -> Unit = {}
 ) {
     val activeUsername = when (cloudSyncState) {
         is CloudSyncUiState.Synced -> cloudSyncState.username
@@ -199,25 +201,51 @@ fun OnlineTabContent(
         .firstOrNull { it.packId == roomConfig.topicId }?.title ?: roomConfig.selectedPack.title
 
     val isSyncing = cloudSyncState is CloudSyncUiState.Syncing
-    var showUsernameEditor by remember { mutableStateOf(false) }
-    var showProfileEditor by remember { mutableStateOf(false) }
     var showRetryConfirmDialog by remember { mutableStateOf(false) }
+    var showDailyInfoDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(authUser?.uid, todayDateKey) {
+    var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val secs = GlobalChallengeSpec.secondsUntilNextLocalMidnight(nowTickMs)
+            val waitMs = if (secs in 1L..60L) (secs + 1L) * 1_000L else 60_000L
+            kotlinx.coroutines.delay(waitMs)
+            nowTickMs = System.currentTimeMillis()
+        }
+    }
+
+    val liveDateKey = remember(nowTickMs, todayDateKey) {
+        GlobalChallengeSpec.localDateKey(nowTickMs).ifBlank { todayDateKey }
+    }
+    val rolledOverToNewDay = todayDateKey.isNotBlank() && liveDateKey != todayDateKey
+
+    LaunchedEffect(authUser?.uid, liveDateKey) {
         if (authUser != null) {
             onRefreshGlobalLeaderboard()
         }
     }
 
-    if (showProfileEditor) {
-        OnlineProfileEditorDialog(
-            initialDisplayName = effectiveDisplayName,
-            initialAvatarId = effectiveAvatarId,
-            onDismiss = { showProfileEditor = false },
-            onSave = { newName, newAvatarId ->
-                showProfileEditor = false
-                onUpdateOnlineProfile(newName, newAvatarId)
-            }
+    val solvedToday = !rolledOverToNewDay && (
+        globalAttemptAccess.isAlreadyCompleted ||
+            (liveDateKey.isNotBlank() && dailySolvedDate == liveDateKey)
+        )
+    val isLocked = !rolledOverToNewDay && !solvedToday && globalAttemptAccess.isLockedOut
+    val resetLabel = remember(nowTickMs) {
+        GlobalChallengeSpec.formatCountdownHhMm(
+            GlobalChallengeSpec.secondsUntilNextLocalMidnight(nowTickMs)
+        )
+    }
+
+    if (showDailyInfoDialog) {
+        DailyChallengeInfoDialog(
+            todayDateKey = liveDateKey,
+            resetLabel = resetLabel,
+            solvedToday = solvedToday,
+            bestScore = globalChallengeBestScore,
+            bestAccuracyPct = dailyBestAccuracyPct,
+            bestSeconds = dailyBestSeconds,
+            attemptsUsed = if (rolledOverToNewDay) 0 else globalAttemptAccess.attemptsUsedToday,
+            onDismiss = { showDailyInfoDialog = false }
         )
     }
 
@@ -229,7 +257,7 @@ fun OnlineTabContent(
             containerColor = ClayWhite,
             title = {
                 Text(
-                    text = "Retry Global Challenge?",
+                    text = "Retry Daily Challenge?",
                     style = MaterialTheme.typography.titleLarge,
                     color = ClayInk
                 )
@@ -280,133 +308,63 @@ fun OnlineTabContent(
         contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Account / Sign-In / Profile Card
-        if (authUser == null) {
-            item(key = "online_sign_in_hero", contentType = "online_hero") {
+        // 1. Compact cloud-conflict shortcut & pending invites (Profile & Sign-In live in Profile icon page)
+        if (authUser != null && cloudSyncState is CloudSyncUiState.Conflict) {
+            item(key = "online_conflict_banner", contentType = "online_banner") {
                 Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                    OnlineSignInCard(
-                        cloudSyncState = cloudSyncState,
-                        onSignInClick = onSignInClick
-                    )
-                }
-            }
-            item(key = "online_offline_reassurance", contentType = "online_note") {
-                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                    OnlineOfflineNoteCard(
-                        clearedLevels = clearedLevelsCount,
-                        totalSolved = totalSolved,
-                        coins = coins,
-                        diamonds = diamonds
-                    )
-                }
-            }
-        } else {
-            // Conflict Resolution Card (when both devices played offline with diverging balances)
-            if (cloudSyncState is CloudSyncUiState.Conflict) {
-                item(key = "online_conflict_card", contentType = "online_conflict") {
-                    Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                        CloudConflictCard(
-                            conflict = cloudSyncState,
-                            onUseCloud = { onResolveConflict(true) },
-                            onKeepLocal = { onResolveConflict(false) }
-                        )
-                    }
-                }
-            }
-
-            // Profile & Sync Card
-            item(key = "online_profile_card", contentType = "online_profile") {
-                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                    OnlineProfileSyncCard(
-                        authUser = authUser,
-                        displayName = effectiveDisplayName,
-                        avatarId = effectiveAvatarId,
-                        rankTier = effectiveRankTier,
-                        rankBadgeInfo = rankBadgeInfo,
-                        wins = onlineWins,
-                        losses = onlineLosses,
-                        draws = onlineDraws,
-                        activeUsername = activeUsername,
-                        cloudSyncState = cloudSyncState,
-                        isSyncing = isSyncing,
-                        onSyncNowClick = onSyncNowClick,
-                        onEditProfileClick = { showProfileEditor = true },
-                        onEditUsernameClick = { showUsernameEditor = !showUsernameEditor },
-                        onSignOutClick = {
-                            showUsernameEditor = false
-                            showProfileEditor = false
-                            onSignOutClick()
+                    Surface(
+                        onClick = onOpenProfile,
+                        shape = RoundedCornerShape(16.dp),
+                        color = ClayYellowContainer,
+                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("online_conflict_shortcut_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = "Sync conflict",
+                                tint = OnClayYellowContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Cloud sync needs your choice — tap to open Profile",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnClayYellowContainer,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
+                    }
+                }
+            }
+        }
+
+        if (authUser != null && pendingInvites.isNotEmpty()) {
+            item(key = "online_pending_invites", contentType = "online_invites") {
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    PendingInvitesCard(
+                        invites = pendingInvites,
+                        isBusy = mpIsBusy,
+                        onAccept = onAcceptInvite,
+                        onDecline = onDeclineInvite
                     )
                 }
             }
-
-            // Username Picker Card (mandatory when user has no @username yet, or toggled to change)
-            if (activeUsername.isBlank() || showUsernameEditor) {
-                item(key = "online_username_picker", contentType = "online_username_picker") {
-                    Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                        UsernamePickerCard(
-                            currentUsername = activeUsername,
-                            isChangingExisting = activeUsername.isNotBlank(),
-                            onClaimUsername = { raw, onDone ->
-                                onClaimUsername(raw) { result ->
-                                    if (result.isSuccess) {
-                                        showUsernameEditor = false
-                                    }
-                                    onDone(result)
-                                }
-                            },
-                            onCancel = if (activeUsername.isNotBlank()) {
-                                { showUsernameEditor = false }
-                            } else {
-                                null
-                            }
-                        )
-                    }
-                }
-            }
-
-            // Pending match invites
-            if (pendingInvites.isNotEmpty()) {
-                item(key = "online_pending_invites", contentType = "online_invites") {
-                    Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                        PendingInvitesCard(
-                            invites = pendingInvites,
-                            isBusy = mpIsBusy,
-                            onAccept = onAcceptInvite,
-                            onDecline = onDeclineInvite
-                        )
-                    }
-                }
-            }
         }
 
-        // 2. Daily Edition & Streak Stats (moved from Hunt tab)
-        item(key = "online_daily_divider", contentType = "online_divider") {
-            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                EditorialDoubleRule(modifier = Modifier.padding(top = 4.dp))
-            }
-        }
-
+        // 2. Clean Daily Challenge Card + Leaderboard
         item(key = "online_daily_edition", contentType = "online_daily_card") {
-            val solvedToday = globalAttemptAccess.isAlreadyCompleted ||
-                (todayDateKey.isNotBlank() && dailySolvedDate == todayDateKey)
-            val isLocked = !solvedToday && globalAttemptAccess.isLockedOut
-            val resetLabel = remember(todayDateKey, globalAttemptAccess.attemptsUsedToday) {
-                GlobalChallengeSpec.formatCountdownHhMm(
-                    GlobalChallengeSpec.secondsUntilNextUtcMidnight()
-                )
-            }
-            val kickerText = if (todayDateKey.isNotBlank()) {
-                "Global Challenge · $todayDateKey UTC"
-            } else {
-                "Global Challenge (UTC)"
-            }
             val statusBadgeText = when {
-                solvedToday -> "COMPLETED"
+                solvedToday -> "DONE"
                 isLocked -> "LOCKED"
-                globalAttemptAccess.diamondCost == 0 -> "FREE TRY #1"
-                else -> "RETRY #${globalAttemptAccess.nextAttemptNumber} · ${globalAttemptAccess.diamondCost} 💎"
+                globalAttemptAccess.diamondCost == 0 -> "FREE"
+                else -> "${globalAttemptAccess.diamondCost} 💎"
             }
             val statusBadgeBg = when {
                 solvedToday -> ClayGreenContainer
@@ -424,11 +382,11 @@ fun OnlineTabContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ClayCard(
                     topColor = ClayWhite,
-                    bottomColor = ClayRedContainer.copy(alpha = 0.62f),
+                    bottomColor = ClayRedContainer.copy(alpha = 0.56f),
                     lipColor = ClayRedLip.copy(alpha = 0.35f),
                     cornerRadius = 24.dp,
                     lipHeight = 5.dp,
@@ -440,26 +398,45 @@ fun OnlineTabContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SectionKicker(text = kickerText, accentColor = ClayRed)
-                            Surface(
-                                shape = CircleShape,
-                                color = statusBadgeBg,
-                                border = BorderStroke(1.dp, statusBadgeInk.copy(alpha = 0.35f))
+                            SectionKicker(
+                                text = stringResource(id = R.string.daily_challenge_title),
+                                accentColor = ClayRed
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Text(
-                                    text = statusBadgeText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = statusBadgeInk,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = statusBadgeBg,
+                                    border = BorderStroke(1.dp, statusBadgeInk.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = statusBadgeText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = statusBadgeInk,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showDailyInfoDialog = true },
+                                    modifier = Modifier.testTag("daily_challenge_info_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = stringResource(id = R.string.daily_challenge_info_content_description),
+                                        tint = ClayInk.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -474,82 +451,36 @@ fun OnlineTabContent(
                             ) {
                                 Text(
                                     text = when {
-                                        solvedToday -> "Today's Global Run Complete!"
-                                        isLocked -> "Out of Attempts Today"
-                                        else -> "Global Daily Dispatch"
+                                        solvedToday -> "Completed Today!"
+                                        isLocked -> "Out of Attempts"
+                                        else -> stringResource(id = R.string.daily_challenge_title)
                                     },
                                     fontFamily = FredokaFontFamily,
-                                    fontSize = 19.sp,
-                                    lineHeight = 24.sp,
+                                    fontSize = 21.sp,
+                                    lineHeight = 26.sp,
                                     color = ClayInk
                                 )
                                 Text(
                                     text = when {
-                                        solvedToday -> "Score ${globalChallengeBestScore} · ${dailyBestAccuracyPct}% acc in ${dailyBestSeconds}s · Next in $resetLabel"
-                                        isLocked -> "No retries left until 00:00 UTC ($resetLabel remaining)."
-                                        else -> "Same 20,000-word passage worldwide · Resets in $resetLabel (00:00 UTC)."
+                                        solvedToday -> "Score $globalChallengeBestScore · ${dailyBestAccuracyPct}% · ${dailyBestSeconds}s"
+                                        isLocked -> "Resets in $resetLabel (00:00 local)"
+                                        else -> "Resets in $resetLabel (00:00 local)"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = ClayMutedInk
+                                    color = ClayMutedInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
                             Image(
                                 painter = painterResource(id = R.drawable.img_clay_hero_daily_1796890320233),
-                                contentDescription = "Global Challenge daily calendar illustration",
+                                contentDescription = "Daily Challenge calendar illustration",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .border(1.5.dp, Color.White, RoundedCornerShape(18.dp))
-                            )
-                        }
-
-                        // Spec chips
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            GlobalMetaChip("20,000 words", ClaySoftTray, ClayInk)
-                            GlobalMetaChip("30 Clues", ClayBlueContainer, OnClayBlueContainer)
-                            GlobalMetaChip("LV 4 Clues", ClayYellowContainer, OnClayYellowContainer)
-                            GlobalMetaChip("LV 10 Assists (11 free)", ClayGreenContainer, OnClayGreenContainer)
-                        }
-
-                        // Attempt tracker pills
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            val used = globalAttemptAccess.attemptsUsedToday
-                            AttemptPill(
-                                label = "1st · Free",
-                                state = when {
-                                    used >= 1 -> "used"
-                                    !solvedToday -> "next"
-                                    else -> "idle"
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            AttemptPill(
-                                label = "2nd · 5 💎",
-                                state = when {
-                                    used >= 2 -> "used"
-                                    used == 1 && !solvedToday -> "next"
-                                    else -> "idle"
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            AttemptPill(
-                                label = "3rd · 10 💎",
-                                state = when {
-                                    used >= 3 -> "used"
-                                    used == 2 && !solvedToday -> "next"
-                                    else -> "idle"
-                                },
-                                modifier = Modifier.weight(1f)
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(1.5.dp, Color.White, RoundedCornerShape(16.dp))
                             )
                         }
 
@@ -629,10 +560,10 @@ fun OnlineTabContent(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = when {
-                                        solvedToday -> "Completed Today · Come back UTC 00:00"
-                                        isLocked -> "Locked until 00:00 UTC"
-                                        globalAttemptAccess.diamondCost > 0 -> "Retry #${globalAttemptAccess.nextAttemptNumber} (${globalAttemptAccess.diamondCost} 💎)"
-                                        else -> "Start Attempt #1 (Free)"
+                                        solvedToday -> "Completed Today"
+                                        isLocked -> "Locked until 00:00"
+                                        globalAttemptAccess.diamondCost > 0 && !rolledOverToNewDay -> "Retry #${globalAttemptAccess.nextAttemptNumber} (${globalAttemptAccess.diamondCost} 💎)"
+                                        else -> "Play Now (Free)"
                                     },
                                     fontFamily = FredokaFontFamily,
                                     fontSize = 15.5.sp,
@@ -646,46 +577,13 @@ fun OnlineTabContent(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ClayStatTile(
-                        label = "DAILY STREAK",
-                        value = "${dailyStreak}d",
-                        topColor = ClayYellowContainer,
-                        bottomColor = ClayYellowContainer.copy(alpha = 0.72f),
-                        lipColor = ClayYellowLip.copy(alpha = 0.55f),
-                        valueColor = OnClayYellowContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClayStatTile(
-                        label = "SOLVED TOTAL",
-                        value = "$totalSolved",
-                        topColor = ClayBlueContainer,
-                        bottomColor = ClayBlueContainer.copy(alpha = 0.72f),
-                        lipColor = ClayBlueLip.copy(alpha = 0.45f),
-                        valueColor = OnClayBlueContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClayStatTile(
-                        label = "CLEARED",
-                        value = "$clearedLevelsCount",
-                        topColor = ClayGreenContainer,
-                        bottomColor = ClayGreenContainer.copy(alpha = 0.72f),
-                        lipColor = ClayGreenLip.copy(alpha = 0.45f),
-                        valueColor = OnClayGreenContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
                 GlobalLeaderboardCard(
                     isSignedIn = authUser != null,
                     currentUid = authUser?.uid,
-                    utcDateKey = todayDateKey,
+                    utcDateKey = liveDateKey,
                     state = globalLeaderboardState,
                     onRefresh = onRefreshGlobalLeaderboard,
-                    onSignInClick = onSignInClick
+                    onSignInClick = onOpenProfile
                 )
             }
         }
@@ -799,7 +697,144 @@ fun OnlineTabContent(
 }
 
 @Composable
-private fun OnlineSignInCard(
+private fun DailyChallengeInfoDialog(
+    todayDateKey: String,
+    resetLabel: String,
+    solvedToday: Boolean,
+    bestScore: Int,
+    bestAccuracyPct: Int,
+    bestSeconds: Int,
+    attemptsUsed: Int,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ClayWhite,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = ClayRed,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = stringResource(id = R.string.daily_challenge_title),
+                    fontFamily = FredokaFontFamily,
+                    color = ClayInk
+                )
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.testTag("daily_challenge_info_dialog")
+            ) {
+                Text(
+                    text = if (todayDateKey.isNotBlank()) {
+                        "Evergreen 20,000-word encyclopedic challenge for $todayDateKey. Unlocks daily at 00:00 in your timezone (resets in $resetLabel)."
+                    } else {
+                        "Evergreen 20,000-word encyclopedic challenge unlocking daily at 00:00 in your timezone (resets in $resetLabel)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayMutedInk
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GlobalMetaChip("20,000 words", ClaySoftTray, ClayInk)
+                    GlobalMetaChip("30 Clues", ClayBlueContainer, OnClayBlueContainer)
+                    GlobalMetaChip("LV 4 Clues", ClayYellowContainer, OnClayYellowContainer)
+                    GlobalMetaChip("11 Free Assists", ClayGreenContainer, OnClayGreenContainer)
+                }
+
+                Text(
+                    text = "Free assists include 5 Hints, 4 Clue Helpers, and 2 Revealers. Each run must be finished in one session.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayMutedInk
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Daily Attempts",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ClayInk
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AttemptPill(
+                            label = "1st · Free",
+                            state = when {
+                                attemptsUsed >= 1 -> "used"
+                                !solvedToday -> "next"
+                                else -> "idle"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        AttemptPill(
+                            label = "2nd · 5 💎",
+                            state = when {
+                                attemptsUsed >= 2 -> "used"
+                                attemptsUsed == 1 && !solvedToday -> "next"
+                                else -> "idle"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        AttemptPill(
+                            label = "3rd · 10 💎",
+                            state = when {
+                                attemptsUsed >= 3 -> "used"
+                                attemptsUsed == 2 && !solvedToday -> "next"
+                                else -> "idle"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (solvedToday) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ClayGreenContainer,
+                        border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Best today: Score $bestScore · ${bestAccuracyPct}% accuracy in ${bestSeconds}s",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnClayGreenContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("daily_challenge_info_close_button")
+            ) {
+                Text(
+                    text = stringResource(id = R.string.daily_challenge_info_close),
+                    fontFamily = FredokaFontFamily,
+                    color = ClayBlue
+                )
+            }
+        }
+    )
+}
+
+@Composable
+internal fun OnlineSignInCard(
     cloudSyncState: CloudSyncUiState,
     onSignInClick: () -> Unit
 ) {
@@ -941,7 +976,7 @@ private fun OnlineSignInCard(
 }
 
 @Composable
-private fun OnlineOfflineNoteCard(
+internal fun OnlineOfflineNoteCard(
     clearedLevels: Int,
     totalSolved: Int,
     coins: Int,
@@ -1014,7 +1049,7 @@ private fun CompactInfoPill(
 }
 
 @Composable
-private fun CloudConflictCard(
+internal fun CloudConflictCard(
     conflict: CloudSyncUiState.Conflict,
     onUseCloud: () -> Unit,
     onKeepLocal: () -> Unit
@@ -1130,7 +1165,7 @@ internal fun OnlineAvatarBadge(
 }
 
 @Composable
-private fun OnlineProfileEditorDialog(
+internal fun OnlineProfileEditorDialog(
     initialDisplayName: String,
     initialAvatarId: String,
     onDismiss: () -> Unit,
@@ -1261,7 +1296,7 @@ private fun OnlineProfileEditorDialog(
 }
 
 @Composable
-private fun OnlineProfileSyncCard(
+internal fun OnlineProfileSyncCard(
     authUser: AuthUser,
     displayName: String,
     avatarId: String,
@@ -1806,7 +1841,7 @@ private fun HostPreInviteSetupCard(
 }
 
 @Composable
-private fun UsernamePickerCard(
+internal fun UsernamePickerCard(
     currentUsername: String,
     isChangingExisting: Boolean,
     onClaimUsername: (rawUsername: String, onResult: (Result<String>) -> Unit) -> Unit,

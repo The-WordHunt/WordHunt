@@ -975,12 +975,13 @@ def merge_preserved_manifest(
     level_batches: Optional[List[Dict[str, Any]]] = None,
     news_packs: Optional[List[Dict[str, Any]]] = None,
     topic_packs: Optional[List[Dict[str, Any]]] = None,
+    daily_packs: Optional[List[Dict[str, Any]]] = None,
     news_updated_at_utc: Optional[str] = None,
     news_retention_days: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Merges newly built CDN descriptors with an existing manifest.json so updating
-    one domain (e.g. dict/, levels/, news/, or topics/) never wipes the others.
+    one domain (e.g. dict/, levels/, news/, topics/, or daily/) never wipes the others.
     """
     base = preserved_manifest if isinstance(preserved_manifest, dict) else {}
 
@@ -1010,6 +1011,11 @@ def merge_preserved_manifest(
         if topic_packs is not None
         else list(base.get("topicPacks", []))
     )
+    resolved_daily = (
+        list(daily_packs)
+        if daily_packs is not None
+        else list(base.get("dailyPacks", []))
+    )
     resolved_news_updated = (
         news_updated_at_utc
         if news_updated_at_utc is not None
@@ -1030,6 +1036,7 @@ def merge_preserved_manifest(
         "dictionaryPacks": resolved_dict,
         "newsPacks": resolved_news,
         "topicPacks": resolved_topics,
+        "dailyPacks": resolved_daily,
         "levelBatches": resolved_levels,
     }
 
@@ -1198,7 +1205,7 @@ def validate_output_directory(
         unpacked = json.loads(gzip.decompress(raw_gz).decode("utf-8"))
         assert len(unpacked.get("levels", [])) == desc["levelCount"], f"Level count mismatch for {desc['id']}"
 
-    for section_name in ("newsPacks", "topicPacks"):
+    for section_name in ("newsPacks", "topicPacks", "dailyPacks"):
         for desc in manifest.get(section_name, []):
             pack_path = out_dir / desc["path"]
             if not pack_path.is_file():

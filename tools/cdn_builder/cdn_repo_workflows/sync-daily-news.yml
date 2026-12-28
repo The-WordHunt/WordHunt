@@ -54,7 +54,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Build 15-day rolling news packs (preserving dict/, topics/, levels/)
+      - name: Build 15-day rolling news & daily encyclopedia packs (preserving dict/, topics/, levels/)
         shell: bash
         run: |
           PRESERVE_ARG=""
@@ -63,6 +63,7 @@ jobs:
           fi
           python3 "${{ runner.temp }}/wordhunt_tools/tools/cdn_builder/sync_news_topics.py" \
             --build-news \
+            --build-daily \
             --days "${{ env.RETENTION_DAYS }}" \
             ${PRESERVE_ARG} \
             --out .
@@ -74,16 +75,19 @@ jobs:
           git config user.name "wordhunt-news-bot"
           git config user.email "wordhunt-news-bot@users.noreply.github.com"
           git add manifest.json news/
+          if [ -d "daily" ]; then
+            git add daily/
+          fi
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "No news pack changes to commit."
+            echo "No news or daily encyclopedia pack changes to commit."
             exit 0
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
           CHANGED_FILES=$(git diff --cached --name-only | tr '\n' ' ')
           echo "changed_files=${CHANGED_FILES}" >> "$GITHUB_OUTPUT"
           TODAY_UTC=$(date -u +%Y-%m-%d)
-          git commit -m "chore(news): sync ${RETENTION_DAYS}-day rolling news (${TODAY_UTC})"
+          git commit -m "chore(daily): sync ${RETENTION_DAYS}-day rolling news & encyclopedia (${TODAY_UTC})"
           git push origin HEAD
 
       - name: Purge jsDelivr CDN edge cache
@@ -94,7 +98,7 @@ jobs:
           REPO="${{ github.repository }}"
           for rel_path in ${{ steps.git_push.outputs.changed_files }}; do
             case "$rel_path" in
-              manifest.json|news/*.json.gz)
+              manifest.json|news/*.json.gz|daily/*.json.gz)
                 PURGE_URL="https://purge.jsdelivr.net/gh/${REPO}@${BRANCH}/${rel_path}"
                 echo "Purging ${PURGE_URL}"
                 curl -fsS --max-time 15 "${PURGE_URL}" >/dev/null || echo "Warning: purge failed for ${rel_path}"

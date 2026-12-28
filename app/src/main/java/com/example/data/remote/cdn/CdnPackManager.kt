@@ -1078,6 +1078,100 @@ class CdnPackManager(
     }
 
     /**
+     * Fetches the dedicated evergreen encyclopedic Daily Challenge pack
+     * (`daily/daily_encyclopedia.json.gz` under `manifest.dailyPacks`).
+     * Never serves news RSS feeds; falls back cleanly to null if not yet published.
+     */
+    suspend fun getOrFetchDailyEncyclopedia(
+        dateKey: String,
+        maxWords: Int = 20_000
+    ): PassageDocument? {
+        val cleanDate = dateKey.trim()
+        if (cleanDate.isBlank()) return null
+
+        val baseUrl = resolveBaseUrl()
+        val manifest = if (baseUrl.isNotBlank()) {
+            refreshManifestForNews(force = false)
+        } else {
+            runCatching { cdnStateStore.getCachedManifestJson() }.getOrNull()?.let(::parseManifestJson)
+        }
+
+        val descriptor = manifest?.dailyPacks?.firstOrNull {
+            it.id.equals("daily_encyclopedia", ignoreCase = true) ||
+                it.categoryId.equals("daily_encyclopedia", ignoreCase = true) ||
+                it.path.equals("daily/daily_encyclopedia.json.gz", ignoreCase = true)
+        }
+        val packId = descriptor?.id ?: "daily_encyclopedia"
+        val relativePath = sanitizeRelativePath(descriptor?.path ?: "daily/daily_encyclopedia.json.gz")
+        val localFile = File(cacheRootDir, relativePath)
+
+        if (descriptor == null && !hasVerifiedDiskPack(packId, localFile)) {
+            return null
+        }
+
+        val payload = ensureAndReadFeedPack(
+            packId = packId,
+            localFile = localFile,
+            baseUrl = baseUrl,
+            remotePath = descriptor?.path,
+            expectedSha256 = descriptor?.sha256
+        ) ?: return null
+
+        val eligible = payload.articles.filter { it.title.isNotBlank() && it.body.isNotBlank() }
+        if (eligible.isEmpty()) return null
+
+        val seed = kotlin.math.abs(cleanDate.hashCode())
+        val sameDay = eligible.filter { it.publishedDate.trim() == cleanDate }
+        val pool = sameDay.ifEmpty { eligible }.sortedBy { it.id }
+        val startIdx = seed % pool.size
+
+        val safeMaxWords = maxWords.coerceIn(250, 20_000)
+        val combinedParts = mutableListOf<String>()
+        var accumulatedWords = 0
+        var leadTitle = "Daily Encyclopedia"
+        var leadUrl: String? = null
+        var leadId = "encyclopedia"
+        var leadTheme = PassageTheme.MIXED
+        var pickedAny = false
+
+        for (offset in pool.indices) {
+            if (accumulatedWords >= safeMaxWords) break
+            val article = pool[(startIdx + offset) % pool.size]
+            val bodyTrimmed = article.body.trim()
+            if (bodyTrimmed.isBlank()) continue
+            if (!pickedAny) {
+                pickedAny = true
+                leadTitle = article.title.trim().ifBlank { leadTitle }
+                leadUrl = article.sourceUrl?.takeIf { it.isNotBlank() }
+                leadId = article.id.ifBlank { leadId }
+                leadTheme = runCatching { PassageTheme.valueOf(article.theme.trim().uppercase(Locale.ROOT)) }
+                    .getOrDefault(PassageTheme.MIXED)
+            }
+            combinedParts.add(bodyTrimmed)
+            accumulatedWords += com.example.domain.engine.TextCleaner.countWords(bodyTrimmed)
+        }
+        if (!pickedAny || combinedParts.isEmpty()) return null
+
+        val stitchedRaw = combinedParts.joinToString("\n\n———\n\n")
+        val cleaned = com.example.domain.engine.TextCleaner.cleanCustomText(
+            rawText = stitchedRaw,
+            maxWords = safeMaxWords
+        )
+        val wordCount = com.example.domain.engine.TextCleaner.countWords(cleaned)
+        if (wordCount < 110) return null
+        return PassageDocument(
+            id = "daily_enc_${cleanDate}_$leadId",
+            title = leadTitle,
+            subtitle = "Daily Challenge · $cleanDate · $wordCount words",
+            source = PassageSource.WIKIPEDIA,
+            theme = leadTheme,
+            cleanedBody = cleaned,
+            wordCount = wordCount,
+            sourceUrl = leadUrl
+        )
+    }
+
+    /**
      * Fetches all raw segment entries for a specific CDN pack (`TOPIC_PACK`, `NEWS_PACK`,
      * or `LEVEL_BATCH`) using cache-first loading with optional network fallback.
      * Returns a clear failure message if the pack is missing or cannot be downloaded.

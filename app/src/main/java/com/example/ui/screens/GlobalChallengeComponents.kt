@@ -159,7 +159,7 @@ internal fun GlobalLeaderboardCard(
                         modifier = Modifier.size(18.dp)
                     )
                     SectionKicker(
-                        text = if (utcDateKey.isNotBlank()) "GLOBAL TOP 50 · $utcDateKey UTC" else "GLOBAL TOP 50",
+                        text = if (utcDateKey.isNotBlank()) "DAILY TOP 50 · $utcDateKey" else "DAILY TOP 50",
                         accentColor = ClayBlue
                     )
                 }
@@ -253,7 +253,7 @@ internal fun GlobalLeaderboardCard(
                 state is GlobalLeaderboardUiState.Loaded -> {
                     if (state.entries.isEmpty()) {
                         Text(
-                            text = "No entries yet today. Finish today's Global Challenge to claim #1!",
+                            text = "No entries yet today. Finish today's Daily Challenge to claim #1!",
                             style = MaterialTheme.typography.bodySmall,
                             color = ClayMutedInk,
                             modifier = Modifier.padding(vertical = 6.dp)
@@ -292,7 +292,7 @@ internal fun GlobalLeaderboardCard(
                 }
                 else -> {
                     Text(
-                        text = "Tap refresh to load today's UTC leaderboard.",
+                        text = "Tap refresh to load today's leaderboard.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ClayMutedInk
                     )

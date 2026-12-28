@@ -99,8 +99,12 @@ class PassageRepository(
     }
 
     /**
-     * Deterministic Global Challenge passage for a given UTC date key (YYYY-MM-DD).
-     * Every timezone receives the exact same 20,000-word passage per UTC day.
+     * Deterministic Daily Challenge passage for the player's local date key (YYYY-MM-DD,
+     * unlocking at 00:00 in the player's timezone).
+     * Serves evergreen encyclopedic prose (never news):
+     * 1. Dedicated CDN `daily/daily_encyclopedia.json.gz` (`manifest.dailyPacks`)
+     * 2. Deterministic evergreen `topics/` CDN pack rotated by local day seed (if daily pack not yet published)
+     * 3. Offline curated/procedural fallback keyed on local day seed
      */
     suspend fun fetchDailyChallenge(dateKey: String, levelSpec: LevelSpec): FetchResult =
         withContext(Dispatchers.Default) {
@@ -108,14 +112,43 @@ class PassageRepository(
                 .coerceIn(1_200, GlobalChallengeSpec.TARGET_WORDS)
             val seed = GlobalChallengeSpec.utcDaySeed(dateKey)
 
-            val cdnDailyDoc = cdnPackManager?.let { manager ->
+            var cdnDailyDoc = cdnPackManager?.let { manager ->
                 runCatching {
                     manager.refreshManifestForNews(force = false)
-                    manager.getOrFetchDailyEdition(
+                    manager.getOrFetchDailyEncyclopedia(
                         dateKey = dateKey,
                         maxWords = targetWords
                     )
                 }.getOrNull()
+            }
+
+            if (cdnDailyDoc == null && cdnPackManager != null) {
+                val evergreenTopics = HuntTopicsCatalog.all
+                    .filter { it.id != "surprise_mix" }
+                    .sortedBy { it.id }
+                if (evergreenTopics.isNotEmpty()) {
+                    for (probe in 0 until minOf(3, evergreenTopics.size)) {
+                        val topic = evergreenTopics[(seed + probe * 7) % evergreenTopics.size]
+                        val topicDoc = runCatching {
+                            cdnPackManager.getOrFetchTopicPassageSelection(
+                                topicId = topic.id,
+                                attemptIndex = seed + probe,
+                                maxWords = targetWords,
+                                allowNetwork = true,
+                                allowTopicStitching = true
+                            )?.document
+                        }.getOrNull()
+                        if (topicDoc != null && topicDoc.cleanedBody.isNotBlank()) {
+                            val cleanTopicId = topicDoc.id.ifBlank { topic.id }
+                            cdnDailyDoc = topicDoc.copy(
+                                id = "daily_topic_${dateKey}_$cleanTopicId",
+                                source = PassageSource.WIKIPEDIA,
+                                subtitle = "Daily Challenge · ${topic.title} · $dateKey · ${topicDoc.wordCount} words"
+                            )
+                            break
+                        }
+                    }
+                }
             }
 
             if (cdnDailyDoc != null &&
@@ -124,7 +157,7 @@ class PassageRepository(
             ) {
                 return@withContext FetchResult(
                     document = cdnDailyDoc.copy(
-                        subtitle = "Global Challenge · $dateKey UTC · ${cdnDailyDoc.wordCount} words"
+                        subtitle = "Daily Challenge · $dateKey · ${cdnDailyDoc.wordCount} words"
                     )
                 )
             }
@@ -172,13 +205,13 @@ class PassageRepository(
                 document = baseDoc.copy(
                     id = if (cdnDailyDoc != null) cdnDailyDoc.id else "daily_offline_$dateKey",
                     title = baseTitle,
-                    subtitle = "Global Challenge · $dateKey UTC · $finalWordCount words",
+                    subtitle = "Daily Challenge · $dateKey · $finalWordCount words",
                     cleanedBody = cleaned,
                     wordCount = finalWordCount
                 ),
                 usedFallback = usedOfflineFallback,
                 statusNote = if (usedOfflineFallback) {
-                    "Global Challenge ($dateKey UTC) · $finalWordCount words ready offline."
+                    "Daily Challenge ($dateKey) · $finalWordCount words ready offline."
                 } else {
                     null
                 }

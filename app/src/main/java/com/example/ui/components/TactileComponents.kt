@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.os.Build
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -41,6 +42,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -83,6 +85,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -706,6 +709,9 @@ fun NewspaperMasthead(
     coins: Int? = null,
     diamonds: Int? = null,
     onOpenSettings: () -> Unit = {},
+    showProfileIcon: Boolean = false,
+    profileAvatarId: String? = null,
+    onOpenProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val showBalances = coins != null && diamonds != null
@@ -739,17 +745,50 @@ fun NewspaperMasthead(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left corner: Tactile Clay Settings Gear (>= 48.dp touch target)
-                HeaderBackButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("header_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = stringResource(R.string.settings_open_content_description),
-                        tint = ClayInk,
-                        modifier = Modifier.size(22.dp)
-                    )
+                // Left corner: Tactile Clay Settings Gear (Hunt/Levels) or Profile Icon (Online)
+                Crossfade(
+                    targetState = showProfileIcon,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "masthead_left_action"
+                ) { isProfile ->
+                    if (isProfile) {
+                        HeaderBackButton(
+                            onClick = onOpenProfile,
+                            modifier = Modifier.testTag("header_profile_button")
+                        ) {
+                            if (!profileAvatarId.isNullOrBlank()) {
+                                Image(
+                                    painter = painterResource(
+                                        id = com.example.ui.theme.avatarDrawableRes(profileAvatarId)
+                                    ),
+                                    contentDescription = stringResource(R.string.profile_open_content_description),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Person,
+                                    contentDescription = stringResource(R.string.profile_open_content_description),
+                                    tint = ClayInk,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        HeaderBackButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("header_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = stringResource(R.string.settings_open_content_description),
+                                tint = ClayInk,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
                 }
 
                 // Center: App Name with soft 3D clay extrusion shadow (no tab subtitle capsules)

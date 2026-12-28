@@ -58,6 +58,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MultiplayerLobbyScreen
 import com.example.ui.screens.MultiplayerResultScreen
 import com.example.ui.screens.PasteTextScreen
+import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.TopicsScreen
@@ -79,6 +80,7 @@ const val ROUTE_PASTE = "paste"
 const val ROUTE_TOPICS = "topics"
 const val ROUTE_SHOP = "shop"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_PROFILE = "profile"
 const val ROUTE_BATCH_LEVELS = "batch_levels"
 const val ROUTE_MP_LOBBY = "mp_lobby"
 const val ROUTE_MP_RESULT = "mp_result"
@@ -197,6 +199,9 @@ fun LexiHuntApp(
                 },
                 onOpenSettings = {
                     navController.safeNavigate(ROUTE_SETTINGS, homeEntry)
+                },
+                onOpenProfile = {
+                    navController.safeNavigate(ROUTE_PROFILE, homeEntry)
                 },
                 onUpdateCustomLevel = viewModel::setCustomLevel,
                 onUpdateHuntMood = viewModel::setHuntMood,
@@ -484,6 +489,37 @@ fun LexiHuntApp(
                 onBack = {
                     navController.safePopBack(settingsEntry)
                 }
+            )
+        }
+
+        composable(ROUTE_PROFILE) { profileEntry ->
+            val authUser by viewModel.authUser.collectAsStateWithLifecycle()
+            val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
+            val rankBadgeInfo = remember(preferences.campaignLevelStars, preferences.wins, preferences.onlinePoints, preferences.dailyStreak) {
+                viewModel.currentRankBadge(preferences)
+            }
+            ProfileScreen(
+                coins = preferences.coins,
+                diamonds = preferences.diamonds,
+                totalSolved = preferences.totalSolved,
+                clearedLevelsCount = preferences.completedCampaignLevels.size,
+                dailyStreak = preferences.dailyStreak,
+                authUser = authUser,
+                displayName = preferences.displayName,
+                avatarId = preferences.avatarId,
+                rankTier = preferences.rankTier,
+                rankBadgeInfo = rankBadgeInfo,
+                onlineWins = preferences.wins,
+                onlineLosses = preferences.losses,
+                onlineDraws = preferences.draws,
+                cloudSyncState = cloudSyncState,
+                onSignInClick = { viewModel.signInWithGoogle(context) },
+                onSignOutClick = { viewModel.signOutGoogle(context) },
+                onSyncNowClick = { viewModel.syncCloudNow(force = true) },
+                onResolveConflict = viewModel::resolveCloudConflict,
+                onClaimUsername = viewModel::claimUsername,
+                onUpdateOnlineProfile = viewModel::updateOnlineProfile,
+                onBack = { navController.safePopBack(profileEntry) }
             )
         }
     }

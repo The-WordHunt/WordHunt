@@ -7,7 +7,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Locked Step 8 Global Challenge rules (shared identically across all timezones via UTC).
+ * Daily Challenge rules. Each player's challenge unlocks and resets at 00:00 in their local timezone.
  */
 object GlobalChallengeSpec {
     const val TARGET_WORDS = 20_000
@@ -32,7 +32,52 @@ object GlobalChallengeSpec {
     }
 
     /**
-     * Exact UTC date key (`yyyy-MM-dd`) so every timezone gets the exact same daily challenge.
+     * Player's local date key (`yyyy-MM-dd`) so the Daily Challenge resets at 00:00 local time.
+     */
+    fun localDateKey(
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            this.timeZone = timeZone
+        }
+        return sdf.format(Date(nowMs))
+    }
+
+    /**
+     * DST-safe previous local calendar day (`yyyy-MM-dd`).
+     */
+    fun yesterdayLocalDateKey(
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): String {
+        val cal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = nowMs
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return localDateKey(cal.timeInMillis, timeZone)
+    }
+
+    /**
+     * Seconds until the next 00:00:00 midnight in the given timezone (DST-safe).
+     */
+    fun secondsUntilNextLocalMidnight(
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Long {
+        val cal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = nowMs
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return ((cal.timeInMillis - nowMs) / 1_000L).coerceAtLeast(0L)
+    }
+
+    /**
+     * Exact UTC date key (`yyyy-MM-dd`), retained for UTC-based rewards/tests.
      */
     fun utcDateKey(nowMs: Long = System.currentTimeMillis()): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {

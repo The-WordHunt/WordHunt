@@ -19,6 +19,7 @@ data class CdnManifest(
     val dictionaryPacks: List<DictPackDescriptor> = emptyList(),
     val newsPacks: List<FeedPackDescriptor> = emptyList(),
     val topicPacks: List<FeedPackDescriptor> = emptyList(),
+    val dailyPacks: List<FeedPackDescriptor> = emptyList(),
     val levelBatches: List<LevelBatchDescriptor> = emptyList()
 )
 
