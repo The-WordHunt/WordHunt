@@ -323,9 +323,10 @@ test("users: owner CRUD, no list, no delete, cross-user denied", async () => {
   await assertFails(bobDb.doc(`users/${ALICE_UID}`).get());
   await assertFails(bobDb.doc(`users/${ALICE_UID}`).update({ coins: 99999, updatedAt: nowPast(500) }));
 
-  // List & delete always denied
+  // List always denied; cross-user delete denied; owner delete allowed
   await assertFails(aliceDb.collection("users").limit(10).get());
-  await assertFails(aliceDb.doc(`users/${ALICE_UID}`).delete());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}`).delete());
+  await assertSucceeds(aliceDb.doc(`users/${ALICE_UID}`).delete());
 });
 
 test("users: rejects legacy dead fields, ghost fields, future timestamps, and out-of-range values", async () => {
@@ -878,12 +879,13 @@ test("dailyChallenges: valid create, bounded leaderboard query, invalid date/spo
   await assertFails(aliceDb.collection("dailyChallenges/2026-12-27/entries").get());
   await assertFails(aliceDb.collection("dailyChallenges/2026-12-27/entries").limit(150).get());
 
-  // Duplicate overwrite / update / delete denied
+  // Duplicate overwrite / update / cross-user delete denied; owner delete allowed
   await assertFails(
     aliceDb.doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`).set(makeDailyEntry(ALICE_UID, { score: 9999 }))
   );
   await assertFails(
     aliceDb.doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`).update({ score: 9999 })
   );
-  await assertFails(aliceDb.doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`).delete());
+  await assertFails(bobDb.doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`).delete());
+  await assertSucceeds(aliceDb.doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`).delete());
 });

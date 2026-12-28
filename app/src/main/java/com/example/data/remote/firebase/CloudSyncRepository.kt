@@ -454,6 +454,111 @@ class CloudSyncRepository(
         )
     }
 
+    /**
+     * Deletes the signed-in user's cloud records (`invites`, recent `dailyChallenges` entries,
+     * owned `@username` reservation, and `users/{uid}` profile) while requiring zero new
+     * composite indexes. Fails loudly only if deleting `users/{uid}` itself fails.
+     */
+    suspend fun deleteUserCloudData(
+        uid: String,
+        cachedUsername: String,
+        dailyDateKeysToCheck: List<String>
+    ): Result<Unit> {
+        val cleanUid = uid.trim()
+        val path = "$COLLECTION_USERS/$cleanUid"
+        return try {
+            val signedInUid = requireUserId()
+            check(signedInUid == cleanUid) { "Signed-in user changed; refusing cross-user delete." }
+
+            val userRef = db.collection(COLLECTION_USERS).document(cleanUid)
+            val userSnap = runCatching { userRef.get().await() }.getOrNull()
+            val cloudUsername = userSnap?.getString("username").orEmpty()
+            val cloudDailySolvedDate = userSnap?.getString("dailySolvedDate").orEmpty()
+
+            // 1. Delete sent and received invites (single-field indexes on fromUid / toUid).
+            runCatching {
+                val sentSnap = db.collection("invites").whereEqualTo("fromUid", cleanUid).get().await()
+                val recvSnap = db.collection("invites").whereEqualTo("toUid", cleanUid).get().await()
+                val allInvites = (sentSnap.documents + recvSnap.documents).distinctBy { it.id }
+                val pendingFromMe = allInvites.filter {
+                    it.getString("status") == "PENDING" && it.getString("fromUid") == cleanUid
+                }
+                val pendingToMe = allInvites.filter {
+                    it.getString("status") == "PENDING" && it.getString("toUid") == cleanUid
+                }
+                val deletableNow = allInvites.filter {
+                    it.getString("status") in setOf("ACCEPTED", "DECLINED", "EXPIRED", "CANCELLED")
+                }
+                val pendingAll = pendingFromMe + pendingToMe
+                if (pendingAll.isNotEmpty()) {
+                    pendingAll.chunked(400).forEach { chunk ->
+                        val batch = db.batch()
+                        chunk.forEach { doc ->
+                            val nextStatus = if (doc.getString("fromUid") == cleanUid) "CANCELLED" else "DECLINED"
+                            batch.update(
+                                doc.reference,
+                                mapOf(
+                                    "status" to nextStatus,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                        batch.commit().await()
+                    }
+                }
+                (deletableNow + pendingAll).chunked(400).forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+            }
+
+            // 2. Delete recent & known Daily Challenge leaderboard entries (exact doc refs).
+            val dateKeyRegex = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+            val uniqueDates = (dailyDateKeysToCheck + cloudDailySolvedDate)
+                .map { it.trim() }
+                .filter { dateKeyRegex.matches(it) }
+                .distinct()
+            for (dateKey in uniqueDates) {
+                runCatching {
+                    val entryRef = db.collection("dailyChallenges")
+                        .document(dateKey)
+                        .collection("entries")
+                        .document(cleanUid)
+                    if (entryRef.get().await().exists()) {
+                        entryRef.delete().await()
+                    }
+                }
+            }
+
+            // 3. Release claimed @username(s) if owned by this user.
+            val candidateHandles = listOf(cloudUsername, cachedUsername)
+                .map { CloudSyncMerger.normalizeUsername(it) }
+                .filter { CloudSyncMerger.isValidUsername(it) }
+                .distinct()
+            for (handle in candidateHandles) {
+                runCatching {
+                    val handleRef = db.collection(COLLECTION_USERNAMES).document(handle)
+                    val snap = handleRef.get().await()
+                    if (snap.exists() && snap.getString("uid") == cleanUid) {
+                        handleRef.delete().await()
+                    }
+                }
+            }
+
+            // 4. Delete private profile doc (requires updated firestore.rules).
+            if (userSnap == null || userSnap.exists()) {
+                userRef.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     companion object {
         const val COLLECTION_USERS = "users"
         const val COLLECTION_USERNAMES = "usernames"

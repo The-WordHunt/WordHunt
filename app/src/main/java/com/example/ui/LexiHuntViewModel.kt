@@ -399,6 +399,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _globalChallengeMessage = MutableStateFlow<String?>(null)
     val globalChallengeMessage: StateFlow<String?> = _globalChallengeMessage.asStateFlow()
 
+    private val _isDeletingAccount = MutableStateFlow(false)
+    val isDeletingAccount: StateFlow<Boolean> = _isDeletingAccount.asStateFlow()
+
     private var lastLeaderboardDateKey: String? = null
     private var isProcessingPaidAction = false
 
@@ -451,7 +454,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             prefsRepository.cloudDirtyVersion.collectLatest { version ->
                 if (version <= 0L) return@collectLatest
                 delay(1_200L)
-                if (authRepository.currentUser.value != null && isOnline()) {
+                if (!_isDeletingAccount.value && authRepository.currentUser.value != null && isOnline()) {
                     syncCloudNow(force = false, silentIfOffline = true)
                 }
             }
@@ -692,7 +695,99 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         syncCloudNow(force = false, silentIfOffline = true)
     }
 
+    fun deleteAccountAndCloudData(
+        context: Context,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        if (_isDeletingAccount.value) return
+        val user = authRepository.currentUser.value ?: run {
+            onResult(Result.failure(IllegalStateException("You are not signed in.")))
+            return
+        }
+        if (!isOnline()) {
+            onResult(Result.failure(IllegalStateException("Internet connection is required to delete your cloud account.")))
+            return
+        }
+        val syncRepo = cloudSyncRepository ?: run {
+            onResult(Result.failure(IllegalStateException("Account deletion unavailable: Firebase isn't configured in this build.")))
+            return
+        }
+        viewModelScope.launch {
+            _isDeletingAccount.value = true
+            cloudSyncJob?.cancel()
+            friendSearchJob?.cancel()
+            try {
+                // Re-authenticate before deleting Firestore docs so cancelling the
+                // Google prompt never leaves the user with wiped data & an active account.
+                if (authRepository.needsRecentLogin()) {
+                    val reauth = authRepository.reauthenticateWithGoogle(context)
+                    if (reauth.isFailure) {
+                        onResult(reauth)
+                        return@launch
+                    }
+                }
+
+                val prefs = readingPreferences.value
+                val cachedUsername = runCatching { prefsRepository.getCachedUsername() }.getOrDefault("")
+                val recentDateKeys = buildList {
+                    val cal = java.util.Calendar.getInstance()
+                    repeat(31) { offset ->
+                        if (offset > 0) cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+                        add(GlobalChallengeSpec.localDateKey(cal.timeInMillis))
+                    }
+                    if (prefs.dailySolvedDate.isNotBlank()) add(prefs.dailySolvedDate)
+                    if (prefs.globalChallengeDate.isNotBlank()) add(prefs.globalChallengeDate)
+                }.distinct()
+
+                // 1. Best-effort cleanup of finished/cancelled hosted rooms & roomCodes.
+                runCatching {
+                    multiplayerRepository?.cleanupStaleHostedRooms(
+                        hostUid = user.uid,
+                        minAgeMs = 0L,
+                        maxPerStatus = 50L
+                    )
+                }
+
+                // 2. Delete invites, recent Daily Challenge entries, @username & users/{uid}.
+                val cloudDelete = syncRepo.deleteUserCloudData(
+                    uid = user.uid,
+                    cachedUsername = cachedUsername,
+                    dailyDateKeysToCheck = recentDateKeys
+                )
+                if (cloudDelete.isFailure) {
+                    onResult(cloudDelete)
+                    return@launch
+                }
+
+                // 3. Delete Firebase Auth account & clear credential state.
+                val authDelete = authRepository.deleteCurrentUser(context)
+                if (authDelete.isFailure) {
+                    onResult(authDelete)
+                    return@launch
+                }
+
+                // 4. Option A: Clear cloud link only — keep all local offline progress intact.
+                runCatching { prefsRepository.clearCloudSyncLink() }
+                lastSyncedUid = null
+                lastLeaderboardDateKey = null
+                _friendSearchResults.value = emptyList()
+                _friendSearchError.value = null
+                _isSearchingFriends.value = false
+                _globalLeaderboardState.value = GlobalLeaderboardUiState.Idle
+                _cloudSyncState.value = CloudSyncUiState.SignedOut
+                onResult(Result.success(Unit))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onResult(Result.failure(e))
+            } finally {
+                _isDeletingAccount.value = false
+            }
+        }
+    }
+
     fun syncCloudNow(force: Boolean = false, silentIfOffline: Boolean = false) {
+        if (_isDeletingAccount.value) return
         val user = authRepository.currentUser.value ?: run {
             _cloudSyncState.value = CloudSyncUiState.SignedOut
             return

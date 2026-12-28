@@ -19,6 +19,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -199,6 +200,70 @@ class AuthRepository(
                     onSignOutComplete()
                 }
             }
+        }
+    }
+
+    fun needsRecentLogin(maxAgeMs: Long = 5 * 60_000L): Boolean {
+        val lastSignInMs = auth?.currentUser?.metadata?.lastSignInTimestamp ?: return false
+        return lastSignInMs > 0L && (System.currentTimeMillis() - lastSignInMs) > maxAgeMs
+    }
+
+    suspend fun reauthenticateWithGoogle(context: Context): Result<Unit> {
+        val firebaseUser = auth?.currentUser
+            ?: return Result.failure(IllegalStateException("Not signed in."))
+        val activity = context.findActivity()
+            ?: return Result.failure(IllegalStateException("Unable to verify Google account without an Activity context."))
+        val clientId = resolveWebClientId(context)
+            ?: return Result.failure(IllegalStateException("Google Sign-In configuration missing: default_web_client_id not found."))
+        val credentialManager = CredentialManager.create(context)
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+        return try {
+            val cred = credentialManager.getCredential(activity, request).credential
+            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                firebaseUser.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException("Unexpected credential type during verification."))
+            }
+        } catch (_: GetCredentialCancellationException) {
+            Result.failure(IllegalStateException("Account deletion cancelled."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(mapAuthError(e)))
+        }
+    }
+
+    suspend fun deleteCurrentUser(context: Context): Result<Unit> {
+        val firebaseAuth = auth
+            ?: return Result.failure(IllegalStateException("Firebase isn't configured in this build."))
+        val user = firebaseAuth.currentUser
+            ?: return Result.failure(IllegalStateException("Not signed in."))
+        val credentialManager = CredentialManager.create(context.applicationContext)
+        return try {
+            try {
+                user.delete().await()
+            } catch (_: FirebaseAuthRecentLoginRequiredException) {
+                val reauth = reauthenticateWithGoogle(context)
+                if (reauth.isFailure) return reauth
+                user.delete().await()
+            }
+            withContext(NonCancellable) {
+                runCatching {
+                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                }
+                runCatching { firebaseAuth.signOut() }
+                _currentUser.value = null
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(mapAuthError(e)))
         }
     }
 

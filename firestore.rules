@@ -484,7 +484,7 @@ service cloud.firestore {
                        incoming().schemaVersion >= existing().schemaVersion &&
                        !incoming().diff(existing()).affectedKeys().hasAny(['uid', 'createdAt']);
 
-      allow delete: if false;
+      allow delete: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
     }
 
     // 2. Public Non-PII @username Directory (atomic claim via transaction)
@@ -723,7 +723,8 @@ service cloud.firestore {
                        isValidDailyChallengeEntry(incoming()) &&
                        !exists(/databases/$(database)/documents/dailyChallenges/$(utcDateKey)/entries/$(uid));
 
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidDateKey(utcDateKey) && isValidId(uid) && request.auth.uid == uid;
     }
   }
 }

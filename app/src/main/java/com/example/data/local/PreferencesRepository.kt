@@ -1494,6 +1494,19 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Clears only the cloud account link metadata after Cloud-Only Account Deletion,
+     * preserving all local offline progress (levels, coins, diamonds, themes, streaks).
+     */
+    suspend fun clearCloudSyncLink() {
+        context.readingPrefsDataStore.edit { prefs ->
+            prefs.remove(Keys.CLOUD_LAST_SYNCED_UID)
+            prefs.remove(Keys.CACHED_USERNAME)
+            prefs[Keys.CLOUD_LAST_SYNCED_MS] = 0L
+            prefs[Keys.CLOUD_SYNC_DIRTY] = false
+        }
+    }
+
     suspend fun setCachedUsername(username: String) {
         val normalized = CloudSyncMerger.normalizeUsername(username)
         context.readingPrefsDataStore.edit { prefs ->

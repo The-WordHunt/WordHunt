@@ -486,6 +486,8 @@ fun LexiHuntApp(
 
         composable(ROUTE_SETTINGS) { settingsEntry ->
             val offlineDictStatus by viewModel.offlineDictStatus.collectAsStateWithLifecycle()
+            val authUser by viewModel.authUser.collectAsStateWithLifecycle()
+            val isDeletingAccount by viewModel.isDeletingAccount.collectAsStateWithLifecycle()
             LaunchedEffect(Unit) {
                 viewModel.refreshOfflineDictStatus(allowManifestRefresh = true)
             }
@@ -503,6 +505,11 @@ fun LexiHuntApp(
                 onSelectReadingFont = viewModel::selectReadingFont,
                 onGrantTestCurrency = {
                     viewModel.grantTestCurrency()
+                },
+                signedInEmail = authUser?.email?.ifBlank { authUser?.displayName.orEmpty() },
+                isDeletingAccount = isDeletingAccount,
+                onDeleteCloudAccount = { onResult ->
+                    viewModel.deleteAccountAndCloudData(context, onResult)
                 },
                 onBack = {
                     navController.safePopBack(settingsEntry)

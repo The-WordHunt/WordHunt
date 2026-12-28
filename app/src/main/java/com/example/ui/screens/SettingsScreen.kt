@@ -34,8 +34,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +101,7 @@ import com.example.ui.theme.ClayGreenTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClayRed
+import com.example.ui.theme.ClayRedContainer
 import com.example.ui.theme.ClayRedLip
 import com.example.ui.theme.ClayRedTop
 import com.example.ui.theme.ClaySoftTray
@@ -107,6 +112,7 @@ import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
+import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
 import com.example.ui.theme.resolvePalette
 import com.example.ui.theme.toFontFamily
@@ -127,15 +133,20 @@ fun SettingsScreen(
     onSelectReadingTheme: (ReadingPaperTheme) -> Unit = {},
     onSelectReadingFont: (ReadingFontOption) -> Unit = {},
     onGrantTestCurrency: () -> Unit = {},
+    signedInEmail: String? = null,
+    isDeletingAccount: Boolean = false,
+    onDeleteCloudAccount: (onResult: (Result<Unit>) -> Unit) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
     var showThemePicker by remember { mutableStateOf(false) }
     var showFontPicker by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val boostFeedback = stringResource(R.string.settings_test_boost_feedback)
+    val deleteSuccessFeedback = stringResource(R.string.settings_delete_account_success)
 
     Scaffold(
         containerColor = ClayCanvas,
@@ -397,6 +408,114 @@ fun SettingsScreen(
                             }
                         }
 
+                        if (!signedInEmail.isNullOrBlank()) {
+                            ClayCard(
+                                topColor = ClayWhite,
+                                bottomColor = ClayRedContainer.copy(alpha = 0.4f),
+                                lipColor = ClayWhiteLip,
+                                cornerRadius = 22.dp,
+                                lipHeight = 5.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_delete_account_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = ClayRedContainer,
+                                            border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.4f)),
+                                            modifier = Modifier.size(46.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteForever,
+                                                    contentDescription = null,
+                                                    tint = OnClayRedContainer,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.settings_delete_account_title),
+                                                fontFamily = FredokaFontFamily,
+                                                fontSize = 18.sp,
+                                                color = ClayInk
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.settings_delete_account_desc,
+                                                    signedInEmail
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = ClayMutedInk
+                                            )
+                                        }
+                                    }
+
+                                    ClayButton(
+                                        onClick = { if (!isDeletingAccount) showDeleteAccountDialog = true },
+                                        enabled = !isDeletingAccount,
+                                        topColor = ClayRedTop,
+                                        baseColor = ClayRed,
+                                        lipColor = ClayRedLip,
+                                        contentColor = Color.White,
+                                        cornerRadius = 16.dp,
+                                        lipHeight = 4.dp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 50.dp)
+                                            .testTag("settings_delete_account_button")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (isDeletingAccount) {
+                                                CircularProgressIndicator(
+                                                    color = Color.White,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteForever,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = stringResource(
+                                                    if (isDeletingAccount) R.string.settings_delete_account_deleting
+                                                    else R.string.settings_delete_account_button
+                                                ),
+                                                fontFamily = FredokaFontFamily,
+                                                fontSize = 15.5.sp,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // Full-width App Info row
                         ClayCard(
                             topColor = ClayWhite,
@@ -469,6 +588,86 @@ fun SettingsScreen(
             isDarkTheme = isDarkTheme,
             onSelectFont = onSelectReadingFont,
             onDismiss = { showFontPicker = false }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isDeletingAccount) showDeleteAccountDialog = false },
+            containerColor = ClayWhite,
+            titleContentColor = ClayInk,
+            textContentColor = ClayMutedInk,
+            shape = RoundedCornerShape(24.dp),
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteForever,
+                    contentDescription = null,
+                    tint = ClayRed,
+                    modifier = Modifier.size(30.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_delete_account_dialog_title),
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 20.sp,
+                    color = ClayInk
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.settings_delete_account_dialog_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayMutedInk
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isDeletingAccount,
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        onDeleteCloudAccount { result ->
+                            scope.launch {
+                                val message = if (result.isSuccess) {
+                                    deleteSuccessFeedback
+                                } else {
+                                    result.exceptionOrNull()?.localizedMessage
+                                        ?: "Failed to delete cloud account. Please try again."
+                                }
+                                snackbarHostState.showSnackbar(
+                                    message = message,
+                                    duration = SnackbarDuration.Long
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_delete_account_confirm_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_delete_account_confirm),
+                        fontFamily = FredokaFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        color = ClayRed
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isDeletingAccount,
+                    onClick = { showDeleteAccountDialog = false },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_delete_account_cancel_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_delete_account_cancel),
+                        fontFamily = FredokaFontFamily,
+                        color = ClayMutedInk
+                    )
+                }
+            }
         )
     }
 }

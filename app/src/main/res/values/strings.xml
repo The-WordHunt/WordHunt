@@ -138,6 +138,15 @@
     <string name="settings_test_boost_feedback">Added +10,000 Coins &amp; +20 Diamonds</string>
     <string name="settings_placeholder_title">More settings coming soon</string>
     <string name="settings_placeholder_desc">Audio, notifications, and gameplay preferences will be added here in an upcoming update.</string>
+    <string name="settings_delete_account_title">Delete Cloud Account</string>
+    <string name="settings_delete_account_desc">Delete your Firebase account &amp; cloud data (%1$s). Local offline progress stays on this device.</string>
+    <string name="settings_delete_account_button">Delete Account &amp; Cloud Data</string>
+    <string name="settings_delete_account_deleting">Deleting Account…</string>
+    <string name="settings_delete_account_dialog_title">Delete Cloud Account?</string>
+    <string name="settings_delete_account_dialog_body">This permanently deletes your Google-linked Firebase account, cloud backup, @username, invites, hosted finished rooms, and recent Daily Challenge leaderboard entries.\n\nYour local offline progress (levels, coins, diamonds, themes) will stay on this device.</string>
+    <string name="settings_delete_account_confirm">Delete Permanently</string>
+    <string name="settings_delete_account_cancel">Cancel</string>
+    <string name="settings_delete_account_success">Cloud account deleted. Local offline progress was kept.</string>
     <string name="hunt_dial_title">Pick your Hunt level</string>
     <string name="hunt_dial_info_content_description">Level earnings and difficulty info</string>
     <string name="hunt_dial_subtitle">%1$s</string>
