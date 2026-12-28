@@ -696,6 +696,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onAppForegrounded() {
+        multiplayerCoordinator?.onAppForegrounded()
+        flushPendingCloudSync()
+    }
+
+    fun onAppBackgrounded() {
+        multiplayerCoordinator?.onAppBackgrounded()
         flushPendingCloudSync()
     }
 

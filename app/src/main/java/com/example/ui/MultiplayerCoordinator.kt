@@ -103,6 +103,7 @@ class MultiplayerCoordinator(
     val navigationEvent: StateFlow<String?> = _navigationEvent.asStateFlow()
 
     private var currentUid: String? = null
+    private var isAppInForeground: Boolean = true
     private var invitesJob: Job? = null
     private var staleCleanupJob: Job? = null
     private var roomJob: Job? = null
@@ -183,19 +184,17 @@ class MultiplayerCoordinator(
         if (nextUid == currentUid) return
         currentUid = nextUid
         invitesJob?.cancel()
+        invitesJob = null
         staleCleanupJob?.cancel()
+        staleCleanupJob = null
         if (nextUid == null) {
             cleanedRoomIds.clear()
             _pendingInvites.value = emptyList()
             detachRoomListeners(clearResult = true)
             return
         }
-        invitesJob = scope.launch {
-            repository.observePendingInvites(nextUid)
-                .catch { /* logged inside repository */ }
-                .collect { invites ->
-                    _pendingInvites.value = invites
-                }
+        if (isAppInForeground) {
+            startInvitesListener(nextUid)
         }
         staleCleanupJob = scope.launch {
             if (isOnline()) {
@@ -203,6 +202,46 @@ class MultiplayerCoordinator(
             }
         }
     }
+
+    fun onAppBackgrounded() {
+        isAppInForeground = false
+        invitesJob?.cancel()
+        invitesJob = null
+        cancelRoomSnapshotJobs()
+        matchTickerJob?.cancel()
+        matchTickerJob = null
+    }
+
+    fun onAppForegrounded() {
+        isAppInForeground = true
+        val uid = currentUid ?: return
+        if (invitesJob?.isActive != true) {
+            startInvitesListener(uid)
+        }
+        val room = _activeRoom.value ?: return
+        if (isNonTerminalRoomStatus(room.status) &&
+            (roomJob?.isActive != true || playersJob?.isActive != true || roundsJob?.isActive != true)
+        ) {
+            startRoomSnapshotListeners(room.roomId)
+        }
+    }
+
+    private fun startInvitesListener(uid: String) {
+        invitesJob?.cancel()
+        invitesJob = scope.launch {
+            repository.observePendingInvites(uid)
+                .catch { /* logged inside repository */ }
+                .collect { invites ->
+                    _pendingInvites.value = invites
+                }
+        }
+    }
+
+    private fun isNonTerminalRoomStatus(status: MultiplayerRoomStatus): Boolean =
+        status == MultiplayerRoomStatus.LOBBY ||
+            status == MultiplayerRoomStatus.LOADING ||
+            status == MultiplayerRoomStatus.COUNTDOWN ||
+            status == MultiplayerRoomStatus.IN_PROGRESS
 
     fun updateConfig(transform: (MultiplayerRoomConfig) -> MultiplayerRoomConfig) {
         _roomConfig.update(transform)
@@ -780,7 +819,13 @@ class MultiplayerCoordinator(
         _activeRoom.value = initialRoom
         _errorMessage.value = null
         _loadingMessage.value = null
+        if (isAppInForeground) {
+            startRoomSnapshotListeners(roomId)
+        }
+    }
 
+    private fun startRoomSnapshotListeners(roomId: String) {
+        cancelRoomSnapshotJobs()
         roomJob = scope.launch {
             repository.observeRoom(roomId)
                 .catch { err ->
@@ -849,16 +894,25 @@ class MultiplayerCoordinator(
             }
             MultiplayerRoomStatus.COMPLETED -> {
                 matchTickerJob?.cancel()
+                matchTickerJob = null
                 countdownJob?.cancel()
+                countdownJob = null
                 _countdownSeconds.value = null
                 onMatchFinishedCleanup()
-                evaluateCompletedMatch(room, players, _activeRoomRounds.value, forfeitedBySelf)
+                if (_resultSummary.value?.roomId == room.roomId) {
+                    cancelRoomSnapshotJobs()
+                } else {
+                    evaluateCompletedMatch(room, players, _activeRoomRounds.value, forfeitedBySelf)
+                }
             }
             MultiplayerRoomStatus.CANCELLED -> {
                 matchTickerJob?.cancel()
+                matchTickerJob = null
                 countdownJob?.cancel()
+                countdownJob = null
                 _countdownSeconds.value = null
                 _loadingMessage.value = null
+                cancelRoomSnapshotJobs()
                 if (launchedMatchRoomId == null && _resultSummary.value == null) {
                     _errorMessage.value = "This room was cancelled."
                 }
@@ -996,6 +1050,7 @@ class MultiplayerCoordinator(
      * idempotent `advanceExpiredRound` calls, and lightweight 30s idle heartbeat.
      */
     private fun startMatchTickerIfNeeded() {
+        if (!isAppInForeground) return
         if (matchTickerJob?.isActive == true) return
         val uid = currentUid ?: return
         matchTickerJob = scope.launch {
@@ -1345,18 +1400,27 @@ class MultiplayerCoordinator(
             if (_navigationEvent.value == null && launchedMatchRoomId == room.roomId) {
                 _navigationEvent.value = ROUTE_MP_RESULT
             }
+            if (_activeRoom.value?.roomId == room.roomId &&
+                _activeRoom.value?.status == MultiplayerRoomStatus.COMPLETED
+            ) {
+                cancelRoomSnapshotJobs()
+            }
         }
     }
 
-    private fun detachRoomListeners(clearResult: Boolean) {
+    private fun cancelRoomSnapshotJobs() {
         roomJob?.cancel()
         playersJob?.cancel()
         roundsJob?.cancel()
-        countdownJob?.cancel()
-        matchTickerJob?.cancel()
         roomJob = null
         playersJob = null
         roundsJob = null
+    }
+
+    private fun detachRoomListeners(clearResult: Boolean) {
+        cancelRoomSnapshotJobs()
+        countdownJob?.cancel()
+        matchTickerJob?.cancel()
         countdownJob = null
         matchTickerJob = null
         builtPassage = null
@@ -1380,7 +1444,9 @@ class MultiplayerCoordinator(
 
     fun release() {
         invitesJob?.cancel()
+        invitesJob = null
         staleCleanupJob?.cancel()
+        staleCleanupJob = null
         detachRoomListeners(clearResult = true)
     }
 

@@ -512,6 +512,8 @@ service cloud.firestore {
                     (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
 
       allow list: if isSignedIn() &&
+                     request.query.limit != null &&
+                     request.query.limit <= 100 &&
                      (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
 
       allow create: if isSignedIn() &&
@@ -574,6 +576,8 @@ service cloud.firestore {
                     (request.auth.uid in existing().memberUids || request.auth.uid in existing().invitedUids);
 
       allow list: if isSignedIn() &&
+                     request.query.limit != null &&
+                     request.query.limit <= 20 &&
                      (request.auth.uid in resource.data.memberUids || request.auth.uid in resource.data.invitedUids);
 
       allow create: if isSignedIn() &&

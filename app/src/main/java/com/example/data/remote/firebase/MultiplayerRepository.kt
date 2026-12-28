@@ -336,6 +336,7 @@ class MultiplayerRepository(
         db.collection(COLLECTION_INVITES)
             .whereEqualTo("toUid", myUid)
             .whereEqualTo("status", "PENDING")
+            .limit(25)
             .snapshots()
             .map { snapshot ->
                 val nowMs = System.currentTimeMillis()
@@ -1290,6 +1291,7 @@ class MultiplayerRepository(
             runCatching {
                 val invitesSnap = db.collection(COLLECTION_INVITES)
                     .whereEqualTo("fromUid", cleanHostUid)
+                    .limit(100)
                     .get()
                     .await()
                 val roomInvites = invitesSnap.documents.filter {
@@ -1370,7 +1372,7 @@ class MultiplayerRepository(
                         .whereArrayContains("memberUids", cleanHostUid)
                         .whereEqualTo("status", status)
                         .orderBy("updatedAt", Query.Direction.DESCENDING)
-                        .limit(maxPerStatus)
+                        .limit(maxPerStatus.coerceIn(1L, 20L))
                         .get()
                         .await()
                 }.getOrNull() ?: continue

@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.ThemePrefs
+import com.example.data.remote.firebase.configureAppCheck
 import com.example.ui.LexiHuntApp
 import com.example.ui.LexiHuntViewModel
 import com.example.ui.components.ClaySplashOverlay
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
         val initialDark = ThemePrefs.isDarkThemeEnabled(this)
         updateClayPalette(initialDark)
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
 
         window.setBackgroundDrawable(ColorDrawable(canvasColorFor(initialDark)))
         applySystemBars(initialDark)

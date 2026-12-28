@@ -19,11 +19,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
 class UsernameTakenException(username: String) :
@@ -49,22 +45,6 @@ class CloudSyncRepository(
     private fun requireUserId(): String =
         auth.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing cloud sync.")
-
-    fun observeUserProfile(uid: String): Flow<CloudUserSnapshot?> =
-        db.collection(COLLECTION_USERS).document(uid)
-            .snapshots()
-            .map { snapshot -> snapshot.toCloudUserSnapshot() }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val toLog = firestoreError ?: (error as? Exception)
-                if (toLog != null && auth.currentUser?.uid == uid) {
-                    handleFirestoreError(toLog, OperationType.GET, "$COLLECTION_USERS/$uid")
-                }
-                throw error
-            }
 
     suspend fun fetchCloudProfile(uid: String): Result<CloudUserSnapshot?> {
         val path = "$COLLECTION_USERS/$uid"
@@ -479,43 +459,9 @@ class CloudSyncRepository(
             val cloudUsername = userSnap?.getString("username").orEmpty()
             val cloudDailySolvedDate = userSnap?.getString("dailySolvedDate").orEmpty()
 
-            // 1. Delete sent and received invites (single-field indexes on fromUid / toUid).
-            runCatching {
-                val sentSnap = db.collection("invites").whereEqualTo("fromUid", cleanUid).get().await()
-                val recvSnap = db.collection("invites").whereEqualTo("toUid", cleanUid).get().await()
-                val allInvites = (sentSnap.documents + recvSnap.documents).distinctBy { it.id }
-                val pendingFromMe = allInvites.filter {
-                    it.getString("status") == "PENDING" && it.getString("fromUid") == cleanUid
-                }
-                val pendingToMe = allInvites.filter {
-                    it.getString("status") == "PENDING" && it.getString("toUid") == cleanUid
-                }
-                val deletableNow = allInvites.filter {
-                    it.getString("status") in setOf("ACCEPTED", "DECLINED", "EXPIRED", "CANCELLED")
-                }
-                val pendingAll = pendingFromMe + pendingToMe
-                if (pendingAll.isNotEmpty()) {
-                    pendingAll.chunked(400).forEach { chunk ->
-                        val batch = db.batch()
-                        chunk.forEach { doc ->
-                            val nextStatus = if (doc.getString("fromUid") == cleanUid) "CANCELLED" else "DECLINED"
-                            batch.update(
-                                doc.reference,
-                                mapOf(
-                                    "status" to nextStatus,
-                                    "updatedAt" to FieldValue.serverTimestamp()
-                                )
-                            )
-                        }
-                        batch.commit().await()
-                    }
-                }
-                (deletableNow + pendingAll).chunked(400).forEach { chunk ->
-                    val batch = db.batch()
-                    chunk.forEach { batch.delete(it.reference) }
-                    batch.commit().await()
-                }
-            }
+            // 1. Delete sent and received invites in bounded .limit(100) chunks (single-field indexes on fromUid / toUid).
+            runCatching { deleteInvitesInChunks("fromUid", cleanUid) }
+            runCatching { deleteInvitesInChunks("toUid", cleanUid) }
 
             // 2. Delete recent & known Daily Challenge leaderboard entries (exact doc refs).
             val dateKeyRegex = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -560,6 +506,45 @@ class CloudSyncRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun deleteInvitesInChunks(
+        field: String,
+        uid: String,
+        maxChunks: Int = 10,
+        chunkLimit: Long = 100L
+    ) {
+        val deletableStatuses = setOf("ACCEPTED", "DECLINED", "EXPIRED", "CANCELLED")
+        val nextStatus = if (field == "fromUid") "CANCELLED" else "DECLINED"
+        repeat(maxChunks) {
+            val snap = db.collection("invites")
+                .whereEqualTo(field, uid)
+                .limit(chunkLimit)
+                .get()
+                .await()
+            if (snap.isEmpty) return
+            val pending = snap.documents.filter { it.getString("status") == "PENDING" }
+            val deletable = snap.documents.filter { it.getString("status") in deletableStatuses }
+            val toDelete = deletable + pending
+            if (toDelete.isEmpty()) return
+            if (pending.isNotEmpty()) {
+                val updateBatch = db.batch()
+                pending.forEach { doc ->
+                    updateBatch.update(
+                        doc.reference,
+                        mapOf(
+                            "status" to nextStatus,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                updateBatch.commit().await()
+            }
+            val deleteBatch = db.batch()
+            toDelete.forEach { deleteBatch.delete(it.reference) }
+            deleteBatch.commit().await()
+            if (snap.size() < chunkLimit) return
         }
     }
 

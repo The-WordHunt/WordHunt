@@ -433,9 +433,11 @@ test("invites: participant privacy, lifecycle lock, rejects legacy stakeCoins", 
   // Outsider denied get
   await assertFails(carolDb.doc("invites/inv_1").get());
 
-  // Participant filtered queries succeed
-  await assertSucceeds(bobDb.collection("invites").where("toUid", "==", BOB_UID).get());
-  await assertSucceeds(aliceDb.collection("invites").where("fromUid", "==", ALICE_UID).get());
+  // Participant bounded queries succeed; unbounded or > 100 denied
+  await assertSucceeds(bobDb.collection("invites").where("toUid", "==", BOB_UID).limit(25).get());
+  await assertSucceeds(aliceDb.collection("invites").where("fromUid", "==", ALICE_UID).limit(100).get());
+  await assertFails(bobDb.collection("invites").where("toUid", "==", BOB_UID).get());
+  await assertFails(aliceDb.collection("invites").where("fromUid", "==", ALICE_UID).limit(101).get());
 
   // Sender cannot accept on recipient's behalf
   await assertFails(
@@ -555,7 +557,16 @@ test("rooms & players: atomic join, decline, team swap, member query, outsider d
   );
   await assertSucceeds(bobBatch.commit());
 
-  // Member list queries succeed (no get() in list!)
+  // Member list queries succeed (bounded <= 20 on rooms; no get() in list!)
+  await assertSucceeds(
+    bobDb.collection("rooms").where("memberUids", "array-contains", BOB_UID).limit(10).get()
+  );
+  await assertFails(
+    bobDb.collection("rooms").where("memberUids", "array-contains", BOB_UID).get()
+  );
+  await assertFails(
+    bobDb.collection("rooms").where("memberUids", "array-contains", BOB_UID).limit(21).get()
+  );
   await assertSucceeds(
     bobDb.collection("rooms/room_pvp_1/players").where("memberUids", "array-contains", BOB_UID).get()
   );
