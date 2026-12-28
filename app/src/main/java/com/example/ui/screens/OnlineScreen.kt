@@ -64,6 +64,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -186,7 +187,7 @@ fun OnlineTabContent(
     onClearGlobalMessage: () -> Unit = {},
     rankBadgeInfo: RankBadgeInfo? = null,
     globalLeaderboardState: GlobalLeaderboardUiState = GlobalLeaderboardUiState.Idle,
-    onRefreshGlobalLeaderboard: () -> Unit = {},
+    onRefreshGlobalLeaderboard: (force: Boolean, limit: Int) -> Unit = { _, _ -> },
     onOpenProfile: () -> Unit = {}
 ) {
     val activeUsername = when (cloudSyncState) {
@@ -222,9 +223,11 @@ fun OnlineTabContent(
     }
     val rolledOverToNewDay = todayDateKey.isNotBlank() && liveDateKey != todayDateKey
 
-    LaunchedEffect(authUser?.uid, liveDateKey) {
-        if (authUser != null) {
-            onRefreshGlobalLeaderboard()
+    var isLeaderboardExpanded by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(isLeaderboardExpanded, authUser?.uid, liveDateKey) {
+        if (isLeaderboardExpanded && authUser != null) {
+            onRefreshGlobalLeaderboard(false, GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT)
         }
     }
 
@@ -580,12 +583,17 @@ fun OnlineTabContent(
                     }
                 }
 
+                val currentLeaderboardLimit = (globalLeaderboardState as? GlobalLeaderboardUiState.Loaded)?.loadedLimit
+                    ?: GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT
                 GlobalLeaderboardCard(
                     isSignedIn = authUser != null,
                     currentUid = authUser?.uid,
                     utcDateKey = liveDateKey,
                     state = globalLeaderboardState,
-                    onRefresh = onRefreshGlobalLeaderboard,
+                    isExpanded = isLeaderboardExpanded,
+                    onToggleExpanded = { isLeaderboardExpanded = !isLeaderboardExpanded },
+                    onRefresh = { onRefreshGlobalLeaderboard(true, currentLeaderboardLimit) },
+                    onExpandToTop50 = { onRefreshGlobalLeaderboard(false, GlobalChallengeSpec.LEADERBOARD_TOP_LIMIT) },
                     onSignInClick = onOpenProfile
                 )
             }

@@ -20,7 +20,9 @@ object GlobalChallengeSpec {
     const val RETRY_3_DIAMOND_COST = 10
     const val COMPLETION_COINS_REWARD = 350
     const val COMPLETION_ONLINE_POINTS = 100
+    const val LEADERBOARD_DEFAULT_LIMIT = 20
     const val LEADERBOARD_TOP_LIMIT = 50
+    const val LEADERBOARD_CACHE_TTL_MS = 20L * 60L * 1_000L
     const val MAX_SCORE = 100_000
     const val PAR_SECONDS = 3_600
 

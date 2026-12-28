@@ -224,7 +224,7 @@ fun HomeScreen(
     onClearGlobalMessage: () -> Unit = {},
     rankBadgeInfo: RankBadgeInfo? = null,
     globalLeaderboardState: GlobalLeaderboardUiState = GlobalLeaderboardUiState.Idle,
-    onRefreshGlobalLeaderboard: () -> Unit = {},
+    onRefreshGlobalLeaderboard: (force: Boolean, limit: Int) -> Unit = { _, _ -> },
     onCancelLoading: () -> Unit = {}
 ) {
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })

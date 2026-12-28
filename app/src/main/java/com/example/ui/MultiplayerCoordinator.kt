@@ -108,7 +108,6 @@ class MultiplayerCoordinator(
     private var staleCleanupJob: Job? = null
     private var roomJob: Job? = null
     private var playersJob: Job? = null
-    private var roundsJob: Job? = null
     private var countdownJob: Job? = null
     private var matchTickerJob: Job? = null
 
@@ -118,9 +117,11 @@ class MultiplayerCoordinator(
     private var launchedMatchRoomId: String? = null
     private var countdownRoomId: String? = null
     private var matchStartedAtMs: Long = 0L
+    private var lastActivityWriteMs: Long = 0L
     private var settledRoomIds = mutableSetOf<String>()
     private var rewardedRoomIds = mutableSetOf<String>()
     private var cleanedRoomIds = mutableSetOf<String>()
+    private var statsFlushedRoomIds = mutableSetOf<String>()
     private var lastOpponentForRematch: UsernameSearchResult? = null
 
     // Per-round sticky-clue trackers
@@ -189,6 +190,7 @@ class MultiplayerCoordinator(
         staleCleanupJob = null
         if (nextUid == null) {
             cleanedRoomIds.clear()
+            statsFlushedRoomIds.clear()
             _pendingInvites.value = emptyList()
             detachRoomListeners(clearResult = true)
             return
@@ -197,8 +199,11 @@ class MultiplayerCoordinator(
             startInvitesListener(nextUid)
         }
         staleCleanupJob = scope.launch {
-            if (isOnline()) {
-                repository.cleanupStaleHostedRooms(nextUid)
+            if (isOnline() && runCatching { prefsRepository.hasMaybeStaleHostedRoom() }.getOrDefault(false)) {
+                val outcome = repository.cleanupStaleHostedRoomsWithOutcome(nextUid).getOrNull()
+                if (outcome != null && !outcome.hasRemainingOrErrors) {
+                    runCatching { prefsRepository.setHasMaybeStaleHostedRoom(false) }
+                }
             }
         }
     }
@@ -220,7 +225,7 @@ class MultiplayerCoordinator(
         }
         val room = _activeRoom.value ?: return
         if (isNonTerminalRoomStatus(room.status) &&
-            (roomJob?.isActive != true || playersJob?.isActive != true || roundsJob?.isActive != true)
+            (roomJob?.isActive != true || playersJob?.isActive != true)
         ) {
             startRoomSnapshotListeners(room.roomId)
         }
@@ -286,6 +291,7 @@ class MultiplayerCoordinator(
             )
             _isBusy.value = false
             created.onSuccess { room ->
+                runCatching { prefsRepository.setHasMaybeStaleHostedRoom(true) }
                 attachToRoom(room.roomId, initialRoom = room)
                 _navigationEvent.value = ROUTE_MP_LOBBY
                 if (autoInviteFriend != null) {
@@ -336,6 +342,7 @@ class MultiplayerCoordinator(
             )
             _isBusy.value = false
             created.onSuccess { room ->
+                runCatching { prefsRepository.setHasMaybeStaleHostedRoom(true) }
                 attachToRoom(room.roomId, initialRoom = room)
                 _navigationEvent.value = ROUTE_MP_LOBBY
             }.onFailure { err ->
@@ -654,6 +661,7 @@ class MultiplayerCoordinator(
                 )
                 res.onSuccess { claim ->
                     if (claim.claimed) {
+                        lastActivityWriteMs = System.currentTimeMillis()
                         totalFoundInMatch += 1
                         totalPointsInMatch += claim.pointsAwarded
                         if (claim.isFirstFinder) {
@@ -666,20 +674,8 @@ class MultiplayerCoordinator(
                                 "Locked in! +${claim.pointsAwarded} pts · Moving to next clue…"
                             )
                         }
-                        runCatching {
-                            repository.updatePlayerStats(
-                                roomId = room.roomId,
-                                uid = uid,
-                                totalPoints = totalPointsInMatch,
-                                roundsWon = roundsWonInMatch,
-                                totalFound = totalFoundInMatch,
-                                totalMistakes = totalMistakesInMatch,
-                                hintsUsed = hintsUsedInMatch,
-                                clueHelpersUsed = clueHelpersUsedInMatch,
-                                forfeited = false
-                            )
-                        }
                         if (claim.matchCompleted) {
+                            flushFinalPlayerStatsIfNeeded(room.roomId, uid, forfeited = forfeitedBySelf)
                             onMatchFinishedCleanup()
                             _navigationEvent.value = ROUTE_MP_RESULT
                         }
@@ -711,19 +707,7 @@ class MultiplayerCoordinator(
         val myTeam = room.teamOf(uid)
         onMatchFinishedCleanup()
         scope.launch {
-            runCatching {
-                repository.updatePlayerStats(
-                    roomId = room.roomId,
-                    uid = uid,
-                    totalPoints = totalPointsInMatch,
-                    roundsWon = roundsWonInMatch,
-                    totalFound = totalFoundInMatch,
-                    totalMistakes = totalMistakesInMatch,
-                    hintsUsed = hintsUsedInMatch,
-                    clueHelpersUsed = clueHelpersUsedInMatch,
-                    forfeited = true
-                )
-            }
+            flushFinalPlayerStatsAwait(room.roomId, uid, forfeited = true)
             val finalized = repository.finalizeMatchIfReady(
                 roomId = room.roomId,
                 roomCode = room.roomCode,
@@ -834,6 +818,7 @@ class MultiplayerCoordinator(
                 .collect { room ->
                     if (room == null) return@collect
                     _activeRoom.value = room
+                    _activeRoomRounds.value = room.rounds
                     handleRoomUpdate(room)
                 }
         }
@@ -844,25 +829,6 @@ class MultiplayerCoordinator(
                     _activeRoomPlayers.value = players
                     val room = _activeRoom.value ?: return@collect
                     handlePlayersUpdate(room, players)
-                }
-        }
-        roundsJob = scope.launch {
-            repository.observeRoomRounds(roomId)
-                .catch { /* logged in repository */ }
-                .collect { rounds ->
-                    _activeRoomRounds.value = rounds
-                    val room = _activeRoom.value ?: return@collect
-                    if (room.status == MultiplayerRoomStatus.IN_PROGRESS) {
-                        val myTeam = currentUid?.let { room.teamOf(it) } ?: "A"
-                        val currentDoc = rounds.firstOrNull { it.roundIndex == room.currentRoundIndex }
-                        if (currentDoc != null) {
-                            val teamLocked = if (myTeam == "A") currentDoc.teamALocked else currentDoc.teamBLocked
-                            if (teamLocked) currentRoundSubmittedLock = true
-                        }
-                        refreshLiveHud(room, _activeRoomPlayers.value, rounds)
-                    } else if (room.status == MultiplayerRoomStatus.COMPLETED) {
-                        evaluateCompletedMatch(room, _activeRoomPlayers.value, rounds, forfeitedBySelf)
-                    }
                 }
         }
     }
@@ -889,8 +855,14 @@ class MultiplayerCoordinator(
             MultiplayerRoomStatus.IN_PROGRESS -> {
                 launchMatchIfNeeded(room)
                 syncRoundTracker(room)
+                val myTeam = room.teamOf(uid)
+                val currentDoc = room.rounds.firstOrNull { it.roundIndex == room.currentRoundIndex }
+                if (currentDoc != null) {
+                    val teamLocked = if (myTeam == "A") currentDoc.teamALocked else currentDoc.teamBLocked
+                    if (teamLocked) currentRoundSubmittedLock = true
+                }
                 startMatchTickerIfNeeded()
-                refreshLiveHud(room, players, _activeRoomRounds.value)
+                refreshLiveHud(room, players, room.rounds)
             }
             MultiplayerRoomStatus.COMPLETED -> {
                 matchTickerJob?.cancel()
@@ -898,11 +870,14 @@ class MultiplayerCoordinator(
                 countdownJob?.cancel()
                 countdownJob = null
                 _countdownSeconds.value = null
+                if (launchedMatchRoomId == room.roomId || forfeitedBySelf) {
+                    flushFinalPlayerStatsIfNeeded(room.roomId, uid, forfeited = forfeitedBySelf)
+                }
                 onMatchFinishedCleanup()
                 if (_resultSummary.value?.roomId == room.roomId) {
                     cancelRoomSnapshotJobs()
                 } else {
-                    evaluateCompletedMatch(room, players, _activeRoomRounds.value, forfeitedBySelf)
+                    evaluateCompletedMatch(room, players, room.rounds, forfeitedBySelf)
                 }
             }
             MultiplayerRoomStatus.CANCELLED -> {
@@ -1013,6 +988,35 @@ class MultiplayerCoordinator(
         }
     }
 
+    private fun flushFinalPlayerStatsIfNeeded(roomId: String, uid: String, forfeited: Boolean) {
+        scope.launch {
+            flushFinalPlayerStatsAwait(roomId, uid, forfeited)
+        }
+    }
+
+    private suspend fun flushFinalPlayerStatsAwait(roomId: String, uid: String, forfeited: Boolean) {
+        if (!statsFlushedRoomIds.add(roomId)) return
+        val pts = totalPointsInMatch
+        val roundsWon = roundsWonInMatch
+        val found = totalFoundInMatch
+        val mistakes = totalMistakesInMatch
+        val hints = hintsUsedInMatch
+        val helpers = clueHelpersUsedInMatch
+        runCatching {
+            repository.updatePlayerStats(
+                roomId = roomId,
+                uid = uid,
+                totalPoints = pts,
+                roundsWon = roundsWon,
+                totalFound = found,
+                totalMistakes = mistakes,
+                hintsUsed = hints,
+                clueHelpersUsed = helpers,
+                forfeited = forfeited
+            )
+        }
+    }
+
     private fun resetMatchCounters() {
         trackedRoundIndex = -1
         currentRoundStartedAtMs = 0L
@@ -1038,8 +1042,10 @@ class MultiplayerCoordinator(
     private fun launchMatchIfNeeded(room: MultiplayerRoomDoc) {
         if (launchedMatchRoomId == room.roomId) return
         val passage = builtPassage ?: return
+        resetMatchCounters()
         launchedMatchRoomId = room.roomId
         matchStartedAtMs = room.startsAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+        lastActivityWriteMs = System.currentTimeMillis()
         refreshLiveHud(room, _activeRoomPlayers.value, _activeRoomRounds.value)
         onStartMatchSession(passage.session)
         _navigationEvent.value = ROUTE_GAME
@@ -1047,25 +1053,28 @@ class MultiplayerCoordinator(
 
     /**
      * Local 500ms ticker drives increasing `mm:ss` timer, grace countdown banner,
-     * idempotent `advanceExpiredRound` calls, and lightweight 30s idle heartbeat.
+     * idempotent `advanceExpiredRound` calls, and smart 60s idle-only heartbeat.
      */
     private fun startMatchTickerIfNeeded() {
         if (!isAppInForeground) return
         if (matchTickerJob?.isActive == true) return
         val uid = currentUid ?: return
         matchTickerJob = scope.launch {
-            var lastHeartbeatSentMs = 0L
+            if (lastActivityWriteMs <= 0L) {
+                lastActivityWriteMs = matchStartedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+            }
             while (true) {
                 val room = _activeRoom.value ?: break
                 if (room.status != MultiplayerRoomStatus.IN_PROGRESS) break
                 val nowMs = System.currentTimeMillis()
-                if (nowMs - lastHeartbeatSentMs >= MultiplayerConstants.HEARTBEAT_INTERVAL_MS) {
-                    lastHeartbeatSentMs = nowMs
+                if (nowMs - lastActivityWriteMs >= MultiplayerConstants.HEARTBEAT_INTERVAL_MS) {
+                    lastActivityWriteMs = nowMs
                     repository.sendHeartbeat(room.roomId, uid)
                 }
 
                 val players = _activeRoomPlayers.value
-                refreshLiveHud(room, players, _activeRoomRounds.value)
+                val rounds = _activeRoomRounds.value
+                refreshLiveHud(room, players, rounds)
 
                 // Check grace window or AFK hard cap expiry
                 val maxRoundMs = VsModeConstants.maxRoundSecondsFor(room.difficultyLevel) * 1_000L
@@ -1083,16 +1092,17 @@ class MultiplayerCoordinator(
                     }
                 }
 
-                // Check enemy disconnect grace timeout (90s)
+                // Check enemy disconnect grace timeout (120s since last heartbeat OR clue claim)
                 val myTeam = room.teamOf(uid)
                 val rivalTeam = if (myTeam == "A") "B" else "A"
                 val enemies = players.filter { room.teamOf(it.uid) == rivalTeam }
                 val allEnemiesAbandoned = enemies.isNotEmpty() && enemies.all { opp ->
+                    val lastSeenMs = lastActiveMsForPlayer(opp, rounds)
                     opp.forfeited || (
-                        opp.lastHeartbeatMs > 0L &&
+                        lastSeenMs > 0L &&
                             matchStartedAtMs > 0L &&
                             nowMs - matchStartedAtMs > MultiplayerConstants.RECONNECT_FORFEIT_THRESHOLD_MS &&
-                            nowMs - opp.lastHeartbeatMs > MultiplayerConstants.RECONNECT_FORFEIT_THRESHOLD_MS
+                            nowMs - lastSeenMs > MultiplayerConstants.RECONNECT_FORFEIT_THRESHOLD_MS
                         )
                 }
                 if (allEnemiesAbandoned && room.roomId !in settledRoomIds) {
@@ -1110,7 +1120,7 @@ class MultiplayerCoordinator(
                             endedAtMs = nowMs
                         )
                         onMatchFinishedCleanup()
-                        evaluateCompletedMatch(completedRoom, players, _activeRoomRounds.value, localForfeited = false)
+                        evaluateCompletedMatch(completedRoom, players, rounds, localForfeited = false)
                         _navigationEvent.value = ROUTE_MP_RESULT
                         break
                     }
@@ -1118,6 +1128,22 @@ class MultiplayerCoordinator(
                 delay(500L)
             }
         }
+    }
+
+    private fun lastActiveMsForPlayer(
+        player: MultiplayerPlayerDoc,
+        rounds: List<MultiplayerRoundDoc>
+    ): Long {
+        var latest = player.lastHeartbeatMs
+        for (round in rounds) {
+            if (round.teamAFinderUid == player.uid && round.teamAClaimedAtMs != null && round.teamAClaimedAtMs > latest) {
+                latest = round.teamAClaimedAtMs
+            }
+            if (round.teamBFinderUid == player.uid && round.teamBClaimedAtMs != null && round.teamBClaimedAtMs > latest) {
+                latest = round.teamBClaimedAtMs
+            }
+        }
+        return latest
     }
 
     private fun refreshLiveHud(
@@ -1131,13 +1157,16 @@ class MultiplayerCoordinator(
         val teammate = players.firstOrNull { it.uid != uid && room.teamOf(it.uid) == myTeam }
         val nowMs = System.currentTimeMillis()
         val oppStale = players.any { p ->
+            val lastSeenMs = lastActiveMsForPlayer(p, rounds)
             room.teamOf(p.uid) != myTeam && !p.forfeited &&
-                p.lastHeartbeatMs > 0L &&
-                (nowMs - p.lastHeartbeatMs) > MultiplayerConstants.RECONNECT_BANNER_THRESHOLD_MS
+                lastSeenMs > 0L &&
+                (nowMs - lastSeenMs) > MultiplayerConstants.RECONNECT_BANNER_THRESHOLD_MS
         }
-        val mateStale = teammate != null && !teammate.forfeited &&
-            teammate.lastHeartbeatMs > 0L &&
-            (nowMs - teammate.lastHeartbeatMs) > MultiplayerConstants.RECONNECT_BANNER_THRESHOLD_MS
+        val mateStale = teammate != null && !teammate.forfeited && run {
+            val lastSeenMs = lastActiveMsForPlayer(teammate, rounds)
+            lastSeenMs > 0L &&
+                (nowMs - lastSeenMs) > MultiplayerConstants.RECONNECT_BANNER_THRESHOLD_MS
+        }
 
         val startBase = room.startsAtMs.takeIf { it > 0L } ?: matchStartedAtMs
         val elapsedMatchSec = if (startBase > 0L) {
@@ -1411,10 +1440,8 @@ class MultiplayerCoordinator(
     private fun cancelRoomSnapshotJobs() {
         roomJob?.cancel()
         playersJob?.cancel()
-        roundsJob?.cancel()
         roomJob = null
         playersJob = null
-        roundsJob = null
     }
 
     private fun detachRoomListeners(clearResult: Boolean) {

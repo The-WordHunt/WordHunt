@@ -238,7 +238,7 @@
     - Update `firestore.test.js` to assert unbounded `invites` / `rooms` list queries are denied and bounded queries pass.
   - **Acceptance:** `firestore.test.js` passes against local Firestore emulator; `compile_applet` green. Reminder: copy-paste & publish updated `firestore.rules` in Firebase Console afterward.
 
-- [x] **Step 12 — Enable Firebase App Check (Play Integrity + Debug Provider)**
+- [ ] **Step 12 — Enable Firebase App Check (Play Integrity + Debug Provider) *(Deferred until Play Store launch)***
   - **Files:**
     - `gradle/libs.versions.toml`
     - `app/build.gradle.kts`
@@ -250,13 +250,13 @@
     - Manual Firebase Console rollout: enable **App Check → Play Integrity** for `com.english.thewordhunt` (`gen-lang-client-0530616075`), link Play Console, monitor verification metrics first, and turn on **Firestore Enforcement** only after confirming Release APK traffic passes cleanly.
   - **Acceptance:** Release APK passes Play Integrity App Check verification; modded APKs/scripts are blocked once Enforcement is toggled ON in Firebase Console.
 
-- [ ] **Step 13 — Hardening Verification & Rules Publish**
+- [ ] **Step 13 — Hardening Verification & Rules Publish *(Automated Checks Green; Manual Rules Publish & Smoke Test Pending)***
   - **Verification:**
     - Run `compile_applet`, `./gradlew :app:testDebugUnitTest`, and `firestore.test.js` against the local Firestore emulator.
     - Publish updated `firestore.rules` on **`gen-lang-client-0530616075` / `(default)`**.
-    - Smoke-test background/resume during active duel & invite wait, Result screen listener detach, invite `.limit()` cap, and App Check attestation before enabling Enforcement.
+    - Smoke-test background/resume during active duel & invite wait, Result screen listener detach, invite `.limit()` cap *(App Check deferred with Step 12 until Play Store launch)*.
 
-- [ ] **Step 14 — Daily Leaderboard Lazy Load, Top 20 Default & Local Cache**
+- [x] **Step 14 — Daily Leaderboard Lazy Load, Top 20 Default & Local Cache**
   - **Files:**
     - `app/src/main/java/com/example/ui/screens/OnlineScreen.kt` (`LaunchedEffect` around line `225–229`)
     - `app/src/main/java/com/example/ui/screens/GlobalChallengeComponents.kt`
@@ -270,7 +270,7 @@
     - Cache leaderboard JSON + `dateKey` + `fetchedAtMs` locally in DataStore for **15–30 minutes** so tab switches and app restarts cost `0` extra Firestore reads. *(Future Blaze bonus: 1 aggregated summary doc = 1 read per user.)*
   - **Acceptance:** Opening Online tab triggers `0` leaderboard reads; expanding Leaderboard fetches at most `20` reads and serves cached results within the TTL window.
 
-- [ ] **Step 15 — Stop Per-Clue `updatePlayerStats` Writes in 1v1 & 2v2**
+- [x] **Step 15 — Stop Per-Clue `updatePlayerStats` Writes in 1v1 & 2v2**
   - **Files:**
     - `app/src/main/java/com/example/ui/MultiplayerCoordinator.kt` (around line `631` per-clue write vs line `676` final/forfeit write)
     - `app/src/main/java/com/example/data/remote/firebase/MultiplayerRepository.kt`
@@ -280,7 +280,7 @@
     - Send `updatePlayerStats(...)` **once at match end or forfeit** only (with final `totalPoints`, `roundsWon`, `totalFound`, `totalMistakes`, `hintsUsed`, `clueHelpersUsed`).
   - **Acceptance:** 10-clue 1v1/2v2 matches save ~35–40% of live player-doc writes/reads with live scores and final Result screen stats remaining identical.
 
-- [ ] **Step 16 — Smart Idle-Only Heartbeat (`30s` → `60s`)**
+- [x] **Step 16 — Smart Idle-Only Heartbeat (`30s` → `60s`)**
   - **Files:**
     - `app/src/main/java/com/example/domain/model/GameModels.kt` (`VsModeConstants.IDLE_HEARTBEAT_INTERVAL_MS`)
     - `app/src/main/java/com/example/data/remote/firebase/MultiplayerModels.kt` (`HEARTBEAT_INTERVAL_MS`)
@@ -291,7 +291,7 @@
     - Update matching stale/disconnect thresholds proportionally so active players are never falsely marked disconnected.
   - **Acceptance:** Active 1v1/2v2 players generate ~`0` heartbeat writes during normal play; idle disconnect detection still works reliably.
 
-- [ ] **Step 17 — Auto-Sync Debounce (`1.2s` → `15s`) & Skip Redundant Pre-Push Cloud Read**
+- [x] **Step 17 — Auto-Sync Debounce (`1.2s` → `15s`) & Skip Redundant Pre-Push Cloud Read**
   - **Files:**
     - `app/src/main/java/com/example/ui/LexiHuntViewModel.kt` (debounce around line `462` + `syncCloudNow`)
     - `app/src/main/java/com/example/data/remote/firebase/CloudSyncRepository.kt`
@@ -301,7 +301,7 @@
     - Keep full `fetchCloudProfile()` + `CloudSyncMerger.merge()` on initial sign-in, account switch, manual **Sync Now**, or conflict recovery.
   - **Acceptance:** Multiple Hints/Coins spends inside a single puzzle coalesce into `1` write with `0` extra pre-push reads; fresh-install/account-switch restore and conflict detection remain intact.
 
-- [ ] **Step 18 — Gate `cleanupStaleHostedRooms` Behind a Local Flag**
+- [x] **Step 18 — Gate `cleanupStaleHostedRooms` Behind a Local Flag**
   - **Files:**
     - `app/src/main/java/com/example/data/local/PreferencesRepository.kt`
     - `app/src/main/java/com/example/ui/MultiplayerCoordinator.kt` (sign-in trigger around line `202`)
@@ -312,7 +312,7 @@
     - Gate `cleanupStaleHostedRooms(...)` on sign-in so users who never hosted a room incur **`0` room list queries**.
   - **Acceptance:** Signing in on accounts that have not hosted a room performs `0` `cleanupStaleHostedRooms` queries; hosts still clean up finished/stale rooms cleanly.
 
-- [ ] **Step 19 — Migrate `rounds` Subcollection → Compact Map Inside `rooms/{roomId}` + `firestore.rules` Update *(Schema Change)***
+- [x] **Step 19 — Migrate `rounds` Subcollection → Compact Map Inside `rooms/{roomId}` + `firestore.rules` Update *(Schema Change)***
   - **Files:**
     - `firestore.rules`
     - `firestore.test.js`
@@ -363,5 +363,15 @@
 - `2026-12-28`: **Completed Step 10 (Skipped Step 9 per user request)** — Added `onAppBackgrounded()` / `onAppForegrounded()` (plus `startInvitesListener`, `startRoomSnapshotListeners`, `cancelRoomSnapshotJobs`, `isNonTerminalRoomStatus`, and `isAppInForeground` guard) to `MultiplayerCoordinator.kt`, wired through `LexiHuntViewModel.kt` and `LexiHuntApp.kt` (`ON_STOP` pauses `invitesJob`, `roomJob`, `playersJob`, `roundsJob`, and `matchTickerJob` while preserving room/result metadata; `ON_RESUME` re-attaches `invitesJob` and only non-terminal rooms). Detached `roomJob`, `playersJob`, and `roundsJob` immediately on `CANCELLED` and on `COMPLETED` right after `_resultSummary` is produced (keeping `activeRoom` metadata for `Rematch` / `exitResultsToOnline` host cleanup). Removed dead unused `CloudSyncRepository.observeUserProfile(uid)` helper and its unused Flow imports. Verified `compile_applet` and `./gradlew :app:testDebugUnitTest`.
 - `2026-12-28`: **Completed Step 11** — Added `.limit(25)` to `MultiplayerRepository.observePendingInvites`, `.limit(100)` to `MultiplayerRepository.deleteFinishedRoom` invite cleanup query, `.limit(maxPerStatus.coerceIn(1L, 20L))` to `MultiplayerRepository.cleanupStaleHostedRooms`, and bounded `.limit(100)` chunked loop (`deleteInvitesInChunks`, max 10 chunks per direction) in `CloudSyncRepository.deleteUserCloudData`. Updated `firestore.rules` to enforce `request.query.limit != null && request.query.limit <= 100` on `/invites` `allow list` and `<= 20` on `/rooms` `allow list`. Updated `firestore.test.js` with bounded/unbounded/over-cap assertions for both `invites` and `rooms`. Verified `compile_applet` and `firestore.test.js` against the local Firestore emulator. Reminder: copy-paste & publish updated `firestore.rules` in Firebase Console.
 - `2026-12-28`: **Completed Step 12 (Code Complete; Console Play Integrity Rollout Pending)** — Added `firebase-appcheck-playintegrity` to `gradle/libs.versions.toml` and wired `releaseImplementation(libs.firebase.appcheck.playintegrity)` + `debugImplementation(libs.firebase.appcheck.debug)` in `app/build.gradle.kts` (zero debug App Check code in Release APK). Added build-type-isolated `configureAppCheck(context, intent)` in `app/src/debug/java/com/example/data/remote/firebase/AppCheckInitializer.kt` (optional `FIREBASE_APPCHECK_DEBUG_TOKEN` intent extra persisted via synchronous `.commit()`, never hardcoded) and `app/src/release/java/com/example/data/remote/firebase/AppCheckInitializer.kt` (`PlayIntegrityAppCheckProviderFactory`), invoked in `MainActivity.onCreate()` immediately after `super.onCreate(savedInstanceState)` before `setContent`/ViewModels. Verified `compile_applet`, `:app:compileReleaseKotlin`, and `:app:testDebugUnitTest`. Manual rollout remaining: register `com.english.thewordhunt` under **Firebase Console → App Check → Play Integrity**, link Play Console, monitor metrics first, and turn on **Firestore Enforcement** only after Release APK traffic verifies cleanly.
+- `2026-12-28`: **Rolled Back Step 12 (Deferred until Play Store launch)** — Reverted App Check dependencies/config (`gradle/libs.versions.toml`, `app/build.gradle.kts`, `MainActivity.kt`) and deleted `src/debug` & `src/release` `AppCheckInitializer.kt` files per user request so GitHub sideloaded Release APK testing continues cleanly without Play Integrity until Play Store upload. Verified `compile_applet` and `:app:compileReleaseKotlin`.
+- `2026-12-28`: **Step 13 (Automated Checks Green; Manual Rules Publish & Smoke Test Pending)** — Verified auth hygiene (`0` matches for `signInAnonymously|signInWithEmailAndPassword|.apps.googleusercontent.com` in `app/src/main/`), `compile_applet` green, `:app:testDebugUnitTest` green, and `firestore.test.js` green against the local Firestore emulator (`12/12` passed). Remaining manual items: copy-paste & publish updated `firestore.rules` on **`gen-lang-client-0530616075` / `(default)`**, then smoke-test background/resume during active duel & invite wait, Result screen listener detach, and invite `.limit()` cap on device (App Check deferred with Step 12 until Play Store launch).
+- `2026-12-28`: **Completed Step 14** — Removed eager leaderboard fetch on Online tab open (`OnlineScreen.kt`), made `GlobalLeaderboardCard` (`GlobalChallengeComponents.kt`) collapsible (default collapsed, lazy-loads only on expand), lowered default query limit from `50` to **`20`** (`GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT` + optional **"Show Top 50"** button), skipped extra `ownSnap` doc read when `snapshot.size() < safeLimit` (`DailyChallengeRepository.kt`), and added a 20-minute local DataStore cache (`PreferencesRepository.kt`, JSON codec in `DailyChallengeRepository.kt`, cleared on sign-out/account deletion/new score submit in `LexiHuntViewModel.kt`). Verified `compile_applet` and `./gradlew :app:testDebugUnitTest`.
+- `2026-12-28`: **Completed Step 15** — Removed the per-clue `repository.updatePlayerStats(...)` write inside `MultiplayerCoordinator.submitCurrentClueFind()` so live scores flow solely from `rooms` and `rounds` during active 1v1/2v2 play. Added `statsFlushedRoomIds` + `flushFinalPlayerStatsIfNeeded(...)` so each player writes `updatePlayerStats(...)` **exactly once** at match end (`claim.matchCompleted` / `COMPLETED` transition) or forfeit. Verified `compile_applet` and `./gradlew :app:testDebugUnitTest`.
+- `2026-12-28`: **Completed Step 16** — Raised `VsModeConstants.IDLE_HEARTBEAT_INTERVAL_MS` `30s` → **`60s`**, `RECONNECT_BANNER_THRESHOLD_MS` `45s` → **`75s`**, and `RECONNECT_GRACE_MS` `90s` → **`120s`**. Updated `MultiplayerCoordinator` to track `lastActivityWriteMs` (seeded on match start, refreshed on every clue claim and heartbeat) so heartbeats fire **only when idle `>= 60s`**, and added `lastActiveMsForPlayer()` using `max(lastHeartbeatMs, latest round claim timestamp)` so active players are never falsely flagged disconnected or forfeited. Verified `compile_applet` and `./gradlew :app:testDebugUnitTest`.
+- `2026-12-28`: **Completed Step 17** — Increased auto-sync debounce in `LexiHuntViewModel.kt` from `1_200L` to **`15_000L`** (while keeping immediate `ON_STOP` and reconnect flushes). Added `sessionVerifiedCloudUid` tracking so verified same-device auto-syncs (`force = false`, linked `lastSyncedUid`/`lastSyncedMs`, not conflicted) skip the redundant `fetchCloudProfile()` pre-read and call `pushCloudProfile(isNewDoc = false)` directly, falling back to a full fetch on `NOT_FOUND` (via `CloudSyncRepository.isNotFoundError`). Full `fetchCloudProfile()` + `CloudSyncMerger.merge()` stays intact for sign-in, account switch, manual Sync Now (`force = true`), and conflict resolution. Verified `compile_applet` and `./gradlew :app:testDebugUnitTest`.
+- `2026-12-28`: **Completed Step 18** — Added local-only DataStore flag `has_maybe_stale_hosted_room` (default `false`, never marks cloud dirty) in `PreferencesRepository.kt`. Added `StaleRoomCleanupOutcome` + `cleanupStaleHostedRoomsWithOutcome` in `MultiplayerRepository.kt` (tracking query failures, capped-page hits, young skipped rooms, and delete failures). Updated `MultiplayerCoordinator.kt` to set the flag `true` on `create1v1Room`/`create2v2Room` success, gate sign-in `cleanupStaleHostedRoomsWithOutcome` behind the flag (`0` room list queries for non-hosts), and clear it only when `!hasRemainingOrErrors` (also cleared on account deletion in `LexiHuntViewModel.kt`). Verified `compile_applet` and `./gradlew :app:testDebugUnitTest`.
+- `2026-12-28`: **Completed Step 19** — Migrated `rooms/{roomId}/rounds/{roundIndex}` subcollection into a compact bounded 18-key `rounds` map field directly inside `rooms/{roomId}` (`MultiplayerModels.kt`, `MultiplayerRepository.kt`, `MultiplayerCoordinator.kt`, `firebase-blueprint.json`, `firestore.rules`, `firestore.test.js`). Removed `roundsJob` listener, `observeRoomRounds`, and `rounds` subcollection reads/writes/deletes; added `toCompactMap()`/`fromCompactMap()` round-trip test in `MultiplayerRoundTransitionTest.kt`. Removed legacy `/rounds/{roundIndex}` rule (now default-denied) and streamlined `firestore.rules` (`isValidRoomMutable`, `isValidTeamASlot`/`isValidTeamBSlot`, `isValidRoundCreate`/`isValidRoundMutate`, short-circuited host branch when `'rounds' in affected`) to keep full write-once-per-team, cross-team, grace (`0..15s`), key-lock, and immutable-closed protections with zero CEL 1,000-expression hits. Verified `compile_applet`, `./gradlew :app:testDebugUnitTest`, and `firestore.test.js` (`12/12` passed, exit `0`, zero `1000 expressions` warnings). **Manual step remaining:** copy-paste & publish updated **`firestore.rules`** in Firebase Console (`gen-lang-client-0530616075` / `(default)`).
+
+
 
 

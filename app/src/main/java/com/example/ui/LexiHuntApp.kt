@@ -262,7 +262,9 @@ fun LexiHuntApp(
                 onClearGlobalMessage = viewModel::clearGlobalChallengeMessage,
                 rankBadgeInfo = rankBadgeInfo,
                 globalLeaderboardState = globalLeaderboardState,
-                onRefreshGlobalLeaderboard = { viewModel.refreshGlobalLeaderboard(force = false) },
+                onRefreshGlobalLeaderboard = { force, limit ->
+                    viewModel.refreshGlobalLeaderboard(force = force, requestedLimit = limit)
+                },
                 onCancelLoading = viewModel::cancelPendingLoad
             )
         }

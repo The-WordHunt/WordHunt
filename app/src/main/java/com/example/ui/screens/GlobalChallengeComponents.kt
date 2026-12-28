@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -124,9 +128,17 @@ internal fun GlobalLeaderboardCard(
     currentUid: String?,
     utcDateKey: String,
     state: GlobalLeaderboardUiState,
+    isExpanded: Boolean,
+    onToggleExpanded: () -> Unit,
     onRefresh: () -> Unit,
+    onExpandToTop50: () -> Unit,
     onSignInClick: () -> Unit
 ) {
+    val activeLimit = when (state) {
+        is GlobalLeaderboardUiState.Loaded -> state.loadedLimit
+        is GlobalLeaderboardUiState.Loading -> state.requestedLimit
+        else -> 20
+    }
     ClayCard(
         topColor = ClayWhite,
         bottomColor = ClaySoftTray.copy(alpha = 0.85f),
@@ -140,162 +152,187 @@ internal fun GlobalLeaderboardCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 14.dp, vertical = if (isExpanded) 12.dp else 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(onClick = onToggleExpanded)
+                    .testTag("global_leaderboard_toggle_button"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.EmojiEvents,
-                        contentDescription = "Global Top 50 trophy",
+                        contentDescription = "Daily Leaderboard trophy",
                         tint = ClayYellow,
                         modifier = Modifier.size(18.dp)
                     )
                     SectionKicker(
-                        text = if (utcDateKey.isNotBlank()) "DAILY TOP 50 · $utcDateKey" else "DAILY TOP 50",
+                        text = if (utcDateKey.isNotBlank()) "DAILY TOP $activeLimit · $utcDateKey" else "DAILY TOP $activeLimit",
                         accentColor = ClayBlue
                     )
                 }
-                if (isSignedIn) {
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier.testTag("global_leaderboard_refresh_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh global leaderboard",
-                            tint = ClayBlue,
-                            modifier = Modifier.size(20.dp)
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isExpanded && isSignedIn) {
+                        IconButton(
+                            onClick = onRefresh,
+                            modifier = Modifier.testTag("global_leaderboard_refresh_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh daily leaderboard",
+                                tint = ClayBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (isExpanded) "Collapse leaderboard" else "Expand leaderboard",
+                        tint = ClayMutedInk,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
 
-            when {
-                !isSignedIn -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Sign in with Google to view today's Global Top 50 and submit your run.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ClayMutedInk,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TextButton(
-                            onClick = onSignInClick,
-                            modifier = Modifier.testTag("global_leaderboard_signin_button")
+            AnimatedVisibility(visible = isExpanded) {
+                when {
+                    !isSignedIn -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Sign In", color = ClayBlue)
+                            Text(
+                                text = "Sign in with Google to view today's Daily Leaderboard and submit your run.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ClayMutedInk,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(
+                                onClick = onSignInClick,
+                                modifier = Modifier.testTag("global_leaderboard_signin_button")
+                            ) {
+                                Text("Sign In", color = ClayBlue)
+                            }
                         }
                     }
-                }
-                state is GlobalLeaderboardUiState.Loading -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CircularProgressIndicator(
-                            color = ClayBlue,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    state is GlobalLeaderboardUiState.Loading -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                color = ClayBlue,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Loading today's Top ${state.requestedLimit}...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ClayMutedInk
+                            )
+                        }
+                    }
+                    state is GlobalLeaderboardUiState.Error -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ClayRedContainer,
+                            border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudOff,
+                                    contentDescription = "Leaderboard error",
+                                    tint = OnClayRedContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = OnClayRedContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = onRefresh) {
+                                    Text("Retry", color = OnClayRedContainer)
+                                }
+                            }
+                        }
+                    }
+                    state is GlobalLeaderboardUiState.Loaded -> {
+                        if (state.entries.isEmpty()) {
+                            Text(
+                                text = "No entries yet today. Finish today's Daily Challenge to claim #1!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ClayMutedInk,
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                state.entries.forEachIndexed { index, entry ->
+                                    val isMe = currentUid != null && entry.uid == currentUid
+                                    GlobalLeaderboardRow(
+                                        rankLabel = "#${index + 1}",
+                                        entry = entry,
+                                        isCurrentUser = isMe
+                                    )
+                                }
+                                if (state.myEntry != null && state.myRank == null) {
+                                    HorizontalDivider(
+                                        color = ClayBorder,
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                    Text(
+                                        text = "Your Entry (Outside Top ${state.loadedLimit})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ClayMutedInk
+                                    )
+                                    GlobalLeaderboardRow(
+                                        rankLabel = "You",
+                                        entry = state.myEntry,
+                                        isCurrentUser = true
+                                    )
+                                }
+                                if (state.canExpandToTop50) {
+                                    TextButton(
+                                        onClick = onExpandToTop50,
+                                        modifier = Modifier
+                                            .align(Alignment.CenterHorizontally)
+                                            .testTag("global_leaderboard_show_top50_button")
+                                    ) {
+                                        Text("Show Top 50", color = ClayBlue)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> {
                         Text(
-                            text = "Loading today's Top 50...",
+                            text = "Tap refresh to load today's leaderboard.",
                             style = MaterialTheme.typography.bodySmall,
                             color = ClayMutedInk
                         )
                     }
-                }
-                state is GlobalLeaderboardUiState.Error -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = ClayRedContainer,
-                        border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CloudOff,
-                                contentDescription = "Leaderboard error",
-                                tint = OnClayRedContainer,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = state.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = OnClayRedContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onRefresh) {
-                                Text("Retry", color = OnClayRedContainer)
-                            }
-                        }
-                    }
-                }
-                state is GlobalLeaderboardUiState.Loaded -> {
-                    if (state.entries.isEmpty()) {
-                        Text(
-                            text = "No entries yet today. Finish today's Daily Challenge to claim #1!",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ClayMutedInk,
-                            modifier = Modifier.padding(vertical = 6.dp)
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            state.entries.forEachIndexed { index, entry ->
-                                val isMe = currentUid != null && entry.uid == currentUid
-                                GlobalLeaderboardRow(
-                                    rankLabel = "#${index + 1}",
-                                    entry = entry,
-                                    isCurrentUser = isMe
-                                )
-                            }
-                            if (state.myEntry != null && state.myRank == null) {
-                                HorizontalDivider(
-                                    color = ClayBorder,
-                                    modifier = Modifier.padding(vertical = 4.dp)
-                                )
-                                Text(
-                                    text = "Your Entry (Outside Top 50)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ClayMutedInk
-                                )
-                                GlobalLeaderboardRow(
-                                    rankLabel = "You",
-                                    entry = state.myEntry,
-                                    isCurrentUser = true
-                                )
-                            }
-                        }
-                    }
-                }
-                else -> {
-                    Text(
-                        text = "Tap refresh to load today's leaderboard.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ClayMutedInk
-                    )
                 }
             }
         }

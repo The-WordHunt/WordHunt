@@ -94,12 +94,15 @@ import kotlin.math.roundToInt
 
 sealed interface GlobalLeaderboardUiState {
     data object Idle : GlobalLeaderboardUiState
-    data object Loading : GlobalLeaderboardUiState
+    data class Loading(val requestedLimit: Int = GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT) : GlobalLeaderboardUiState
     data class Loaded(
         val utcDateKey: String,
         val entries: List<GlobalLeaderboardEntry>,
         val myEntry: GlobalLeaderboardEntry?,
-        val myRank: Int?
+        val myRank: Int?,
+        val loadedLimit: Int = GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT,
+        val canExpandToTop50: Boolean = false,
+        val fetchedAtMs: Long = 0L
     ) : GlobalLeaderboardUiState
     data class Error(val message: String) : GlobalLeaderboardUiState
 }
@@ -403,6 +406,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     val isDeletingAccount: StateFlow<Boolean> = _isDeletingAccount.asStateFlow()
 
     private var lastLeaderboardDateKey: String? = null
+    private var lastLeaderboardLimit: Int = 0
+    private var lastLeaderboardFetchedAtMs: Long = 0L
     private var isProcessingPaidAction = false
 
     private enum class PlayKind { LEVELS, HUNT, TOPIC, LOREM, DAILY }
@@ -417,6 +422,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastSyncedUid: String? = null
+    private var sessionVerifiedCloudUid: String? = null
     private var lastPlayKind: PlayKind = PlayKind.HUNT
     private var lastSelectedTopic: HuntTopic = HuntTopicsCatalog.all.first()
     private var activeCampaignLevel: Int = 1
@@ -434,11 +440,16 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 multiplayerCoordinator?.onAuthChanged(user)
                 if (user == null) {
                     lastSyncedUid = null
+                    sessionVerifiedCloudUid = null
                     lastLeaderboardDateKey = null
+                    lastLeaderboardLimit = 0
+                    lastLeaderboardFetchedAtMs = 0L
+                    viewModelScope.launch { runCatching { prefsRepository.clearCachedGlobalLeaderboard() } }
                     _cloudSyncState.value = CloudSyncUiState.SignedOut
                     _globalLeaderboardState.value = GlobalLeaderboardUiState.Idle
                 } else if (lastSyncedUid != user.uid) {
                     lastSyncedUid = user.uid
+                    sessionVerifiedCloudUid = null
                     if (isOnline()) {
                         _cloudSyncState.value = CloudSyncUiState.Syncing("Loading account...")
                         syncCloudNow(force = true)
@@ -459,7 +470,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             // every cloud-synced change automatically without requiring manual sync.
             prefsRepository.cloudDirtyVersion.collectLatest { version ->
                 if (version <= 0L) return@collectLatest
-                delay(1_200L)
+                delay(15_000L)
                 if (!_isDeletingAccount.value && authRepository.currentUser.value != null && isOnline()) {
                     syncCloudNow(force = false, silentIfOffline = true)
                 }
@@ -525,8 +536,16 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         _globalChallengeMessage.value = null
     }
 
-    fun refreshGlobalLeaderboard(force: Boolean = false) {
+    fun refreshGlobalLeaderboard(
+        force: Boolean = false,
+        requestedLimit: Int = GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT
+    ) {
         val dateKey = todayDateKey()
+        val safeLimit = if (requestedLimit >= GlobalChallengeSpec.LEADERBOARD_TOP_LIMIT) {
+            GlobalChallengeSpec.LEADERBOARD_TOP_LIMIT
+        } else {
+            GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT
+        }
         if (authRepository.currentUser.value == null) {
             _globalLeaderboardState.value = GlobalLeaderboardUiState.Idle
             return
@@ -535,23 +554,77 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             _globalLeaderboardState.value = GlobalLeaderboardUiState.Error("Leaderboard unavailable offline.")
             return
         }
-        if (!force && lastLeaderboardDateKey == dateKey && _globalLeaderboardState.value is GlobalLeaderboardUiState.Loaded) {
+        val nowMs = System.currentTimeMillis()
+        if (!force &&
+            lastLeaderboardDateKey == dateKey &&
+            lastLeaderboardLimit >= safeLimit &&
+            lastLeaderboardFetchedAtMs > 0L &&
+            (nowMs - lastLeaderboardFetchedAtMs) < GlobalChallengeSpec.LEADERBOARD_CACHE_TTL_MS &&
+            _globalLeaderboardState.value is GlobalLeaderboardUiState.Loaded
+        ) {
             return
         }
-        if (!isOnline()) {
-            _globalLeaderboardState.value = GlobalLeaderboardUiState.Error("Connect to internet to load today's Top 50.")
-            return
+        val existingState = _globalLeaderboardState.value as? GlobalLeaderboardUiState.Loaded
+        if (existingState == null || existingState.utcDateKey != dateKey || existingState.loadedLimit < safeLimit || force) {
+            _globalLeaderboardState.value = GlobalLeaderboardUiState.Loading(requestedLimit = safeLimit)
         }
-        _globalLeaderboardState.value = GlobalLeaderboardUiState.Loading
         viewModelScope.launch {
-            repo.fetchTopLeaderboard(dateKey, GlobalChallengeSpec.LEADERBOARD_TOP_LIMIT)
+            if (!force) {
+                val cached = runCatching { prefsRepository.getCachedGlobalLeaderboard() }.getOrNull()
+                val cachedFresh = cached != null &&
+                    cached.dateKey == dateKey &&
+                    cached.limit >= safeLimit &&
+                    (System.currentTimeMillis() - cached.fetchedAtMs) < GlobalChallengeSpec.LEADERBOARD_CACHE_TTL_MS
+                if (cachedFresh && cached != null) {
+                    val decoded = com.example.data.remote.firebase.DailyChallengeRepository.decodeCacheJson(cached.payloadJson)
+                    if (decoded != null) {
+                        lastLeaderboardDateKey = dateKey
+                        lastLeaderboardLimit = cached.limit
+                        lastLeaderboardFetchedAtMs = cached.fetchedAtMs
+                        _globalLeaderboardState.value = GlobalLeaderboardUiState.Loaded(
+                            utcDateKey = decoded.utcDateKey,
+                            entries = decoded.topEntries,
+                            myEntry = decoded.myEntry,
+                            myRank = decoded.myRank,
+                            loadedLimit = cached.limit,
+                            canExpandToTop50 = cached.limit < GlobalChallengeSpec.LEADERBOARD_TOP_LIMIT &&
+                                decoded.topEntries.size >= cached.limit,
+                            fetchedAtMs = cached.fetchedAtMs
+                        )
+                        return@launch
+                    }
+                }
+            }
+            if (!isOnline()) {
+                _globalLeaderboardState.value = GlobalLeaderboardUiState.Error(
+                    "Connect to internet to load today's Top $safeLimit."
+                )
+                return@launch
+            }
+            repo.fetchTopLeaderboard(dateKey, safeLimit)
                 .onSuccess { res ->
+                    val fetchedMs = System.currentTimeMillis()
                     lastLeaderboardDateKey = dateKey
+                    lastLeaderboardLimit = safeLimit
+                    lastLeaderboardFetchedAtMs = fetchedMs
+                    val encoded = com.example.data.remote.firebase.DailyChallengeRepository.encodeCacheJson(res)
+                    runCatching {
+                        prefsRepository.saveCachedGlobalLeaderboard(
+                            dateKey = res.utcDateKey,
+                            limit = safeLimit,
+                            fetchedAtMs = fetchedMs,
+                            payloadJson = encoded
+                        )
+                    }
                     _globalLeaderboardState.value = GlobalLeaderboardUiState.Loaded(
                         utcDateKey = res.utcDateKey,
                         entries = res.topEntries,
                         myEntry = res.myEntry,
-                        myRank = res.myRank
+                        myRank = res.myRank,
+                        loadedLimit = safeLimit,
+                        canExpandToTop50 = safeLimit < GlobalChallengeSpec.LEADERBOARD_TOP_LIMIT &&
+                            res.topEntries.size >= safeLimit,
+                        fetchedAtMs = fetchedMs
                     )
                 }
                 .onFailure { err ->
@@ -666,6 +739,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             },
             onSignOutComplete = {
                 lastSyncedUid = null
+                sessionVerifiedCloudUid = null
                 _friendSearchResults.value = emptyList()
                 _friendSearchError.value = null
                 _isSearchingFriends.value = false
@@ -783,8 +857,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
                 // 4. Option A: Clear cloud link only — keep all local offline progress intact.
                 runCatching { prefsRepository.clearCloudSyncLink() }
+                runCatching { prefsRepository.clearCachedGlobalLeaderboard() }
+                runCatching { prefsRepository.setHasMaybeStaleHostedRoom(false) }
                 lastSyncedUid = null
+                sessionVerifiedCloudUid = null
                 lastLeaderboardDateKey = null
+                lastLeaderboardLimit = 0
+                lastLeaderboardFetchedAtMs = 0L
                 _friendSearchResults.value = emptyList()
                 _friendSearchError.value = null
                 _isSearchingFriends.value = false
@@ -818,8 +897,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         cloudSyncJob?.cancel()
         cloudSyncJob = viewModelScope.launch {
             var attempt = 0
+            var requireFullFetch = false
             while (attempt < 3) {
-                val forceThisPass = force && attempt == 0
+                val forceThisPass = (force && attempt == 0) || requireFullFetch
+                requireFullFetch = false
                 attempt++
                 val local = runCatching { prefsRepository.getLocalSyncState() }.getOrElse { err ->
                     _cloudSyncState.value = CloudSyncUiState.Error(err.localizedMessage ?: "Failed to read local progress.")
@@ -839,11 +920,65 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     return@launch
                 }
 
+                val wasConflicted = _cloudSyncState.value is CloudSyncUiState.Conflict
                 _cloudSyncState.value = CloudSyncUiState.Syncing("Syncing progress...")
                 val repo = cloudSyncRepository ?: run {
                     _cloudSyncState.value = CloudSyncUiState.Error("Cloud sync unavailable: Firebase isn't configured in this build.", local.cachedUsername)
                     return@launch
                 }
+
+                val canFastPush = !forceThisPass &&
+                    local.isDirty &&
+                    sessionVerifiedCloudUid == user.uid &&
+                    local.lastSyncedUid == user.uid &&
+                    local.lastSyncedMs > 0L &&
+                    !wasConflicted
+
+                if (canFastPush) {
+                    val localSnapshot = CloudSyncMerger.fromLocal(user.uid, local, user.displayName)
+                    val nowMs = System.currentTimeMillis()
+                    val pushResult = repo.pushCloudProfile(
+                        uid = user.uid,
+                        email = user.email,
+                        snapshot = localSnapshot,
+                        isNewDoc = false
+                    )
+                    if (pushResult.isFailure) {
+                        val err = pushResult.exceptionOrNull()
+                        sessionVerifiedCloudUid = null
+                        if (CloudSyncRepository.isNotFoundError(err) && attempt < 3) {
+                            requireFullFetch = true
+                            continue
+                        }
+                        _cloudSyncState.value = CloudSyncUiState.Error(
+                            message = err?.localizedMessage ?: "Failed to upload progress.",
+                            username = localSnapshot.username
+                        )
+                        return@launch
+                    }
+                    prefsRepository.markCloudSynced(
+                        syncedAtMs = nowMs,
+                        username = localSnapshot.username,
+                        uid = user.uid,
+                        expectedLocalUpdatedAtMs = local.localUpdatedAtMs
+                    )
+                    _cloudSyncState.value = CloudSyncUiState.Synced(
+                        username = localSnapshot.username,
+                        lastSyncedMs = nowMs,
+                        restoredFromCloud = false,
+                        displayName = localSnapshot.displayName,
+                        avatarId = localSnapshot.avatarId,
+                        rankTier = localSnapshot.rankTier,
+                        needsUsernameSetup = localSnapshot.username.isBlank()
+                    )
+                    val postSync = runCatching { prefsRepository.getLocalSyncState() }.getOrNull()
+                    if (postSync?.isDirty != true || authRepository.currentUser.value?.uid != user.uid || !isOnline()) {
+                        return@launch
+                    }
+                    delay(250L)
+                    continue
+                }
+
                 val fetchResult = repo.fetchCloudProfile(user.uid)
                 val cloud = fetchResult.getOrElse { err ->
                     _cloudSyncState.value = CloudSyncUiState.Error(
@@ -870,6 +1005,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 )
 
                 if (mergeOutcome.hasSubstantialConflict && cloud != null) {
+                    sessionVerifiedCloudUid = null
                     _cloudSyncState.value = CloudSyncUiState.Conflict(
                         summary = mergeOutcome.conflictSummary.orEmpty(),
                         localSnapshot = CloudSyncMerger.fromLocal(user.uid, local, user.displayName),
@@ -905,6 +1041,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                         isNewDoc = cloud == null
                     )
                     if (pushResult.isFailure) {
+                        sessionVerifiedCloudUid = null
                         _cloudSyncState.value = CloudSyncUiState.Error(
                             message = pushResult.exceptionOrNull()?.localizedMessage ?: "Failed to upload progress.",
                             username = mergeOutcome.merged.username
@@ -913,6 +1050,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
 
+                sessionVerifiedCloudUid = user.uid
                 prefsRepository.markCloudSynced(
                     syncedAtMs = nowMs,
                     username = mergeOutcome.merged.username,
@@ -971,6 +1109,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 isNewDoc = false
             )
             if (pushResult.isSuccess) {
+                sessionVerifiedCloudUid = user.uid
                 prefsRepository.markCloudSynced(
                     syncedAtMs = nowMs,
                     username = chosen.username,
@@ -2205,7 +2344,15 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                                     hintsUsed = currentState.hintsUsed,
                                     elapsedSeconds = finalElapsedSeconds
                                 )?.onSuccess {
-                                    refreshGlobalLeaderboard(force = true)
+                                    lastLeaderboardDateKey = null
+                                    lastLeaderboardLimit = 0
+                                    lastLeaderboardFetchedAtMs = 0L
+                                    runCatching { prefsRepository.clearCachedGlobalLeaderboard() }
+                                    if (_globalLeaderboardState.value is GlobalLeaderboardUiState.Loaded) {
+                                        refreshGlobalLeaderboard(force = true)
+                                    } else {
+                                        _globalLeaderboardState.value = GlobalLeaderboardUiState.Idle
+                                    }
                                 }
                             }
                         }

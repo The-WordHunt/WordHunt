@@ -125,6 +125,7 @@
         "roundFirstTeam": { "type": "string", "enum": ["A", "B"], "description": "Team that locked the current round first." },
         "teamAPoints": { "type": "integer", "description": "Running total points for Team A." },
         "teamBPoints": { "type": "integer", "description": "Running total points for Team B." },
+        "rounds": { "type": "object", "description": "Compact bounded map (size <= 60) of string roundIndex -> MatchRound entries (write-once per team)." },
         "winnerTeam": { "type": "string", "enum": ["A", "B", "DRAW"], "description": "Final winning team or DRAW." },
         "startsAtMs": { "type": "integer", "description": "Synchronized match start epoch ms." },
         "endedAtMs": { "type": "integer", "description": "Match completion epoch ms." },
@@ -162,11 +163,10 @@
     },
     "MatchRound": {
       "title": "MatchRound",
-      "description": "Lean write-once-per-team round record for a single sticky clue duel round.",
+      "description": "Compact write-once-per-team round entry embedded inside rooms/{roomId}.rounds[roundIndex].",
       "type": "object",
       "properties": {
-        "roundIndex": { "type": "integer", "description": "0-based round index matching document ID (0..59)." },
-        "memberUids": { "type": "array", "description": "Denormalized room member UIDs for fast non-get() list queries." },
+        "roundIndex": { "type": "integer", "description": "0-based round index matching map key (0..59)." },
         "teamALocked": { "type": "boolean", "description": "Whether Team A has locked its find for this clue (immutable once true)." },
         "teamAFinderUid": { "type": "string", "description": "UID of the Team A member who locked this clue, or null." },
         "teamAPoints": { "type": "integer", "description": "Team A points awarded for this round." },
@@ -183,11 +183,9 @@
         "teamBClaimedAtMs": { "type": "integer", "description": "Epoch ms when Team B locked this clue, or null." },
         "graceSecondsGranted": { "type": "integer", "description": "Capped grace bonus seconds granted to rival team (0..15)." },
         "rivalTeamWithGrace": { "type": "string", "enum": ["A", "B"], "description": "Rival team receiving grace window, or null." },
-        "closed": { "type": "boolean", "description": "Terminal flag set once both teams lock or grace/AFK timer expires." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+        "closed": { "type": "boolean", "description": "Terminal flag set once both teams lock or grace/AFK timer expires." }
       },
-      "required": ["roundIndex", "memberUids", "teamALocked", "teamAFinderUid", "teamAPoints", "teamAWrongTaps", "teamAAssistsUsed", "teamAElapsedMs", "teamAClaimedAtMs", "teamBLocked", "teamBFinderUid", "teamBPoints", "teamBWrongTaps", "teamBAssistsUsed", "teamBElapsedMs", "teamBClaimedAtMs", "graceSecondsGranted", "rivalTeamWithGrace", "closed", "createdAt", "updatedAt"]
+      "required": ["roundIndex", "teamALocked", "teamAFinderUid", "teamAPoints", "teamAWrongTaps", "teamAAssistsUsed", "teamAElapsedMs", "teamAClaimedAtMs", "teamBLocked", "teamBFinderUid", "teamBPoints", "teamBWrongTaps", "teamBAssistsUsed", "teamBElapsedMs", "teamBClaimedAtMs", "graceSecondsGranted", "rivalTeamWithGrace", "closed"]
     },
     "DailyChallengeEntry": {
       "title": "DailyChallengeEntry",
@@ -232,10 +230,6 @@
     "/rooms/{roomId}/players/{uid}": {
       "schema": { "$ref": "#/entities/RoomPlayer" },
       "description": "Per-player room readiness and cumulative per-clue stats with denormalized memberUids."
-    },
-    "/rooms/{roomId}/rounds/{roundIndex}": {
-      "schema": { "$ref": "#/entities/MatchRound" },
-      "description": "Write-once-per-team round docs with grace window audit metadata."
     },
     "/dailyChallenges/{utcDateKey}/entries/{uid}": {
       "schema": { "$ref": "#/entities/DailyChallengeEntry" },

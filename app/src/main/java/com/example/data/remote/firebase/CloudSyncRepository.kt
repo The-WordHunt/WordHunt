@@ -551,5 +551,8 @@ class CloudSyncRepository(
     companion object {
         const val COLLECTION_USERS = "users"
         const val COLLECTION_USERNAMES = "usernames"
+
+        fun isNotFoundError(error: Throwable?): Boolean =
+            (error as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.NOT_FOUND
     }
 }

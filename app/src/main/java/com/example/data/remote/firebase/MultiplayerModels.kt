@@ -123,6 +123,7 @@ data class MultiplayerRoomDoc(
     val roundFirstTeam: String? = null,
     val teamAPoints: Int = 0,
     val teamBPoints: Int = 0,
+    val rounds: List<MultiplayerRoundDoc> = emptyList(),
     val winnerTeam: String? = null,
     val startsAtMs: Long = 0L,
     val endedAtMs: Long = 0L,
@@ -202,12 +203,12 @@ data class MultiplayerPlayerDoc(
 )
 
 /**
- * Clean `(default)` Firestore sticky single-clue round document matching
- * `rooms/{roomId}/rounds/{roundIndex}` 1:1. Written max 1× per team via transaction.
+ * Clean `(default)` Firestore sticky single-clue round entry embedded inside
+ * `rooms/{roomId}.rounds["{roundIndex}"]`. Written max 1× per team via transaction.
  */
 data class MultiplayerRoundDoc(
     val roundIndex: Int,
-    val memberUids: List<String>,
+    val memberUids: List<String> = emptyList(),
     val teamALocked: Boolean = false,
     val teamAFinderUid: String? = null,
     val teamAPoints: Int = 0,
@@ -265,6 +266,59 @@ data class MultiplayerRoundDoc(
         ).copy(
             graceSecondsGranted = graceSecondsGranted,
             closed = closed
+        )
+    }
+
+    /**
+     * Exact 18-key compact map stored under `rooms/{roomId}.rounds["$roundIndex"]`
+     * matching `isValidRoundEntry` in `firestore.rules` 1:1.
+     */
+    fun toCompactMap(): LinkedHashMap<String, Any?> = linkedMapOf(
+        "roundIndex" to roundIndex,
+        "teamALocked" to teamALocked,
+        "teamAFinderUid" to teamAFinderUid,
+        "teamAPoints" to teamAPoints,
+        "teamAWrongTaps" to teamAWrongTaps,
+        "teamAAssistsUsed" to teamAAssistsUsed,
+        "teamAElapsedMs" to teamAElapsedMs,
+        "teamAClaimedAtMs" to teamAClaimedAtMs,
+        "teamBLocked" to teamBLocked,
+        "teamBFinderUid" to teamBFinderUid,
+        "teamBPoints" to teamBPoints,
+        "teamBWrongTaps" to teamBWrongTaps,
+        "teamBAssistsUsed" to teamBAssistsUsed,
+        "teamBElapsedMs" to teamBElapsedMs,
+        "teamBClaimedAtMs" to teamBClaimedAtMs,
+        "graceSecondsGranted" to graceSecondsGranted,
+        "rivalTeamWithGrace" to rivalTeamWithGrace,
+        "closed" to closed
+    )
+
+    companion object {
+        fun fromCompactMap(
+            map: Map<*, *>,
+            fallbackRoundIndex: Int = 0,
+            memberUids: List<String> = emptyList()
+        ): MultiplayerRoundDoc = MultiplayerRoundDoc(
+            roundIndex = (map["roundIndex"] as? Number)?.toInt() ?: fallbackRoundIndex,
+            memberUids = memberUids,
+            teamALocked = map["teamALocked"] == true,
+            teamAFinderUid = map["teamAFinderUid"] as? String,
+            teamAPoints = (map["teamAPoints"] as? Number)?.toInt() ?: 0,
+            teamAWrongTaps = (map["teamAWrongTaps"] as? Number)?.toInt() ?: 0,
+            teamAAssistsUsed = (map["teamAAssistsUsed"] as? Number)?.toInt() ?: 0,
+            teamAElapsedMs = (map["teamAElapsedMs"] as? Number)?.toLong() ?: 0L,
+            teamAClaimedAtMs = (map["teamAClaimedAtMs"] as? Number)?.toLong(),
+            teamBLocked = map["teamBLocked"] == true,
+            teamBFinderUid = map["teamBFinderUid"] as? String,
+            teamBPoints = (map["teamBPoints"] as? Number)?.toInt() ?: 0,
+            teamBWrongTaps = (map["teamBWrongTaps"] as? Number)?.toInt() ?: 0,
+            teamBAssistsUsed = (map["teamBAssistsUsed"] as? Number)?.toInt() ?: 0,
+            teamBElapsedMs = (map["teamBElapsedMs"] as? Number)?.toLong() ?: 0L,
+            teamBClaimedAtMs = (map["teamBClaimedAtMs"] as? Number)?.toLong(),
+            graceSecondsGranted = (map["graceSecondsGranted"] as? Number)?.toInt() ?: 0,
+            rivalTeamWithGrace = map["rivalTeamWithGrace"] as? String,
+            closed = map["closed"] == true
         )
     }
 }
@@ -388,7 +442,7 @@ object MultiplayerConstants {
     const val MODE_PVP_1V1 = "PVP_1V1"
     const val MODE_TVT_2V2 = "TVT_2V2"
     const val HEARTBEAT_INTERVAL_MS = VsModeConstants.IDLE_HEARTBEAT_INTERVAL_MS
-    const val RECONNECT_BANNER_THRESHOLD_MS = 45_000L
+    const val RECONNECT_BANNER_THRESHOLD_MS = 75_000L
     const val RECONNECT_FORFEIT_THRESHOLD_MS = VsModeConstants.RECONNECT_GRACE_MS
     private val ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray()
 
@@ -400,7 +454,7 @@ object MultiplayerConstants {
         }
 
     /**
-     * Pure-Kotlin state transition helper for `rooms/{roomId}/rounds/{roundIndex}` transactions.
+     * Pure-Kotlin state transition helper for `rooms/{roomId}.rounds["{roundIndex}"]` transactions.
      * Guarantees write-once-per-team, deterministic `firstTeam`, capped grace time (`0..15s`),
      * and exact preservation of the previously locked team's fields (`firestore.rules` parity).
      */

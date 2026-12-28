@@ -157,4 +157,34 @@ class MultiplayerRoundTransitionTest {
         assertEquals("B", MultiplayerConstants.winnerTeamFromPoints(500, 100, forfeitedTeam = "A"))
         assertEquals("A", MultiplayerConstants.winnerTeamFromPoints(100, 500, forfeitedTeam = "B"))
     }
+
+    @Test
+    fun compactMapRoundTrip_matchesRulesSchemaWith18KeysAndNoSubcollectionMetadata() {
+        val (round, _) = MultiplayerConstants.computeRoundClaimTransition(
+            existing = null,
+            roundIndex = 3,
+            memberUids = listOf("a1", "b1"),
+            difficultyLevel = 5,
+            team = VsTeam.A,
+            finderUid = "a1",
+            wrongTaps = 2,
+            assistsUsed = 1,
+            extraPaidAssistsUsed = 0,
+            elapsedMs = 8_500L,
+            nowMs = 4_000_000L
+        )
+
+        val compact = round.toCompactMap()
+        assertEquals(18, compact.size)
+        assertFalse(compact.containsKey("memberUids"))
+        assertFalse(compact.containsKey("createdAt"))
+        assertFalse(compact.containsKey("updatedAt"))
+
+        val decoded = com.example.data.remote.firebase.MultiplayerRoundDoc.fromCompactMap(
+            map = compact,
+            fallbackRoundIndex = 3,
+            memberUids = listOf("a1", "b1")
+        )
+        assertEquals(round, decoded)
+    }
 }
