@@ -104,6 +104,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1287,12 +1288,12 @@ private fun GameSettingsGearDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 640.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .clip(RoundedCornerShape(28.dp))
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1327,6 +1328,16 @@ private fun GameSettingsGearDialog(
                         )
                     }
                 }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .clipToBounds()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
 
                 if (multiplayerHud != null) {
                     val activeIdx = multiplayerHud.currentRoundIndex
@@ -1853,51 +1864,50 @@ private fun GameSettingsGearDialog(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (sliderFontSize.roundToInt() != 18) {
-                        PopupClayActionTile(
-                            icon = Icons.Rounded.RestartAlt,
-                            label = "Default 18px",
-                            topColor = ClayBlueContainer,
-                            bottomColor = ClayBlueTileBottom,
-                            lipColor = ClayBlueTileLip,
-                            contentTint = ClayBlue,
-                            onClick = {
-                                sliderFontSize = 18f
-                                onFontSizeChange(18f)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("font_size_reset_button")
-                        )
-                    }
+                val isLevelsMode = session.gameMode == GameMode.LEVELS
+                val isDailyMode = session.gameMode == GameMode.DAILY
+                val showResetFont = sliderFontSize.roundToInt() != 18
+                val showNextPassageAction = multiplayerHud == null && !isDailyMode
+                if (showResetFont || showNextPassageAction) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (showResetFont) {
+                            PopupClayActionTile(
+                                icon = Icons.Rounded.RestartAlt,
+                                label = "Default 18px",
+                                topColor = ClayBlueContainer,
+                                bottomColor = ClayBlueTileBottom,
+                                lipColor = ClayBlueTileLip,
+                                contentTint = ClayBlue,
+                                onClick = {
+                                    sliderFontSize = 18f
+                                    onFontSizeChange(18f)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("font_size_reset_button")
+                            )
+                        }
 
-                    val isLevelsMode = session.gameMode == GameMode.LEVELS
-                    val isDailyMode = session.gameMode == GameMode.DAILY
-                    val canAdvanceLevel = session.levelSpec.levelNumber < preferences.visibleCampaignLevelEnd
-                    val nextActionLabel = when {
-                        isLevelsMode -> "Next Level"
-                        isDailyMode -> "Replay Daily"
-                        else -> "Next Passage"
-                    }
-
-                    if (multiplayerHud == null) {
-                        PopupClayActionTile(
-                            icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                            label = nextActionLabel,
-                            topColor = ClayGreenContainer,
-                            bottomColor = ClayGreenTileBottom,
-                            lipColor = ClayGreenTileLip,
-                            contentTint = OnClayGreenContainer,
-                            enabled = !isLevelsMode || canAdvanceLevel,
-                            onClick = onNextPassage,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("next_passage_button")
-                        )
+                        if (showNextPassageAction) {
+                            val canAdvanceLevel = session.levelSpec.levelNumber < preferences.visibleCampaignLevelEnd
+                            val nextActionLabel = if (isLevelsMode) "Next Level" else "Next Passage"
+                            PopupClayActionTile(
+                                icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                                label = nextActionLabel,
+                                topColor = ClayGreenContainer,
+                                bottomColor = ClayGreenTileBottom,
+                                lipColor = ClayGreenTileLip,
+                                contentTint = OnClayGreenContainer,
+                                enabled = !isLevelsMode || canAdvanceLevel,
+                                onClick = onNextPassage,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("next_passage_button")
+                            )
+                        }
                     }
                 }
 
@@ -1910,6 +1920,7 @@ private fun GameSettingsGearDialog(
                     label = "Text size",
                     modifier = Modifier.testTag("font_size_slider")
                 )
+                }
             }
             }
         }

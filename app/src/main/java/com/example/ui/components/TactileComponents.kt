@@ -745,48 +745,51 @@ fun NewspaperMasthead(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left corner: Tactile Clay Settings Gear (Hunt/Levels) or Profile Icon (Online)
-                Crossfade(
-                    targetState = showProfileIcon,
-                    animationSpec = tween(durationMillis = 180),
-                    label = "masthead_left_action"
-                ) { isProfile ->
-                    if (isProfile) {
-                        HeaderBackButton(
-                            onClick = onOpenProfile,
-                            modifier = Modifier.testTag("header_profile_button")
+                // Left corner: Persistent 3D clay shell — crossfade only the inner icon/avatar
+                // so the button's bottom lip never blinks or double-darkens during tab switches.
+                HeaderBackButton(
+                    onClick = if (showProfileIcon) onOpenProfile else onOpenSettings,
+                    modifier = Modifier.testTag(
+                        if (showProfileIcon) "header_profile_button" else "header_settings_button"
+                    )
+                ) {
+                    Crossfade(
+                        targetState = showProfileIcon,
+                        animationSpec = tween(durationMillis = 160),
+                        label = "masthead_left_action"
+                    ) { isProfile ->
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(30.dp)
                         ) {
-                            if (!profileAvatarId.isNullOrBlank()) {
-                                Image(
-                                    painter = painterResource(
-                                        id = com.example.ui.theme.avatarDrawableRes(profileAvatarId)
-                                    ),
-                                    contentDescription = stringResource(R.string.profile_open_content_description),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                )
+                            if (isProfile) {
+                                if (!profileAvatarId.isNullOrBlank()) {
+                                    Image(
+                                        painter = painterResource(
+                                            id = com.example.ui.theme.avatarDrawableRes(profileAvatarId)
+                                        ),
+                                        contentDescription = stringResource(R.string.profile_open_content_description),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = stringResource(R.string.profile_open_content_description),
+                                        tint = ClayInk,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             } else {
                                 Icon(
-                                    imageVector = Icons.Rounded.Person,
-                                    contentDescription = stringResource(R.string.profile_open_content_description),
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = stringResource(R.string.settings_open_content_description),
                                     tint = ClayInk,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
-                        }
-                    } else {
-                        HeaderBackButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier.testTag("header_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = stringResource(R.string.settings_open_content_description),
-                                tint = ClayInk,
-                                modifier = Modifier.size(22.dp)
-                            )
                         }
                     }
                 }
