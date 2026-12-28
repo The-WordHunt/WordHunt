@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -80,6 +81,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -406,8 +408,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private var wrongFlashJob: Job? = null
     private var meaningLookupJob: Job? = null
     private var cloudSyncJob: Job? = null
+    private var autoSyncObserverJob: Job? = null
     private var friendSearchJob: Job? = null
     private var offlineDictJob: Job? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastSyncedUid: String? = null
     private var lastPlayKind: PlayKind = PlayKind.HUNT
     private var lastSelectedTopic: HuntTopic = HuntTopicsCatalog.all.first()
@@ -440,6 +445,18 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
+        autoSyncObserverJob = viewModelScope.launch {
+            // Coalesce bursts (rapid spends/purchases/edits) while still backing up
+            // every cloud-synced change automatically without requiring manual sync.
+            prefsRepository.cloudDirtyVersion.collectLatest { version ->
+                if (version <= 0L) return@collectLatest
+                delay(1_200L)
+                if (authRepository.currentUser.value != null && isOnline()) {
+                    syncCloudNow(force = false, silentIfOffline = true)
+                }
+            }
+        }
+        registerNetworkReconnectCallback()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             // Dictionary/rhyme assets load lazily inside PassageRepository when a puzzle starts
             // to keep cold start and tab scrolling free of 250k-entry HashMap GC pauses.
@@ -648,100 +665,165 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun syncCloudNow(force: Boolean = false) {
+    private fun registerNetworkReconnectCallback() {
+        val cm = getApplication<Application>()
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                viewModelScope.launch {
+                    flushPendingCloudSync()
+                }
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(callback)
+            connectivityManager = cm
+            networkCallback = callback
+        }
+    }
+
+    fun onAppForegrounded() {
+        flushPendingCloudSync()
+    }
+
+    fun flushPendingCloudSync() {
+        if (authRepository.currentUser.value == null || !isOnline()) return
+        syncCloudNow(force = false, silentIfOffline = true)
+    }
+
+    fun syncCloudNow(force: Boolean = false, silentIfOffline: Boolean = false) {
         val user = authRepository.currentUser.value ?: run {
             _cloudSyncState.value = CloudSyncUiState.SignedOut
             return
         }
         if (!isOnline()) {
-            val currentName = (_cloudSyncState.value as? CloudSyncUiState.Synced)?.username.orEmpty()
-            _cloudSyncState.value = CloudSyncUiState.Error("Offline — changes saved locally.", currentName)
+            if (!silentIfOffline) {
+                val currentName = (_cloudSyncState.value as? CloudSyncUiState.Synced)?.username.orEmpty()
+                _cloudSyncState.value = CloudSyncUiState.Error("Offline — changes saved locally.", currentName)
+            }
             return
         }
         if (cloudSyncJob?.isActive == true && !force) return
         cloudSyncJob?.cancel()
         cloudSyncJob = viewModelScope.launch {
-            _cloudSyncState.value = CloudSyncUiState.Syncing("Syncing progress...")
-            val local = runCatching { prefsRepository.getLocalSyncState() }.getOrElse { err ->
-                _cloudSyncState.value = CloudSyncUiState.Error(err.localizedMessage ?: "Failed to read local progress.")
-                return@launch
-            }
-            if (!force && !local.isDirty) {
-                val lastMs = prefsRepository.getLastCloudSyncedMs()
-                _cloudSyncState.value = CloudSyncUiState.Synced(
-                    username = local.cachedUsername,
-                    lastSyncedMs = lastMs,
-                    displayName = local.preferences.displayName.ifBlank { user.displayName },
-                    avatarId = local.preferences.avatarId,
-                    rankTier = local.preferences.rankTier
-                )
-                return@launch
-            }
+            var attempt = 0
+            while (attempt < 3) {
+                val forceThisPass = force && attempt == 0
+                attempt++
+                val local = runCatching { prefsRepository.getLocalSyncState() }.getOrElse { err ->
+                    _cloudSyncState.value = CloudSyncUiState.Error(err.localizedMessage ?: "Failed to read local progress.")
+                    return@launch
+                }
+                if (!forceThisPass && !local.isDirty) {
+                    if (attempt == 1 && !silentIfOffline) {
+                        val lastMs = prefsRepository.getLastCloudSyncedMs()
+                        _cloudSyncState.value = CloudSyncUiState.Synced(
+                            username = local.cachedUsername,
+                            lastSyncedMs = lastMs,
+                            displayName = local.preferences.displayName.ifBlank { user.displayName },
+                            avatarId = local.preferences.avatarId,
+                            rankTier = local.preferences.rankTier
+                        )
+                    }
+                    return@launch
+                }
 
-            val repo = cloudSyncRepository ?: run {
-                _cloudSyncState.value = CloudSyncUiState.Error("Cloud sync unavailable: Firebase isn't configured in this build.", local.cachedUsername)
-                return@launch
-            }
-            val fetchResult = repo.fetchCloudProfile(user.uid)
-            val cloud = fetchResult.getOrElse { err ->
-                _cloudSyncState.value = CloudSyncUiState.Error(
-                    message = err.localizedMessage ?: "Cloud sync failed.",
-                    username = local.cachedUsername
-                )
-                return@launch
-            }
-
-            val mergeOutcome = CloudSyncMerger.merge(
-                uid = user.uid,
-                local = local,
-                cloud = cloud,
-                displayName = user.displayName
-            )
-
-            if (mergeOutcome.hasSubstantialConflict && cloud != null) {
-                _cloudSyncState.value = CloudSyncUiState.Conflict(
-                    summary = mergeOutcome.conflictSummary.orEmpty(),
-                    localSnapshot = CloudSyncMerger.fromLocal(user.uid, local, user.displayName),
-                    cloudSnapshot = cloud,
-                    mergedBase = mergeOutcome.merged
-                )
-                return@launch
-            }
-
-            val nowMs = System.currentTimeMillis()
-            val shouldPush = mergeOutcome.action == MergeAction.PUSH_LOCAL ||
-                mergeOutcome.action == MergeAction.MERGED ||
-                local.isDirty
-
-            if (mergeOutcome.action == MergeAction.RESTORE_CLOUD || mergeOutcome.action == MergeAction.MERGED) {
-                prefsRepository.applyCloudSnapshot(mergeOutcome.merged, syncedAtMs = nowMs)
-            }
-
-            if (shouldPush) {
-                val pushResult = repo.pushCloudProfile(
-                    uid = user.uid,
-                    email = user.email,
-                    snapshot = mergeOutcome.merged,
-                    isNewDoc = cloud == null
-                )
-                if (pushResult.isFailure) {
+                _cloudSyncState.value = CloudSyncUiState.Syncing("Syncing progress...")
+                val repo = cloudSyncRepository ?: run {
+                    _cloudSyncState.value = CloudSyncUiState.Error("Cloud sync unavailable: Firebase isn't configured in this build.", local.cachedUsername)
+                    return@launch
+                }
+                val fetchResult = repo.fetchCloudProfile(user.uid)
+                val cloud = fetchResult.getOrElse { err ->
                     _cloudSyncState.value = CloudSyncUiState.Error(
-                        message = pushResult.exceptionOrNull()?.localizedMessage ?: "Failed to upload progress.",
-                        username = mergeOutcome.merged.username
+                        message = err.localizedMessage ?: "Cloud sync failed.",
+                        username = local.cachedUsername
                     )
                     return@launch
                 }
-            }
 
-            prefsRepository.markCloudSynced(nowMs, mergeOutcome.merged.username)
-            _cloudSyncState.value = CloudSyncUiState.Synced(
-                username = mergeOutcome.merged.username,
-                lastSyncedMs = nowMs,
-                restoredFromCloud = mergeOutcome.action == MergeAction.RESTORE_CLOUD,
-                displayName = mergeOutcome.merged.displayName,
-                avatarId = mergeOutcome.merged.avatarId,
-                rankTier = mergeOutcome.merged.rankTier
-            )
+                // If another local write (e.g. a coin/diamond spend) landed while we were
+                // fetching cloud state, retry with the fresh local snapshot instead of
+                // overwriting it with a stale merge.
+                val latestBeforeMerge = runCatching { prefsRepository.getLocalSyncState() }.getOrNull()
+                if (latestBeforeMerge != null && latestBeforeMerge.localUpdatedAtMs > local.localUpdatedAtMs) {
+                    delay(200L)
+                    continue
+                }
+
+                val mergeOutcome = CloudSyncMerger.merge(
+                    uid = user.uid,
+                    local = local,
+                    cloud = cloud,
+                    displayName = user.displayName
+                )
+
+                if (mergeOutcome.hasSubstantialConflict && cloud != null) {
+                    _cloudSyncState.value = CloudSyncUiState.Conflict(
+                        summary = mergeOutcome.conflictSummary.orEmpty(),
+                        localSnapshot = CloudSyncMerger.fromLocal(user.uid, local, user.displayName),
+                        cloudSnapshot = cloud,
+                        mergedBase = mergeOutcome.merged
+                    )
+                    return@launch
+                }
+
+                val nowMs = System.currentTimeMillis()
+                val shouldPush = mergeOutcome.action == MergeAction.PUSH_LOCAL ||
+                    mergeOutcome.action == MergeAction.MERGED ||
+                    local.isDirty
+
+                val expectedUpdatedAt = if (
+                    mergeOutcome.action == MergeAction.RESTORE_CLOUD ||
+                    mergeOutcome.action == MergeAction.MERGED
+                ) {
+                    prefsRepository.applyCloudSnapshot(
+                        snapshot = mergeOutcome.merged,
+                        syncedAtMs = nowMs,
+                        preserveDirty = shouldPush
+                    )
+                } else {
+                    local.localUpdatedAtMs
+                }
+
+                if (shouldPush) {
+                    val pushResult = repo.pushCloudProfile(
+                        uid = user.uid,
+                        email = user.email,
+                        snapshot = mergeOutcome.merged,
+                        isNewDoc = cloud == null
+                    )
+                    if (pushResult.isFailure) {
+                        _cloudSyncState.value = CloudSyncUiState.Error(
+                            message = pushResult.exceptionOrNull()?.localizedMessage ?: "Failed to upload progress.",
+                            username = mergeOutcome.merged.username
+                        )
+                        return@launch
+                    }
+                }
+
+                prefsRepository.markCloudSynced(
+                    syncedAtMs = nowMs,
+                    username = mergeOutcome.merged.username,
+                    uid = user.uid,
+                    expectedLocalUpdatedAtMs = expectedUpdatedAt
+                )
+                _cloudSyncState.value = CloudSyncUiState.Synced(
+                    username = mergeOutcome.merged.username,
+                    lastSyncedMs = nowMs,
+                    restoredFromCloud = mergeOutcome.action == MergeAction.RESTORE_CLOUD,
+                    displayName = mergeOutcome.merged.displayName,
+                    avatarId = mergeOutcome.merged.avatarId,
+                    rankTier = mergeOutcome.merged.rankTier
+                )
+
+                val postSync = runCatching { prefsRepository.getLocalSyncState() }.getOrNull()
+                if (postSync?.isDirty != true || authRepository.currentUser.value?.uid != user.uid || !isOnline()) {
+                    return@launch
+                }
+                delay(250L)
+            }
         }
     }
 
@@ -762,7 +844,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             val nowMs = System.currentTimeMillis()
-            prefsRepository.applyCloudSnapshot(chosen, syncedAtMs = nowMs)
+            val expectedUpdatedAt = prefsRepository.applyCloudSnapshot(
+                snapshot = chosen,
+                syncedAtMs = nowMs,
+                preserveDirty = true
+            )
             val repo = cloudSyncRepository ?: run {
                 _cloudSyncState.value = CloudSyncUiState.Error("Cloud sync unavailable: Firebase isn't configured in this build.", chosen.username)
                 return@launch
@@ -774,7 +860,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 isNewDoc = false
             )
             if (pushResult.isSuccess) {
-                prefsRepository.markCloudSynced(nowMs, chosen.username)
+                prefsRepository.markCloudSynced(
+                    syncedAtMs = nowMs,
+                    username = chosen.username,
+                    uid = user.uid,
+                    expectedLocalUpdatedAtMs = expectedUpdatedAt
+                )
                 _cloudSyncState.value = CloudSyncUiState.Synced(
                     username = chosen.username,
                     lastSyncedMs = nowMs,
@@ -885,8 +976,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun scheduleBackgroundCloudPush() {
-        if (authRepository.currentUser.value == null || !isOnline()) return
-        syncCloudNow(force = false)
+        flushPendingCloudSync()
     }
 
     fun purchaseEarlyBatchUnlock() {
@@ -2769,6 +2859,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         wrongFlashJob?.cancel()
         meaningLookupJob?.cancel()
         cloudSyncJob?.cancel()
+        autoSyncObserverJob?.cancel()
+        networkCallback?.let { cb ->
+            runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
+        }
+        networkCallback = null
+        connectivityManager = null
         friendSearchJob?.cancel()
         offlineDictJob?.cancel()
         multiplayerCoordinator?.release()

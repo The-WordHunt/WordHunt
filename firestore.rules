@@ -535,7 +535,7 @@ service cloud.firestore {
       allow delete: if isSignedIn() &&
                        isValidId(inviteId) &&
                        (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid) &&
-                       existing().status in ['DECLINED', 'EXPIRED', 'CANCELLED'];
+                       existing().status in ['ACCEPTED', 'DECLINED', 'EXPIRED', 'CANCELLED'];
     }
 
     // 4. Exact 6-Char Room Code Lookup (get-only, no list scraping)
@@ -601,7 +601,10 @@ service cloud.firestore {
                        ) &&
                        isValidRoom(incoming());
 
-      allow delete: if false;
+      allow delete: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       existing().hostUid == request.auth.uid &&
+                       existing().status in ['COMPLETED', 'CANCELLED'];
 
       // 6. Room Players Subcollection (denormalized memberUids for non-get() list queries)
       match /players/{uid} {
@@ -646,7 +649,12 @@ service cloud.firestore {
                             incoming().diff(existing()).affectedKeys().hasOnly(['team', 'updatedAt']))
                          );
 
-        allow delete: if false;
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(uid) &&
+                         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+                         get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid &&
+                         get(/databases/$(database)/documents/rooms/$(roomId)).data.status in ['COMPLETED', 'CANCELLED'];
       }
 
       // 7. Sticky Single-Clue Rounds (write-once per team via transaction)
@@ -690,7 +698,11 @@ service cloud.firestore {
                             incoming().rivalTeamWithGrace == existing().rivalTeamWithGrace)
                          );
 
-        allow delete: if false;
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+                         get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid &&
+                         get(/databases/$(database)/documents/rooms/$(roomId)).data.status in ['COMPLETED', 'CANCELLED'];
       }
     }
 

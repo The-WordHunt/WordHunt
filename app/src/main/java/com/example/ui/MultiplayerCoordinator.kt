@@ -104,6 +104,7 @@ class MultiplayerCoordinator(
 
     private var currentUid: String? = null
     private var invitesJob: Job? = null
+    private var staleCleanupJob: Job? = null
     private var roomJob: Job? = null
     private var playersJob: Job? = null
     private var roundsJob: Job? = null
@@ -118,6 +119,7 @@ class MultiplayerCoordinator(
     private var matchStartedAtMs: Long = 0L
     private var settledRoomIds = mutableSetOf<String>()
     private var rewardedRoomIds = mutableSetOf<String>()
+    private var cleanedRoomIds = mutableSetOf<String>()
     private var lastOpponentForRematch: UsernameSearchResult? = null
 
     // Per-round sticky-clue trackers
@@ -181,7 +183,9 @@ class MultiplayerCoordinator(
         if (nextUid == currentUid) return
         currentUid = nextUid
         invitesJob?.cancel()
+        staleCleanupJob?.cancel()
         if (nextUid == null) {
+            cleanedRoomIds.clear()
             _pendingInvites.value = emptyList()
             detachRoomListeners(clearResult = true)
             return
@@ -192,6 +196,11 @@ class MultiplayerCoordinator(
                 .collect { invites ->
                     _pendingInvites.value = invites
                 }
+        }
+        staleCleanupJob = scope.launch {
+            if (isOnline()) {
+                repository.cleanupStaleHostedRooms(nextUid)
+            }
         }
     }
 
@@ -700,12 +709,18 @@ class MultiplayerCoordinator(
         val uid = currentUid
         if (room != null && uid != null) {
             if (room.status == MultiplayerRoomStatus.LOBBY || room.status == MultiplayerRoomStatus.LOADING) {
+                val isHost = room.hostUid == uid
                 scope.launch {
-                    repository.cancelRoom(room.roomId, room.roomCode, isHost = room.hostUid == uid)
+                    val result = repository.cancelRoom(room.roomId, room.roomCode, isHost = isHost)
+                    if (isHost && result.isSuccess) {
+                        scheduleRoomCleanupIfHost(room.copy(status = MultiplayerRoomStatus.CANCELLED), uid)
+                    }
                 }
             } else if (room.status == MultiplayerRoomStatus.IN_PROGRESS) {
                 forfeitActiveMatch()
                 return
+            } else if (room.status == MultiplayerRoomStatus.COMPLETED || room.status == MultiplayerRoomStatus.CANCELLED) {
+                scheduleRoomCleanupIfHost(room, uid)
             }
         }
         detachRoomListeners(clearResult = true)
@@ -717,8 +732,10 @@ class MultiplayerCoordinator(
         myAvatarId: String = AvatarCatalog.DEFAULT_ID
     ) {
         val prevRoom = _activeRoom.value
+        val uid = currentUid
         val wasTvT = prevRoom?.isTvT == true || _roomConfig.value.isTvT
         val opponent = lastOpponentForRematch
+        scheduleRoomCleanupIfHost(prevRoom, uid)
         detachRoomListeners(clearResult = true)
         if (wasTvT) {
             create2v2Room(0, myUsername, myDisplayName, myAvatarId)
@@ -733,7 +750,29 @@ class MultiplayerCoordinator(
     }
 
     fun exitResultsToOnline() {
+        scheduleRoomCleanupIfHost(_activeRoom.value, currentUid)
         detachRoomListeners(clearResult = true)
+    }
+
+    private fun scheduleRoomCleanupIfHost(room: MultiplayerRoomDoc?, uid: String?) {
+        if (room == null || uid == null) return
+        if (room.hostUid != uid) return
+        if (room.status != MultiplayerRoomStatus.COMPLETED &&
+            room.status != MultiplayerRoomStatus.CANCELLED
+        ) {
+            return
+        }
+        if (!cleanedRoomIds.add(room.roomId)) return
+        scope.launch {
+            if (!isOnline()) {
+                cleanedRoomIds.remove(room.roomId)
+                return@launch
+            }
+            val result = repository.deleteFinishedRoom(room.roomId, room.roomCode, uid)
+            if (result.isFailure) {
+                cleanedRoomIds.remove(room.roomId)
+            }
+        }
     }
 
     private fun attachToRoom(roomId: String, initialRoom: MultiplayerRoomDoc? = null) {
@@ -1341,6 +1380,7 @@ class MultiplayerCoordinator(
 
     fun release() {
         invitesJob?.cancel()
+        staleCleanupJob?.cancel()
         detachRoomListeners(clearResult = true)
     }
 

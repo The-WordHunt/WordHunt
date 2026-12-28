@@ -32,6 +32,7 @@ import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.TargetDisplayMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -159,6 +160,7 @@ class PreferencesRepository(private val context: Context) {
         val DIAMOND_CONVERSION_WEEK_KEY = stringPreferencesKey("diamond_conversion_week_key")
         val CLOUD_SYNC_DIRTY = booleanPreferencesKey("cloud_sync_dirty")
         val CLOUD_LAST_SYNCED_MS = longPreferencesKey("cloud_last_synced_ms")
+        val CLOUD_LAST_SYNCED_UID = stringPreferencesKey("cloud_last_synced_uid")
         val LOCAL_UPDATED_AT_MS = longPreferencesKey("local_updated_at_ms")
         val CACHED_USERNAME = stringPreferencesKey("cached_username")
         val DAILY_FREE_DUEL_REWARDS_DATE = stringPreferencesKey("daily_free_duel_rewards_date")
@@ -321,6 +323,21 @@ class PreferencesRepository(private val context: Context) {
             globalChallengeBestScore = globalChallengeBestScore
         )
     }
+
+    /**
+     * Emits a strictly positive monotonic version token whenever any cloud-synced
+     * field changes locally (coins, diamonds, spends, shop, themes/fonts, campaign,
+     * Daily Challenge, W/L/D, profile, check-in), or 0L when clean.
+     */
+    val cloudDirtyVersion: Flow<Long> = context.readingPrefsDataStore.data
+        .map { prefs ->
+            if (prefs[Keys.CLOUD_SYNC_DIRTY] == true) {
+                (prefs[Keys.LOCAL_UPDATED_AT_MS] ?: 1L).coerceAtLeast(1L)
+            } else {
+                0L
+            }
+        }
+        .distinctUntilChanged()
 
     suspend fun ensureWelcomeCoinsInitialized() {
         context.readingPrefsDataStore.edit { prefs ->
@@ -1321,14 +1338,17 @@ class PreferencesRepository(private val context: Context) {
             preferences = reading,
             cachedUsername = prefs[Keys.CACHED_USERNAME].orEmpty(),
             localUpdatedAtMs = (prefs[Keys.LOCAL_UPDATED_AT_MS] ?: 0L).coerceAtLeast(0L),
-            isDirty = prefs[Keys.CLOUD_SYNC_DIRTY] == true
+            isDirty = prefs[Keys.CLOUD_SYNC_DIRTY] == true,
+            lastSyncedUid = prefs[Keys.CLOUD_LAST_SYNCED_UID].orEmpty(),
+            lastSyncedMs = (prefs[Keys.CLOUD_LAST_SYNCED_MS] ?: 0L).coerceAtLeast(0L)
         )
     }
 
     suspend fun applyCloudSnapshot(
         snapshot: CloudUserSnapshot,
-        syncedAtMs: Long = System.currentTimeMillis()
-    ) {
+        syncedAtMs: Long = System.currentTimeMillis(),
+        preserveDirty: Boolean = false
+    ): Long {
         val safeCompleted = snapshot.completedCampaignLevels.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
         val safeMastery = snapshot.masteryDiamondLevels.filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
         val safeBatches = computeEffectiveBatches(
@@ -1343,6 +1363,7 @@ class PreferencesRepository(private val context: Context) {
             .takeIf { CloudSyncMerger.isValidUsername(it) }
             .orEmpty()
 
+        var appliedLocalMs = syncedAtMs
         context.readingPrefsDataStore.edit { prefs ->
             prefs[Keys.JOURNEY_LEVEL] = snapshot.journeyLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
             prefs[Keys.COMPLETED_CAMPAIGN_LEVELS] = safeCompleted.map { it.toString() }.toSet()
@@ -1435,19 +1456,36 @@ class PreferencesRepository(private val context: Context) {
             if (normalizedUsername.isNotEmpty()) {
                 prefs[Keys.CACHED_USERNAME] = normalizedUsername
             }
-            prefs[Keys.CLOUD_SYNC_DIRTY] = false
+            if (snapshot.uid.isNotBlank()) {
+                prefs[Keys.CLOUD_LAST_SYNCED_UID] = snapshot.uid.trim()
+            }
+            val prevLocalMs = (prefs[Keys.LOCAL_UPDATED_AT_MS] ?: 0L).coerceAtLeast(0L)
+            appliedLocalMs = maxOf(syncedAtMs, prevLocalMs)
+            prefs[Keys.CLOUD_SYNC_DIRTY] = preserveDirty
             prefs[Keys.CLOUD_LAST_SYNCED_MS] = syncedAtMs
-            prefs[Keys.LOCAL_UPDATED_AT_MS] = syncedAtMs
+            prefs[Keys.LOCAL_UPDATED_AT_MS] = appliedLocalMs
         }
+        return appliedLocalMs
     }
 
     suspend fun markCloudSynced(
         syncedAtMs: Long = System.currentTimeMillis(),
-        username: String? = null
+        username: String? = null,
+        uid: String? = null,
+        expectedLocalUpdatedAtMs: Long? = null
     ) {
         context.readingPrefsDataStore.edit { prefs ->
-            prefs[Keys.CLOUD_SYNC_DIRTY] = false
+            val currentLocalMs = (prefs[Keys.LOCAL_UPDATED_AT_MS] ?: 0L).coerceAtLeast(0L)
+            val hasNewerLocalEdit = expectedLocalUpdatedAtMs != null &&
+                currentLocalMs > expectedLocalUpdatedAtMs
+            if (!hasNewerLocalEdit) {
+                prefs[Keys.CLOUD_SYNC_DIRTY] = false
+            }
             prefs[Keys.CLOUD_LAST_SYNCED_MS] = syncedAtMs
+            val cleanUid = uid?.trim().orEmpty()
+            if (cleanUid.isNotEmpty()) {
+                prefs[Keys.CLOUD_LAST_SYNCED_UID] = cleanUid
+            }
             val normalized = username?.let { CloudSyncMerger.normalizeUsername(it) }
                 ?.takeIf { CloudSyncMerger.isValidUsername(it) }
             if (normalized != null) {
@@ -1722,8 +1760,9 @@ class PreferencesRepository(private val context: Context) {
         prefs: androidx.datastore.preferences.core.MutablePreferences,
         nowMs: Long = System.currentTimeMillis()
     ) {
+        val prevMs = (prefs[Keys.LOCAL_UPDATED_AT_MS] ?: 0L).coerceAtLeast(0L)
         prefs[Keys.CLOUD_SYNC_DIRTY] = true
-        prefs[Keys.LOCAL_UPDATED_AT_MS] = nowMs
+        prefs[Keys.LOCAL_UPDATED_AT_MS] = maxOf(nowMs, prevMs + 1L)
     }
 
     private fun updateGeneralStreak(prefs: androidx.datastore.preferences.core.MutablePreferences, todayEpochDay: Long) {

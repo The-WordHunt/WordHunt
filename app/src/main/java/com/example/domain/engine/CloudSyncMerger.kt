@@ -8,7 +8,6 @@ import com.example.domain.model.ReadingFontOption
 import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
 import java.util.Locale
-import kotlin.math.abs
 
 /**
  * Clean `(default)` Firestore user profile & offline restore snapshot (schema v2).
@@ -61,7 +60,9 @@ data class LocalSyncState(
     val preferences: ReadingPreferences,
     val cachedUsername: String = "",
     val localUpdatedAtMs: Long = 0L,
-    val isDirty: Boolean = false
+    val isDirty: Boolean = false,
+    val lastSyncedUid: String = "",
+    val lastSyncedMs: Long = 0L
 )
 
 enum class MergeAction {
@@ -87,6 +88,8 @@ object CloudSyncMerger {
     private val validFontIds: Set<String> = ReadingFontOption.entries.mapTo(HashSet()) { it.id }
     const val CONFLICT_COIN_DELTA_THRESHOLD = 200
     const val CONFLICT_DIAMOND_DELTA_THRESHOLD = 2
+    const val MAX_CLOUD_COINS = 100_000_000
+    const val MAX_CLOUD_DIAMONDS = 10_000_000
 
     fun normalizeUsername(raw: String): String =
         raw.trim().removePrefix("@").lowercase(Locale.US)
@@ -195,7 +198,40 @@ object CloudSyncMerger {
             return MergeOutcome(action = MergeAction.RESTORE_CLOUD, merged = restored)
         }
 
+        val isSwitchingAccount =
+            local.lastSyncedUid.isNotBlank() && local.lastSyncedUid != uid
+        val isFreshGuestReinstall =
+            local.lastSyncedUid.isBlank() && local.lastSyncedMs == 0L
+
         val preferLocalForMutable = local.localUpdatedAtMs >= cloud.updatedAtMs
+        val mergedCoins: Int
+        val mergedDiamonds: Int
+        when {
+            isFreshGuestReinstall -> {
+                // On reinstall login, automatically add only coins earned above the free welcome bonus
+                // so players never lose offline progress and never get prompted with a conflict dialog.
+                val guestEarnedCoins = (localSnap.coins - HuntCoinEconomy.WELCOME_BONUS_COINS).coerceAtLeast(0)
+                val guestEarnedDiamonds = localSnap.diamonds.coerceAtLeast(0)
+                mergedCoins = (cloud.coins.toLong() + guestEarnedCoins.toLong())
+                    .coerceIn(0L, MAX_CLOUD_COINS.toLong())
+                    .toInt()
+                mergedDiamonds = (cloud.diamonds.toLong() + guestEarnedDiamonds.toLong())
+                    .coerceIn(0L, MAX_CLOUD_DIAMONDS.toLong())
+                    .toInt()
+            }
+            isSwitchingAccount -> {
+                // Never merge Account A's local balance into Account B on the same device.
+                mergedCoins = cloud.coins.coerceIn(0, MAX_CLOUD_COINS)
+                mergedDiamonds = cloud.diamonds.coerceIn(0, MAX_CLOUD_DIAMONDS)
+            }
+            else -> {
+                // Same linked account (including upgrades where lastSyncedMs > 0L): keep newer balance, never double-add.
+                mergedCoins = (if (preferLocalForMutable) localSnap.coins else cloud.coins)
+                    .coerceIn(0, MAX_CLOUD_COINS)
+                mergedDiamonds = (if (preferLocalForMutable) localSnap.diamonds else cloud.diamonds)
+                    .coerceIn(0, MAX_CLOUD_DIAMONDS)
+            }
+        }
         val unionCompleted = (localSnap.completedCampaignLevels + cloud.completedCampaignLevels)
             .filter { it in 1..LevelSpec.MAX_CAMPAIGN_LEVEL }.toSet()
         val unionMastery = (localSnap.masteryDiamondLevels + cloud.masteryDiamondLevels)
@@ -413,8 +449,8 @@ object CloudSyncMerger {
             campaignLevelAttempts = mergedAttempts,
             unlockedCampaignBatches = mergedBatches,
             huntTopicTiers = mergedTiers,
-            coins = if (preferLocalForMutable) localSnap.coins else cloud.coins,
-            diamonds = if (preferLocalForMutable) localSnap.diamonds else cloud.diamonds,
+            coins = mergedCoins,
+            diamonds = mergedDiamonds,
             streakDays = if (localSnap.lastPlayedEpochDay >= cloud.lastPlayedEpochDay) {
                 maxOf(localSnap.streakDays, if (localSnap.lastPlayedEpochDay == cloud.lastPlayedEpochDay) cloud.streakDays else 0)
             } else {
@@ -444,22 +480,11 @@ object CloudSyncMerger {
             updatedAtMs = maxOf(localSnap.updatedAtMs, cloud.updatedAtMs)
         )
 
-        val bothProgressed = localSnap.totalSolved > 0 && cloud.totalSolved > 0
-        val coinDiff = abs(localSnap.coins - cloud.coins)
-        val diamondDiff = abs(localSnap.diamonds - cloud.diamonds)
-        val hasConflict = bothProgressed &&
-            (coinDiff >= CONFLICT_COIN_DELTA_THRESHOLD || diamondDiff >= CONFLICT_DIAMOND_DELTA_THRESHOLD)
-        val summary = if (hasConflict) {
-            "This device: ${localSnap.coins}c · ${localSnap.diamonds} 💎 | Cloud: ${cloud.coins}c · ${cloud.diamonds} 💎"
-        } else {
-            null
-        }
-
         return MergeOutcome(
             action = MergeAction.MERGED,
             merged = merged,
-            hasSubstantialConflict = hasConflict,
-            conflictSummary = summary
+            hasSubstantialConflict = false,
+            conflictSummary = null
         )
     }
 

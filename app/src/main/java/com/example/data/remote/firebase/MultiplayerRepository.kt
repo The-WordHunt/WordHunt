@@ -13,6 +13,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -1225,6 +1226,174 @@ class MultiplayerRepository(
         }
     }
 
+    /**
+     * Silently deletes a finished (`COMPLETED` or `CANCELLED`) room hosted by [hostUid],
+     * removing subcollections (`players`, `rounds`) and matching `invites` before deleting
+     * the parent `rooms/{roomId}` document and `roomCodes/{roomCode}` lookup.
+     */
+    suspend fun deleteFinishedRoom(
+        roomId: String,
+        roomCode: String,
+        hostUid: String
+    ): Result<Unit> {
+        val cleanRoomId = roomId.trim()
+        val cleanHostUid = hostUid.trim()
+        if (cleanRoomId.isEmpty() || cleanHostUid.isEmpty()) return Result.success(Unit)
+        val path = "$COLLECTION_ROOMS/$cleanRoomId"
+        return try {
+            val roomRef = db.collection(COLLECTION_ROOMS).document(cleanRoomId)
+            val roomSnap = roomRef.get().await()
+            if (!roomSnap.exists()) {
+                val fallbackCode = roomCode.trim().uppercase(Locale.US)
+                if (fallbackCode.isNotEmpty()) {
+                    runCatching {
+                        db.collection(COLLECTION_ROOM_CODES).document(fallbackCode).delete().await()
+                    }
+                }
+                return Result.success(Unit)
+            }
+            val actualHostUid = roomSnap.getString("hostUid").orEmpty()
+            val status = roomSnap.getString("status").orEmpty()
+            if (actualHostUid != cleanHostUid ||
+                (status != MultiplayerRoomStatus.COMPLETED.wireName &&
+                    status != MultiplayerRoomStatus.CANCELLED.wireName)
+            ) {
+                return Result.success(Unit)
+            }
+            val effectiveCode = roomSnap.getString("roomCode")
+                ?.trim()
+                ?.uppercase(Locale.US)
+                ?.ifBlank { roomCode.trim().uppercase(Locale.US) }
+                ?: roomCode.trim().uppercase(Locale.US)
+
+            // 1. Delete subcollections first (delete rules verify parent room exists & is terminal).
+            val playersSnap = roomRef.collection(SUBCOLLECTION_PLAYERS)
+                .whereArrayContains("memberUids", cleanHostUid)
+                .get()
+                .await()
+            val roundsSnap = roomRef.collection(SUBCOLLECTION_ROUNDS)
+                .whereArrayContains("memberUids", cleanHostUid)
+                .get()
+                .await()
+
+            val subRefs = buildList {
+                playersSnap.documents.forEach { add(it.reference) }
+                roundsSnap.documents.forEach { add(it.reference) }
+            }
+            subRefs.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it) }
+                batch.commit().await()
+            }
+
+            // 2. Clean up invites for this room (single-field index on fromUid).
+            runCatching {
+                val invitesSnap = db.collection(COLLECTION_INVITES)
+                    .whereEqualTo("fromUid", cleanHostUid)
+                    .get()
+                    .await()
+                val roomInvites = invitesSnap.documents.filter {
+                    it.getString("roomId") == cleanRoomId
+                }
+                val pendingRefs = roomInvites
+                    .filter { it.getString("status") == "PENDING" }
+                    .map { it.reference }
+                val deletableRefs = roomInvites
+                    .filter {
+                        it.getString("status") in setOf(
+                            "ACCEPTED",
+                            "DECLINED",
+                            "EXPIRED",
+                            "CANCELLED"
+                        )
+                    }
+                    .map { it.reference }
+                if (pendingRefs.isNotEmpty() || deletableRefs.isNotEmpty()) {
+                    val invBatch = db.batch()
+                    pendingRefs.forEach { ref ->
+                        invBatch.update(
+                            ref,
+                            mapOf(
+                                "status" to "CANCELLED",
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                    deletableRefs.forEach { invBatch.delete(it) }
+                    invBatch.commit().await()
+                }
+                if (pendingRefs.isNotEmpty()) {
+                    val cleanupBatch = db.batch()
+                    pendingRefs.forEach { cleanupBatch.delete(it) }
+                    cleanupBatch.commit().await()
+                }
+            }
+
+            // 3. Delete parent room & roomCode lookup independently.
+            roomRef.delete().await()
+            if (effectiveCode.isNotEmpty()) {
+                runCatching {
+                    db.collection(COLLECTION_ROOM_CODES).document(effectiveCode).delete().await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Best-effort startup sweep for any old `COMPLETED` or `CANCELLED` rooms hosted by [hostUid]
+     * (e.g. if the host closed the app straight from the Result screen). Reuses the enabled
+     * `(memberUids CONTAINS, status ASC, updatedAt DESC)` composite index.
+     */
+    suspend fun cleanupStaleHostedRooms(
+        hostUid: String,
+        minAgeMs: Long = STALE_FINISHED_ROOM_AGE_MS,
+        maxPerStatus: Long = 10L
+    ): Result<Int> {
+        val cleanHostUid = hostUid.trim()
+        if (cleanHostUid.isEmpty()) return Result.success(0)
+        val nowMs = System.currentTimeMillis()
+        var deletedCount = 0
+        val terminalStatuses = listOf(
+            MultiplayerRoomStatus.COMPLETED.wireName,
+            MultiplayerRoomStatus.CANCELLED.wireName
+        )
+        return try {
+            for (status in terminalStatuses) {
+                val snap = runCatching {
+                    db.collection(COLLECTION_ROOMS)
+                        .whereArrayContains("memberUids", cleanHostUid)
+                        .whereEqualTo("status", status)
+                        .orderBy("updatedAt", Query.Direction.DESCENDING)
+                        .limit(maxPerStatus)
+                        .get()
+                        .await()
+                }.getOrNull() ?: continue
+                for (doc in snap.documents) {
+                    if (doc.getString("hostUid") != cleanHostUid) continue
+                    val endedAtMs = (doc.getLong("endedAtMs") ?: 0L).coerceAtLeast(0L)
+                    val updatedAtMs = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L
+                    val referenceMs = maxOf(endedAtMs, updatedAtMs)
+                    if (referenceMs > 0L && nowMs - referenceMs < minAgeMs) continue
+                    val code = doc.getString("roomCode").orEmpty()
+                    if (deleteFinishedRoom(doc.id, code, cleanHostUid).isSuccess) {
+                        deletedCount++
+                    }
+                }
+            }
+            Result.success(deletedCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     // --- Temporary Compatibility Overloads (Removed in Step 6 when Coordinator migrates) ---
 
     @Deprecated("Use createRoom(mode, difficultyLevel, topicId, ...) in Step 6.")
@@ -1433,5 +1602,6 @@ class MultiplayerRepository(
         const val COLLECTION_ROOMS = "rooms"
         const val SUBCOLLECTION_PLAYERS = "players"
         const val SUBCOLLECTION_ROUNDS = "rounds"
+        const val STALE_FINISHED_ROOM_AGE_MS = 120_000L
     }
 }

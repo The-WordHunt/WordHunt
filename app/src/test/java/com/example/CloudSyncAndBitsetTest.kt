@@ -181,7 +181,9 @@ class CloudSyncAndBitsetTest {
                 losses = 1,
                 draws = 0
             ),
-            localUpdatedAtMs = 20_000L
+            localUpdatedAtMs = 20_000L,
+            lastSyncedUid = "u1",
+            lastSyncedMs = 15_000L
         )
         val cloud = CloudUserSnapshot(
             uid = "u1",
@@ -224,7 +226,114 @@ class CloudSyncAndBitsetTest {
         assertEquals(6, outcome.merged.wins)
         assertEquals(2, outcome.merged.losses)
         assertEquals(3, outcome.merged.draws)
-        assertTrue(outcome.hasSubstantialConflict)
+        assertFalse(outcome.hasSubstantialConflict)
+    }
+
+    @Test
+    fun cloudSyncMerger_reinstallAutoAddsOfflineEarnedCoinsWithoutConflict() {
+        val cloud = CloudUserSnapshot(
+            uid = "u1",
+            journeyLevel = 80,
+            totalSolved = 120,
+            coins = 123_456,
+            diamonds = 10,
+            updatedAtMs = 5_000L
+        )
+
+        // 1. Reinstall, solve a puzzle earning +100 coins (100 welcome + 100 earned = 200)
+        val reinstallEarned100 = LocalSyncState(
+            preferences = ReadingPreferences(
+                journeyLevel = 2,
+                totalSolved = 1,
+                coins = HuntCoinEconomy.WELCOME_BONUS_COINS + 100,
+                diamonds = 2
+            ),
+            localUpdatedAtMs = 50_000L,
+            lastSyncedUid = "",
+            lastSyncedMs = 0L
+        )
+        val merged100 = CloudSyncMerger.merge(uid = "u1", local = reinstallEarned100, cloud = cloud)
+        assertEquals(MergeAction.MERGED, merged100.action)
+        assertEquals(123_556, merged100.merged.coins) // 123456 + 100 automatically (welcome bonus excluded)
+        assertEquals(12, merged100.merged.diamonds)
+        assertFalse(merged100.hasSubstantialConflict)
+
+        // 2. Reinstall, earn 100 coins WITHOUT solving any puzzle (e.g. bonus/reward)
+        val reinstallBonusOnly = LocalSyncState(
+            preferences = ReadingPreferences(
+                totalSolved = 0,
+                coins = HuntCoinEconomy.WELCOME_BONUS_COINS + 100,
+                diamonds = 1
+            ),
+            localUpdatedAtMs = 50_000L,
+            lastSyncedUid = "",
+            lastSyncedMs = 0L
+        )
+        val mergedBonus = CloudSyncMerger.merge(uid = "u1", local = reinstallBonusOnly, cloud = cloud)
+        assertEquals(123_556, mergedBonus.merged.coins)
+        assertEquals(11, mergedBonus.merged.diamonds)
+        assertFalse(mergedBonus.hasSubstantialConflict)
+
+        // 3. Reinstall, earn 0 coins (only welcome bonus) -> no farming exploit
+        val reinstallWelcomeOnly = LocalSyncState(
+            preferences = ReadingPreferences(
+                totalSolved = 0,
+                coins = HuntCoinEconomy.WELCOME_BONUS_COINS,
+                diamonds = 0
+            ),
+            localUpdatedAtMs = 50_000L,
+            lastSyncedUid = "",
+            lastSyncedMs = 0L
+        )
+        val mergedWelcome = CloudSyncMerger.merge(uid = "u1", local = reinstallWelcomeOnly, cloud = cloud)
+        assertEquals(MergeAction.RESTORE_CLOUD, mergedWelcome.action)
+        assertEquals(123_456, mergedWelcome.merged.coins)
+        assertEquals(10, mergedWelcome.merged.diamonds)
+
+        // 4. Reinstall, spend 40 coins from welcome bonus (total 60) -> never lowers cloud balance
+        val reinstallSpent = LocalSyncState(
+            preferences = ReadingPreferences(
+                totalSolved = 0,
+                coins = HuntCoinEconomy.WELCOME_BONUS_COINS - 40,
+                diamonds = 0
+            ),
+            localUpdatedAtMs = 50_000L,
+            lastSyncedUid = "",
+            lastSyncedMs = 0L
+        )
+        val mergedSpent = CloudSyncMerger.merge(uid = "u1", local = reinstallSpent, cloud = cloud)
+        assertEquals(123_456, mergedSpent.merged.coins)
+
+        // 5. Existing upgraded device (lastSyncedMs > 0L, blank uid) NEVER doubles balance
+        val upgradedInstall = LocalSyncState(
+            preferences = ReadingPreferences(
+                totalSolved = 120,
+                coins = 123_456,
+                diamonds = 10
+            ),
+            localUpdatedAtMs = 50_000L,
+            lastSyncedUid = "",
+            lastSyncedMs = 4_900L
+        )
+        val mergedUpgraded = CloudSyncMerger.merge(uid = "u1", local = upgradedInstall, cloud = cloud)
+        assertEquals(123_456, mergedUpgraded.merged.coins)
+        assertEquals(10, mergedUpgraded.merged.diamonds)
+
+        // 6. Account switch on same device (Account A -> Account B) NEVER leaks coins
+        val switchedAccount = LocalSyncState(
+            preferences = ReadingPreferences(
+                totalSolved = 120,
+                coins = 999_999,
+                diamonds = 500
+            ),
+            localUpdatedAtMs = 50_000L,
+            lastSyncedUid = "account_a",
+            lastSyncedMs = 40_000L
+        )
+        val mergedSwitch = CloudSyncMerger.merge(uid = "u1", local = switchedAccount, cloud = cloud)
+        assertEquals(123_456, mergedSwitch.merged.coins)
+        assertEquals(10, mergedSwitch.merged.diamonds)
+        assertFalse(mergedSwitch.hasSubstantialConflict)
     }
 
     @Test

@@ -446,11 +446,12 @@ test("invites: participant privacy, lifecycle lock, rejects legacy stakeCoins", 
     bobDb.doc("invites/inv_1").update({ status: "ACCEPTED", updatedAt: nowPast(500) })
   );
 
-  // Terminal lock prevents reverting ACCEPTED -> DECLINED or deleting ACCEPTED
+  // Terminal lock prevents reverting ACCEPTED -> DECLINED; outsider cannot delete ACCEPTED, participant can
   await assertFails(
     bobDb.doc("invites/inv_1").update({ status: "DECLINED", updatedAt: nowPast(200) })
   );
-  await assertFails(bobDb.doc("invites/inv_1").delete());
+  await assertFails(carolDb.doc("invites/inv_1").delete());
+  await assertSucceeds(bobDb.doc("invites/inv_1").delete());
 
   // Declined invite can be deleted by participant
   await assertSucceeds(
@@ -627,6 +628,69 @@ test("rooms: IN_PROGRESS round sync allowed by member and COMPLETED terminal loc
       updatedAt: nowPast(50),
     })
   );
+});
+
+test("rooms, players & rounds: host-only delete after COMPLETED/CANCELLED", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.doc("rooms/room_active").set(
+      makeRoom("room_active", ALICE_UID, {
+        status: "IN_PROGRESS",
+        memberUids: [ALICE_UID, BOB_UID],
+        teamA: [ALICE_UID],
+        teamB: [BOB_UID],
+      })
+    );
+    await db.doc(`rooms/room_active/players/${ALICE_UID}`).set(
+      makeRoomPlayer(ALICE_UID, [ALICE_UID, BOB_UID], "A")
+    );
+    await db.doc("rooms/room_active/rounds/0").set(
+      makeRound(0, [ALICE_UID, BOB_UID])
+    );
+
+    await db.doc("rooms/room_done").set(
+      makeRoom("room_done", ALICE_UID, {
+        roomCode: "DD44FF",
+        status: "COMPLETED",
+        winnerTeam: "A",
+        memberUids: [ALICE_UID, BOB_UID],
+        teamA: [ALICE_UID],
+        teamB: [BOB_UID],
+      })
+    );
+    await db.doc("roomCodes/DD44FF").set(
+      makeRoomCode("room_done", ALICE_UID, "DD44FF", { status: "COMPLETED" })
+    );
+    await db.doc(`rooms/room_done/players/${ALICE_UID}`).set(
+      makeRoomPlayer(ALICE_UID, [ALICE_UID, BOB_UID], "A")
+    );
+    await db.doc(`rooms/room_done/players/${BOB_UID}`).set(
+      makeRoomPlayer(BOB_UID, [ALICE_UID, BOB_UID], "B")
+    );
+    await db.doc("rooms/room_done/rounds/0").set(
+      makeRound(0, [ALICE_UID, BOB_UID], { closed: true })
+    );
+  });
+
+  const aliceDb = dbFor(ALICE_UID);
+  const bobDb = dbFor(BOB_UID);
+
+  // Active (IN_PROGRESS) room cannot be deleted even by host
+  await assertFails(aliceDb.doc("rooms/room_active/rounds/0").delete());
+  await assertFails(aliceDb.doc(`rooms/room_active/players/${ALICE_UID}`).delete());
+  await assertFails(aliceDb.doc("rooms/room_active").delete());
+
+  // Non-host (Bob) cannot delete COMPLETED room or its subcollections
+  await assertFails(bobDb.doc("rooms/room_done/rounds/0").delete());
+  await assertFails(bobDb.doc(`rooms/room_done/players/${BOB_UID}`).delete());
+  await assertFails(bobDb.doc("rooms/room_done").delete());
+
+  // Host (Alice) deletes subcollections first, then parent room + roomCode
+  await assertSucceeds(aliceDb.doc("rooms/room_done/rounds/0").delete());
+  await assertSucceeds(aliceDb.doc(`rooms/room_done/players/${ALICE_UID}`).delete());
+  await assertSucceeds(aliceDb.doc(`rooms/room_done/players/${BOB_UID}`).delete());
+  await assertSucceeds(aliceDb.doc("rooms/room_done").delete());
+  await assertSucceeds(aliceDb.doc("roomCodes/DD44FF").delete());
 });
 
 // ============================================================
