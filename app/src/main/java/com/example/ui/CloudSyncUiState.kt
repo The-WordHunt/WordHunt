@@ -1,6 +1,7 @@
 package com.example.ui
 
 import com.example.domain.engine.CloudUserSnapshot
+import com.example.domain.model.AvatarCatalog
 
 sealed interface CloudSyncUiState {
     data object SignedOut : CloudSyncUiState
@@ -8,7 +9,10 @@ sealed interface CloudSyncUiState {
     data class Synced(
         val username: String = "",
         val lastSyncedMs: Long = 0L,
-        val restoredFromCloud: Boolean = false
+        val restoredFromCloud: Boolean = false,
+        val displayName: String = "",
+        val avatarId: String = AvatarCatalog.DEFAULT_ID,
+        val rankTier: String = AvatarCatalog.DEFAULT_RANK_TIER
     ) : CloudSyncUiState
     data class Conflict(
         val summary: String,

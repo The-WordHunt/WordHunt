@@ -200,28 +200,117 @@ data class LevelSpec(
     }
 }
 
+/**
+ * Centralized locked tuning constants for unified PvP (1v1) & TvT (2v2) Vs-Mode.
+ * Kept in sync with `firestore.rules` bounds (grace `0..15s`, rounds `0..60`, segmentIds `<= 50`,
+ * per-round points `0..5000`, `onlineRewardWinsToday <= 20`).
+ */
+object VsModeConstants {
+    const val MIN_DIFFICULTY_LEVEL = 0
+    const val MAX_DIFFICULTY_LEVEL = 10
+
+    // Mistake-to-Rival Bonus Time (self-balancing anti-spam grace window)
+    const val BASE_GRACE_SECONDS = 5
+    const val BONUS_SECONDS_PER_WRONG_TAP = 2
+    const val MAX_COUNTED_WRONG_TAPS = 5
+    const val MAX_GRACE_SECONDS = 15
+
+    // Per-clue hard AFK auto-advance timer
+    const val MAX_ROUND_SECONDS_LOW_LV = 60
+    const val MAX_ROUND_SECONDS_HIGH_LV = 90
+
+    // Per-clue scoring tuning
+    const val BASE_CLUE_POINTS = 100
+    const val DIFFICULTY_POINT_BONUS_PER_LEVEL = 10
+    const val CLEAN_FIRST_FIND_BONUS = 20
+    const val MIN_ACCURACY_FACTOR = 0.25
+    const val EXTRA_ASSIST_POINT_PENALTY = 15
+    const val MAX_ROUND_POINTS = 5_000
+
+    // Assists (Diamond Sink): Revealer OFF in Vs mode; Hint & Clue Helper double in Diamonds
+    const val REVEALER_ENABLED_IN_VS_MODE = false
+    const val EXTRA_ASSIST_BASE_DIAMOND_COST = 1
+    const val MAX_EXTRA_ASSIST_DOUBLING_EXPONENT = 10
+
+    // Anti-farm Online reward caps & genuine-play guardrails
+    const val MAX_REWARDED_WINS_PER_DAY = 5
+    const val MAX_REWARDED_WINS_PER_OPPONENT_PER_DAY = 2
+    const val MIN_GENUINE_PLAY_ROUNDS = 2
+    const val MIN_GENUINE_PLAY_ELAPSED_MS = 15_000L
+
+    // Separate higher Online Coins + Diamonds reward pool
+    const val BASE_WIN_COINS_LV0 = 80
+    const val WIN_COINS_STEP_PER_LV = 32
+    const val TVT_BONUS_COINS = 20
+    const val WIN_DIAMONDS_LOW_LV = 1   // LV 0..4
+    const val WIN_DIAMONDS_MID_LV = 2   // LV 5..8
+    const val WIN_DIAMONDS_HIGH_LV = 3  // LV 9..10
+    const val DRAW_CONSOLATION_COINS_FACTOR = 0.35
+
+    // Lean sync & passage bounds (aligned with firestore.rules)
+    const val IDLE_HEARTBEAT_INTERVAL_MS = 30_000L
+    const val INVITE_EXPIRY_MS = 5L * 60L * 1_000L
+    const val RECONNECT_GRACE_MS = 90_000L
+    const val MAX_TOTAL_ROUNDS = 60
+    const val MAX_PASSAGE_SEGMENT_IDS = 50
+    const val MAX_SHARED_CLUES = 60
+    const val DEFAULT_TOPIC_ID = "mixed"
+
+    fun clampDifficultyLevel(level: Int): Int = level.coerceIn(MIN_DIFFICULTY_LEVEL, MAX_DIFFICULTY_LEVEL)
+
+    fun graceSecondsFor(teamWrongTaps: Int): Int =
+        (BASE_GRACE_SECONDS +
+            teamWrongTaps.coerceIn(0, MAX_COUNTED_WRONG_TAPS) * BONUS_SECONDS_PER_WRONG_TAP)
+            .coerceIn(BASE_GRACE_SECONDS, MAX_GRACE_SECONDS)
+
+    fun maxRoundSecondsFor(difficultyLevel: Int): Int =
+        if (clampDifficultyLevel(difficultyLevel) <= 5) {
+            MAX_ROUND_SECONDS_LOW_LV
+        } else {
+            MAX_ROUND_SECONDS_HIGH_LV
+        }
+
+    fun winCoinsFor(difficultyLevel: Int, isTvT: Boolean = false): Int {
+        val lv = clampDifficultyLevel(difficultyLevel)
+        return BASE_WIN_COINS_LV0 + (WIN_COINS_STEP_PER_LV * lv) + if (isTvT) TVT_BONUS_COINS else 0
+    }
+
+    fun winDiamondsFor(difficultyLevel: Int): Int {
+        val lv = clampDifficultyLevel(difficultyLevel)
+        return when {
+            lv <= 4 -> WIN_DIAMONDS_LOW_LV
+            lv <= 8 -> WIN_DIAMONDS_MID_LV
+            else -> WIN_DIAMONDS_HIGH_LV
+        }
+    }
+}
+
 object MultiplayerSpec {
     const val MIN_WORDS = 2_000
     const val MAX_WORDS = 30_000
     const val DEFAULT_WORDS = 5_000
     val WORD_COUNT_PRESETS: List<Int> = listOf(2_000, 5_000, 10_000, 15_000, 20_000, 30_000)
 
-    const val MIN_DIFFICULTY_LEVEL = 0
-    const val MAX_DIFFICULTY_LEVEL = 10
+    const val MIN_DIFFICULTY_LEVEL = VsModeConstants.MIN_DIFFICULTY_LEVEL
+    const val MAX_DIFFICULTY_LEVEL = VsModeConstants.MAX_DIFFICULTY_LEVEL
 
+    @Deprecated("Legacy pre-sticky-buzzer stake constant; removed in Steps 5–6.")
     const val PVP_1V1_STAKE_COINS = 0
+    @Deprecated("Legacy pre-sticky-buzzer stake tiers; removed in Steps 5–6.")
     val TVT_STAKE_TIERS_COINS: List<Int> = listOf(50, 100, 200)
-    const val MAX_REWARDED_FREE_DUELS_PER_DAY = 5
+    const val MAX_REWARDED_FREE_DUELS_PER_DAY = VsModeConstants.MAX_REWARDED_WINS_PER_DAY
 
-    const val INVITE_EXPIRY_MS = 5L * 60L * 1_000L
-    const val RECONNECT_GRACE_MS = 90_000L
+    const val INVITE_EXPIRY_MS = VsModeConstants.INVITE_EXPIRY_MS
+    const val RECONNECT_GRACE_MS = VsModeConstants.RECONNECT_GRACE_MS
 
     fun clampWordCount(words: Int): Int = words.coerceIn(MIN_WORDS, MAX_WORDS)
 
-    fun clampDifficultyLevel(level: Int): Int = level.coerceIn(MIN_DIFFICULTY_LEVEL, MAX_DIFFICULTY_LEVEL)
+    fun clampDifficultyLevel(level: Int): Int = VsModeConstants.clampDifficultyLevel(level)
 
+    @Deprecated("Legacy pre-sticky-buzzer TvT stake validator; removed in Steps 5–6.")
     fun isValidTvTStake(stakeCoins: Int): Boolean = stakeCoins in TVT_STAKE_TIERS_COINS
 
+    @Deprecated("Legacy pre-sticky-buzzer TvT rake helper; removed in Steps 5–6.")
     fun tvtRakePercent(stakeCoins: Int): Int = if (stakeCoins <= 50) 0 else 5
 }
 
@@ -360,6 +449,54 @@ enum class ReadingFontOption(
         val DEFAULT: ReadingFontOption = JAKARTA
         fun fromId(id: String?): ReadingFontOption = entries.firstOrNull { it.id == id } ?: DEFAULT
     }
+}
+
+/**
+ * Bundled in-app profile avatar catalog (zero Firebase Storage uploads).
+ * All IDs strictly satisfy Firestore rule regex `^[a-z0-9_]{1,40}$`.
+ */
+data class AvatarOption(
+    val id: String,
+    val label: String,
+    val accentHex: Long,
+    val bgTintHex: Long
+)
+
+object AvatarCatalog {
+    const val DEFAULT_ID: String = "avatar_owl"
+    const val DEFAULT_RANK_TIER: String = "Novice"
+    const val MAX_DISPLAY_NAME_LENGTH: Int = 24
+    const val MAX_RANK_TIER_LENGTH: Int = 32
+    const val MAX_ONLINE_REWARD_WINS_PER_DAY: Int = 20
+    const val MAX_ONLINE_REWARD_OPPONENTS: Int = 50
+
+    private val VALID_ID_REGEX = Regex("^[a-z0-9_]{1,40}$")
+
+    val ALL: List<AvatarOption> = listOf(
+        AvatarOption(id = "avatar_owl", label = "Wise Owl", accentHex = 0xFFD97706L, bgTintHex = 0xFFFFF1D6L),
+        AvatarOption(id = "avatar_fox", label = "Swift Fox", accentHex = 0xFFEA580CL, bgTintHex = 0xFFFFE8DBL),
+        AvatarOption(id = "avatar_cat", label = "Cozy Cat", accentHex = 0xFF475569L, bgTintHex = 0xFFE6EAFAL),
+        AvatarOption(id = "avatar_bear", label = "Book Bear", accentHex = 0xFFB45309L, bgTintHex = 0xFFFDECC8L),
+        AvatarOption(id = "avatar_rabbit", label = "Ink Rabbit", accentHex = 0xFFEC4899L, bgTintHex = 0xFFE3F2E8L),
+        AvatarOption(id = "avatar_bird", label = "Quill Jay", accentHex = 0xFF0284C7L, bgTintHex = 0xFFDFF2FEL),
+        AvatarOption(id = "avatar_turtle", label = "Sage Turtle", accentHex = 0xFF059669L, bgTintHex = 0xFFECFDF5L),
+        AvatarOption(id = "avatar_panda", label = "Calm Panda", accentHex = 0xFF1E293BL, bgTintHex = 0xFFECFEFFL)
+    )
+
+    private val BY_ID: Map<String, AvatarOption> = ALL.associateBy { it.id }
+
+    fun sanitizeId(raw: String?): String {
+        val candidate = raw?.trim()?.lowercase().orEmpty()
+        return if (candidate in BY_ID && VALID_ID_REGEX.matches(candidate)) candidate else DEFAULT_ID
+    }
+
+    fun fromId(raw: String?): AvatarOption = BY_ID[sanitizeId(raw)] ?: ALL.first()
+
+    fun sanitizeDisplayName(raw: String?): String =
+        raw?.trim()?.replace(Regex("\\s+"), " ")?.take(MAX_DISPLAY_NAME_LENGTH).orEmpty()
+
+    fun sanitizeRankTier(raw: String?): String =
+        raw?.trim()?.ifBlank { DEFAULT_RANK_TIER }?.take(MAX_RANK_TIER_LENGTH) ?: DEFAULT_RANK_TIER
 }
 
 enum class CalendarDayState {
@@ -686,7 +823,17 @@ data class ReadingPreferences(
     val ownedReadingThemes: Set<String> = setOf(ReadingPaperTheme.DEFAULT.id),
     val activeReadingThemeId: String = ReadingPaperTheme.DEFAULT.id,
     val ownedReadingFonts: Set<String> = setOf(ReadingFontOption.DEFAULT.id),
-    val activeReadingFontId: String = ReadingFontOption.DEFAULT.id
+    val activeReadingFontId: String = ReadingFontOption.DEFAULT.id,
+    val displayName: String = "",
+    val avatarId: String = AvatarCatalog.DEFAULT_ID,
+    val rankTier: String = AvatarCatalog.DEFAULT_RANK_TIER,
+    val onlinePoints: Int = 0,
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val draws: Int = 0,
+    val onlineRewardDate: String = "",
+    val onlineRewardWinsToday: Int = 0,
+    val onlineRewardOpponentsToday: Map<String, Int> = emptyMap()
 ) {
     val activeReadingTheme: ReadingPaperTheme
         get() = ReadingPaperTheme.fromId(activeReadingThemeId)

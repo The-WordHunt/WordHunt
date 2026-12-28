@@ -22,8 +22,12 @@ enum class OperationType(val value: String) {
 
 object FirestoreDatabaseProvider {
     fun get(context: Context): FirebaseFirestore {
-        val dbId = context.applicationContext.getString(R.string.firestore_database_id)
-        return FirebaseFirestore.getInstance(dbId)
+        val dbId = context.applicationContext.getString(R.string.firestore_database_id).trim()
+        return if (dbId.isEmpty() || dbId == "(default)") {
+            FirebaseFirestore.getInstance()
+        } else {
+            FirebaseFirestore.getInstance(dbId)
+        }
     }
 }
 

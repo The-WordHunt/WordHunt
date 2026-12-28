@@ -5,9 +5,9 @@ import com.example.domain.engine.CloudSyncMerger
 import com.example.domain.engine.CloudUserSnapshot
 import com.example.domain.engine.HuntAdaptiveEngine
 import com.example.domain.engine.LevelBitsetCodec
+import com.example.domain.model.AvatarCatalog
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
-import com.example.domain.model.MultiplayerSpec
 import com.example.domain.model.MonthlyCheckInSpec
 import com.example.domain.model.ReadingFontOption
 import com.example.domain.model.ReadingPaperTheme
@@ -32,7 +32,9 @@ class UsernameTakenException(username: String) :
 data class UsernameSearchResult(
     val uid: String,
     val username: String,
-    val displayName: String
+    val displayName: String,
+    val avatarId: String = AvatarCatalog.DEFAULT_ID,
+    val rankTier: String = AvatarCatalog.DEFAULT_RANK_TIER
 )
 
 class CloudSyncRepository(
@@ -113,15 +115,17 @@ class CloudSyncRepository(
     }
 
     /**
-     * Atomically reserves a unique lowercase @username in `/usernames/{normalized}` and
-     * updates `/users/{uid}.username`. If the user already owns a different username,
-     * the previous handle is released inside the same transaction.
+     * Atomically reserves a unique lowercase @username in `/usernames/{normalized}` with
+     * `avatarId`, `displayName`, and `rankTier`, and mirrors them onto `/users/{uid}`.
+     * Previous handle (if any) is deleted inside the same transaction.
      */
     suspend fun claimUsername(
         uid: String,
         rawUsername: String,
         displayName: String,
-        email: String? = null
+        email: String? = null,
+        avatarId: String = AvatarCatalog.DEFAULT_ID,
+        rankTier: String = AvatarCatalog.DEFAULT_RANK_TIER
     ): Result<String> {
         val normalized = CloudSyncMerger.normalizeUsername(rawUsername)
         if (!CloudSyncMerger.isValidUsername(normalized)) {
@@ -129,7 +133,10 @@ class CloudSyncRepository(
                 IllegalArgumentException("Use 3–20 lowercase letters, digits, or underscores.")
             )
         }
-        val safeDisplayName = displayName.trim().ifBlank { normalized }.take(80)
+        val safeDisplayName = AvatarCatalog.sanitizeDisplayName(displayName)
+            .ifBlank { normalized.take(AvatarCatalog.MAX_DISPLAY_NAME_LENGTH) }
+        val safeAvatarId = AvatarCatalog.sanitizeId(avatarId)
+        val safeRankTier = AvatarCatalog.sanitizeRankTier(rankTier)
         val path = "$COLLECTION_USERNAMES/$normalized"
 
         return try {
@@ -157,6 +164,8 @@ class CloudSyncRepository(
                         "uid" to uid,
                         "username" to normalized,
                         "displayName" to safeDisplayName,
+                        "avatarId" to safeAvatarId,
+                        "rankTier" to safeRankTier,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                     transaction.set(usernameRef, usernameDoc)
@@ -173,6 +182,8 @@ class CloudSyncRepository(
                         mapOf(
                             "username" to normalized,
                             "displayName" to safeDisplayName,
+                            "avatarId" to safeAvatarId,
+                            "rankTier" to safeRankTier,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -181,7 +192,13 @@ class CloudSyncRepository(
                         "uid" to uid,
                         "username" to normalized,
                         "displayName" to safeDisplayName,
-                        "schemaVersion" to 1,
+                        "avatarId" to safeAvatarId,
+                        "rankTier" to safeRankTier,
+                        "onlinePoints" to 0,
+                        "wins" to 0,
+                        "losses" to 0,
+                        "draws" to 0,
+                        "schemaVersion" to CloudSyncMerger.CURRENT_SCHEMA_VERSION,
                         "journeyLevel" to 1,
                         "coins" to HuntCoinEconomy.WELCOME_BONUS_COINS,
                         "diamonds" to 0,
@@ -239,7 +256,9 @@ class CloudSyncRepository(
                     UsernameSearchResult(
                         uid = uid,
                         username = username,
-                        displayName = doc.getString("displayName").orEmpty().ifBlank { "@$username" }
+                        displayName = doc.getString("displayName").orEmpty().ifBlank { "@$username" },
+                        avatarId = AvatarCatalog.sanitizeId(doc.getString("avatarId")),
+                        rankTier = AvatarCatalog.sanitizeRankTier(doc.getString("rankTier"))
                     )
                 }
             }
@@ -252,7 +271,11 @@ class CloudSyncRepository(
         }
     }
 
-    private fun buildUserProfilePayload(
+    /**
+     * Builds the strict `(default)` Firestore payload matching `firestore.rules` `/users/{uid}`.
+     * Zero legacy dead fields (`pureRead*`, `checkInStreakDay`, `weeklyDiamondConversions*`, `photoUrl`).
+     */
+    internal fun buildUserProfilePayload(
         uid: String,
         email: String?,
         snapshot: CloudUserSnapshot,
@@ -261,6 +284,7 @@ class CloudSyncRepository(
     ): Map<String, Any> {
         val rawUsername = CloudSyncMerger.normalizeUsername(snapshot.username)
         val safeUsername = rawUsername.takeIf { CloudSyncMerger.isValidUsername(it) }
+        val safeDisplayName = AvatarCatalog.sanitizeDisplayName(snapshot.displayName).ifBlank { null }
         val completedBits = LevelBitsetCodec.encodeLevelSet(snapshot.completedCampaignLevels)
         val masteryBits = LevelBitsetCodec.encodeLevelSet(snapshot.masteryDiamondLevels)
         val starsPacked = LevelBitsetCodec.encodeLevelStars(snapshot.campaignLevelStars)
@@ -271,13 +295,20 @@ class CloudSyncRepository(
             .take(HuntAdaptiveEngine.MAX_STORED_TOPICS)
             .associate { it.key.take(64) to HuntAdaptiveEngine.clampTier(it.value) }
 
+        val boundedOpponents = CloudSyncMerger.sanitizeOpponentsMap(snapshot.onlineRewardOpponentsToday)
+
         val map = linkedMapOf<String, Any?>(
             "uid" to if (includeCreatedAt) uid else null,
             "email" to email?.trim()?.take(254)?.ifBlank { null },
             "username" to safeUsername,
-            "displayName" to snapshot.displayName.trim().take(80).ifBlank { null },
-            "photoUrl" to snapshot.photoUrl.trim().take(500).ifBlank { null },
-            "schemaVersion" to snapshot.schemaVersion.coerceIn(1, 10),
+            "displayName" to safeDisplayName,
+            "avatarId" to AvatarCatalog.sanitizeId(snapshot.avatarId),
+            "rankTier" to AvatarCatalog.sanitizeRankTier(snapshot.rankTier),
+            "onlinePoints" to snapshot.onlinePoints.coerceAtLeast(0),
+            "wins" to snapshot.wins.coerceAtLeast(0),
+            "losses" to snapshot.losses.coerceAtLeast(0),
+            "draws" to snapshot.draws.coerceAtLeast(0),
+            "schemaVersion" to snapshot.schemaVersion.coerceIn(CloudSyncMerger.CURRENT_SCHEMA_VERSION, 10),
             "journeyLevel" to snapshot.journeyLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL),
             "completedCampaignLevelsBits" to completedBits.ifEmpty { null },
             "masteryDiamondLevelsBits" to masteryBits.ifEmpty { null },
@@ -288,22 +319,16 @@ class CloudSyncRepository(
             "huntTopicTiers" to boundedTiers.ifEmpty { null },
             "coins" to snapshot.coins.coerceIn(0, 100_000_000),
             "diamonds" to snapshot.diamonds.coerceIn(0, 10_000_000),
-            "lastDailyCoinsClaimMs" to snapshot.lastDailyCoinsClaimMs.coerceAtLeast(0L),
-            "checkInStreakDay" to snapshot.checkInStreakDay.coerceIn(0, 7),
             "streakDays" to snapshot.streakDays.coerceAtLeast(0),
-            "lastPlayedEpochDay" to snapshot.lastPlayedEpochDay.coerceAtLeast(0L),
+            "lastPlayedEpochDay" to snapshot.lastPlayedEpochDay.takeIf { it in 0L..1_000_000L },
             "totalSolved" to snapshot.totalSolved.coerceAtLeast(0),
-            "dailySolvedDate" to snapshot.dailySolvedDate.take(20).ifBlank { null },
+            "dailySolvedDate" to snapshot.dailySolvedDate.take(16).ifBlank { null },
             "dailyStreak" to snapshot.dailyStreak.coerceAtLeast(0),
             "dailyBestAccuracyPct" to snapshot.dailyBestAccuracyPct.coerceIn(0, 100),
-            "dailyBestSeconds" to snapshot.dailyBestSeconds.coerceAtLeast(0),
-            "weeklyDiamondConversionsUsed" to snapshot.weeklyDiamondConversionsUsed.coerceIn(0, 10),
-            "diamondConversionWeekKey" to snapshot.diamondConversionWeekKey.take(20).ifBlank { null },
-            "dailyFreeDuelRewardsDate" to snapshot.dailyFreeDuelRewardsDate.take(20).ifBlank { null },
-            "dailyFreeDuelRewardsCount" to snapshot.dailyFreeDuelRewardsCount.coerceIn(
-                0,
-                MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY
-            ),
+            "dailyBestSeconds" to snapshot.dailyBestSeconds.coerceIn(0, 86_400),
+            "onlineRewardDate" to snapshot.onlineRewardDate.take(16).ifBlank { null },
+            "onlineRewardWinsToday" to snapshot.onlineRewardWinsToday.coerceIn(0, AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY),
+            "onlineRewardOpponentsToday" to boundedOpponents.ifEmpty { null },
             "ownedReadingThemes" to (
                 snapshot.ownedReadingThemes.filter { it.isNotBlank() && it.length <= 64 } +
                     ReadingPaperTheme.DEFAULT.id
@@ -334,6 +359,7 @@ class CloudSyncRepository(
     private fun DocumentSnapshot.toCloudUserSnapshot(): CloudUserSnapshot? {
         if (!exists()) return null
         val data = data ?: return null
+
         val rawTiers = data["huntTopicTiers"] as? Map<*, *>
         val tiers = linkedMapOf<String, Int>()
         rawTiers?.forEach { (k, v) ->
@@ -343,6 +369,17 @@ class CloudSyncRepository(
                 tiers[key] = HuntAdaptiveEngine.clampTier(num)
             }
         }
+
+        val rawOpponents = data["onlineRewardOpponentsToday"] as? Map<*, *>
+        val opponents = linkedMapOf<String, Int>()
+        rawOpponents?.forEach { (k, v) ->
+            val key = k as? String
+            val num = (v as? Number)?.toInt()
+            if (!key.isNullOrBlank() && num != null && num > 0) {
+                opponents[key.take(128)] = num
+            }
+        }
+
         val updatedTs = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             ?: (data["updatedAt"] as? Timestamp)
         val updatedAtMs = updatedTs?.toDate()?.time ?: 0L
@@ -350,9 +387,15 @@ class CloudSyncRepository(
         return CloudUserSnapshot(
             uid = (data["uid"] as? String) ?: id,
             username = (data["username"] as? String).orEmpty(),
-            displayName = (data["displayName"] as? String).orEmpty(),
-            photoUrl = (data["photoUrl"] as? String).orEmpty(),
-            schemaVersion = (data["schemaVersion"] as? Number)?.toInt() ?: 1,
+            displayName = AvatarCatalog.sanitizeDisplayName(data["displayName"] as? String),
+            avatarId = AvatarCatalog.sanitizeId(data["avatarId"] as? String),
+            rankTier = AvatarCatalog.sanitizeRankTier(data["rankTier"] as? String),
+            onlinePoints = ((data["onlinePoints"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+            wins = ((data["wins"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+            losses = ((data["losses"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+            draws = ((data["draws"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+            schemaVersion = (data["schemaVersion"] as? Number)?.toInt()
+                ?: CloudSyncMerger.CURRENT_SCHEMA_VERSION,
             journeyLevel = ((data["journeyLevel"] as? Number)?.toInt() ?: 1)
                 .coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL),
             completedCampaignLevels = LevelBitsetCodec.decodeLevelSet(
@@ -375,23 +418,19 @@ class CloudSyncRepository(
             huntTopicTiers = tiers,
             coins = ((data["coins"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
             diamonds = ((data["diamonds"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
-            lastDailyCoinsClaimMs = ((data["lastDailyCoinsClaimMs"] as? Number)?.toLong() ?: 0L)
-                .coerceAtLeast(0L),
-            checkInStreakDay = ((data["checkInStreakDay"] as? Number)?.toInt() ?: 0).coerceIn(0, 7),
             streakDays = ((data["streakDays"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
             lastPlayedEpochDay = (data["lastPlayedEpochDay"] as? Number)?.toLong() ?: -1L,
             totalSolved = ((data["totalSolved"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
-            dailySolvedDate = (data["dailySolvedDate"] as? String).orEmpty(),
+            dailySolvedDate = (data["dailySolvedDate"] as? String).orEmpty().take(16),
             dailyStreak = ((data["dailyStreak"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
             dailyBestAccuracyPct = ((data["dailyBestAccuracyPct"] as? Number)?.toInt() ?: 0)
                 .coerceIn(0, 100),
-            dailyBestSeconds = ((data["dailyBestSeconds"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
-            weeklyDiamondConversionsUsed = ((data["weeklyDiamondConversionsUsed"] as? Number)?.toInt() ?: 0)
-                .coerceIn(0, 10),
-            diamondConversionWeekKey = (data["diamondConversionWeekKey"] as? String).orEmpty(),
-            dailyFreeDuelRewardsDate = (data["dailyFreeDuelRewardsDate"] as? String).orEmpty(),
-            dailyFreeDuelRewardsCount = ((data["dailyFreeDuelRewardsCount"] as? Number)?.toInt() ?: 0)
-                .coerceIn(0, MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY),
+            dailyBestSeconds = ((data["dailyBestSeconds"] as? Number)?.toInt() ?: 0)
+                .coerceIn(0, 86_400),
+            onlineRewardDate = (data["onlineRewardDate"] as? String).orEmpty().take(16),
+            onlineRewardWinsToday = ((data["onlineRewardWinsToday"] as? Number)?.toInt() ?: 0)
+                .coerceIn(0, AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY),
+            onlineRewardOpponentsToday = CloudSyncMerger.sanitizeOpponentsMap(opponents),
             ownedReadingThemes = (data["ownedReadingThemes"] as? List<*>)
                 ?.mapNotNull { (it as? String)?.trim()?.takeIf { id -> id.isNotEmpty() && id.length <= 64 } }
                 ?.toSet()

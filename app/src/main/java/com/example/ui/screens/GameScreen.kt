@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -139,6 +140,7 @@ import com.example.data.remote.firebase.MultiplayerLiveHudState
 import com.example.domain.engine.ClueHelperEngine
 import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.domain.engine.LevelMasteryTier
+import com.example.domain.engine.VsAssistCostQuote
 import com.example.domain.model.GameMode
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
@@ -163,6 +165,7 @@ import com.example.ui.components.RewardCurrencyType
 import com.example.ui.components.RewardFxEvent
 import com.example.ui.components.RewardFxHost
 import com.example.ui.components.RewardFxMath
+import com.example.ui.components.VsModeStickyClueHeader
 import com.example.ui.components.claySurface
 import com.example.ui.components.isSystemAnimationDisabled
 import com.example.ui.components.rememberRewardFxController
@@ -242,6 +245,8 @@ fun GameScreen(
     onDismissBanner: () -> Unit,
     onUpdateFontSize: (Float) -> Unit,
     multiplayerHud: MultiplayerLiveHudState? = null,
+    vsHintQuote: VsAssistCostQuote? = null,
+    vsClueQuote: VsAssistCostQuote? = null,
     onForfeitMultiplayer: () -> Unit = {},
     onCancelLoading: () -> Unit = {}
 ) {
@@ -371,6 +376,43 @@ fun GameScreen(
             ) {
                 Text("Select a passage to begin.", style = MaterialTheme.typography.bodyLarge, color = readerPalette.ink)
             }
+        } else if (multiplayerHud != null) {
+            val activeTarget = session.targetWords.getOrNull(
+                multiplayerHud.currentRoundIndex.coerceIn(0, (session.targetWords.size - 1).coerceAtLeast(0))
+            )
+            Column(modifier = Modifier.fillMaxSize()) {
+                VsModeStickyClueHeader(
+                    hud = multiplayerHud,
+                    activeTarget = activeTarget,
+                    clueHelperRevealedIds = gameState.clueHelperRevealedIds,
+                    hasActiveHint = gameState.hasActiveHint,
+                    hintQuote = vsHintQuote,
+                    clueQuote = vsClueQuote,
+                    onBack = requestBack,
+                    onOpenSettings = { showSettingsPopup = true },
+                    onUseHint = { onUseHint { } },
+                    onUseClueHelper = { onUseClueHelper { } }
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .offset { IntOffset(wrongShakeX.value.roundToInt(), 0) }
+                ) {
+                    NativePaperPassageReader(
+                        session = session,
+                        fontSizeSp = preferences.fontSizeSp,
+                        paperTheme = activePaperTheme,
+                        fontOption = activeFontOption,
+                        activeHintTokenIds = gameState.activeHintTokenIds,
+                        wrongTokenId = gameState.wrongTokenId,
+                        onWordTapped = onWordTapped,
+                        onWordLongPressed = onWordLongPressed,
+                        useExternalTopHeader = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         } else {
             // Native RecyclerView + StaticLayout Warm Paper Reader with crisp reflowable px text
             Box(
@@ -448,9 +490,18 @@ fun GameScreen(
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 66.dp, start = 20.dp, end = 20.dp)
+                .align(if (isLiveDuel) Alignment.BottomCenter else Alignment.TopCenter)
+                .then(
+                    if (isLiveDuel) {
+                        Modifier
+                            .navigationBarsPadding()
+                            .padding(bottom = 20.dp, start = 20.dp, end = 20.dp)
+                    } else {
+                        Modifier
+                            .statusBarsPadding()
+                            .padding(top = 66.dp, start = 20.dp, end = 20.dp)
+                    }
+                )
         ) {
             gameState.statusBanner?.let { banner ->
                 Surface(
@@ -479,119 +530,42 @@ fun GameScreen(
             }
         }
 
-        // Floating Top-Left Squishy Clay Back Button
-        FloatingCornerCircleButton(
-            onClick = requestBack,
-            accentTint = ClayBlue,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(start = 12.dp, top = 10.dp)
-                .testTag("game_back_button")
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back",
-                tint = ClayInk,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-
-        // Compact live multiplayer race HUD (1v1 opponent or 2v2 team scores, zero reading disruption)
-        if (multiplayerHud != null) {
-            Column(
+        if (!isLiveDuel) {
+            // Floating Top-Left Squishy Clay Back Button
+            FloatingCornerCircleButton(
+                onClick = requestBack,
+                accentTint = ClayBlue,
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .align(Alignment.TopStart)
                     .statusBarsPadding()
-                    .padding(top = 12.dp, start = 68.dp, end = 68.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(start = 12.dp, top = 10.dp)
+                    .testTag("game_back_button")
             ) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = ClayWhite.copy(alpha = 0.96f),
-                    border = BorderStroke(
-                        1.2.dp,
-                        if (multiplayerHud.isTvT) ClayRed.copy(alpha = 0.45f) else ClayBlue.copy(alpha = 0.45f)
-                    ),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.testTag("game_mp_live_hud")
-                ) {
-                    if (multiplayerHud.isTvT) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                        ) {
-                            Text(
-                                text = "Team A ${multiplayerHud.teamAScore} · Team B ${multiplayerHud.teamBScore}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ClayInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (multiplayerHud.teammateStatus.isNotBlank()) {
-                                Text(
-                                    text = multiplayerHud.teammateStatus,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ClayMutedInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("game_mp_teammate_status")
-                                )
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = "${multiplayerHud.opponentName}: ${multiplayerHud.opponentFound}/${multiplayerHud.opponentTotal} · ${multiplayerHud.opponentScore} pts",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ClayInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-                val someoneReconnecting = multiplayerHud.opponentReconnecting || multiplayerHud.teammateReconnecting
-                if (someoneReconnecting) {
-                    val reconnectLabel = when {
-                        multiplayerHud.teammateReconnecting && multiplayerHud.opponentReconnecting -> "Players Reconnecting…"
-                        multiplayerHud.teammateReconnecting -> "Teammate Reconnecting…"
-                        else -> "Reconnecting…"
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = ClayYellowContainer,
-                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.6f)),
-                        modifier = Modifier.testTag("game_mp_reconnecting_badge")
-                    ) {
-                        Text(
-                            text = reconnectLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OnClayYellowContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = ClayInk,
+                    modifier = Modifier.size(22.dp)
+                )
             }
-        }
 
-        // Floating Top-Right Squishy Clay Settings Gear
-        FloatingCornerCircleButton(
-            onClick = { showSettingsPopup = true },
-            accentTint = ClayRed,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(end = 14.dp, top = 12.dp)
-                .testTag("game_settings_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = "Words & Game Settings",
-                tint = ClayInk,
-                modifier = Modifier.size(22.dp)
-            )
+            // Floating Top-Right Squishy Clay Settings Gear
+            FloatingCornerCircleButton(
+                onClick = { showSettingsPopup = true },
+                accentTint = ClayRed,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(end = 14.dp, top = 12.dp)
+                    .testTag("game_settings_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Words & Game Settings",
+                    tint = ClayInk,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
 
         if (loadingState.isLoading) {
@@ -616,9 +590,12 @@ fun GameScreen(
         val liveElapsedSeconds by elapsedSecondsFlow.collectAsStateWithLifecycle()
         GameSettingsGearDialog(
             gameState = gameState,
-            elapsedSeconds = liveElapsedSeconds,
+            elapsedSeconds = multiplayerHud?.elapsedMatchSeconds ?: liveElapsedSeconds,
             session = session,
             preferences = preferences,
+            multiplayerHud = multiplayerHud,
+            vsHintQuote = vsHintQuote,
+            vsClueQuote = vsClueQuote,
             onDismiss = { showSettingsPopup = false },
             onUseHint = {
                 onUseHint { succeeded ->
@@ -719,7 +696,7 @@ fun GameScreen(
                     )
                     Text(
                         text = if (multiplayerHud?.isTvT == true) {
-                            "Leaving a live 2v2 match forfeits your ${multiplayerHud.stakeCoins} Coins stake and hurts your team's total score."
+                            "Leaving a live 2v2 match counts as a forfeit for your team."
                         } else {
                             "Leaving a live 1v1 duel counts as a forfeit and awards the match to your friend."
                         },
@@ -1204,6 +1181,9 @@ private fun GameSettingsGearDialog(
     elapsedSeconds: Int,
     session: PuzzleSession,
     preferences: ReadingPreferences,
+    multiplayerHud: MultiplayerLiveHudState? = null,
+    vsHintQuote: VsAssistCostQuote? = null,
+    vsClueQuote: VsAssistCostQuote? = null,
     onDismiss: () -> Unit,
     onUseHint: () -> Unit,
     onUseClueHelper: () -> Unit,
@@ -1302,51 +1282,73 @@ private fun GameSettingsGearDialog(
                     }
                 }
 
-                Text(
-                    text = "TARGET WORDS & CLUES",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ClayBlue
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    session.targetWords.forEachIndexed { idx, target ->
-                        val isClueSolved = !target.found && target.id in gameState.clueHelperRevealedIds
-                        val isEligibleForClue = ClueHelperEngine.isEligibleTarget(
-                            target,
-                            gameState.clueHelperRevealedIds
-                        )
-                        val solvedWord = if (isClueSolved) {
-                            ClueHelperEngine.buildSolvedClueText(target)
-                        } else {
-                            null
-                        }
+                if (multiplayerHud != null) {
+                    val activeIdx = multiplayerHud.currentRoundIndex
+                        .coerceIn(0, (session.targetWords.size - 1).coerceAtLeast(0))
+                    val activeTarget = session.targetWords.getOrNull(activeIdx)
+                    Text(
+                        text = "ACTIVE CLUE (${activeIdx + 1}/${session.targetWords.size.coerceAtLeast(1)})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayBlue
+                    )
+                    if (activeTarget != null) {
+                        val isClueSolved = !activeTarget.found && activeTarget.id in gameState.clueHelperRevealedIds
                         TargetWordPopupRow(
-                            target = target,
-                            index = idx,
-                            solvedClueWord = solvedWord,
-                            selectableForClue = clueHelperSelectMode && isEligibleForClue,
-                            dimmedForClueSelection = clueHelperSelectMode && !isEligibleForClue,
-                            onSelectForClue = when {
-                                clueHelperSelectMode && isEligibleForClue -> {
-                                    {
-                                        clueHelperSelectMode = false
-                                        onUseClueHelperForTarget(target.id) { _ -> }
-                                    }
-                                }
-                                clueHelperSelectMode && !target.found && target.clueKind == WordClueKind.DIRECT -> {
-                                    {
-                                        clueSelectInfoMessage =
-                                            "\"${target.word.uppercase()}\" is already a Direct word. Please tap a highlighted non-direct clue (like Jumbled, Blanks, Synonym, Antonym, Definition, or Context) to reveal its word."
-                                    }
-                                }
-                                clueHelperSelectMode && isClueSolved -> {
-                                    {
-                                        clueSelectInfoMessage =
-                                            "This clue is already solved. Please tap another highlighted non-direct clue."
-                                    }
-                                }
-                                else -> null
-                            }
+                            target = activeTarget,
+                            index = activeIdx,
+                            solvedClueWord = if (isClueSolved) ClueHelperEngine.buildSolvedClueText(activeTarget) else null,
+                            selectableForClue = false,
+                            dimmedForClueSelection = false,
+                            onSelectForClue = null
                         )
+                    }
+                } else {
+                    Text(
+                        text = "TARGET WORDS & CLUES",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayBlue
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        session.targetWords.forEachIndexed { idx, target ->
+                            val isClueSolved = !target.found && target.id in gameState.clueHelperRevealedIds
+                            val isEligibleForClue = ClueHelperEngine.isEligibleTarget(
+                                target,
+                                gameState.clueHelperRevealedIds
+                            )
+                            val solvedWord = if (isClueSolved) {
+                                ClueHelperEngine.buildSolvedClueText(target)
+                            } else {
+                                null
+                            }
+                            TargetWordPopupRow(
+                                target = target,
+                                index = idx,
+                                solvedClueWord = solvedWord,
+                                selectableForClue = clueHelperSelectMode && isEligibleForClue,
+                                dimmedForClueSelection = clueHelperSelectMode && !isEligibleForClue,
+                                onSelectForClue = when {
+                                    clueHelperSelectMode && isEligibleForClue -> {
+                                        {
+                                            clueHelperSelectMode = false
+                                            onUseClueHelperForTarget(target.id) { _ -> }
+                                        }
+                                    }
+                                    clueHelperSelectMode && !target.found && target.clueKind == WordClueKind.DIRECT -> {
+                                        {
+                                            clueSelectInfoMessage =
+                                                "\"${target.word.uppercase()}\" is already a Direct word. Please tap a highlighted non-direct clue (like Jumbled, Blanks, Synonym, Antonym, Definition, or Context) to reveal its word."
+                                        }
+                                    }
+                                    clueHelperSelectMode && isClueSolved -> {
+                                        {
+                                            clueSelectInfoMessage =
+                                                "This clue is already solved. Please tap another highlighted non-direct clue."
+                                        }
+                                    }
+                                    else -> null
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -1402,10 +1404,69 @@ private fun GameSettingsGearDialog(
                     }
                 }
 
-                val isHuntMode = session.gameMode == GameMode.HUNT
+                val isHuntMode = session.gameMode == GameMode.HUNT && multiplayerHud == null
                 val hasUnfoundTarget = session.targetWords.any { !it.found }
 
-                if (isHuntMode) {
+                if (multiplayerHud != null) {
+                    val activeIdx = multiplayerHud.currentRoundIndex
+                        .coerceIn(0, (session.targetWords.size - 1).coerceAtLeast(0))
+                    val activeTarget = session.targetWords.getOrNull(activeIdx)
+                    val isClueSolved = activeTarget != null && activeTarget.id in gameState.clueHelperRevealedIds
+                    val canHint = !gameState.isCompleted && activeTarget != null && !gameState.hasActiveHint && vsHintQuote?.allowed != false
+                    val canClue = !gameState.isCompleted && activeTarget != null && !isClueSolved && activeTarget.clueKind != WordClueKind.DIRECT && vsClueQuote?.allowed != false
+                    val hintLabel = when {
+                        gameState.hasActiveHint -> "Find!"
+                        vsHintQuote?.usesFreeAllowance == true -> "Hint (Free)"
+                        vsHintQuote != null && vsHintQuote.diamondCost > 0 -> "Hint (${vsHintQuote.diamondCost} 💎)"
+                        else -> "Hint"
+                    }
+                    val clueLabel = when {
+                        isClueSolved -> "Solved"
+                        activeTarget?.clueKind == WordClueKind.DIRECT -> "Direct"
+                        vsClueQuote?.usesFreeAllowance == true -> "Clue (Free)"
+                        vsClueQuote != null && vsClueQuote.diamondCost > 0 -> "Clue (${vsClueQuote.diamondCost} 💎)"
+                        else -> "Clue"
+                    }
+                    Text(
+                        text = "Vs Match LV ${multiplayerHud.difficultyLevel} · Assists stay private · Revealer is OFF.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClayMutedInk
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PopupClayActionTile(
+                            icon = Icons.Rounded.Lightbulb,
+                            label = hintLabel,
+                            topColor = ClayYellowContainer,
+                            bottomColor = ClayYellowTileBottom,
+                            lipColor = ClayYellowTileLip,
+                            contentTint = OnClayYellowContainer,
+                            enabled = canHint,
+                            onClick = onUseHint,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hint_button")
+                        )
+                        PopupClayActionTile(
+                            icon = Icons.Rounded.Psychology,
+                            label = clueLabel,
+                            topColor = ClayGreenContainer,
+                            bottomColor = ClayGreenTileBottom,
+                            lipColor = ClayGreenTileLip,
+                            contentTint = OnClayGreenContainer,
+                            enabled = canClue,
+                            onClick = {
+                                onUseClueHelper()
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("clue_helper_button")
+                        )
+                    }
+                } else if (isHuntMode) {
                     val huntLevel = session.levelSpec.levelNumber
                     val coinRange = HuntDifficultyCatalog.coinRangeFor(huntLevel)
                     val quota = gameState.huntAssistQuota
@@ -1761,19 +1822,21 @@ private fun GameSettingsGearDialog(
                         else -> "Next Passage"
                     }
 
-                    PopupClayActionTile(
-                        icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                        label = nextActionLabel,
-                        topColor = ClayGreenContainer,
-                        bottomColor = ClayGreenTileBottom,
-                        lipColor = ClayGreenTileLip,
-                        contentTint = OnClayGreenContainer,
-                        enabled = !isLevelsMode || canAdvanceLevel,
-                        onClick = onNextPassage,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("next_passage_button")
-                    )
+                    if (multiplayerHud == null) {
+                        PopupClayActionTile(
+                            icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                            label = nextActionLabel,
+                            topColor = ClayGreenContainer,
+                            bottomColor = ClayGreenTileBottom,
+                            lipColor = ClayGreenTileLip,
+                            contentTint = OnClayGreenContainer,
+                            enabled = !isLevelsMode || canAdvanceLevel,
+                            onClick = onNextPassage,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("next_passage_button")
+                        )
+                    }
                 }
 
                 HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))

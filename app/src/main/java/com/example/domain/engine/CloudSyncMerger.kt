@@ -1,8 +1,8 @@
 package com.example.domain.engine
 
+import com.example.domain.model.AvatarCatalog
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
-import com.example.domain.model.MultiplayerSpec
 import com.example.domain.model.MonthlyCheckInSpec
 import com.example.domain.model.ReadingFontOption
 import com.example.domain.model.ReadingPaperTheme
@@ -10,12 +10,22 @@ import com.example.domain.model.ReadingPreferences
 import java.util.Locale
 import kotlin.math.abs
 
+/**
+ * Clean `(default)` Firestore user profile & offline restore snapshot (schema v2).
+ * Legacy dead fields (`pureRead*`, `checkInStreakDay`, `weeklyDiamondConversions*`, `photoUrl`)
+ * are intentionally excluded from cloud sync writes.
+ */
 data class CloudUserSnapshot(
     val uid: String,
     val username: String = "",
     val displayName: String = "",
-    val photoUrl: String = "",
-    val schemaVersion: Int = 1,
+    val avatarId: String = AvatarCatalog.DEFAULT_ID,
+    val rankTier: String = AvatarCatalog.DEFAULT_RANK_TIER,
+    val onlinePoints: Int = 0,
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val draws: Int = 0,
+    val schemaVersion: Int = CloudSyncMerger.CURRENT_SCHEMA_VERSION,
     val journeyLevel: Int = 1,
     val completedCampaignLevels: Set<Int> = emptySet(),
     val masteryDiamondLevels: Set<Int> = emptySet(),
@@ -26,8 +36,6 @@ data class CloudUserSnapshot(
     val huntTopicTiers: Map<String, Int> = emptyMap(),
     val coins: Int = 0,
     val diamonds: Int = 0,
-    val lastDailyCoinsClaimMs: Long = 0L,
-    val checkInStreakDay: Int = 0,
     val streakDays: Int = 0,
     val lastPlayedEpochDay: Long = -1L,
     val totalSolved: Int = 0,
@@ -35,10 +43,9 @@ data class CloudUserSnapshot(
     val dailyStreak: Int = 0,
     val dailyBestAccuracyPct: Int = 0,
     val dailyBestSeconds: Int = 0,
-    val weeklyDiamondConversionsUsed: Int = 0,
-    val diamondConversionWeekKey: String = "",
-    val dailyFreeDuelRewardsDate: String = "",
-    val dailyFreeDuelRewardsCount: Int = 0,
+    val onlineRewardDate: String = "",
+    val onlineRewardWinsToday: Int = 0,
+    val onlineRewardOpponentsToday: Map<String, Int> = emptyMap(),
     val ownedReadingThemes: Set<String> = emptySet(),
     val activeReadingThemeId: String = "",
     val ownedReadingFonts: Set<String> = emptySet(),
@@ -52,8 +59,6 @@ data class CloudUserSnapshot(
 
 data class LocalSyncState(
     val preferences: ReadingPreferences,
-    val dailyFreeDuelRewardsDate: String = "",
-    val dailyFreeDuelRewardsCount: Int = 0,
     val cachedUsername: String = "",
     val localUpdatedAtMs: Long = 0L,
     val isDirty: Boolean = false
@@ -73,9 +78,10 @@ data class MergeOutcome(
 )
 
 /**
- * Pure-JVM offline-first cloud merge & Level 700 restore logic.
+ * Pure-JVM offline-first cloud merge & fresh-install restore logic.
  */
 object CloudSyncMerger {
+    const val CURRENT_SCHEMA_VERSION = 2
     private val USERNAME_REGEX = Regex("^[a-z0-9_]{3,20}$")
     private val validThemeIds: Set<String> = ReadingPaperTheme.entries.mapTo(HashSet()) { it.id }
     private val validFontIds: Set<String> = ReadingFontOption.entries.mapTo(HashSet()) { it.id }
@@ -94,22 +100,33 @@ object CloudSyncMerger {
             prefs.completedCampaignLevels.isEmpty() &&
             prefs.journeyLevel <= 1 &&
             prefs.coins <= HuntCoinEconomy.WELCOME_BONUS_COINS &&
-            prefs.diamonds == 0
+            prefs.diamonds == 0 &&
+            prefs.wins == 0 &&
+            prefs.losses == 0 &&
+            prefs.draws == 0 &&
+            prefs.onlinePoints == 0
     }
 
     fun fromLocal(
         uid: String,
         local: LocalSyncState,
-        displayName: String = "",
-        photoUrl: String = ""
+        displayName: String = ""
     ): CloudUserSnapshot {
         val prefs = local.preferences
+        val resolvedDisplayName = AvatarCatalog.sanitizeDisplayName(
+            prefs.displayName.ifBlank { displayName }
+        )
         return CloudUserSnapshot(
             uid = uid,
             username = normalizeUsername(local.cachedUsername).takeIf { isValidUsername(it) } ?: "",
-            displayName = displayName.trim().take(80),
-            photoUrl = photoUrl.trim().take(500),
-            schemaVersion = 1,
+            displayName = resolvedDisplayName,
+            avatarId = AvatarCatalog.sanitizeId(prefs.avatarId),
+            rankTier = AvatarCatalog.sanitizeRankTier(prefs.rankTier),
+            onlinePoints = prefs.onlinePoints.coerceAtLeast(0),
+            wins = prefs.wins.coerceAtLeast(0),
+            losses = prefs.losses.coerceAtLeast(0),
+            draws = prefs.draws.coerceAtLeast(0),
+            schemaVersion = CURRENT_SCHEMA_VERSION,
             journeyLevel = prefs.journeyLevel.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL),
             completedCampaignLevels = prefs.completedCampaignLevels,
             masteryDiamondLevels = prefs.masteryDiamondLevels,
@@ -122,22 +139,16 @@ object CloudSyncMerger {
                 .associate { it.key to HuntAdaptiveEngine.clampTier(it.value) },
             coins = prefs.coins.coerceAtLeast(0),
             diamonds = prefs.diamonds.coerceAtLeast(0),
-            lastDailyCoinsClaimMs = prefs.lastDailyCoinsClaimMs.coerceAtLeast(0L),
-            checkInStreakDay = prefs.checkInStreakDay.coerceIn(0, 7),
             streakDays = prefs.streakDays.coerceAtLeast(0),
             lastPlayedEpochDay = prefs.lastPlayedEpochDay,
             totalSolved = prefs.totalSolved.coerceAtLeast(0),
-            dailySolvedDate = prefs.dailySolvedDate.take(20),
+            dailySolvedDate = prefs.dailySolvedDate.take(16),
             dailyStreak = prefs.dailyStreak.coerceAtLeast(0),
             dailyBestAccuracyPct = prefs.dailyBestAccuracyPct.coerceIn(0, 100),
-            dailyBestSeconds = prefs.dailyBestSeconds.coerceAtLeast(0),
-            weeklyDiamondConversionsUsed = prefs.weeklyDiamondConversionsUsed.coerceIn(0, 10),
-            diamondConversionWeekKey = prefs.diamondConversionWeekKey.take(20),
-            dailyFreeDuelRewardsDate = local.dailyFreeDuelRewardsDate.take(20),
-            dailyFreeDuelRewardsCount = local.dailyFreeDuelRewardsCount.coerceIn(
-                0,
-                MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY
-            ),
+            dailyBestSeconds = prefs.dailyBestSeconds.coerceIn(0, 86_400),
+            onlineRewardDate = prefs.onlineRewardDate.take(16),
+            onlineRewardWinsToday = prefs.onlineRewardWinsToday.coerceIn(0, AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY),
+            onlineRewardOpponentsToday = sanitizeOpponentsMap(prefs.onlineRewardOpponentsToday),
             ownedReadingThemes = (prefs.ownedReadingThemes.filter { it in validThemeIds } + ReadingPaperTheme.DEFAULT.id).toSet(),
             activeReadingThemeId = prefs.activeReadingTheme.id,
             ownedReadingFonts = (prefs.ownedReadingFonts.filter { it in validFontIds } + ReadingFontOption.DEFAULT.id).toSet(),
@@ -156,20 +167,30 @@ object CloudSyncMerger {
         uid: String,
         local: LocalSyncState,
         cloud: CloudUserSnapshot?,
-        displayName: String = "",
-        photoUrl: String = ""
+        displayName: String = ""
     ): MergeOutcome {
-        val localSnap = fromLocal(uid, local, displayName, photoUrl)
+        val localSnap = fromLocal(uid, local, displayName)
         if (cloud == null) {
             return MergeOutcome(action = MergeAction.PUSH_LOCAL, merged = localSnap)
         }
 
-        // Fresh install / Level 700 restore: cloud wins completely
+        // Fresh install / cloud restore: cloud wins completely (sanitizing profile bounds)
         if (isFreshInstall(local)) {
             val restored = cloud.copy(
                 uid = uid,
-                displayName = cloud.displayName.ifBlank { displayName.trim().take(80) },
-                photoUrl = cloud.photoUrl.ifBlank { photoUrl.trim().take(500) }
+                schemaVersion = maxOf(cloud.schemaVersion, CURRENT_SCHEMA_VERSION),
+                displayName = AvatarCatalog.sanitizeDisplayName(
+                    cloud.displayName.ifBlank { displayName }
+                ),
+                avatarId = AvatarCatalog.sanitizeId(cloud.avatarId),
+                rankTier = AvatarCatalog.sanitizeRankTier(cloud.rankTier),
+                onlinePoints = cloud.onlinePoints.coerceAtLeast(0),
+                wins = cloud.wins.coerceAtLeast(0),
+                losses = cloud.losses.coerceAtLeast(0),
+                draws = cloud.draws.coerceAtLeast(0),
+                onlineRewardDate = cloud.onlineRewardDate.take(16),
+                onlineRewardWinsToday = cloud.onlineRewardWinsToday.coerceIn(0, AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY),
+                onlineRewardOpponentsToday = sanitizeOpponentsMap(cloud.onlineRewardOpponentsToday)
             )
             return MergeOutcome(action = MergeAction.RESTORE_CLOUD, merged = restored)
         }
@@ -241,21 +262,34 @@ object CloudSyncMerger {
             else -> cloud.dailyBestSeconds
         }
 
-        val mergedWeekKey = maxOf(localSnap.diamondConversionWeekKey, cloud.diamondConversionWeekKey)
-        val mergedWeekUsed = when {
-            localSnap.diamondConversionWeekKey == mergedWeekKey && cloud.diamondConversionWeekKey == mergedWeekKey ->
-                maxOf(localSnap.weeklyDiamondConversionsUsed, cloud.weeklyDiamondConversionsUsed)
-            localSnap.diamondConversionWeekKey == mergedWeekKey -> localSnap.weeklyDiamondConversionsUsed
-            else -> cloud.weeklyDiamondConversionsUsed
+        // Merge online anti-farm daily tracking: newer date resets daily counters; same date takes max per opponent.
+        val mergedOnlineRewardDate = maxOf(localSnap.onlineRewardDate, cloud.onlineRewardDate)
+        val mergedOnlineWinsToday: Int
+        val mergedOnlineOpponentsToday: Map<String, Int>
+        when {
+            localSnap.onlineRewardDate == mergedOnlineRewardDate && cloud.onlineRewardDate == mergedOnlineRewardDate -> {
+                mergedOnlineWinsToday = maxOf(localSnap.onlineRewardWinsToday, cloud.onlineRewardWinsToday)
+                    .coerceIn(0, AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY)
+                val combined = LinkedHashMap<String, Int>(localSnap.onlineRewardOpponentsToday)
+                cloud.onlineRewardOpponentsToday.forEach { (oppUid, count) ->
+                    val safeOpp = oppUid.trim().take(128)
+                    val safeCount = count.coerceAtLeast(0)
+                    if (safeOpp.isNotEmpty() && safeCount > 0) {
+                        combined[safeOpp] = maxOf(combined[safeOpp] ?: 0, safeCount)
+                    }
+                }
+                mergedOnlineOpponentsToday = sanitizeOpponentsMap(combined)
+            }
+            localSnap.onlineRewardDate == mergedOnlineRewardDate -> {
+                mergedOnlineWinsToday = localSnap.onlineRewardWinsToday
+                mergedOnlineOpponentsToday = localSnap.onlineRewardOpponentsToday
+            }
+            else -> {
+                mergedOnlineWinsToday = cloud.onlineRewardWinsToday
+                    .coerceIn(0, AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY)
+                mergedOnlineOpponentsToday = sanitizeOpponentsMap(cloud.onlineRewardOpponentsToday)
+            }
         }
-
-        val mergedFreeDate = maxOf(localSnap.dailyFreeDuelRewardsDate, cloud.dailyFreeDuelRewardsDate)
-        val mergedFreeCount = when {
-            localSnap.dailyFreeDuelRewardsDate == mergedFreeDate && cloud.dailyFreeDuelRewardsDate == mergedFreeDate ->
-                maxOf(localSnap.dailyFreeDuelRewardsCount, cloud.dailyFreeDuelRewardsCount)
-            localSnap.dailyFreeDuelRewardsDate == mergedFreeDate -> localSnap.dailyFreeDuelRewardsCount
-            else -> cloud.dailyFreeDuelRewardsCount
-        }.coerceIn(0, MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY)
 
         val mergedOwnedThemes = (
             localSnap.ownedReadingThemes +
@@ -342,20 +376,35 @@ object CloudSyncMerger {
             }
         }
 
-        val merged = CloudUserSnapshot(
-            uid = uid,
-            username = cloud.username.ifBlank { localSnap.username },
-            displayName = if (preferLocalForMutable) {
+        val mergedDisplayName = AvatarCatalog.sanitizeDisplayName(
+            if (preferLocalForMutable) {
                 localSnap.displayName.ifBlank { cloud.displayName }
             } else {
                 cloud.displayName.ifBlank { localSnap.displayName }
-            },
-            photoUrl = if (preferLocalForMutable) {
-                localSnap.photoUrl.ifBlank { cloud.photoUrl }
+            }
+        )
+        val mergedAvatarId = AvatarCatalog.sanitizeId(
+            if (preferLocalForMutable) localSnap.avatarId else cloud.avatarId
+        )
+        val mergedRankTier = AvatarCatalog.sanitizeRankTier(
+            if (preferLocalForMutable) {
+                localSnap.rankTier.ifBlank { cloud.rankTier }
             } else {
-                cloud.photoUrl.ifBlank { localSnap.photoUrl }
-            },
-            schemaVersion = 1,
+                cloud.rankTier.ifBlank { localSnap.rankTier }
+            }
+        )
+
+        val merged = CloudUserSnapshot(
+            uid = uid,
+            username = cloud.username.ifBlank { localSnap.username },
+            displayName = mergedDisplayName,
+            avatarId = mergedAvatarId,
+            rankTier = mergedRankTier,
+            onlinePoints = maxOf(localSnap.onlinePoints, cloud.onlinePoints).coerceAtLeast(0),
+            wins = maxOf(localSnap.wins, cloud.wins).coerceAtLeast(0),
+            losses = maxOf(localSnap.losses, cloud.losses).coerceAtLeast(0),
+            draws = maxOf(localSnap.draws, cloud.draws).coerceAtLeast(0),
+            schemaVersion = maxOf(localSnap.schemaVersion, cloud.schemaVersion, CURRENT_SCHEMA_VERSION),
             journeyLevel = maxOf(localSnap.journeyLevel, cloud.journeyLevel).coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL),
             completedCampaignLevels = unionCompleted,
             masteryDiamondLevels = unionMastery,
@@ -366,12 +415,6 @@ object CloudSyncMerger {
             huntTopicTiers = mergedTiers,
             coins = if (preferLocalForMutable) localSnap.coins else cloud.coins,
             diamonds = if (preferLocalForMutable) localSnap.diamonds else cloud.diamonds,
-            lastDailyCoinsClaimMs = maxOf(localSnap.lastDailyCoinsClaimMs, cloud.lastDailyCoinsClaimMs),
-            checkInStreakDay = if (localSnap.lastDailyCoinsClaimMs >= cloud.lastDailyCoinsClaimMs) {
-                localSnap.checkInStreakDay
-            } else {
-                cloud.checkInStreakDay
-            },
             streakDays = if (localSnap.lastPlayedEpochDay >= cloud.lastPlayedEpochDay) {
                 maxOf(localSnap.streakDays, if (localSnap.lastPlayedEpochDay == cloud.lastPlayedEpochDay) cloud.streakDays else 0)
             } else {
@@ -387,10 +430,9 @@ object CloudSyncMerger {
             },
             dailyBestAccuracyPct = mergedDailyAcc,
             dailyBestSeconds = mergedDailySec,
-            weeklyDiamondConversionsUsed = mergedWeekUsed,
-            diamondConversionWeekKey = mergedWeekKey,
-            dailyFreeDuelRewardsDate = mergedFreeDate,
-            dailyFreeDuelRewardsCount = mergedFreeCount,
+            onlineRewardDate = mergedOnlineRewardDate,
+            onlineRewardWinsToday = mergedOnlineWinsToday,
+            onlineRewardOpponentsToday = mergedOnlineOpponentsToday,
             ownedReadingThemes = mergedOwnedThemes,
             activeReadingThemeId = mergedActiveThemeId,
             ownedReadingFonts = mergedOwnedFonts,
@@ -419,6 +461,20 @@ object CloudSyncMerger {
             hasSubstantialConflict = hasConflict,
             conflictSummary = summary
         )
+    }
+
+    internal fun sanitizeOpponentsMap(raw: Map<String, Int>): Map<String, Int> {
+        val cleaned = linkedMapOf<String, Int>()
+        raw.entries.forEach { (key, count) ->
+            val safeKey = key.trim().take(128)
+            if (safeKey.isNotEmpty() && count > 0) {
+                cleaned[safeKey] = count.coerceAtMost(100)
+            }
+            if (cleaned.size >= AvatarCatalog.MAX_ONLINE_REWARD_OPPONENTS) {
+                return cleaned
+            }
+        }
+        return cleaned
     }
 
     private fun computeMergedBatches(

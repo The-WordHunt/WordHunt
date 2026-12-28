@@ -1,0 +1,65 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Honey cream background -->
+    <path
+        android:fillColor="#FDECC8"
+        android:pathData="M48,4 A44,44 0 1,1 47.99,4 Z" />
+    <path
+        android:fillColor="#F6D8A0"
+        android:pathData="M48,10 A38,38 0 1,1 47.99,10 Z" />
+    <!-- Round ears -->
+    <path
+        android:fillColor="#92400E"
+        android:pathData="M29,18 A11,11 0 1,1 28.99,18 Z" />
+    <path
+        android:fillColor="#92400E"
+        android:pathData="M67,18 A11,11 0 1,1 66.99,18 Z" />
+    <path
+        android:fillColor="#D6A171"
+        android:pathData="M29,22 A6.5,6.5 0 1,1 28.99,22 Z" />
+    <path
+        android:fillColor="#D6A171"
+        android:pathData="M67,22 A6.5,6.5 0 1,1 66.99,22 Z" />
+    <!-- Head -->
+    <path
+        android:fillColor="#B45309"
+        android:pathData="M21,54 C21,36 33,27 48,27 C63,27 75,36 75,54 C75,71 63,80 48,80 C33,80 21,71 21,54 Z" />
+    <!-- Blush cheeks -->
+    <path
+        android:fillColor="#F59E0B"
+        android:fillAlpha="0.45"
+        android:pathData="M31,56 A6,4 0 1,1 30.99,56 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:fillAlpha="0.45"
+        android:pathData="M65,56 A6,4 0 1,1 64.99,56 Z" />
+    <!-- Muzzle -->
+    <path
+        android:fillColor="#FEF3C7"
+        android:pathData="M33,61 C33,53 40,49 48,49 C56,49 63,53 63,61 C63,70 56,75 48,75 C40,75 33,70 33,61 Z" />
+    <!-- Eyes -->
+    <path
+        android:fillColor="#27140A"
+        android:pathData="M37,42 A4.2,4.2 0 1,1 36.99,42 Z" />
+    <path
+        android:fillColor="#27140A"
+        android:pathData="M59,42 A4.2,4.2 0 1,1 58.99,42 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M35.5,43.5 A1.5,1.5 0 1,1 35.49,43.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M57.5,43.5 A1.5,1.5 0 1,1 57.49,43.5 Z" />
+    <!-- Nose & smile -->
+    <path
+        android:fillColor="#451A03"
+        android:pathData="M43,57 C43,54 53,54 53,57 C53,60 49.5,63 48,63 C46.5,63 43,60 43,57 Z" />
+    <path
+        android:strokeColor="#451A03"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M42,67 Q48,72 54,67" />
+</vector>

@@ -9,15 +9,21 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import java.io.IOException
+import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -168,7 +174,7 @@ class AuthRepository(
                 throw e
             } catch (e: Exception) {
                 Log.e("Auth", "Google Sign-In failed", e)
-                onAuthError(e.localizedMessage ?: "Sign in failed.")
+                onAuthError(mapAuthError(e))
             }
         }
     }
@@ -208,6 +214,28 @@ class AuthRepository(
         )
         if (resId == 0) return null
         return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    internal fun mapAuthError(error: Exception): String {
+        val msg = error.message.orEmpty()
+        return when {
+            error is NoCredentialException ->
+                "No Google account available on this device. Add a Google account in device Settings and try again."
+            error is GetCredentialProviderConfigurationException ->
+                "Google Play Services is missing or outdated. Update Google Play Services to sign in."
+            error is FirebaseNetworkException || error is UnknownHostException || error is IOException ||
+                msg.contains("network", ignoreCase = true) ->
+                "You appear to be offline. Check your internet connection and try again."
+            msg.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+                msg.contains("ApiException: 10", ignoreCase = true) ||
+                msg.contains("status code: 10", ignoreCase = true) ||
+                msg.contains("SHA-1", ignoreCase = true) ||
+                msg.contains("reauth failed", ignoreCase = true) ->
+                "Google Sign-In setup mismatch (DEVELOPER_ERROR). Verify SHA-1/SHA-256 fingerprints and Google Sign-In provider in Firebase Console."
+            error is FirebaseAuthInvalidCredentialsException ->
+                "Google Sign-In credential was rejected. Please try signing in again."
+            else -> error.localizedMessage?.takeIf { it.isNotBlank() } ?: "Sign in failed."
+        }
     }
 
     private fun FirebaseUser.toAuthUser(): AuthUser = AuthUser(

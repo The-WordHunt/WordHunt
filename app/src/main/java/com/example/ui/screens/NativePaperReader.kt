@@ -229,6 +229,7 @@ internal fun NativePaperPassageReader(
     wrongTokenId: String?,
     onWordTapped: (PassageToken) -> Unit,
     onWordLongPressed: (PassageToken) -> Unit,
+    useExternalTopHeader: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -364,7 +365,11 @@ internal fun NativePaperPassageReader(
                 }
             },
             update = { recyclerView ->
-                val padTop = statusTopPx + with(density) { 66.dp.roundToPx() }
+                val padTop = if (useExternalTopHeader) {
+                    with(density) { 8.dp.roundToPx() }
+                } else {
+                    statusTopPx + with(density) { 66.dp.roundToPx() }
+                }
                 val padBottom = navBottomPx + with(density) { 28.dp.roundToPx() }
                 if (recyclerView.paddingTop != padTop || recyclerView.paddingBottom != padBottom) {
                     recyclerView.setPadding(0, padTop, 0, padBottom)

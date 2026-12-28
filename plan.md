@@ -78,7 +78,7 @@
 
 ## Stepwise Implementation Plan
 
-- [ ] **Step 1 — Switch Firebase Config to `(default)` & Verify Google OAuth Plumbing**
+- [x] **Step 1 — Switch Firebase Config to `(default)` & Verify Google OAuth Plumbing**
   - **Files:**
     - `app/src/main/res/values/firebase_applet_config.xml`
     - `firebase.json`
@@ -91,7 +91,7 @@
     - **Prerequisite check note:** Confirm user has enabled **Google Sign-In** in Firebase Console (`gen-lang-client-0530616075`) and added both **Debug & Release SHA-1/SHA-256** fingerprints for `com.english.thewordhunt`.
   - **Acceptance:** App builds and targets `(default)` DB; Google Sign-In code path is clean with zero hardcoded keys.
 
-- [ ] **Step 2 — Rewrite `firestore.rules`, `firebase-blueprint.json`, `firestore.indexes.json` & `firestore.test.js`**
+- [x] **Step 2 — Rewrite `firestore.rules`, `firebase-blueprint.json`, `firestore.indexes.json` & `firestore.test.js`**
   - **Files:**
     - `firestore.rules`
     - `firebase-blueprint.json`
@@ -106,7 +106,7 @@
     - Update `firebase-blueprint.json` and rewrite `firestore.test.js` covering: owner-only user read/write, username atomic claim uniqueness, invite privacy, room code exact-get only, round write-once-per-team enforcement, non-member denial, and daily challenge entry validation.
   - **Acceptance:** Clean rules pass all emulator tests (if emulator/node available) and stay syntactically valid for deployment via `firebase deploy --only firestore:rules` (or `deploy_firebase` tool).
 
-- [ ] **Step 3 — Clean Cloud Sync & Profile Restore (`avatarId`, `displayName`, `rankTier`)**
+- [x] **Step 3 — Clean Cloud Sync & Profile Restore (`avatarId`, `displayName`, `rankTier`)**
   - **Files:**
     - `app/src/main/java/com/example/data/remote/firebase/CloudSyncRepository.kt`
     - `app/src/main/java/com/example/domain/engine/CloudSyncMerger.kt`
@@ -121,7 +121,7 @@
     - Ensure Google Sign-In restores Levels, Stars, Mastery, Coins, Diamonds, 30-day Monthly Calendar, Reading Themes/Fonts, `@username`, `displayName`, `avatarId`, and Rank stats cleanly (preserving conflict prompt when offline local vs cloud diverge).
   - **Acceptance:** `CloudSyncAndBitsetTest` passes with new profile fields + backward compatibility for existing DataStore entries.
 
-- [ ] **Step 4 — Pure Kotlin Vs-Mode Round Engine & Anti-Farm Reward Rules**
+- [x] **Step 4 — Pure Kotlin Vs-Mode Round Engine & Anti-Farm Reward Rules**
   - **Files:**
     - `app/src/main/java/com/example/domain/engine/MultiplayerScoring.kt`
     - `app/src/main/java/com/example/domain/engine/MultiplayerPassageBuilder.kt`
@@ -139,7 +139,7 @@
     - Ensure `MultiplayerPassageBuilder` supports Topic + `LV 0–10` single shared paragraph selection with deterministic clue ordering (`Clue 1..N`) and SHA-256 hash verification.
   - **Acceptance:** Comprehensive unit tests verify grace-time math/caps, spam-tap beats prevention, team parity (no double-stacking), `Revealer` blocked, Diamond doubling, and anti-farm caps.
 
-- [ ] **Step 5 — Rewrite `MultiplayerModels.kt` & `MultiplayerRepository.kt` (Lean Transactions)**
+- [x] **Step 5 — Rewrite `MultiplayerModels.kt` & `MultiplayerRepository.kt` (Lean Transactions)**
   - **Files:**
     - `app/src/main/java/com/example/data/remote/firebase/MultiplayerModels.kt`
     - `app/src/main/java/com/example/data/remote/firebase/MultiplayerRepository.kt`
@@ -155,7 +155,7 @@
     - Keep reads/writes ultra-lean: timer runs locally from `startsAtMs`/`roundStartedAtMs`, idle heartbeat every `30s` only.
   - **Acceptance:** Compiles cleanly; handles simultaneous-find race conditions cleanly via transactions.
 
-- [ ] **Step 6 — Wire `MultiplayerCoordinator.kt` & Sticky Single-Clue `GameScreen` UI**
+- [x] **Step 6 — Wire `MultiplayerCoordinator.kt` & Sticky Single-Clue `GameScreen` UI**
   - **Files:**
     - `app/src/main/java/com/example/ui/MultiplayerCoordinator.kt`
     - `app/src/main/java/com/example/ui/LexiHuntViewModel.kt`
@@ -206,3 +206,9 @@
 
 ## Progress Log
 - `2026-12-27`: Replaced previous completed Topics/RAM `plan.md` with this clean-slate **Firebase `(default)` Rebuild, Google OAuth & Online System Plan (Steps 1–9)** based on the design locked in `onlinetabdiscussion.md`. No code or Firebase config files modified yet.
+- `2026-12-27`: **Completed Step 1** — Switched `firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml` and `database` in `firebase.json` to `(default)`. Updated `FirestoreDatabaseProvider.get(context)` in `FirestoreErrorHandler.kt` to call `FirebaseFirestore.getInstance()` for `(default)`/blank IDs (keeping named fallback otherwise). Added `AuthRepository.mapAuthError` for `NoCredentialException`, `GetCredentialProviderConfigurationException`, offline/network errors, `DEVELOPER_ERROR`/SHA-1 mismatch, and invalid credentials; kept `CredentialManager` + `GetSignInWithGoogleOption` + `default_web_client_id` lookup intact with zero prohibited auth fallbacks. Verified `app/google-services.json` targets `gen-lang-client-0530616075` / `com.english.thewordhunt` (Web OAuth client present; **1** Android SHA-1 currently listed — add Release/Play App Signing SHA-1 in Firebase Console if separate). Verified `compile_applet` and `./gradlew :app:testDebugUnitTest` both passed.
+- `2026-12-27`: **Completed Step 2** — Rewrote `firestore.rules` and `firebase-blueprint.json` from scratch for the clean 8-collection `(default)` schema (`users`, `usernames`, `invites`, `roomCodes`, `rooms`, `rooms/{roomId}/players`, `rooms/{roomId}/rounds`, `dailyChallenges/{utcDateKey}/entries`), dropping legacy dead fields (`pureRead*`, `checkInStreakDay`, `weeklyDiamondConversions*`, `dailyFreeDuelRewards*`, `photoUrl`) and removing `stakeLedger`/`stakeCoins`/`rakePercent`. Added write-once-per-team transaction guard + cross-team `teamA`/`teamB` membership check + grace-window cap (`0..15s`) + terminal lock on `rounds/{roundIndex}`, bounded `list` rules on `usernames` (`<= 20`) and `dailyChallenges` entries (`<= 100`), and flattened CEL validators to stay well under the 1,000-expression limit. Added `firestore.indexes.json` and wired it into `firebase.json` (port `8085`, database `(default)`). Rewrote `firestore.test.js` and verified `11/11` tests pass with zero 1,000-expression warnings against the local Firestore emulator (`NODE_PATH=/usr/local/lib/node_modules firebase emulators:exec --project demo-no-project --only firestore ...`). Live rules deployment deferred to Step 9 after Kotlin repositories are migrated.
+- `2026-12-27`: **Completed Step 3** — Added 8 bundled clay-style vector avatar drawables (`ic_avatar_owl`, `ic_avatar_fox`, `ic_avatar_cat`, `ic_avatar_bear`, `ic_avatar_rabbit`, `ic_avatar_bird`, `ic_avatar_turtle`, `ic_avatar_panda`), `AvatarDrawables.kt`, and `AvatarCatalog` in `GameModels.kt`. Upgraded `ReadingPreferences`, `PreferencesRepository`, `CloudSyncMerger` (schema v2), `CloudSyncRepository`, `CloudSyncUiState`, and `LexiHuntViewModel` with backward-compatible `displayName`, `avatarId`, `rankTier`, `onlinePoints`, `wins`, `losses`, `draws`, and `onlineReward*` anti-farm tracking; removed dead legacy Firestore payload fields (`photoUrl`, `lastDailyCoinsClaimMs`, `checkInStreakDay`, `weeklyDiamondConversions*`, `dailyFreeDuelRewards*`); clamped `displayName` (`<= 24`), `rankTier` (`<= 32`), `onlineRewardWinsToday` (`<= 20`), and `onlineRewardOpponentsToday` (`<= 50`) to match `firestore.rules`. Updated `claimUsername` to write all 6 required `/usernames/{normalized}` fields and fixed `readingPreferences.value` lookup in `LexiHuntViewModel`. Expanded `CloudSyncAndBitsetTest.kt`; verified `compile_applet` and `./gradlew :app:testDebugUnitTest` both passed.
+- `2026-12-27`: **Completed Step 4** — Centralized locked Vs-Mode constants in `VsModeConstants` (`GameModels.kt`: `5s` base grace + `2s/wrongTap` capped at `5` taps / `15s` max, `60s` LV 0–5 / `90s` LV 6–10 hard AFK cap, `Revealer = OFF`, doubling extra Diamond costs, `5` daily / `2` per-opponent win caps, `2` rounds / `15s` genuine-play threshold, separate Coins + Diamonds pool, `MAX_PASSAGE_SEGMENT_IDS = 50` matching `firestore.rules`). Added sticky single-clue buzzer engine in `MultiplayerScoring.kt` (`graceSecondsFor`, `maxRoundSecondsFor`, `clueAccuracyFactorFor`, `calculateRoundScoreBreakdown`, `resolveRoundOutcome`, `aggregateVsTeam`, `resolveVsMatchOutcome`, `isAssistAllowedInVsMode`, `extraAssistDiamondCost`, `quoteVsAssist`, `evaluateOnlineMatchReward`), keeping legacy stake helpers temporarily intact (deprecated) so Steps 5–6 callers still compile. Aligned `MultiplayerPassageBuilder.MAX_SEGMENT_IDS` to `50`, allowed `targetWordCount` down to `1` in `MultiplayerPassageSpec`, and added `buildFromSingleParagraph` for deterministic Topic + `LV 0–10` single-paragraph builds with SHA-256 verification. Added full unit tests in `MultiplayerScoringTest.kt` and `MultiplayerPassageBuilderTest.kt`; verified `compile_applet` and `./gradlew :app:testDebugUnitTest` both passed.
+- `2026-12-27`: **Completed Step 5** — Rewrote `MultiplayerModels.kt` and `MultiplayerRepository.kt` for the unified `(default)` `teamA`/`teamB` + `rounds/{roundIndex}` schema matching `firestore.rules` 1:1 (removed all `stakeLedger` writes, added `difficultyLevel`, `topicId`, `avatarId`, `fromAvatarId`, `totalRounds`, `currentRoundIndex`, `roundStartedAtMs`, `roundGraceEndsAtMs`, `roundFirstTeam`, `teamAPoints`, `teamBPoints`, `totalPoints`, `roundsWon`, `totalFound`, `totalMistakes`, `clueHelpersUsed`, and `MultiplayerRoundDoc`/`RoundClaimResult`). Implemented atomic Firestore transactions: `createRoom` (collision-safe 6-char `roomCodes`), `sendInvite`/`acceptInvite`, `claimRoundFind` (write-once-per-team, capped grace time, preserves rival fields), `advanceExpiredRound` (idempotent grace/AFK expiry), `finalizeMatchIfReady`, `observeRoomRounds`, and `updatePlayerStats`; set idle heartbeat to `30s`. Kept minimal deprecated compatibility shims/fields so Steps 6–7 files compile cleanly until migrated. Added pure-JVM `MultiplayerRoundTransitionTest.kt` (`computeRoundClaimTransition` & `winnerTeamFromPoints`); verified `compile_applet` and `./gradlew :app:testDebugUnitTest` both passed.
+- `2026-12-27`: **Completed Step 6** — Added atomic `getOnlineRewardState` / `recordOnlineMatchOutcome` (`OnlineRewardSnapshot`) in `PreferencesRepository.kt` backed by schema v2 DataStore keys (date rollover reset, bounded 50-opponent map, Coins + Diamonds + W/L/D + `online_points`, `markCloudDirty`). Rewrote `MultiplayerCoordinator.kt` for unified `PVP_1V1`/`TVT_2V2` sticky single-clue matches: removed all `stakeLedger`/stake-locking flows, observed `rooms/{id}/rounds`, tracked per-clue `wrongTaps`/`assistsUsed`/`extraPaidAssistsUsed`/`elapsedMs`, added local `500ms` ticker driving increasing `mm:ss` elapsed timer + grace countdown + idempotent `advanceExpiredRound` + `30s` idle heartbeat, wired `submitCurrentClueFind` (`claimRoundFind` + `updatePlayerStats`), `quoteNextAssist`/`recordAssistUsed`, and anti-farm `evaluateOnlineMatchReward` on completion. Updated `LexiHuntViewModel.kt` (`mpActiveRoomRounds`, `mpQuoteNextAssist`, `currentOnlineProfile` with `displayName`/`avatarId`, active-clue-only taps, Hunt-free-then-doubling-Diamonds Hint & Clue Helper, `Revealer` blocked in Vs mode, removed legacy `pushLocalProgress` calls). Created `app/src/main/java/com/example/ui/components/VsModeStickyClueBar.kt`, added `useExternalTopHeader` in `NativePaperReader.kt`, updated `GameScreen.kt` (sticky header above reader with increasing `mm:ss` timer, team scores, animated grace banner, private Hint/Clue Helper chips, single-clue settings dialog without `Revealer`, cleaned 2v2 forfeit copy), and wired quotes in `LexiHuntApp.kt`. Verified `compile_applet` and `./gradlew :app:testDebugUnitTest` both passed.

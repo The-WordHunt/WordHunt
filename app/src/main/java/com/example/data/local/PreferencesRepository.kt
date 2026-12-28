@@ -19,6 +19,7 @@ import com.example.domain.engine.LevelMasteryTier
 import com.example.domain.engine.LevelPersonalBest
 import com.example.domain.engine.LevelStarRating
 import com.example.domain.engine.LocalSyncState
+import com.example.domain.model.AvatarCatalog
 import com.example.domain.model.DiamondBundle
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
@@ -54,6 +55,11 @@ data class CampaignSolveOutcome(
     val isBestKept: Boolean = false,
     val bestAccuracyPct: Int = 0,
     val bestAssistsUsed: Int = 0
+)
+
+data class OnlineRewardSnapshot(
+    val winsToday: Int,
+    val opponentWinsToday: Int
 )
 
 data class HuntOrDailySolveOutcome(
@@ -166,6 +172,16 @@ class PreferencesRepository(private val context: Context) {
         val ACTIVE_READING_THEME = stringPreferencesKey("active_reading_theme")
         val OWNED_READING_FONTS = stringSetPreferencesKey("owned_reading_fonts")
         val ACTIVE_READING_FONT = stringPreferencesKey("active_reading_font")
+        val PROFILE_DISPLAY_NAME = stringPreferencesKey("profile_display_name")
+        val PROFILE_AVATAR_ID = stringPreferencesKey("profile_avatar_id")
+        val PROFILE_RANK_TIER = stringPreferencesKey("profile_rank_tier")
+        val ONLINE_POINTS = intPreferencesKey("online_points")
+        val ONLINE_WINS = intPreferencesKey("online_wins")
+        val ONLINE_LOSSES = intPreferencesKey("online_losses")
+        val ONLINE_DRAWS = intPreferencesKey("online_draws")
+        val ONLINE_REWARD_DATE = stringPreferencesKey("online_reward_date")
+        val ONLINE_REWARD_WINS_TODAY = intPreferencesKey("online_reward_wins_today")
+        val ONLINE_REWARD_OPPONENTS_TODAY = stringSetPreferencesKey("online_reward_opponents_today")
     }
 
     val preferences: Flow<ReadingPreferences> = context.readingPrefsDataStore.data.map { prefs ->
@@ -231,6 +247,17 @@ class PreferencesRepository(private val context: Context) {
         val activeThemeId = ReadingPaperTheme.fromId(prefs[Keys.ACTIVE_READING_THEME]).id
         val ownedFonts = (prefs[Keys.OWNED_READING_FONTS] ?: emptySet()) + ReadingFontOption.DEFAULT.id
         val activeFontId = ReadingFontOption.fromId(prefs[Keys.ACTIVE_READING_FONT]).id
+        val profileDisplayName = AvatarCatalog.sanitizeDisplayName(prefs[Keys.PROFILE_DISPLAY_NAME])
+        val profileAvatarId = AvatarCatalog.sanitizeId(prefs[Keys.PROFILE_AVATAR_ID])
+        val profileRankTier = AvatarCatalog.sanitizeRankTier(prefs[Keys.PROFILE_RANK_TIER])
+        val onlinePoints = (prefs[Keys.ONLINE_POINTS] ?: 0).coerceAtLeast(0)
+        val onlineWins = (prefs[Keys.ONLINE_WINS] ?: 0).coerceAtLeast(0)
+        val onlineLosses = (prefs[Keys.ONLINE_LOSSES] ?: 0).coerceAtLeast(0)
+        val onlineDraws = (prefs[Keys.ONLINE_DRAWS] ?: 0).coerceAtLeast(0)
+        val onlineRewardDate = prefs[Keys.ONLINE_REWARD_DATE].orEmpty().take(16)
+        val onlineRewardWinsToday = (prefs[Keys.ONLINE_REWARD_WINS_TODAY] ?: 0)
+            .coerceIn(0, AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY)
+        val onlineRewardOpponentsToday = parseOnlineOpponentsMap(prefs[Keys.ONLINE_REWARD_OPPONENTS_TODAY])
 
         ReadingPreferences(
             fontSizeSp = fontSize,
@@ -269,7 +296,17 @@ class PreferencesRepository(private val context: Context) {
             ownedReadingThemes = ownedThemes,
             activeReadingThemeId = activeThemeId,
             ownedReadingFonts = ownedFonts,
-            activeReadingFontId = activeFontId
+            activeReadingFontId = activeFontId,
+            displayName = profileDisplayName,
+            avatarId = profileAvatarId,
+            rankTier = profileRankTier,
+            onlinePoints = onlinePoints,
+            wins = onlineWins,
+            losses = onlineLosses,
+            draws = onlineDraws,
+            onlineRewardDate = onlineRewardDate,
+            onlineRewardWinsToday = onlineRewardWinsToday,
+            onlineRewardOpponentsToday = onlineRewardOpponentsToday
         )
     }
 
@@ -338,6 +375,36 @@ class PreferencesRepository(private val context: Context) {
         context.readingPrefsDataStore.edit { prefs ->
             if (prefs[Keys.ACTIVE_READING_FONT] != font.id) {
                 prefs[Keys.ACTIVE_READING_FONT] = font.id
+                markCloudDirty(prefs)
+            }
+        }
+    }
+
+    suspend fun setProfileDisplayName(rawName: String) {
+        val safeName = AvatarCatalog.sanitizeDisplayName(rawName)
+        context.readingPrefsDataStore.edit { prefs ->
+            if (prefs[Keys.PROFILE_DISPLAY_NAME].orEmpty() != safeName) {
+                prefs[Keys.PROFILE_DISPLAY_NAME] = safeName
+                markCloudDirty(prefs)
+            }
+        }
+    }
+
+    suspend fun setProfileAvatarId(rawAvatarId: String) {
+        val safeAvatar = AvatarCatalog.sanitizeId(rawAvatarId)
+        context.readingPrefsDataStore.edit { prefs ->
+            if (prefs[Keys.PROFILE_AVATAR_ID] != safeAvatar) {
+                prefs[Keys.PROFILE_AVATAR_ID] = safeAvatar
+                markCloudDirty(prefs)
+            }
+        }
+    }
+
+    suspend fun setProfileRankTier(rawRankTier: String) {
+        val safeRank = AvatarCatalog.sanitizeRankTier(rawRankTier)
+        context.readingPrefsDataStore.edit { prefs ->
+            if (prefs[Keys.PROFILE_RANK_TIER] != safeRank) {
+                prefs[Keys.PROFILE_RANK_TIER] = safeRank
                 markCloudDirty(prefs)
             }
         }
@@ -1138,6 +1205,21 @@ class PreferencesRepository(private val context: Context) {
             ?: emptySet()
     }
 
+    private fun parseOnlineOpponentsMap(raw: Set<String>?): Map<String, Int> {
+        val map = linkedMapOf<String, Int>()
+        raw?.forEach { entry ->
+            val eq = entry.lastIndexOf('=')
+            if (eq > 0 && eq < entry.lastIndex) {
+                val oppUid = entry.substring(0, eq).trim().take(128)
+                val count = entry.substring(eq + 1).toIntOrNull()
+                if (oppUid.isNotEmpty() && count != null && count > 0) {
+                    map[oppUid] = count.coerceAtMost(100)
+                }
+            }
+        }
+        return CloudSyncMerger.sanitizeOpponentsMap(map)
+    }
+
     private fun currentCoinsOf(prefs: Preferences): Int {
         return if (prefs[Keys.COINS_INITIALIZED] == true || prefs[Keys.COINS] != null) {
             (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
@@ -1225,9 +1307,6 @@ class PreferencesRepository(private val context: Context) {
         val reading = preferences.first()
         return LocalSyncState(
             preferences = reading,
-            dailyFreeDuelRewardsDate = prefs[Keys.DAILY_FREE_DUEL_REWARDS_DATE].orEmpty(),
-            dailyFreeDuelRewardsCount = (prefs[Keys.DAILY_FREE_DUEL_REWARDS_COUNT] ?: 0)
-                .coerceIn(0, MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY),
             cachedUsername = prefs[Keys.CACHED_USERNAME].orEmpty(),
             localUpdatedAtMs = (prefs[Keys.LOCAL_UPDATED_AT_MS] ?: 0L).coerceAtLeast(0L),
             isDirty = prefs[Keys.CLOUD_SYNC_DIRTY] == true
@@ -1280,22 +1359,27 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.COINS] = snapshot.coins.coerceAtLeast(0)
             prefs[Keys.COINS_INITIALIZED] = true
             prefs[Keys.DIAMONDS] = snapshot.diamonds.coerceAtLeast(0)
-            prefs[Keys.LAST_DAILY_COINS_CLAIM_MS] = snapshot.lastDailyCoinsClaimMs.coerceAtLeast(0L)
-            prefs[Keys.CHECKIN_STREAK_DAY] = snapshot.checkInStreakDay.coerceIn(0, 7)
             prefs[Keys.STREAK_DAYS] = snapshot.streakDays.coerceAtLeast(0)
             prefs[Keys.LAST_PLAYED_DAY] = snapshot.lastPlayedEpochDay
             prefs[Keys.TOTAL_SOLVED] = snapshot.totalSolved.coerceAtLeast(0)
-            prefs[Keys.DAILY_SOLVED_DATE] = snapshot.dailySolvedDate
+            prefs[Keys.DAILY_SOLVED_DATE] = snapshot.dailySolvedDate.take(16)
             prefs[Keys.DAILY_STREAK] = snapshot.dailyStreak.coerceAtLeast(0)
             prefs[Keys.DAILY_BEST_ACCURACY] = snapshot.dailyBestAccuracyPct.coerceIn(0, 100)
-            prefs[Keys.DAILY_BEST_SECONDS] = snapshot.dailyBestSeconds.coerceAtLeast(0)
-            prefs[Keys.WEEKLY_DIAMOND_CONVERSIONS_USED] = snapshot.weeklyDiamondConversionsUsed.coerceAtLeast(0)
-            prefs[Keys.DIAMOND_CONVERSION_WEEK_KEY] = snapshot.diamondConversionWeekKey
-            prefs[Keys.DAILY_FREE_DUEL_REWARDS_DATE] = snapshot.dailyFreeDuelRewardsDate
-            prefs[Keys.DAILY_FREE_DUEL_REWARDS_COUNT] = snapshot.dailyFreeDuelRewardsCount.coerceIn(
-                0,
-                MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY
-            )
+            prefs[Keys.DAILY_BEST_SECONDS] = snapshot.dailyBestSeconds.coerceIn(0, 86_400)
+            prefs[Keys.PROFILE_DISPLAY_NAME] = AvatarCatalog.sanitizeDisplayName(snapshot.displayName)
+            prefs[Keys.PROFILE_AVATAR_ID] = AvatarCatalog.sanitizeId(snapshot.avatarId)
+            prefs[Keys.PROFILE_RANK_TIER] = AvatarCatalog.sanitizeRankTier(snapshot.rankTier)
+            prefs[Keys.ONLINE_POINTS] = snapshot.onlinePoints.coerceAtLeast(0)
+            prefs[Keys.ONLINE_WINS] = snapshot.wins.coerceAtLeast(0)
+            prefs[Keys.ONLINE_LOSSES] = snapshot.losses.coerceAtLeast(0)
+            prefs[Keys.ONLINE_DRAWS] = snapshot.draws.coerceAtLeast(0)
+            prefs[Keys.ONLINE_REWARD_DATE] = snapshot.onlineRewardDate.take(16)
+            prefs[Keys.ONLINE_REWARD_WINS_TODAY] = snapshot.onlineRewardWinsToday
+                .coerceIn(0, AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY)
+            val safeOpponents = CloudSyncMerger.sanitizeOpponentsMap(snapshot.onlineRewardOpponentsToday)
+            prefs[Keys.ONLINE_REWARD_OPPONENTS_TODAY] = safeOpponents.entries
+                .map { "${it.key.replace('=', '_')}=${it.value}" }
+                .toSet()
 
             // Sync reading style safely (keep owned sets backward-compatible; all themes/fonts are free)
             val validThemeIds = ReadingPaperTheme.entries.mapTo(HashSet()) { it.id }
@@ -1407,6 +1491,92 @@ class PreferencesRepository(private val context: Context) {
             }
         }
         return remainingRewards
+    }
+
+    suspend fun getOnlineRewardState(dateKey: String, opponentUid: String): OnlineRewardSnapshot {
+        val prefs = context.readingPrefsDataStore.data.first()
+        val storedDate = prefs[Keys.ONLINE_REWARD_DATE].orEmpty()
+        if (storedDate != dateKey) {
+            return OnlineRewardSnapshot(winsToday = 0, opponentWinsToday = 0)
+        }
+        val safeOppKey = opponentUid.trim().replace('=', '_').take(128)
+        val winsToday = (prefs[Keys.ONLINE_REWARD_WINS_TODAY] ?: 0)
+            .coerceIn(0, AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY)
+        val oppMap = parseOnlineOpponentsMap(prefs[Keys.ONLINE_REWARD_OPPONENTS_TODAY])
+        val oppWins = if (safeOppKey.isNotEmpty()) oppMap[safeOppKey] ?: 0 else 0
+        return OnlineRewardSnapshot(winsToday = winsToday, opponentWinsToday = oppWins)
+    }
+
+    /**
+     * Atomically records the result of a completed PvP/TvT Vs-Mode match:
+     * updates W/L/D & `online_points`, credits Coins + Diamonds, advances daily &
+     * per-opponent anti-farm counters (resetting on UTC/local date rollover),
+     * caps the opponent map at 50 entries, and marks cloud sync dirty.
+     */
+    suspend fun recordOnlineMatchOutcome(
+        dateKey: String,
+        opponentUid: String,
+        isWin: Boolean,
+        isLoss: Boolean,
+        isDraw: Boolean,
+        coinsEarned: Int,
+        diamondsEarned: Int,
+        onlinePointsDelta: Int,
+        consumesDailyWinSlot: Boolean
+    ): OnlineRewardSnapshot {
+        val safeCoins = coinsEarned.coerceAtLeast(0)
+        val safeDiamonds = diamondsEarned.coerceAtLeast(0)
+        val safeOppKey = opponentUid.trim().replace('=', '_').take(128)
+        var snapshot = OnlineRewardSnapshot(winsToday = 0, opponentWinsToday = 0)
+        context.readingPrefsDataStore.edit { prefs ->
+            val storedDate = prefs[Keys.ONLINE_REWARD_DATE].orEmpty()
+            val prevWinsToday = if (storedDate == dateKey) {
+                (prefs[Keys.ONLINE_REWARD_WINS_TODAY] ?: 0).coerceAtLeast(0)
+            } else {
+                0
+            }
+            val oppMap = if (storedDate == dateKey) {
+                parseOnlineOpponentsMap(prefs[Keys.ONLINE_REWARD_OPPONENTS_TODAY]).toMutableMap()
+            } else {
+                linkedMapOf()
+            }
+
+            if (isWin) {
+                prefs[Keys.ONLINE_WINS] = (prefs[Keys.ONLINE_WINS] ?: 0).coerceAtLeast(0) + 1
+            } else if (isLoss) {
+                prefs[Keys.ONLINE_LOSSES] = (prefs[Keys.ONLINE_LOSSES] ?: 0).coerceAtLeast(0) + 1
+            } else if (isDraw) {
+                prefs[Keys.ONLINE_DRAWS] = (prefs[Keys.ONLINE_DRAWS] ?: 0).coerceAtLeast(0) + 1
+            }
+            if (onlinePointsDelta != 0) {
+                val curPts = (prefs[Keys.ONLINE_POINTS] ?: 0).coerceAtLeast(0)
+                prefs[Keys.ONLINE_POINTS] = (curPts + onlinePointsDelta).coerceAtLeast(0)
+            }
+            if (safeCoins > 0) addCoins(prefs, safeCoins)
+            if (safeDiamonds > 0) addDiamonds(prefs, safeDiamonds)
+
+            var nextWinsToday = prevWinsToday
+            if (consumesDailyWinSlot) {
+                nextWinsToday = (prevWinsToday + 1).coerceAtMost(AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY)
+                if (safeOppKey.isNotEmpty()) {
+                    val prevOpp = oppMap[safeOppKey] ?: 0
+                    oppMap[safeOppKey] = (prevOpp + 1).coerceAtMost(100)
+                }
+            }
+            val safeOpponents = CloudSyncMerger.sanitizeOpponentsMap(oppMap)
+            prefs[Keys.ONLINE_REWARD_DATE] = dateKey.take(16)
+            prefs[Keys.ONLINE_REWARD_WINS_TODAY] = nextWinsToday
+            prefs[Keys.ONLINE_REWARD_OPPONENTS_TODAY] = safeOpponents.entries
+                .map { "${it.key.replace('=', '_')}=${it.value}" }
+                .toSet()
+
+            markCloudDirty(prefs)
+            snapshot = OnlineRewardSnapshot(
+                winsToday = nextWinsToday,
+                opponentWinsToday = if (safeOppKey.isNotEmpty()) safeOpponents[safeOppKey] ?: 0 else 0
+            )
+        }
+        return snapshot
     }
 
     private fun markCloudDirty(

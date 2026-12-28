@@ -1,0 +1,68 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Warm amber badge background -->
+    <path
+        android:fillColor="#FFF1D6"
+        android:pathData="M48,4 A44,44 0 1,1 47.99,4 Z" />
+    <path
+        android:fillColor="#F5D7A1"
+        android:pathData="M48,10 A38,38 0 1,1 47.99,10 Z" />
+    <!-- Owl body -->
+    <path
+        android:fillColor="#6D4C41"
+        android:pathData="M24,62 C24,42 33,28 48,28 C63,28 72,42 72,62 C72,77 61,84 48,84 C35,84 24,77 24,62 Z" />
+    <!-- Ear tufts -->
+    <path
+        android:fillColor="#5D4037"
+        android:pathData="M28,36 L25,22 L38,30 Z" />
+    <path
+        android:fillColor="#5D4037"
+        android:pathData="M68,36 L71,22 L58,30 Z" />
+    <!-- Cream belly -->
+    <path
+        android:fillColor="#FFF5E4"
+        android:pathData="M34,62 C34,52 40,46 48,46 C56,46 62,52 62,62 C62,73 56,80 48,80 C40,80 34,73 34,62 Z" />
+    <!-- Feather ticks -->
+    <path
+        android:fillColor="#E0C3A4"
+        android:pathData="M42,64 C44,67 46,67 48,64 C50,67 52,67 54,64"
+        android:strokeWidth="2"
+        android:strokeColor="#D7B28E"
+        android:strokeLineCap="round" />
+    <!-- Spectacle rims -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#D97706"
+        android:strokeWidth="3.2"
+        android:pathData="M37,37 A9,9 0 1,1 36.99,37 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#D97706"
+        android:strokeWidth="3.2"
+        android:pathData="M59,37 A9,9 0 1,1 58.99,37 Z" />
+    <path
+        android:strokeColor="#D97706"
+        android:strokeWidth="3"
+        android:pathData="M46,45 L50,45" />
+    <!-- Pupils -->
+    <path
+        android:fillColor="#2D1B14"
+        android:pathData="M37,42 A4,4 0 1,1 36.99,42 Z" />
+    <path
+        android:fillColor="#2D1B14"
+        android:pathData="M59,42 A4,4 0 1,1 58.99,42 Z" />
+    <!-- Eye shine -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M35.5,43.5 A1.5,1.5 0 1,1 35.49,43.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M57.5,43.5 A1.5,1.5 0 1,1 57.49,43.5 Z" />
+    <!-- Beak -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M44,52 L52,52 L48,60 Z" />
+</vector>

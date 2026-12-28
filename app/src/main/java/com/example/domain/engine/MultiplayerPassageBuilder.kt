@@ -9,6 +9,7 @@ import com.example.domain.model.PassageTheme
 import com.example.domain.model.PuzzleSession
 import com.example.domain.model.TargetDisplayMode
 import com.example.domain.model.TargetWord
+import com.example.domain.model.VsModeConstants
 import com.example.domain.model.WordClueKind
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -137,8 +138,8 @@ data class MultiplayerPassageSpec(
             "sourceType" to sourceType.wireName,
             "packId" to packId.trim().take(128),
             "segmentIds" to segmentIds.take(MultiplayerPassageBuilder.MAX_SEGMENT_IDS),
-            "targetWordCount" to MultiplayerSpec.clampWordCount(targetWordCount),
-            "difficultyLevel" to MultiplayerSpec.clampDifficultyLevel(difficultyLevel),
+            "targetWordCount" to targetWordCount.coerceIn(1, MultiplayerSpec.MAX_WORDS),
+            "difficultyLevel" to VsModeConstants.clampDifficultyLevel(difficultyLevel),
             "displayMode" to normalizedDisplayMode(),
             "seed" to seed
         )
@@ -174,13 +175,13 @@ data class MultiplayerPassageSpec(
             return MultiplayerPassageSpec(
                 sourceType = MultiplayerSourceType.fromWireName(map["sourceType"] as? String),
                 packId = packId,
-                segmentIds = segmentIds,
-                targetWordCount = MultiplayerSpec.clampWordCount(targetWords),
-                difficultyLevel = MultiplayerSpec.clampDifficultyLevel(diffLevel),
+                segmentIds = segmentIds.take(MultiplayerPassageBuilder.MAX_SEGMENT_IDS),
+                targetWordCount = targetWords.coerceIn(1, MultiplayerSpec.MAX_WORDS),
+                difficultyLevel = VsModeConstants.clampDifficultyLevel(diffLevel),
                 displayMode = if (displayMode in VALID_DISPLAY_MODES) displayMode else "MIXED",
                 seed = seed,
                 sha256Hint = shaHint,
-                sharedClues = clues
+                sharedClues = clues.take(MultiplayerPassageBuilder.MAX_SHARED_CLUES)
             )
         }
     }
@@ -209,8 +210,8 @@ data class BuiltMultiplayerPassage(
  */
 object MultiplayerPassageBuilder {
 
-    const val MAX_SEGMENT_IDS = 100
-    const val MAX_SHARED_CLUES = 60
+    const val MAX_SEGMENT_IDS = VsModeConstants.MAX_PASSAGE_SEGMENT_IDS
+    const val MAX_SHARED_CLUES = VsModeConstants.MAX_SHARED_CLUES
     const val SEGMENT_DIVIDER = "\n\n———\n\n"
     private const val MIN_SEGMENT_BODY_WORDS = 40
     private const val SENTENCE_BOUNDARY_TOLERANCE_WORDS = 120
@@ -270,8 +271,8 @@ object MultiplayerPassageBuilder {
         difficultyLevel: Int,
         displayMode: String
     ): LevelSpec {
-        val safeWords = MultiplayerSpec.clampWordCount(targetWordCount)
-        val safeDifficulty = MultiplayerSpec.clampDifficultyLevel(difficultyLevel)
+        val safeWords = targetWordCount.coerceIn(1, MultiplayerSpec.MAX_WORDS)
+        val safeDifficulty = VsModeConstants.clampDifficultyLevel(difficultyLevel)
         val modeUpper = displayMode.trim().uppercase(Locale.ROOT)
         val targetMode = when (modeUpper) {
             "SYNONYM" -> TargetDisplayMode.SYNONYM
@@ -297,6 +298,42 @@ object MultiplayerPassageBuilder {
         )
     }
 
+    /**
+     * Locked Vs-Mode **single shared paragraph** builder for Topic + `LV 0..10`.
+     * Uses [HuntDifficultyCatalog.wordsFor] when [maxWordsOverride] is omitted so short/medium
+     * Topic paragraphs aren't artificially forced up to `2,000` words, produces deterministic
+     * ordered `sharedClues` (`Clue 1..N`), and verifies the canonical SHA-256 hash.
+     */
+    fun buildFromSingleParagraph(
+        sourceType: MultiplayerSourceType = MultiplayerSourceType.TOPIC_PACK,
+        packId: String,
+        segment: PassageSegmentInput,
+        difficultyLevel: Int,
+        displayMode: String = "MIXED",
+        seed: Long,
+        maxWordsOverride: Int? = null,
+        expectedPassageHash: String? = null,
+        sharedCluesOverride: List<MultiplayerClueSpec>? = null
+    ): Result<BuiltMultiplayerPassage> {
+        val safeDifficulty = VsModeConstants.clampDifficultyLevel(difficultyLevel)
+        val targetWords = (maxWordsOverride ?: HuntDifficultyCatalog.wordsFor(safeDifficulty))
+            .coerceIn(1, MultiplayerSpec.MAX_WORDS)
+        return buildFromOrderedSegmentsInternal(
+            sourceType = sourceType,
+            packId = packId,
+            orderedSegments = listOf(segment),
+            safeTargetWords = targetWords,
+            difficultyLevel = safeDifficulty,
+            displayMode = displayMode,
+            seed = seed,
+            expectedPassageHash = expectedPassageHash,
+            sharedCluesOverride = sharedCluesOverride,
+            isNewsPack = sourceType == MultiplayerSourceType.NEWS_PACK,
+            requireFullWordCount = false,
+            subtitlePrefix = "Live Vs"
+        )
+    }
+
     fun buildFromOrderedSegments(
         sourceType: MultiplayerSourceType,
         packId: String,
@@ -309,9 +346,36 @@ object MultiplayerPassageBuilder {
         sharedCluesOverride: List<MultiplayerClueSpec>? = null,
         isNewsPack: Boolean = sourceType == MultiplayerSourceType.NEWS_PACK,
         requireFullWordCount: Boolean = false
+    ): Result<BuiltMultiplayerPassage> = buildFromOrderedSegmentsInternal(
+        sourceType = sourceType,
+        packId = packId,
+        orderedSegments = orderedSegments,
+        safeTargetWords = MultiplayerSpec.clampWordCount(targetWordCount),
+        difficultyLevel = difficultyLevel,
+        displayMode = displayMode,
+        seed = seed,
+        expectedPassageHash = expectedPassageHash,
+        sharedCluesOverride = sharedCluesOverride,
+        isNewsPack = isNewsPack,
+        requireFullWordCount = requireFullWordCount,
+        subtitlePrefix = "Live Duel"
+    )
+
+    private fun buildFromOrderedSegmentsInternal(
+        sourceType: MultiplayerSourceType,
+        packId: String,
+        orderedSegments: List<PassageSegmentInput>,
+        safeTargetWords: Int,
+        difficultyLevel: Int,
+        displayMode: String = "MIXED",
+        seed: Long,
+        expectedPassageHash: String? = null,
+        sharedCluesOverride: List<MultiplayerClueSpec>? = null,
+        isNewsPack: Boolean = sourceType == MultiplayerSourceType.NEWS_PACK,
+        requireFullWordCount: Boolean = false,
+        subtitlePrefix: String = "Live Duel"
     ): Result<BuiltMultiplayerPassage> = runCatching {
-        val safeTargetWords = MultiplayerSpec.clampWordCount(targetWordCount)
-        val safeDifficulty = MultiplayerSpec.clampDifficultyLevel(difficultyLevel)
+        val safeDifficulty = VsModeConstants.clampDifficultyLevel(difficultyLevel)
         val safeDisplayMode = if (displayMode.trim().uppercase(Locale.ROOT) in MultiplayerPassageSpec.VALID_DISPLAY_MODES) {
             displayMode.trim().uppercase(Locale.ROOT)
         } else {
@@ -369,7 +433,7 @@ object MultiplayerPassageBuilder {
         val doc = PassageDocument(
             id = "mp_${packId}_${seed}",
             title = leadSegment.title.trim().ifBlank { "Multiplayer Match" },
-            subtitle = "Live Duel · $actualWordCount words · Lv $safeDifficulty",
+            subtitle = "$subtitlePrefix · $actualWordCount words · Lv $safeDifficulty",
             source = resolvedSource,
             theme = resolvedTheme,
             cleanedBody = canonicalBody,

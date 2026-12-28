@@ -11,8 +11,12 @@ const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_uid_001";
 const BOB_UID = "bob_uid_002";
 const CAROL_UID = "carol_uid_003";
+const DAVE_UID = "dave_uid_004";
+const OUTSIDER_UID = "outsider_uid_999";
 
-const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
+const [emulatorHost, emulatorPortStr] = (
+  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
+).split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
 function nowPast(offsetMs = 2000) {
@@ -23,6 +27,14 @@ function futureDate(offsetMs = 60000) {
   return new Date(Date.now() + offsetMs);
 }
 
+function dbFor(uid) {
+  return testEnv.authenticatedContext(uid).firestore();
+}
+
+function unauthDb() {
+  return testEnv.unauthenticatedContext().firestore();
+}
+
 function makeUserProfile(uid, overrides = {}) {
   const ts = nowPast(5000);
   return {
@@ -30,104 +42,153 @@ function makeUserProfile(uid, overrides = {}) {
     email: `${uid}@example.com`,
     username: `player_${uid.slice(0, 6)}`,
     displayName: "Word Hunter",
-    schemaVersion: 1,
+    avatarId: "avatar_owl",
+    rankTier: "Reader",
+    onlinePoints: 120,
+    wins: 4,
+    losses: 1,
+    draws: 1,
+    schemaVersion: 2,
     journeyLevel: 700,
     completedCampaignLevelsBits: "AAAA",
-    pureReadCampaignLevelsBits: "AAAA",
     masteryDiamondLevelsBits: "AAAA",
     campaignLevelStarsPacked: "AAAA",
     campaignLevelMasteryPacked: "AAAA",
+    campaignLevelAttemptsJson: "{}",
     unlockedCampaignBatches: 7,
     huntTopicTiers: { history: 4, science: 2 },
     coins: 2450,
     diamonds: 12,
     streakDays: 9,
+    lastPlayedEpochDay: 20402,
     totalSolved: 720,
-    dailyFreeDuelRewardsCount: 1,
     ownedReadingThemes: ["warm_cream", "vintage_sepia"],
     activeReadingThemeId: "vintage_sepia",
-    ownedReadingFonts: ["plus_jakarta_sans", "lora"],
-    activeReadingFontId: "lora",
+    ownedReadingFonts: ["plus_jakarta_sans", "literata"],
+    activeReadingFontId: "literata",
     monthlyCycleNumber: 2,
     monthlyCycleStartEpochDay: 20400,
     monthlyClaimedDays: [1, 2, 3],
     monthlyLastClaimEpochDay: 20402,
+    dailySolvedDate: "2026-12-27",
+    dailyStreak: 3,
+    dailyBestAccuracyPct: 95,
+    dailyBestSeconds: 48,
+    onlineRewardDate: "2026-12-27",
+    onlineRewardWinsToday: 2,
+    onlineRewardOpponentsToday: { [BOB_UID]: 1 },
+    lastDeviceId: "device_test_01",
     createdAt: ts,
     updatedAt: ts,
     ...overrides,
   };
 }
 
-function makeRoom(hostUid, overrides = {}) {
+function makeUsernameEntry(uid, username, overrides = {}) {
+  return {
+    uid,
+    username,
+    displayName: "Word Hunter",
+    avatarId: "avatar_owl",
+    rankTier: "Reader",
+    createdAt: nowPast(4000),
+    ...overrides,
+  };
+}
+
+function makeRoom(roomId, hostUid, overrides = {}) {
   const ts = nowPast(5000);
   return {
     roomCode: "AB12CD",
     hostUid,
     mode: "PVP_1V1",
     status: "LOBBY",
-    stakeCoins: 0,
-    rakePercent: 0,
+    difficultyLevel: 4,
+    topicId: "history",
     memberUids: [hostUid],
-    invitedUids: [BOB_UID],
+    invitedUids: [],
     teamA: [hostUid],
     teamB: [],
     passage: {
-      sourceType: "TOPIC_PACK",
-      packId: "topic_history",
-      segmentIds: ["hist_01", "hist_02"],
-      targetWordCount: 10000,
-      difficultyLevel: 5,
-      displayMode: "MIXED",
+      sourceType: "CDN_TOPIC",
+      packId: "history_pack_1",
+      segmentIds: ["seg_01", "seg_02"],
+      targetWordCount: 120,
+      difficultyLevel: 4,
+      displayMode: "CLEAN",
       seed: 424242,
       sha256Hint: "abc123",
+      sharedClues: ["clue_1", "clue_2", "clue_3"],
     },
-    passageHash: "abc123",
+    passageHash: "sha256_deadbeef",
+    totalRounds: 5,
+    currentRoundIndex: 0,
+    roundStartedAtMs: 0,
+    roundGraceEndsAtMs: 0,
+    roundFirstTeam: null,
+    teamAPoints: 0,
+    teamBPoints: 0,
+    winnerTeam: null,
+    startsAtMs: 0,
+    endedAtMs: 0,
     createdAt: ts,
     updatedAt: ts,
     ...overrides,
   };
 }
 
-function makeRoomPlayer(uid, memberUids, overrides = {}) {
-  const ts = nowPast(5000);
-  return {
-    uid,
-    memberUids,
-    username: uid === ALICE_UID ? "alice_wh" : "bob_wh",
-    displayName: uid === ALICE_UID ? "Alice" : "Bob",
-    team: uid === ALICE_UID ? "A" : "B",
-    ready: false,
-    passageHashVerified: false,
-    foundCount: 0,
-    totalWords: 12,
-    score: 0,
-    accuracyPct: 100,
-    hintsUsed: 0,
-    elapsedSeconds: 0,
-    finished: false,
-    lastHeartbeatMs: Date.now() - 1000,
-    disconnected: false,
-    forfeited: false,
-    stakeLocked: false,
-    stakeSettled: false,
-    createdAt: ts,
-    updatedAt: ts,
-    ...overrides,
-  };
-}
-
-function makeInvite(fromUid, toUid, roomId, overrides = {}) {
+function makeRoomCode(roomId, hostUid, roomCode = "AB12CD", overrides = {}) {
   const ts = nowPast(5000);
   return {
     roomId,
-    fromUid,
-    fromUsername: "alice_wh",
-    toUid,
-    toUsername: "bob_wh",
+    hostUid,
+    roomCode,
     mode: "PVP_1V1",
-    targetWordCount: 10000,
-    difficultyLevel: 5,
-    stakeCoins: 0,
+    status: "LOBBY",
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  };
+}
+
+function makeRoomPlayer(uid, memberUids, team, overrides = {}) {
+  const ts = nowPast(4000);
+  return {
+    uid,
+    memberUids,
+    username: `player_${uid.slice(0, 6)}`,
+    displayName: "Player",
+    avatarId: "avatar_owl",
+    team,
+    ready: false,
+    passageHashVerified: false,
+    totalPoints: 0,
+    roundsWon: 0,
+    totalFound: 0,
+    totalMistakes: 0,
+    hintsUsed: 0,
+    clueHelpersUsed: 0,
+    lastHeartbeatMs: Date.now() - 1000,
+    disconnected: false,
+    forfeited: false,
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  };
+}
+
+function makeInvite(roomId, fromUid, toUid, overrides = {}) {
+  const ts = nowPast(4000);
+  return {
+    roomId,
+    fromUid,
+    fromUsername: "alice_hunter",
+    fromAvatarId: "avatar_owl",
+    toUid,
+    toUsername: "bob_hunter",
+    mode: "PVP_1V1",
+    difficultyLevel: 4,
+    topicId: "history",
     teamSlot: "B",
     status: "PENDING",
     expiresAtMs: Date.now() + 300000,
@@ -137,470 +198,628 @@ function makeInvite(fromUid, toUid, roomId, overrides = {}) {
   };
 }
 
+function makeRound(roundIndex, memberUids, overrides = {}) {
+  const ts = nowPast(3000);
+  return {
+    roundIndex,
+    memberUids,
+    teamALocked: false,
+    teamAFinderUid: null,
+    teamAPoints: 0,
+    teamAWrongTaps: 0,
+    teamAAssistsUsed: 0,
+    teamAElapsedMs: 0,
+    teamAClaimedAtMs: null,
+    teamBLocked: false,
+    teamBFinderUid: null,
+    teamBPoints: 0,
+    teamBWrongTaps: 0,
+    teamBAssistsUsed: 0,
+    teamBElapsedMs: 0,
+    teamBClaimedAtMs: null,
+    graceSecondsGranted: 0,
+    rivalTeamWithGrace: null,
+    closed: false,
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  };
+}
+
+function makeDailyEntry(uid, overrides = {}) {
+  return {
+    uid,
+    username: `player_${uid.slice(0, 6)}`,
+    displayName: "Word Hunter",
+    avatarId: "avatar_fox",
+    rankTier: "Sleuth",
+    score: 1420,
+    accuracyPct: 96,
+    hintsUsed: 1,
+    elapsedSeconds: 54,
+    submittedAt: nowPast(2000),
+    ...overrides,
+  };
+}
+
+async function seedRoom(roomId, hostUid, roomOverrides = {}) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.doc(`rooms/${roomId}`).set(makeRoom(roomId, hostUid, roomOverrides));
+  });
+}
+
 before(async () => {
-  const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
     firestore: {
-      rules,
       host: emulatorHost,
       port: emulatorPort,
+      rules: fs.readFileSync("firestore.rules", "utf8"),
     },
   });
 });
 
-after(async () => {
-  if (testEnv) {
-    await testEnv.cleanup();
-  }
-});
-
 beforeEach(async () => {
-  if (testEnv) {
-    await testEnv.clearFirestore();
-  }
+  await testEnv.clearFirestore();
 });
 
-test("Unauthenticated users cannot read or write any collection", async () => {
-  const db = testEnv.unauthenticatedContext().firestore();
-  await assertFails(db.collection("users").doc(ALICE_UID).get());
-  await assertFails(db.collection("users").doc(ALICE_UID).set(makeUserProfile(ALICE_UID)));
-  await assertFails(db.collection("usernames").doc("alice_wh").get());
-  await assertFails(db.collection("invites").where("toUid", "==", ALICE_UID).get());
-  await assertFails(db.collection("roomCodes").doc("AB12CD").get());
-  await assertFails(db.collection("rooms").doc("room_1").get());
-  await assertFails(db.collection("stakeLedger").doc("room_1_alice_lock").get());
+after(async () => {
+  await testEnv.cleanup();
 });
 
-test("User profile: owner CRUD works, cross-user access & tampered fields fail", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(makeUserProfile(ALICE_UID)));
-  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
-
-  // Cross-user read/write blocked (PII isolation)
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).update({ coins: 99999 }));
-  // List blocked
-  await assertFails(aliceDb.collection("users").get());
-
-  // Owner partial update succeeds (including cosmetics & 30-day calendar)
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      journeyLevel: 701,
-      coins: 2600,
-      campaignLevelMasteryPacked: "BAQE",
-      ownedReadingThemes: ["warm_cream", "vintage_sepia", "midnight_ink"],
-      activeReadingThemeId: "midnight_ink",
-      ownedReadingFonts: ["plus_jakarta_sans", "lora", "caveat"],
-      activeReadingFontId: "caveat",
-      monthlyCycleNumber: 2,
-      monthlyCycleStartEpochDay: 20400,
-      monthlyClaimedDays: [1, 2, 3, 4],
-      monthlyLastClaimEpochDay: 20403,
-      updatedAt: nowPast(1000),
-    })
-  );
-
-  // Immutable createdAt, ghost field, future timestamp, negative coins blocked
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      createdAt: nowPast(500),
-      updatedAt: nowPast(500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      isAdmin: true,
-      updatedAt: nowPast(500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      updatedAt: futureDate(),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      coins: -1,
-      updatedAt: nowPast(500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      campaignLevelMasteryPacked: "A".repeat(20001),
-      updatedAt: nowPast(500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      campaignLevelMasteryPacked: 12345,
-      updatedAt: nowPast(500),
-    })
-  );
-  // Cosmetics & monthly calendar invalid bounds/types blocked
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      monthlyCycleNumber: 0,
-      updatedAt: nowPast(500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      monthlyClaimedDays: Array.from({ length: 31 }, (_, i) => i + 1),
-      updatedAt: nowPast(500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      ownedReadingThemes: Array.from({ length: 33 }, (_, i) => `theme_${i}`),
-      updatedAt: nowPast(500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      activeReadingThemeId: 42,
-      updatedAt: nowPast(500),
-    })
-  );
-  // Delete disallowed
-  await assertFails(aliceDb.collection("users").doc(ALICE_UID).delete());
+// ============================================================
+// 0. Unauthenticated Baseline & Removed Legacy Collections
+// ============================================================
+test("unauthenticated users are denied across all collections", async () => {
+  const db = unauthDb();
+  await assertFails(db.doc(`users/${ALICE_UID}`).get());
+  await assertFails(db.doc("usernames/alice_hunter").get());
+  await assertFails(db.doc("invites/inv_1").get());
+  await assertFails(db.doc("roomCodes/AB12CD").get());
+  await assertFails(db.doc("rooms/room_1").get());
+  await assertFails(db.doc(`rooms/room_1/players/${ALICE_UID}`).get());
+  await assertFails(db.doc("rooms/room_1/rounds/0").get());
+  await assertFails(db.doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`).get());
 });
 
-test("Usernames: atomic claim, bounded search, duplicate steal blocked", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  await assertSucceeds(
-    aliceDb.collection("usernames").doc("alice_wh").set({
+test("legacy stakeLedger collection is completely denied", async () => {
+  const db = dbFor(ALICE_UID);
+  await assertFails(
+    db.doc("stakeLedger/tx_1").set({
+      roomId: "room_1",
       uid: ALICE_UID,
-      username: "alice_wh",
-      displayName: "Alice",
-      createdAt: nowPast(2000),
+      txType: "LOCK",
+      amountCoins: 100,
+      createdAt: nowPast(),
     })
   );
-
-  // Signed-in lookup & bounded prefix query succeed
-  await assertSucceeds(bobDb.collection("usernames").doc("alice_wh").get());
-  await assertSucceeds(
-    bobDb.collection("usernames").orderBy("username").startAt("ali").endAt("ali\uf8ff").limit(10).get()
-  );
-
-  // Unbounded list rejected
-  await assertFails(bobDb.collection("usernames").get());
-
-  // Invalid username regex / overwrite / delete by another user rejected
-  await assertFails(
-    bobDb.collection("usernames").doc("Bad-Name").set({
-      uid: BOB_UID,
-      username: "Bad-Name",
-      displayName: "Bob",
-      createdAt: nowPast(2000),
-    })
-  );
-  await assertFails(
-    bobDb.collection("usernames").doc("alice_wh").set({
-      uid: BOB_UID,
-      username: "alice_wh",
-      displayName: "Fake",
-      createdAt: nowPast(1000),
-    })
-  );
-  await assertFails(bobDb.collection("usernames").doc("alice_wh").delete());
+  await assertFails(db.doc("stakeLedger/tx_1").get());
 });
 
-test("Invites: host creates, participant updates, outsider & terminal updates blocked", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+// ============================================================
+// 1. /users/{uid}
+// ============================================================
+test("users: owner CRUD, no list, no delete, cross-user denied", async () => {
+  const aliceDb = dbFor(ALICE_UID);
+  const bobDb = dbFor(BOB_UID);
 
-  await assertSucceeds(aliceDb.collection("rooms").doc("room_1").set(makeRoom(ALICE_UID)));
+  await assertSucceeds(aliceDb.doc(`users/${ALICE_UID}`).set(makeUserProfile(ALICE_UID)));
+  await assertSucceeds(aliceDb.doc(`users/${ALICE_UID}`).get());
 
-  // Valid 1v1 free invite succeeds
   await assertSucceeds(
-    aliceDb.collection("invites").doc("inv_1").set(makeInvite(ALICE_UID, BOB_UID, "room_1"))
+    aliceDb.doc(`users/${ALICE_UID}`).update({
+      coins: 2600,
+      wins: 5,
+      avatarId: "avatar_fox",
+      rankTier: "Sleuth",
+      onlineRewardWinsToday: 3,
+      onlineRewardOpponentsToday: { [BOB_UID]: 2 },
+      updatedAt: nowPast(500),
+    })
   );
 
-  // Invalid stake for 1v1 fails
+  // Cross-user access denied
+  await assertFails(bobDb.doc(`users/${ALICE_UID}`).get());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}`).update({ coins: 99999, updatedAt: nowPast(500) }));
+
+  // List & delete always denied
+  await assertFails(aliceDb.collection("users").limit(10).get());
+  await assertFails(aliceDb.doc(`users/${ALICE_UID}`).delete());
+});
+
+test("users: rejects legacy dead fields, ghost fields, future timestamps, and out-of-range values", async () => {
+  const aliceDb = dbFor(ALICE_UID);
+
   await assertFails(
-    aliceDb.collection("invites").doc("inv_bad").set(makeInvite(ALICE_UID, BOB_UID, "room_1", { stakeCoins: 100 }))
+    aliceDb.doc(`users/${ALICE_UID}`).set(makeUserProfile(ALICE_UID, { pureReadCount: 10 }))
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}`).set(makeUserProfile(ALICE_UID, { checkInStreakDay: 3 }))
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}`).set(makeUserProfile(ALICE_UID, { weeklyDiamondConversionsUsed: 1 }))
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}`).set(makeUserProfile(ALICE_UID, { isAdmin: true }))
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}`).set(makeUserProfile(ALICE_UID, { updatedAt: futureDate() }))
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}`).set(makeUserProfile(ALICE_UID, { coins: -5 }))
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}`).set(makeUserProfile(ALICE_UID, { displayName: "A".repeat(25) }))
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}`).set(makeUserProfile(ALICE_UID, { onlineRewardWinsToday: 25 }))
   );
 
-  // Filtered participant queries succeed; outsider blocked
+  // Immutable uid / createdAt check
+  await assertSucceeds(aliceDb.doc(`users/${ALICE_UID}`).set(makeUserProfile(ALICE_UID)));
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}`).update({ uid: BOB_UID, updatedAt: nowPast(500) })
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}`).update({ createdAt: nowPast(100), updatedAt: nowPast(500) })
+  );
+});
+
+// ============================================================
+// 2. /usernames/{normalizedUsername}
+// ============================================================
+test("usernames: atomic claim, bounded search, uniqueness, owner-only delete", async () => {
+  const aliceDb = dbFor(ALICE_UID);
+  const bobDb = dbFor(BOB_UID);
+
+  await assertSucceeds(
+    aliceDb.doc("usernames/alice_hunter").set(makeUsernameEntry(ALICE_UID, "alice_hunter"))
+  );
+
+  // Duplicate steal denied
+  await assertFails(
+    bobDb.doc("usernames/alice_hunter").set(makeUsernameEntry(BOB_UID, "alice_hunter"))
+  );
+
+  // Update always denied
+  await assertFails(
+    aliceDb.doc("usernames/alice_hunter").update({ displayName: "New Name" })
+  );
+
+  // Bounded list allowed, unbounded list denied
+  await assertSucceeds(bobDb.collection("usernames").limit(10).get());
+  await assertFails(bobDb.collection("usernames").get());
+  await assertFails(bobDb.collection("usernames").limit(50).get());
+
+  // Non-owner delete denied; owner delete allowed
+  await assertFails(bobDb.doc("usernames/alice_hunter").delete());
+  await assertSucceeds(aliceDb.doc("usernames/alice_hunter").delete());
+
+  // Invalid avatarId or uppercase handle denied
+  await assertFails(
+    aliceDb.doc("usernames/Alice").set(makeUsernameEntry(ALICE_UID, "Alice"))
+  );
+  await assertFails(
+    aliceDb.doc("usernames/alice_ok").set(makeUsernameEntry(ALICE_UID, "alice_ok", { avatarId: "BAD-ICON!" }))
+  );
+});
+
+// ============================================================
+// 3. /invites/{inviteId}
+// ============================================================
+test("invites: participant privacy, lifecycle lock, rejects legacy stakeCoins", async () => {
+  await seedRoom("room_inv_1", ALICE_UID);
+  const aliceDb = dbFor(ALICE_UID);
+  const bobDb = dbFor(BOB_UID);
+  const carolDb = dbFor(CAROL_UID);
+
+  // Legacy stakeCoins rejected
+  await assertFails(
+    aliceDb.doc("invites/inv_bad").set(makeInvite("room_inv_1", ALICE_UID, BOB_UID, { stakeCoins: 100 }))
+  );
+
+  // Non-host cannot send invite for Alice's room
+  await assertFails(
+    carolDb.doc("invites/inv_spoof").set(makeInvite("room_inv_1", CAROL_UID, BOB_UID))
+  );
+
+  // Host creates invite with difficultyLevel + topicId + fromAvatarId
+  await assertSucceeds(
+    aliceDb.doc("invites/inv_1").set(makeInvite("room_inv_1", ALICE_UID, BOB_UID))
+  );
+
+  // Outsider denied get
+  await assertFails(carolDb.doc("invites/inv_1").get());
+
+  // Participant filtered queries succeed
   await assertSucceeds(bobDb.collection("invites").where("toUid", "==", BOB_UID).get());
-  await assertFails(carolDb.collection("invites").doc("inv_1").get());
-  await assertFails(carolDb.collection("invites").where("toUid", "==", BOB_UID).get());
+  await assertSucceeds(aliceDb.collection("invites").where("fromUid", "==", ALICE_UID).get());
+
+  // Sender cannot accept on recipient's behalf
+  await assertFails(
+    aliceDb.doc("invites/inv_1").update({ status: "ACCEPTED", updatedAt: nowPast(500) })
+  );
 
   // Recipient accepts
   await assertSucceeds(
-    bobDb.collection("invites").doc("inv_1").update({
-      status: "ACCEPTED",
-      updatedAt: nowPast(500),
-    })
+    bobDb.doc("invites/inv_1").update({ status: "ACCEPTED", updatedAt: nowPast(500) })
   );
 
-  // Terminal state locked: cannot revert back to PENDING
+  // Terminal lock prevents reverting ACCEPTED -> DECLINED or deleting ACCEPTED
   await assertFails(
-    bobDb.collection("invites").doc("inv_1").update({
-      status: "PENDING",
-      updatedAt: nowPast(200),
-    })
+    bobDb.doc("invites/inv_1").update({ status: "DECLINED", updatedAt: nowPast(200) })
   );
+  await assertFails(bobDb.doc("invites/inv_1").delete());
+
+  // Declined invite can be deleted by participant
+  await assertSucceeds(
+    aliceDb.doc("invites/inv_2").set(makeInvite("room_inv_1", ALICE_UID, BOB_UID))
+  );
+  await assertSucceeds(
+    bobDb.doc("invites/inv_2").update({ status: "DECLINED", updatedAt: nowPast(200) })
+  );
+  await assertSucceeds(bobDb.doc("invites/inv_2").delete());
 });
 
-test("RoomCodes: exact 6-char get works, orphan create & list scraping blocked", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+// ============================================================
+// 4. /roomCodes/{roomCode}
+// ============================================================
+test("roomCodes: exact 6-char get, atomic batch create, no list, terminal lock", async () => {
+  const aliceDb = dbFor(ALICE_UID);
+  const bobDb = dbFor(BOB_UID);
 
-  // Orphan roomCode without matching room is rejected
+  // Orphan roomCode without matching room denied
   await assertFails(
-    aliceDb.collection("roomCodes").doc("ZZ99YY").set({
-      roomId: "room_missing",
-      hostUid: ALICE_UID,
-      roomCode: "ZZ99YY",
-      mode: "PVP_1V1",
-      status: "LOBBY",
-      createdAt: nowPast(2000),
-      updatedAt: nowPast(2000),
-    })
+    aliceDb.doc("roomCodes/ZZ99XX").set(makeRoomCode("missing_room", ALICE_UID, "ZZ99XX"))
   );
 
-  // Atomic room + roomCode create succeeds
+  // Atomic batch create of room + roomCode succeeds
   const batch = aliceDb.batch();
-  batch.set(aliceDb.collection("rooms").doc("room_1"), makeRoom(ALICE_UID));
-  batch.set(aliceDb.collection("roomCodes").doc("AB12CD"), {
-    roomId: "room_1",
-    hostUid: ALICE_UID,
-    roomCode: "AB12CD",
-    mode: "PVP_1V1",
-    status: "LOBBY",
-    createdAt: nowPast(2000),
-    updatedAt: nowPast(2000),
-  });
+  batch.set(aliceDb.doc("rooms/room_code_1"), makeRoom("room_code_1", ALICE_UID, { roomCode: "ZZ99XX" }));
+  batch.set(aliceDb.doc("roomCodes/ZZ99XX"), makeRoomCode("room_code_1", ALICE_UID, "ZZ99XX"));
   await assertSucceeds(batch.commit());
 
-  await assertSucceeds(bobDb.collection("roomCodes").doc("AB12CD").get());
-  await assertFails(bobDb.collection("roomCodes").get());
-  await assertFails(bobDb.collection("roomCodes").doc("AB12CD").update({ status: "CANCELLED", updatedAt: nowPast(500) }));
+  // Signed-in exact get succeeds; list scraping denied
+  await assertSucceeds(bobDb.doc("roomCodes/ZZ99XX").get());
+  await assertFails(bobDb.collection("roomCodes").limit(5).get());
+
+  // Non-host update/delete denied
+  await assertFails(bobDb.doc("roomCodes/ZZ99XX").update({ status: "CANCELLED", updatedAt: nowPast(200) }));
+  await assertFails(bobDb.doc("roomCodes/ZZ99XX").delete());
+
+  // Host transitions to COMPLETED, then terminal lock blocks further updates
+  await assertSucceeds(
+    aliceDb.doc("roomCodes/ZZ99XX").update({ status: "COMPLETED", updatedAt: nowPast(200) })
+  );
+  await assertFails(
+    aliceDb.doc("roomCodes/ZZ99XX").update({ status: "LOBBY", updatedAt: nowPast(100) })
+  );
 });
 
-test("Rooms & players: atomic invite join, team integrity, state guards, telemetry isolation", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+// ============================================================
+// 5. /rooms/{roomId} & /rooms/{roomId}/players/{uid}
+// ============================================================
+test("rooms & players: atomic join, decline, team swap, member query, outsider denial, legacy fields rejected", async () => {
+  const aliceDb = dbFor(ALICE_UID);
+  const bobDb = dbFor(BOB_UID);
+  const outsiderDb = dbFor(OUTSIDER_UID);
 
-  // Host creates room + own player doc atomically
+  // Legacy stakeCoins / rakePercent rejected on room create
+  await assertFails(
+    aliceDb.doc("rooms/room_bad").set(makeRoom("room_bad", ALICE_UID, { stakeCoins: 50, rakePercent: 5 }))
+  );
+
+  // Host creates room + self player doc atomically
   const hostBatch = aliceDb.batch();
-  hostBatch.set(aliceDb.collection("rooms").doc("room_1"), makeRoom(ALICE_UID));
   hostBatch.set(
-    aliceDb.collection("rooms").doc("room_1").collection("players").doc(ALICE_UID),
-    makeRoomPlayer(ALICE_UID, [ALICE_UID])
+    aliceDb.doc("rooms/room_pvp_1"),
+    makeRoom("room_pvp_1", ALICE_UID, { invitedUids: [BOB_UID, CAROL_UID] })
+  );
+  hostBatch.set(
+    aliceDb.doc(`rooms/room_pvp_1/players/${ALICE_UID}`),
+    makeRoomPlayer(ALICE_UID, [ALICE_UID], "A")
   );
   await assertSucceeds(hostBatch.commit());
 
-  // Outsider Carol cannot read room or players
-  await assertFails(carolDb.collection("rooms").doc("room_1").get());
-  await assertFails(
-    carolDb.collection("rooms").doc("room_1").update({
-      memberUids: [ALICE_UID, CAROL_UID],
-      teamB: [CAROL_UID],
+  // Outsider denied get/list
+  await assertFails(outsiderDb.doc("rooms/room_pvp_1").get());
+  await assertFails(outsiderDb.doc(`rooms/room_pvp_1/players/${ALICE_UID}`).get());
+  await assertFails(outsiderDb.collection("rooms/room_pvp_1/players").get());
+
+  // Invited player Carol declines -> removes only self
+  await assertSucceeds(
+    dbFor(CAROL_UID).doc("rooms/room_pvp_1").update({
+      invitedUids: [BOB_UID],
       updatedAt: nowPast(500),
     })
   );
 
-  // Joining Bob cannot evict Alice from teamA
-  await assertFails(
-    bobDb.collection("rooms").doc("room_1").update({
-      memberUids: [ALICE_UID, BOB_UID],
-      teamA: [],
-      teamB: [BOB_UID],
-      updatedAt: nowPast(500),
-    })
-  );
-
-  // Invited Bob joins atomically: updates room + clears self from invitedUids, syncs Alice's memberUids, creates Bob's player doc
-  const joinBatch = bobDb.batch();
-  joinBatch.update(bobDb.collection("rooms").doc("room_1"), {
+  // Bob joins atomically: updates room, updates Alice's memberUids, creates Bob's player doc
+  const bobBatch = bobDb.batch();
+  bobBatch.update(bobDb.doc("rooms/room_pvp_1"), {
     memberUids: [ALICE_UID, BOB_UID],
     invitedUids: [],
     teamB: [BOB_UID],
-    updatedAt: nowPast(500),
+    updatedAt: nowPast(400),
   });
-  joinBatch.update(
-    bobDb.collection("rooms").doc("room_1").collection("players").doc(ALICE_UID),
-    {
-      memberUids: [ALICE_UID, BOB_UID],
-      updatedAt: nowPast(500),
-    }
+  bobBatch.update(bobDb.doc(`rooms/room_pvp_1/players/${ALICE_UID}`), {
+    memberUids: [ALICE_UID, BOB_UID],
+    updatedAt: nowPast(400),
+  });
+  bobBatch.set(
+    bobDb.doc(`rooms/room_pvp_1/players/${BOB_UID}`),
+    makeRoomPlayer(BOB_UID, [ALICE_UID, BOB_UID], "B")
   );
-  joinBatch.set(
-    bobDb.collection("rooms").doc("room_1").collection("players").doc(BOB_UID),
-    makeRoomPlayer(BOB_UID, [ALICE_UID, BOB_UID])
-  );
-  await assertSucceeds(joinBatch.commit());
+  await assertSucceeds(bobBatch.commit());
 
-  // Filtered member list query succeeds
+  // Member list queries succeed (no get() in list!)
   await assertSucceeds(
-    bobDb.collection("rooms").doc("room_1").collection("players").where("memberUids", "array-contains", BOB_UID).get()
+    bobDb.collection("rooms/room_pvp_1/players").where("memberUids", "array-contains", BOB_UID).get()
   );
 
-  // Bob updates own score & ready & monotonic stakeLocked; cannot self-change team or revert stakeLocked
+  // Self telemetry update succeeds; cross-player telemetry denied
   await assertSucceeds(
-    bobDb.collection("rooms").doc("room_1").collection("players").doc(BOB_UID).update({
+    bobDb.doc(`rooms/room_pvp_1/players/${BOB_UID}`).update({
       ready: true,
       passageHashVerified: true,
-      score: 1200,
-      stakeLocked: true,
-      updatedAt: nowPast(300),
-    })
-  );
-  await assertFails(
-    bobDb.collection("rooms").doc("room_1").collection("players").doc(BOB_UID).update({
-      team: "A",
-      updatedAt: nowPast(290),
-    })
-  );
-  await assertFails(
-    bobDb.collection("rooms").doc("room_1").collection("players").doc(BOB_UID).update({
-      stakeLocked: false,
-      updatedAt: nowPast(280),
-    })
-  );
-  await assertFails(
-    bobDb.collection("rooms").doc("room_1").collection("players").doc(ALICE_UID).update({
-      score: 999,
-      updatedAt: nowPast(300),
-    })
-  );
-  await assertFails(
-    bobDb.collection("rooms").doc("room_1").collection("players").doc(ALICE_UID).update({
-      updatedAt: nowPast(250),
-    })
-  );
-
-  // Non-host Bob cannot set winnerTeam while still in LOBBY or force startsAtMs
-  await assertFails(
-    bobDb.collection("rooms").doc("room_1").update({
-      winnerTeam: "B",
-      status: "COMPLETED",
-      updatedAt: nowPast(250),
-    })
-  );
-  await assertFails(
-    bobDb.collection("rooms").doc("room_1").update({
-      status: "COUNTDOWN",
-      startsAtMs: Date.now(),
-      updatedAt: nowPast(250),
-    })
-  );
-
-  // Host transitions room to IN_PROGRESS; non-host Bob cannot CANCEL mid-match
-  await assertSucceeds(
-    aliceDb.collection("rooms").doc("room_1").update({
-      status: "IN_PROGRESS",
-      updatedAt: nowPast(240),
-    })
-  );
-  await assertFails(
-    bobDb.collection("rooms").doc("room_1").update({
-      status: "CANCELLED",
-      updatedAt: nowPast(230),
-    })
-  );
-
-  // Valid IN_PROGRESS -> COMPLETED settle works; terminal state locked afterwards
-  await assertSucceeds(
-    bobDb.collection("rooms").doc("room_1").update({
-      status: "COMPLETED",
-      winnerTeam: "A",
-      settledAtMs: Date.now() - 200,
+      totalPoints: 250,
+      roundsWon: 2,
+      totalFound: 2,
+      totalMistakes: 1,
+      hintsUsed: 1,
+      clueHelpersUsed: 0,
       updatedAt: nowPast(200),
     })
   );
   await assertFails(
-    aliceDb.collection("rooms").doc("room_1").update({
-      status: "IN_PROGRESS",
+    bobDb.doc(`rooms/room_pvp_1/players/${ALICE_UID}`).update({ totalPoints: 0, updatedAt: nowPast(200) })
+  );
+
+  // Legacy stakeLocked rejected on player
+  await assertFails(
+    bobDb.doc(`rooms/room_pvp_1/players/${BOB_UID}`).update({ stakeLocked: true, updatedAt: nowPast(200) })
+  );
+
+  // Host LOBBY team swap allowed; Bob self team swap denied
+  await assertFails(
+    bobDb.doc(`rooms/room_pvp_1/players/${BOB_UID}`).update({ team: "A", updatedAt: nowPast(200) })
+  );
+  await assertSucceeds(
+    aliceDb.doc(`rooms/room_pvp_1/players/${BOB_UID}`).update({ team: "A", updatedAt: nowPast(200) })
+  );
+});
+
+test("rooms: IN_PROGRESS round sync allowed by member and COMPLETED terminal lock enforced", async () => {
+  await seedRoom("room_sync_1", ALICE_UID, {
+    status: "IN_PROGRESS",
+    memberUids: [ALICE_UID, BOB_UID],
+    teamA: [ALICE_UID],
+    teamB: [BOB_UID],
+  });
+  const bobDb = dbFor(BOB_UID);
+
+  // Non-host member can sync round progress during IN_PROGRESS
+  await assertSucceeds(
+    bobDb.doc("rooms/room_sync_1").update({
+      currentRoundIndex: 1,
+      roundFirstTeam: "B",
+      roundGraceEndsAtMs: Date.now() + 7000,
+      teamBPoints: 180,
+      updatedAt: nowPast(300),
+    })
+  );
+
+  // Member finalizes match -> COMPLETED
+  await assertSucceeds(
+    bobDb.doc("rooms/room_sync_1").update({
+      status: "COMPLETED",
+      winnerTeam: "B",
+      endedAtMs: Date.now() - 100,
       updatedAt: nowPast(100),
     })
   );
-});
 
-test("Invited user can decline and remove only self from room invitedUids", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  await assertSucceeds(
-    aliceDb.collection("rooms").doc("room_dec").set(
-      makeRoom(ALICE_UID, { invitedUids: [BOB_UID, CAROL_UID] })
-    )
-  );
-  // Bob cannot also kick Carol from invitedUids
+  // Terminal lock prevents edits once COMPLETED
   await assertFails(
-    bobDb.collection("rooms").doc("room_dec").update({
-      invitedUids: [],
-      updatedAt: nowPast(400),
-    })
-  );
-  // Bob can cleanly remove only himself
-  await assertSucceeds(
-    bobDb.collection("rooms").doc("room_dec").update({
-      invitedUids: [CAROL_UID],
-      updatedAt: nowPast(350),
+    dbFor(ALICE_UID).doc("rooms/room_sync_1").update({
+      status: "IN_PROGRESS",
+      updatedAt: nowPast(50),
     })
   );
 });
 
-test("TvT 2v2 stake ledger: append-only, idempotent, owner-scoped", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+// ============================================================
+// 6. /rooms/{roomId}/rounds/{roundIndex} (write-once per team)
+// ============================================================
+test("rounds: enforces write-once-per-team, cross-team guard, grace bounds, and terminal close", async () => {
+  await seedRoom("room_tvt_1", ALICE_UID, {
+    mode: "TVT_2V2",
+    status: "IN_PROGRESS",
+    memberUids: [ALICE_UID, CAROL_UID, BOB_UID, DAVE_UID],
+    teamA: [ALICE_UID, CAROL_UID],
+    teamB: [BOB_UID, DAVE_UID],
+  });
 
-  await assertSucceeds(
-    aliceDb.collection("rooms").doc("room_tvt").set(
-      makeRoom(ALICE_UID, {
-        mode: "TVT_2V2",
-        stakeCoins: 100,
-        rakePercent: 5,
+  const members = [ALICE_UID, CAROL_UID, BOB_UID, DAVE_UID];
+  const aliceDb = dbFor(ALICE_UID);
+  const carolDb = dbFor(CAROL_UID); // Alice's teammate on Team A
+  const bobDb = dbFor(BOB_UID);
+  const outsiderDb = dbFor(OUTSIDER_UID);
+
+  // Grace seconds > 15 rejected
+  await assertFails(
+    aliceDb.doc("rooms/room_tvt_1/rounds/0").set(
+      makeRound(0, members, {
+        teamALocked: true,
+        teamAFinderUid: ALICE_UID,
+        teamAPoints: 150,
+        teamAWrongTaps: 8,
+        teamAAssistsUsed: 0,
+        teamAElapsedMs: 12000,
+        teamAClaimedAtMs: Date.now() - 1000,
+        graceSecondsGranted: 16,
+        rivalTeamWithGrace: "B",
       })
     )
   );
 
-  // Invalid rake for 100c fails
+  // Cross-team lock rejected (Alice on Team A cannot lock Team B)
   await assertFails(
-    aliceDb.collection("rooms").doc("room_bad").set(
-      makeRoom(ALICE_UID, {
-        mode: "TVT_2V2",
-        stakeCoins: 100,
-        rakePercent: 0,
+    aliceDb.doc("rooms/room_tvt_1/rounds/0").set(
+      makeRound(0, members, {
+        teamBLocked: true,
+        teamBFinderUid: ALICE_UID,
+        teamBPoints: 150,
+        teamBClaimedAtMs: Date.now() - 1000,
+        graceSecondsGranted: 5,
+        rivalTeamWithGrace: "A",
       })
     )
   );
 
-  // Lock entry succeeds
+  // Team A (Alice) locks Round 0 first with 9s grace window
+  const aliceClaimTs = Date.now() - 1500;
   await assertSucceeds(
-    aliceDb.collection("stakeLedger").doc("room_tvt_alice_lock").set({
-      roomId: "room_tvt",
-      uid: ALICE_UID,
-      txType: "LOCK",
-      amountCoins: 100,
-      createdAt: nowPast(1000),
+    aliceDb.doc("rooms/room_tvt_1/rounds/0").set(
+      makeRound(0, members, {
+        teamALocked: true,
+        teamAFinderUid: ALICE_UID,
+        teamAPoints: 180,
+        teamAWrongTaps: 2,
+        teamAAssistsUsed: 0,
+        teamAElapsedMs: 14200,
+        teamAClaimedAtMs: aliceClaimTs,
+        graceSecondsGranted: 9,
+        rivalTeamWithGrace: "B",
+      })
+    )
+  );
+
+  // Outsider denied get/list
+  await assertFails(outsiderDb.doc("rooms/room_tvt_1/rounds/0").get());
+  await assertFails(outsiderDb.collection("rooms/room_tvt_1/rounds").get());
+
+  // Team A cannot overwrite its locked slot (neither Alice nor teammate Carol!)
+  await assertFails(
+    aliceDb.doc("rooms/room_tvt_1/rounds/0").update({
+      teamAPoints: 500,
+      updatedAt: nowPast(200),
+    })
+  );
+  await assertFails(
+    carolDb.doc("rooms/room_tvt_1/rounds/0").update({
+      teamAFinderUid: CAROL_UID,
+      updatedAt: nowPast(200),
     })
   );
 
-  // Owner read succeeds; cross-user, update, delete, and outsider write fail
-  await assertSucceeds(aliceDb.collection("stakeLedger").where("uid", "==", ALICE_UID).get());
-  await assertFails(bobDb.collection("stakeLedger").doc("room_tvt_alice_lock").get());
+  // Team B cannot tamper with graceSecondsGranted when locking second
   await assertFails(
-    aliceDb.collection("stakeLedger").doc("room_tvt_alice_lock").update({ amountCoins: 500 })
-  );
-  await assertFails(aliceDb.collection("stakeLedger").doc("room_tvt_alice_lock").delete());
-  await assertFails(
-    bobDb.collection("stakeLedger").doc("room_tvt_bob_lock").set({
-      roomId: "room_tvt",
-      uid: BOB_UID,
-      txType: "LOCK",
-      amountCoins: 100,
-      createdAt: nowPast(1000),
+    bobDb.doc("rooms/room_tvt_1/rounds/0").update({
+      teamBLocked: true,
+      teamBFinderUid: BOB_UID,
+      teamBPoints: 140,
+      teamBWrongTaps: 1,
+      teamBAssistsUsed: 1,
+      teamBElapsedMs: 19500,
+      teamBClaimedAtMs: Date.now() - 500,
+      graceSecondsGranted: 15,
+      closed: true,
+      updatedAt: nowPast(200),
     })
   );
+
+  // Team B (Bob) locks second and closes the round cleanly
+  await assertSucceeds(
+    bobDb.doc("rooms/room_tvt_1/rounds/0").update({
+      teamBLocked: true,
+      teamBFinderUid: BOB_UID,
+      teamBPoints: 140,
+      teamBWrongTaps: 1,
+      teamBAssistsUsed: 1,
+      teamBElapsedMs: 19500,
+      teamBClaimedAtMs: Date.now() - 500,
+      closed: true,
+      updatedAt: nowPast(200),
+    })
+  );
+
+  // Closed round is immutable
+  await assertFails(
+    bobDb.doc("rooms/room_tvt_1/rounds/0").update({
+      closed: false,
+      updatedAt: nowPast(100),
+    })
+  );
+  await assertFails(aliceDb.doc("rooms/room_tvt_1/rounds/0").delete());
+
+  // Member list query works cleanly
+  await assertSucceeds(
+    bobDb.collection("rooms/room_tvt_1/rounds").where("memberUids", "array-contains", BOB_UID).get()
+  );
+});
+
+// ============================================================
+// 7. /dailyChallenges/{utcDateKey}/entries/{uid}
+// ============================================================
+test("dailyChallenges: valid create, bounded leaderboard query, invalid date/spoof/future/dup denied", async () => {
+  const aliceDb = dbFor(ALICE_UID);
+  const bobDb = dbFor(BOB_UID);
+
+  // Invalid date key denied
+  await assertFails(
+    aliceDb.doc(`dailyChallenges/20261227/entries/${ALICE_UID}`).set(makeDailyEntry(ALICE_UID))
+  );
+
+  // Cross-user spoof denied
+  await assertFails(
+    aliceDb.doc(`dailyChallenges/2026-12-27/entries/${BOB_UID}`).set(makeDailyEntry(BOB_UID))
+  );
+
+  // Future submittedAt denied
+  await assertFails(
+    aliceDb
+      .doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`)
+      .set(makeDailyEntry(ALICE_UID, { submittedAt: futureDate() }))
+  );
+
+  // Out-of-bounds accuracy denied
+  await assertFails(
+    aliceDb
+      .doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`)
+      .set(makeDailyEntry(ALICE_UID, { accuracyPct: 105 }))
+  );
+
+  // Valid submissions by Alice and Bob
+  await assertSucceeds(
+    aliceDb.doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`).set(makeDailyEntry(ALICE_UID))
+  );
+  await assertSucceeds(
+    bobDb
+      .doc(`dailyChallenges/2026-12-27/entries/${BOB_UID}`)
+      .set(makeDailyEntry(BOB_UID, { score: 1580, accuracyPct: 100 }))
+  );
+
+  // Bounded Top 50 leaderboard query succeeds; unbounded or > 100 denied
+  await assertSucceeds(
+    aliceDb
+      .collection("dailyChallenges/2026-12-27/entries")
+      .orderBy("score", "desc")
+      .orderBy("accuracyPct", "desc")
+      .orderBy("elapsedSeconds", "asc")
+      .limit(50)
+      .get()
+  );
+  await assertFails(aliceDb.collection("dailyChallenges/2026-12-27/entries").get());
+  await assertFails(aliceDb.collection("dailyChallenges/2026-12-27/entries").limit(150).get());
+
+  // Duplicate overwrite / update / delete denied
+  await assertFails(
+    aliceDb.doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`).set(makeDailyEntry(ALICE_UID, { score: 9999 }))
+  );
+  await assertFails(
+    aliceDb.doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`).update({ score: 9999 })
+  );
+  await assertFails(aliceDb.doc(`dailyChallenges/2026-12-27/entries/${ALICE_UID}`).delete());
 });

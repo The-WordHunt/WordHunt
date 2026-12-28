@@ -229,6 +229,68 @@ class MultiplayerPassageBuilderTest {
     }
 
     @Test
+    fun singleSharedParagraph_supportsTopicAndLv0To10_deterministicClueOrderAndSha256() {
+        val segment = PassageSegmentInput(
+            id = "topic_para_01",
+            title = "Observatory Notes",
+            body = makeRichParagraph("P1", 500),
+            theme = "ASTRONOMY",
+            sourceName = "Wikipedia"
+        )
+        val builtA = MultiplayerPassageBuilder.buildFromSingleParagraph(
+            sourceType = MultiplayerSourceType.TOPIC_PACK,
+            packId = "topic_astronomy",
+            segment = segment,
+            difficultyLevel = 0,
+            displayMode = "MIXED",
+            seed = 1337L
+        ).getOrThrow()
+
+        val builtB = MultiplayerPassageBuilder.buildFromSingleParagraph(
+            sourceType = MultiplayerSourceType.TOPIC_PACK,
+            packId = "topic_astronomy",
+            segment = segment,
+            difficultyLevel = 0,
+            displayMode = "MIXED",
+            seed = 1337L,
+            expectedPassageHash = builtA.passageHash,
+            sharedCluesOverride = builtA.spec.sharedClues
+        ).getOrThrow()
+
+        // LV 0 single paragraph stays <= 350w target (not forced up to legacy 2,000w floor)
+        assertTrue("Expected single paragraph <= 350w, got ${builtA.wordCount}", builtA.wordCount in 1..350)
+        assertEquals(builtA.spec.targetWordCount, 350)
+        assertEquals(builtA.passageHash, builtB.passageHash)
+        assertEquals(builtA.spec.sharedClues, builtB.spec.sharedClues)
+        assertTrue(builtA.spec.sharedClues.isNotEmpty())
+        assertEquals(listOf("topic_para_01"), builtA.spec.segmentIds)
+
+        // Firestore map round-trip preserves targetWordCount < 2,000
+        val parsed = MultiplayerPassageSpec.fromFirestoreMap(builtA.spec.toFirestoreMap())
+        assertNotNull(parsed)
+        assertEquals(350, parsed?.targetWordCount)
+        assertEquals(builtA.spec.sharedClues.map { it.id }, parsed?.sharedClues?.map { it.id })
+
+        // Mismatched hash fails cleanly
+        val badHash = MultiplayerPassageBuilder.buildFromSingleParagraph(
+            sourceType = MultiplayerSourceType.TOPIC_PACK,
+            packId = "topic_astronomy",
+            segment = segment,
+            difficultyLevel = 0,
+            seed = 1337L,
+            expectedPassageHash = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        )
+        assertTrue(badHash.isFailure)
+        assertTrue(badHash.exceptionOrNull() is PassageHashMismatchException)
+    }
+
+    @Test
+    fun maxSegmentIds_matchesFirestoreRulesLimitOf50() {
+        assertEquals(50, MultiplayerPassageBuilder.MAX_SEGMENT_IDS)
+        assertEquals(60, MultiplayerPassageBuilder.MAX_SHARED_CLUES)
+    }
+
+    @Test
     fun cdnPackManager_hostPrepareAndGuestLoad_verifyExactPackHashAndMissingSegmentError() = runBlocking {
         val tempDir = Files.createTempDirectory("mp_cdn_test").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

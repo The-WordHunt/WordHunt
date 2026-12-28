@@ -14,13 +14,19 @@ import com.example.data.remote.firebase.MultiplayerRepository
 import com.example.data.remote.firebase.MultiplayerRoomConfig
 import com.example.data.remote.firebase.MultiplayerRoomDoc
 import com.example.data.remote.firebase.MultiplayerRoomStatus
+import com.example.data.remote.firebase.MultiplayerRoundDoc
 import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.domain.engine.BuiltMultiplayerPassage
 import com.example.domain.engine.MultiplayerMatchWinner
-import com.example.domain.engine.MultiplayerPlayerResult
-import com.example.domain.engine.MultiplayerPlayerScoreInput
+import com.example.domain.engine.MultiplayerScoreBreakdown
 import com.example.domain.engine.MultiplayerScoring
+import com.example.domain.engine.MultiplayerTeamSummary
+import com.example.domain.engine.VsAssistCostQuote
+import com.example.domain.engine.VsAssistType
+import com.example.domain.engine.VsTeam
+import com.example.domain.model.AvatarCatalog
 import com.example.domain.model.PuzzleSession
+import com.example.domain.model.VsModeConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -28,11 +34,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
+/**
+ * Coordinates unified PvP (`1v1`) & TvT (`2v2`) sticky single-clue buzzer matches
+ * over the lean `(default)` Firestore schema (`rooms/{roomId}` + `players` + `rounds`).
+ *
+ * - Zero `stakeLedger` / coin-escrow logic.
+ * - Single shared passage loaded from CDN & SHA-256 verified.
+ * - Local `mm:ss` match clock + grace countdown (`0` Firestore writes/sec).
+ * - Atomic `claimRoundFind` / `advanceExpiredRound` transitions.
+ * - Hunt free assist quota first, then doubling Diamonds (`1 -> 2 -> 4 -> 8...`); `Revealer` OFF.
+ * - Anti-farm rewarded-win caps checked before awarding Coins + Diamonds.
+ */
 class MultiplayerCoordinator(
     private val scope: CoroutineScope,
     private val repository: MultiplayerRepository,
@@ -41,6 +58,8 @@ class MultiplayerCoordinator(
     private val todayDateKey: () -> String,
     private val isOnline: () -> Boolean,
     private val onStartMatchSession: (PuzzleSession) -> Unit,
+    private val onRoundChanged: (roundIndex: Int) -> Unit = {},
+    private val onRoundClaimFeedback: (message: String) -> Unit = {},
     private val onMatchFinishedCleanup: () -> Unit,
     private val onCloudSyncNeeded: () -> Unit
 ) {
@@ -52,6 +71,9 @@ class MultiplayerCoordinator(
 
     private val _activeRoomPlayers = MutableStateFlow<List<MultiplayerPlayerDoc>>(emptyList())
     val activeRoomPlayers: StateFlow<List<MultiplayerPlayerDoc>> = _activeRoomPlayers.asStateFlow()
+
+    private val _activeRoomRounds = MutableStateFlow<List<MultiplayerRoundDoc>>(emptyList())
+    val activeRoomRounds: StateFlow<List<MultiplayerRoundDoc>> = _activeRoomRounds.asStateFlow()
 
     private val _roomConfig = MutableStateFlow(MultiplayerRoomConfig())
     val roomConfig: StateFlow<MultiplayerRoomConfig> = _roomConfig.asStateFlow()
@@ -84,8 +106,9 @@ class MultiplayerCoordinator(
     private var invitesJob: Job? = null
     private var roomJob: Job? = null
     private var playersJob: Job? = null
+    private var roundsJob: Job? = null
     private var countdownJob: Job? = null
-    private var heartbeatJob: Job? = null
+    private var matchTickerJob: Job? = null
 
     private var builtPassage: BuiltMultiplayerPassage? = null
     private var loadedPassageHash: String? = null
@@ -95,22 +118,51 @@ class MultiplayerCoordinator(
     private var matchStartedAtMs: Long = 0L
     private var settledRoomIds = mutableSetOf<String>()
     private var rewardedRoomIds = mutableSetOf<String>()
-    private var lockedStakeRoomIds = mutableSetOf<String>()
-    private var settledStakeRoomIds = mutableSetOf<String>()
-    private var settlingStakeRoomIds = mutableSetOf<String>()
     private var lastOpponentForRematch: UsernameSearchResult? = null
-    private var lastMyScore: Int = 0
-    private var lastMyFound: Int = 0
-    private var lastMyTotal: Int = 0
-    private var lastMyAccuracy: Int = 100
-    private var lastMyHints: Int = 0
-    private var lastMyElapsed: Int = 0
+
+    // Per-round sticky-clue trackers
+    private var trackedRoundIndex: Int = -1
+    private var currentRoundStartedAtMs: Long = 0L
+    private var currentRoundWrongTaps: Int = 0
+    private var currentRoundAssistsUsed: Int = 0
+    private var currentRoundExtraPaidAssistsUsed: Int = 0
+    private var currentRoundSubmittedLock: Boolean = false
+    private var isClaimingRound: Boolean = false
+    private var lastAdvanceAttemptRound: Int = -1
+    private var lastAdvanceAttemptMs: Long = 0L
+
+    // Cumulative match counters for player doc stats
+    private var freeHintsUsedInMatch: Int = 0
+    private var freeClueHelpersUsedInMatch: Int = 0
+    private var extraPaidAssistsInMatch: Int = 0
+    private var hintsUsedInMatch: Int = 0
+    private var clueHelpersUsedInMatch: Int = 0
+    private var totalFoundInMatch: Int = 0
+    private var totalMistakesInMatch: Int = 0
+    private var roundsWonInMatch: Int = 0
+    private var totalPointsInMatch: Int = 0
+    private var forfeitedBySelf: Boolean = false
 
     val isInActiveMatch: Boolean
         get() {
             val room = _activeRoom.value ?: return false
             return room.status == MultiplayerRoomStatus.IN_PROGRESS && launchedMatchRoomId == room.roomId
         }
+
+    fun currentRoundIndex(): Int = _activeRoom.value?.currentRoundIndex ?: 0
+
+    fun activeDifficultyLevel(): Int =
+        _activeRoom.value?.difficultyLevel ?: _roomConfig.value.difficultyLevel
+
+    fun hasMyTeamLockedCurrentRound(): Boolean {
+        val room = _activeRoom.value ?: return false
+        val uid = currentUid ?: return false
+        if (currentRoundSubmittedLock) return true
+        val myTeam = room.teamOf(uid)
+        val roundDoc = _activeRoomRounds.value.firstOrNull { it.roundIndex == room.currentRoundIndex }
+            ?: return false
+        return if (myTeam == "A") roundDoc.teamALocked else roundDoc.teamBLocked
+    }
 
     fun consumeNavigationEvent() {
         _navigationEvent.value = null
@@ -150,7 +202,8 @@ class MultiplayerCoordinator(
     fun create1v1Room(
         hostUsername: String,
         hostDisplayName: String,
-        autoInviteFriend: UsernameSearchResult? = null
+        autoInviteFriend: UsernameSearchResult? = null,
+        hostAvatarId: String = AvatarCatalog.DEFAULT_ID
     ) {
         if (!isOnline()) {
             _errorMessage.value = "Connect to the internet to create a live duel."
@@ -164,20 +217,31 @@ class MultiplayerCoordinator(
         _isBusy.value = true
         _errorMessage.value = null
         _inviteFeedback.value = null
+        val cfg = _roomConfig.value
+        val safeDiff = VsModeConstants.clampDifficultyLevel(cfg.difficultyLevel)
+        val safeTopic = cfg.topicId.ifBlank { VsModeConstants.DEFAULT_TOPIC_ID }
         _roomConfig.update {
             it.copy(
                 mode = MultiplayerConstants.MODE_PVP_1V1,
-                stakeCoins = com.example.domain.model.MultiplayerSpec.PVP_1V1_STAKE_COINS
+                difficultyLevel = safeDiff,
+                topicId = safeTopic
             )
         }
         scope.launch {
-            val created = repository.createPvPRoom(hostUsername, hostDisplayName)
+            val created = repository.createRoom(
+                mode = MultiplayerConstants.MODE_PVP_1V1,
+                difficultyLevel = safeDiff,
+                topicId = safeTopic,
+                hostUsername = hostUsername,
+                hostDisplayName = hostDisplayName,
+                hostAvatarId = hostAvatarId
+            )
             _isBusy.value = false
             created.onSuccess { room ->
                 attachToRoom(room.roomId, initialRoom = room)
                 _navigationEvent.value = ROUTE_MP_LOBBY
                 if (autoInviteFriend != null) {
-                    sendInvite(hostUsername, autoInviteFriend, teamSlot = "B")
+                    sendInvite(hostUsername, autoInviteFriend, teamSlot = "B", fromAvatarId = hostAvatarId)
                 }
             }.onFailure { err ->
                 _errorMessage.value = err.localizedMessage ?: "Couldn't create duel room."
@@ -186,12 +250,13 @@ class MultiplayerCoordinator(
     }
 
     fun create2v2Room(
-        stakeCoins: Int,
+        @Suppress("UNUSED_PARAMETER") stakeCoins: Int = 0,
         hostUsername: String,
-        hostDisplayName: String
+        hostDisplayName: String,
+        hostAvatarId: String = AvatarCatalog.DEFAULT_ID
     ) {
         if (!isOnline()) {
-            _errorMessage.value = "Connect to the internet to create a 2v2 stake match."
+            _errorMessage.value = "Connect to the internet to create a 2v2 match."
             return
         }
         if (currentUid == null) {
@@ -202,20 +267,25 @@ class MultiplayerCoordinator(
         _isBusy.value = true
         _errorMessage.value = null
         _inviteFeedback.value = null
+        val cfg = _roomConfig.value
+        val safeDiff = VsModeConstants.clampDifficultyLevel(cfg.difficultyLevel)
+        val safeTopic = cfg.topicId.ifBlank { VsModeConstants.DEFAULT_TOPIC_ID }
+        _roomConfig.update {
+            it.copy(
+                mode = MultiplayerConstants.MODE_TVT_2V2,
+                difficultyLevel = safeDiff,
+                topicId = safeTopic
+            )
+        }
         scope.launch {
-            val currentCoins = prefsRepository.preferences.first().coins
-            if (currentCoins < stakeCoins) {
-                _isBusy.value = false
-                _errorMessage.value = "Need $stakeCoins Coins to host this 2v2 match (you have $currentCoins)."
-                return@launch
-            }
-            _roomConfig.update {
-                it.copy(
-                    mode = MultiplayerConstants.MODE_TVT_2V2,
-                    stakeCoins = stakeCoins
-                )
-            }
-            val created = repository.createTvTRoom(stakeCoins, hostUsername, hostDisplayName)
+            val created = repository.createRoom(
+                mode = MultiplayerConstants.MODE_TVT_2V2,
+                difficultyLevel = safeDiff,
+                topicId = safeTopic,
+                hostUsername = hostUsername,
+                hostDisplayName = hostDisplayName,
+                hostAvatarId = hostAvatarId
+            )
             _isBusy.value = false
             created.onSuccess { room ->
                 attachToRoom(room.roomId, initialRoom = room)
@@ -241,7 +311,8 @@ class MultiplayerCoordinator(
     fun sendInvite(
         fromUsername: String,
         target: UsernameSearchResult,
-        teamSlot: String = "B"
+        teamSlot: String = "B",
+        fromAvatarId: String = AvatarCatalog.DEFAULT_ID
     ) {
         val room = _activeRoom.value ?: run {
             _errorMessage.value = "Create a match room first."
@@ -262,12 +333,13 @@ class MultiplayerCoordinator(
             repository.sendInvite(
                 room = room,
                 fromUsername = fromUsername,
+                fromAvatarId = fromAvatarId,
                 target = target,
-                targetWordCount = cfg.targetWordCount,
-                difficultyLevel = cfg.difficultyLevel,
+                difficultyLevel = room.difficultyLevel,
+                topicId = room.topicId.ifBlank { cfg.topicId },
                 teamSlot = teamSlot
             ).onSuccess {
-                _inviteFeedback.value = "Invite sent to @${target.username} (Team $teamSlot, valid 5 min)."
+                _inviteFeedback.value = "Invite sent to @${target.username} (LV ${room.difficultyLevel}, Team $teamSlot)."
             }.onFailure { err ->
                 _inviteFeedback.value = null
                 _errorMessage.value = err.localizedMessage ?: "Couldn't send invite."
@@ -278,7 +350,8 @@ class MultiplayerCoordinator(
     fun acceptInvite(
         invite: MultiplayerInviteDoc,
         myUsername: String,
-        myDisplayName: String
+        myDisplayName: String,
+        myAvatarId: String = AvatarCatalog.DEFAULT_ID
     ) {
         if (!isOnline()) {
             _errorMessage.value = "Connect to the internet to join this duel."
@@ -288,15 +361,12 @@ class MultiplayerCoordinator(
         _isBusy.value = true
         _errorMessage.value = null
         scope.launch {
-            if (invite.stakeCoins > 0) {
-                val coins = prefsRepository.preferences.first().coins
-                if (coins < invite.stakeCoins) {
-                    _isBusy.value = false
-                    _errorMessage.value = "Need ${invite.stakeCoins} Coins to accept this 2v2 invite (you have $coins)."
-                    return@launch
-                }
-            }
-            repository.acceptInvite(invite, myUsername, myDisplayName)
+            repository.acceptInvite(
+                invite = invite,
+                myUsername = myUsername,
+                myDisplayName = myDisplayName,
+                myAvatarId = myAvatarId
+            )
                 .onSuccess { roomId ->
                     _isBusy.value = false
                     attachToRoom(roomId)
@@ -337,74 +407,6 @@ class MultiplayerCoordinator(
         }
     }
 
-    private suspend fun ensureStakeLockedForRoom(room: MultiplayerRoomDoc): Boolean {
-        if (!room.isTvT || room.stakeCoins <= 0) return true
-        val uid = currentUid ?: return false
-        val meDoc = _activeRoomPlayers.value.firstOrNull { it.uid == uid }
-        if (room.roomId in lockedStakeRoomIds || meDoc?.stakeLocked == true) {
-            lockedStakeRoomIds.add(room.roomId)
-            return true
-        }
-        // Deduct locally FIRST so Firestore's append-only LOCK ledger can never record a lock without Coins spent.
-        val spend = prefsRepository.spendCoins(room.stakeCoins)
-        if (!spend.success) {
-            _errorMessage.value = "Need ${room.stakeCoins} Coins to lock your 2v2 stake (you have ${spend.coinsRemaining})."
-            return false
-        }
-        val ledgerRes = repository.recordStakeLedgerIdempotent(
-            roomId = room.roomId,
-            txType = "LOCK",
-            amountCoins = room.stakeCoins,
-            markPlayerLocked = true
-        )
-        return ledgerRes.fold(
-            onSuccess = { createdNew ->
-                if (!createdNew) {
-                    // Already locked on a prior session/attempt; restore the duplicate local deduction.
-                    prefsRepository.creditCoins(room.stakeCoins)
-                } else {
-                    onCloudSyncNeeded()
-                }
-                lockedStakeRoomIds.add(room.roomId)
-                true
-            },
-            onFailure = { err ->
-                // Firestore LOCK write failed; restore local Coins immediately.
-                prefsRepository.creditCoins(room.stakeCoins)
-                _errorMessage.value = err.localizedMessage ?: "Couldn't lock ${room.stakeCoins}c stake."
-                false
-            }
-        )
-    }
-
-    private suspend fun refundLockedStakeIfNeeded(room: MultiplayerRoomDoc) {
-        if (!room.isTvT || room.stakeCoins <= 0) return
-        val uid = currentUid ?: return
-        val meDoc = _activeRoomPlayers.value.firstOrNull { it.uid == uid }
-        val isLocked = room.roomId in lockedStakeRoomIds || meDoc?.stakeLocked == true
-        val isAlreadySettled = room.roomId in settledStakeRoomIds || meDoc?.stakeSettled == true
-        if (!isLocked || isAlreadySettled) return
-        if (!settlingStakeRoomIds.add(room.roomId)) return
-        try {
-            val res = repository.recordStakeLedgerIdempotent(
-                roomId = room.roomId,
-                txType = "REFUND",
-                amountCoins = room.stakeCoins,
-                markPlayerSettled = true
-            )
-            res.onSuccess { createdNew ->
-                lockedStakeRoomIds.add(room.roomId)
-                settledStakeRoomIds.add(room.roomId)
-                if (createdNew) {
-                    prefsRepository.creditCoins(room.stakeCoins)
-                    onCloudSyncNeeded()
-                }
-            }
-        } finally {
-            settlingStakeRoomIds.remove(room.roomId)
-        }
-    }
-
     fun hostStartLoadingPassage() {
         val room = _activeRoom.value ?: return
         val uid = currentUid ?: return
@@ -418,33 +420,31 @@ class MultiplayerCoordinator(
             return
         }
         if (!isOnline()) {
-            _errorMessage.value = "Connect to the internet to load the CDN passage."
+            _errorMessage.value = "Connect to the internet to load the shared passage."
             return
         }
         if (_isBusy.value) return
         _isBusy.value = true
         _errorMessage.value = null
         val cfg = _roomConfig.value
-        _loadingMessage.value = "Preparing ${cfg.targetWordCount / 1000}k-word CDN passage…"
+        val diffLevel = VsModeConstants.clampDifficultyLevel(room.difficultyLevel)
+        val packOption = MultiplayerPackCatalog.options.firstOrNull { it.packId == room.topicId }
+            ?: cfg.selectedPack
+        _loadingMessage.value = "Preparing LV $diffLevel shared passage…"
 
         scope.launch {
             val seed = Random.nextLong(1_000L, Long.MAX_VALUE / 2L)
             val builtResult = cdnPackManager.hostPrepareMultiplayerPassage(
-                sourceType = cfg.selectedPack.sourceType,
-                packId = cfg.selectedPack.packId,
-                targetWordCount = cfg.targetWordCount,
-                difficultyLevel = cfg.difficultyLevel,
+                sourceType = packOption.sourceType,
+                packId = packOption.packId,
+                targetWordCount = cfg.targetWordCount.coerceAtLeast(1_000),
+                difficultyLevel = diffLevel,
                 displayMode = cfg.displayMode,
                 seed = seed,
                 allowNetwork = true,
-                requireFullWordCount = true
+                requireFullWordCount = false
             )
             builtResult.onSuccess { built ->
-                if (!ensureStakeLockedForRoom(room)) {
-                    _isBusy.value = false
-                    _loadingMessage.value = null
-                    return@onSuccess
-                }
                 builtPassage = built
                 loadedPassageHash = built.passageHash
                 val published = repository.publishPassageAndStartLoading(
@@ -461,26 +461,21 @@ class MultiplayerCoordinator(
                         hashVerified = true
                     )
                     _loadingMessage.value = if (room.isTvT) {
-                        "Stake locked · Waiting for all 4 players…"
+                        "Passage ready · Waiting for all 4 players…"
                     } else {
-                        "Waiting for friend to verify passage…"
+                        "Passage ready · Waiting for friend to verify…"
                     }
                 } else {
                     _loadingMessage.value = null
-                    val baseErr = published.exceptionOrNull()?.localizedMessage
+                    _errorMessage.value = published.exceptionOrNull()?.localizedMessage
                         ?: "Couldn't publish match passage."
-                    _errorMessage.value = if (room.isTvT) {
-                        "$baseErr Tap Start to retry (stake won't be charged twice), or Leave to refund."
-                    } else {
-                        baseErr
-                    }
                 }
                 _isBusy.value = false
             }.onFailure { err ->
                 _isBusy.value = false
                 _loadingMessage.value = null
                 _errorMessage.value = err.localizedMessage
-                    ?: "Couldn't load pack '${cfg.selectedPack.title}' from CDN. Try another pack or retry."
+                    ?: "Couldn't load pack '${packOption.title}' from CDN. Try another pack or retry."
             }
         }
     }
@@ -490,26 +485,13 @@ class MultiplayerCoordinator(
         val spec = room.passage ?: return
         if (loadingGuestPassage) return
         val targetHash = room.passageHash.ifBlank { spec.sha256Hint }
-        if (loadedPassageHash == targetHash && builtPassage != null && (!room.isTvT || room.roomId in lockedStakeRoomIds)) return
+        if (loadedPassageHash == targetHash && builtPassage != null) return
 
         loadingGuestPassage = true
         _errorMessage.value = null
-        _loadingMessage.value = "Downloading & verifying ${spec.targetWordCount / 1000}k-word passage…"
+        _loadingMessage.value = "Loading & verifying shared passage…"
 
         scope.launch {
-            if (!ensureStakeLockedForRoom(room)) {
-                loadingGuestPassage = false
-                _loadingMessage.value = null
-                runCatching {
-                    repository.markPlayerReady(
-                        roomId = room.roomId,
-                        uid = uid,
-                        totalWords = 0,
-                        hashVerified = false
-                    )
-                }
-                return@launch
-            }
             val result = cdnPackManager.loadAndBuildMultiplayerPassage(
                 spec = spec,
                 expectedPassageHash = targetHash,
@@ -525,11 +507,7 @@ class MultiplayerCoordinator(
                     totalWords = built.session.targetWords.size,
                     hashVerified = true
                 )
-                _loadingMessage.value = if (room.isTvT) {
-                    "Stake locked & passage verified ✓ Waiting for all players…"
-                } else {
-                    "Passage verified ✓ Waiting for countdown…"
-                }
+                _loadingMessage.value = "Passage verified ✓ Waiting for countdown…"
             }.onFailure { err ->
                 _loadingMessage.value = null
                 _errorMessage.value = err.localizedMessage
@@ -552,66 +530,169 @@ class MultiplayerCoordinator(
         guestLoadAndVerifyPassage(room)
     }
 
-    fun pushLocalProgress(
-        foundCount: Int,
-        totalWords: Int,
-        accuracyPct: Int,
-        hintsUsed: Int,
-        elapsedSeconds: Int,
-        finished: Boolean,
-        forfeited: Boolean = false
-    ) {
+    // --- Sticky Single-Clue Assist & Round Claim Controls ---
+
+    fun quoteNextAssist(assistType: VsAssistType): VsAssistCostQuote {
+        val freeUsed = when (assistType) {
+            VsAssistType.HINT -> freeHintsUsedInMatch
+            VsAssistType.CLUE_HELPER -> freeClueHelpersUsedInMatch
+            VsAssistType.REVEALER -> 0
+        }
+        return MultiplayerScoring.quoteVsAssist(
+            assistType = assistType,
+            difficultyLevel = activeDifficultyLevel(),
+            freeUsedCount = freeUsed,
+            extraPaidUsedSoFar = extraPaidAssistsInMatch
+        )
+    }
+
+    fun recordAssistUsed(assistType: VsAssistType, usesFreeAllowance: Boolean) {
+        currentRoundAssistsUsed += 1
+        when (assistType) {
+            VsAssistType.HINT -> {
+                hintsUsedInMatch += 1
+                if (usesFreeAllowance) freeHintsUsedInMatch += 1
+            }
+            VsAssistType.CLUE_HELPER -> {
+                clueHelpersUsedInMatch += 1
+                if (usesFreeAllowance) freeClueHelpersUsedInMatch += 1
+            }
+            VsAssistType.REVEALER -> return
+        }
+        if (!usesFreeAllowance) {
+            extraPaidAssistsInMatch += 1
+            currentRoundExtraPaidAssistsUsed += 1
+        }
+        _activeRoom.value?.let { room ->
+            refreshLiveHud(room, _activeRoomPlayers.value, _activeRoomRounds.value)
+        }
+    }
+
+    fun recordWrongTapOnCurrentClue() {
+        if (!isInActiveMatch || hasMyTeamLockedCurrentRound()) return
+        currentRoundWrongTaps += 1
+        totalMistakesInMatch += 1
+    }
+
+    fun submitCurrentClueFind() {
         val room = _activeRoom.value ?: return
         val uid = currentUid ?: return
-        val targetWords = room.passage?.targetWordCount ?: _roomConfig.value.targetWordCount
-        val diffLevel = room.passage?.difficultyLevel ?: _roomConfig.value.difficultyLevel
-        val score = MultiplayerScoring.calculatePlayerPoints(
-            targetWordCount = targetWords,
-            difficultyLevel = diffLevel,
-            foundWords = foundCount,
-            totalTargetWords = totalWords.coerceAtLeast(1),
-            accuracyPct = accuracyPct,
-            hintsUsed = hintsUsed
-        )
-        lastMyScore = score
-        lastMyFound = foundCount
-        lastMyTotal = totalWords
-        lastMyAccuracy = accuracyPct
-        lastMyHints = hintsUsed
-        lastMyElapsed = elapsedSeconds
-        refreshLiveHud(room, _activeRoomPlayers.value)
+        if (!isInActiveMatch) return
+        if (isClaimingRound || hasMyTeamLockedCurrentRound()) return
+
+        val myTeam = if (room.teamOf(uid) == "B") VsTeam.B else VsTeam.A
+        val roundIndex = room.currentRoundIndex
+        val startedMs = currentRoundStartedAtMs.takeIf { it > 0L }
+            ?: room.roundStartedAtMs.takeIf { it > 0L }
+            ?: System.currentTimeMillis()
+        val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
+        val wrongTaps = currentRoundWrongTaps
+        val assistsUsed = currentRoundAssistsUsed
+        val extraPaid = currentRoundExtraPaidAssistsUsed
+
+        isClaimingRound = true
+        currentRoundSubmittedLock = true
 
         scope.launch {
-            repository.updatePlayerProgress(
-                roomId = room.roomId,
-                uid = uid,
-                foundCount = foundCount,
-                totalWords = totalWords,
-                score = score,
-                accuracyPct = accuracyPct,
-                hintsUsed = hintsUsed,
-                elapsedSeconds = elapsedSeconds,
-                finished = finished,
-                forfeited = forfeited
-            )
-            if (finished || forfeited) {
-                onMatchFinishedCleanup()
-                _navigationEvent.value = ROUTE_MP_RESULT
-                evaluateAndSettleIfReady(room, _activeRoomPlayers.value, forceLocalFinished = true, localForfeited = forfeited)
+            try {
+                val res = repository.claimRoundFind(
+                    roomId = room.roomId,
+                    roundIndex = roundIndex,
+                    team = myTeam,
+                    wrongTaps = wrongTaps,
+                    assistsUsed = assistsUsed,
+                    extraPaidAssistsUsed = extraPaid,
+                    elapsedMs = elapsedMs
+                )
+                res.onSuccess { claim ->
+                    if (claim.claimed) {
+                        totalFoundInMatch += 1
+                        totalPointsInMatch += claim.pointsAwarded
+                        if (claim.isFirstFinder) {
+                            roundsWonInMatch += 1
+                            onRoundClaimFeedback(
+                                "Found! +${claim.pointsAwarded} pts · Rival gets ${claim.graceSecondsGranted}s bonus."
+                            )
+                        } else {
+                            onRoundClaimFeedback(
+                                "Locked in! +${claim.pointsAwarded} pts · Moving to next clue…"
+                            )
+                        }
+                        runCatching {
+                            repository.updatePlayerStats(
+                                roomId = room.roomId,
+                                uid = uid,
+                                totalPoints = totalPointsInMatch,
+                                roundsWon = roundsWonInMatch,
+                                totalFound = totalFoundInMatch,
+                                totalMistakes = totalMistakesInMatch,
+                                hintsUsed = hintsUsedInMatch,
+                                clueHelpersUsed = clueHelpersUsedInMatch,
+                                forfeited = false
+                            )
+                        }
+                        if (claim.matchCompleted) {
+                            onMatchFinishedCleanup()
+                            _navigationEvent.value = ROUTE_MP_RESULT
+                        }
+                    } else if (claim.alreadyLocked) {
+                        currentRoundSubmittedLock = true
+                        onRoundClaimFeedback("Your team already locked this clue!")
+                    } else if (claim.roundAlreadyClosed) {
+                        currentRoundSubmittedLock = true
+                        onRoundClaimFeedback("Round closed — moving to next clue.")
+                    }
+                }.onFailure { err ->
+                    currentRoundSubmittedLock = false
+                    _errorMessage.value = err.localizedMessage ?: "Couldn't submit find. Tap again."
+                }
+            } finally {
+                isClaimingRound = false
+                _activeRoom.value?.let { latest ->
+                    refreshLiveHud(latest, _activeRoomPlayers.value, _activeRoomRounds.value)
+                }
             }
         }
     }
 
     fun forfeitActiveMatch() {
-        pushLocalProgress(
-            foundCount = lastMyFound,
-            totalWords = lastMyTotal,
-            accuracyPct = lastMyAccuracy,
-            hintsUsed = lastMyHints,
-            elapsedSeconds = lastMyElapsed,
-            finished = true,
-            forfeited = true
-        )
+        val room = _activeRoom.value ?: return
+        val uid = currentUid ?: return
+        if (forfeitedBySelf) return
+        forfeitedBySelf = true
+        val myTeam = room.teamOf(uid)
+        onMatchFinishedCleanup()
+        scope.launch {
+            runCatching {
+                repository.updatePlayerStats(
+                    roomId = room.roomId,
+                    uid = uid,
+                    totalPoints = totalPointsInMatch,
+                    roundsWon = roundsWonInMatch,
+                    totalFound = totalFoundInMatch,
+                    totalMistakes = totalMistakesInMatch,
+                    hintsUsed = hintsUsedInMatch,
+                    clueHelpersUsed = clueHelpersUsedInMatch,
+                    forfeited = true
+                )
+            }
+            val finalized = repository.finalizeMatchIfReady(
+                roomId = room.roomId,
+                roomCode = room.roomCode,
+                isHost = room.hostUid == uid,
+                forfeitedTeam = myTeam
+            )
+            if (finalized.isSuccess) {
+                settledRoomIds.add(room.roomId)
+            }
+            val completedRoom = room.copy(
+                status = MultiplayerRoomStatus.COMPLETED,
+                winnerTeam = finalized.getOrNull() ?: if (myTeam == "A") "B" else "A",
+                endedAtMs = System.currentTimeMillis()
+            )
+            evaluateCompletedMatch(completedRoom, _activeRoomPlayers.value, _activeRoomRounds.value, localForfeited = true)
+            _navigationEvent.value = ROUTE_MP_RESULT
+        }
     }
 
     fun leaveOrCancelRoom() {
@@ -620,7 +701,6 @@ class MultiplayerCoordinator(
         if (room != null && uid != null) {
             if (room.status == MultiplayerRoomStatus.LOBBY || room.status == MultiplayerRoomStatus.LOADING) {
                 scope.launch {
-                    refundLockedStakeIfNeeded(room)
                     repository.cancelRoom(room.roomId, room.roomCode, isHost = room.hostUid == uid)
                 }
             } else if (room.status == MultiplayerRoomStatus.IN_PROGRESS) {
@@ -631,19 +711,23 @@ class MultiplayerCoordinator(
         detachRoomListeners(clearResult = true)
     }
 
-    fun requestRematch(myUsername: String, myDisplayName: String) {
+    fun requestRematch(
+        myUsername: String,
+        myDisplayName: String,
+        myAvatarId: String = AvatarCatalog.DEFAULT_ID
+    ) {
         val prevRoom = _activeRoom.value
-        val prevStake = prevRoom?.stakeCoins ?: _roomConfig.value.stakeCoins
         val wasTvT = prevRoom?.isTvT == true || _roomConfig.value.isTvT
         val opponent = lastOpponentForRematch
         detachRoomListeners(clearResult = true)
-        if (wasTvT && com.example.domain.model.MultiplayerSpec.isValidTvTStake(prevStake)) {
-            create2v2Room(prevStake, myUsername, myDisplayName)
+        if (wasTvT) {
+            create2v2Room(0, myUsername, myDisplayName, myAvatarId)
         } else {
             create1v1Room(
                 hostUsername = myUsername,
                 hostDisplayName = myDisplayName,
-                autoInviteFriend = opponent
+                autoInviteFriend = opponent,
+                hostAvatarId = myAvatarId
             )
         }
     }
@@ -678,6 +762,25 @@ class MultiplayerCoordinator(
                     handlePlayersUpdate(room, players)
                 }
         }
+        roundsJob = scope.launch {
+            repository.observeRoomRounds(roomId)
+                .catch { /* logged in repository */ }
+                .collect { rounds ->
+                    _activeRoomRounds.value = rounds
+                    val room = _activeRoom.value ?: return@collect
+                    if (room.status == MultiplayerRoomStatus.IN_PROGRESS) {
+                        val myTeam = currentUid?.let { room.teamOf(it) } ?: "A"
+                        val currentDoc = rounds.firstOrNull { it.roundIndex == room.currentRoundIndex }
+                        if (currentDoc != null) {
+                            val teamLocked = if (myTeam == "A") currentDoc.teamALocked else currentDoc.teamBLocked
+                            if (teamLocked) currentRoundSubmittedLock = true
+                        }
+                        refreshLiveHud(room, _activeRoomPlayers.value, rounds)
+                    } else if (room.status == MultiplayerRoomStatus.COMPLETED) {
+                        evaluateCompletedMatch(room, _activeRoomPlayers.value, rounds, forfeitedBySelf)
+                    }
+                }
+        }
     }
 
     private fun handleRoomUpdate(room: MultiplayerRoomDoc) {
@@ -701,29 +804,24 @@ class MultiplayerCoordinator(
             }
             MultiplayerRoomStatus.IN_PROGRESS -> {
                 launchMatchIfNeeded(room)
-                startHeartbeatMonitorIfNeeded(room)
-                refreshLiveHud(room, players)
+                syncRoundTracker(room)
+                startMatchTickerIfNeeded()
+                refreshLiveHud(room, players, _activeRoomRounds.value)
             }
             MultiplayerRoomStatus.COMPLETED -> {
-                heartbeatJob?.cancel()
+                matchTickerJob?.cancel()
                 countdownJob?.cancel()
                 _countdownSeconds.value = null
-                evaluateAndSettleIfReady(room, players, forceLocalFinished = false, localForfeited = false)
+                onMatchFinishedCleanup()
+                evaluateCompletedMatch(room, players, _activeRoomRounds.value, forfeitedBySelf)
             }
             MultiplayerRoomStatus.CANCELLED -> {
-                heartbeatJob?.cancel()
+                matchTickerJob?.cancel()
                 countdownJob?.cancel()
                 _countdownSeconds.value = null
                 _loadingMessage.value = null
-                scope.launch { refundLockedStakeIfNeeded(room) }
-                val meLocked = room.roomId in lockedStakeRoomIds ||
-                    players.firstOrNull { it.uid == uid }?.stakeLocked == true
                 if (launchedMatchRoomId == null && _resultSummary.value == null) {
-                    _errorMessage.value = if (room.isTvT && meLocked) {
-                        "Match cancelled — your ${room.stakeCoins} Coins stake has been refunded."
-                    } else {
-                        "This room was cancelled."
-                    }
+                    _errorMessage.value = "This room was cancelled."
                 }
             }
         }
@@ -731,23 +829,52 @@ class MultiplayerCoordinator(
 
     private fun handlePlayersUpdate(room: MultiplayerRoomDoc, players: List<MultiplayerPlayerDoc>) {
         val uid = currentUid ?: return
-        val opponent = players.firstOrNull { it.uid != uid }
+        val opponent = players.firstOrNull { it.uid != uid && room.teamOf(it.uid) != room.teamOf(uid) }
+            ?: players.firstOrNull { it.uid != uid }
         if (opponent != null) {
             lastOpponentForRematch = UsernameSearchResult(
                 uid = opponent.uid,
                 username = opponent.username,
-                displayName = opponent.displayName
+                displayName = opponent.displayName,
+                avatarId = opponent.avatarId
             )
         }
         if (room.status == MultiplayerRoomStatus.LOADING) {
             maybeHostStartCountdown(room, players)
         }
-        if (room.status == MultiplayerRoomStatus.CANCELLED) {
-            scope.launch { refundLockedStakeIfNeeded(room) }
+        if (room.status == MultiplayerRoomStatus.IN_PROGRESS) {
+            refreshLiveHud(room, players, _activeRoomRounds.value)
+            // Check if any rival forfeited mid-match
+            val myTeam = room.teamOf(uid)
+            val rivalTeam = if (myTeam == "A") "B" else "A"
+            val rivals = players.filter { room.teamOf(it.uid) == rivalTeam }
+            if (rivals.isNotEmpty() && rivals.all { it.forfeited } && room.roomId !in settledRoomIds) {
+                settledRoomIds.add(room.roomId)
+                scope.launch {
+                    repository.finalizeMatchIfReady(
+                        roomId = room.roomId,
+                        roomCode = room.roomCode,
+                        isHost = room.hostUid == uid,
+                        forfeitedTeam = rivalTeam
+                    )
+                }
+            }
+        } else if (room.status == MultiplayerRoomStatus.COMPLETED) {
+            evaluateCompletedMatch(room, players, _activeRoomRounds.value, forfeitedBySelf)
         }
-        if (room.status == MultiplayerRoomStatus.IN_PROGRESS || room.status == MultiplayerRoomStatus.COMPLETED) {
-            refreshLiveHud(room, players)
-            evaluateAndSettleIfReady(room, players, forceLocalFinished = false, localForfeited = false)
+    }
+
+    private fun syncRoundTracker(room: MultiplayerRoomDoc) {
+        if (room.currentRoundIndex == trackedRoundIndex) return
+        val previous = trackedRoundIndex
+        trackedRoundIndex = room.currentRoundIndex
+        currentRoundStartedAtMs = room.roundStartedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+        currentRoundWrongTaps = 0
+        currentRoundAssistsUsed = 0
+        currentRoundExtraPaidAssistsUsed = 0
+        currentRoundSubmittedLock = false
+        if (previous >= 0) {
+            onRoundChanged(trackedRoundIndex)
         }
     }
 
@@ -755,16 +882,13 @@ class MultiplayerCoordinator(
         val uid = currentUid ?: return
         if (room.hostUid != uid || room.status != MultiplayerRoomStatus.LOADING) return
         if (players.size < room.requiredPlayers) return
-        val allReady = players.all { p ->
-            p.ready && p.passageHashVerified && (!room.isTvT || p.stakeLocked)
-        }
+        val allReady = players.all { it.ready && it.passageHashVerified }
         if (allReady) {
             scope.launch {
                 repository.startCountdown(
                     roomId = room.roomId,
                     roomCode = room.roomCode,
-                    isHost = true,
-                    targetWordCount = room.passage?.targetWordCount ?: _roomConfig.value.targetWordCount
+                    isHost = true
                 )
             }
         }
@@ -772,7 +896,7 @@ class MultiplayerCoordinator(
 
     private fun startCountdownBarrierIfNeeded(room: MultiplayerRoomDoc) {
         if (countdownRoomId == room.roomId) return
-        val passage = builtPassage ?: return
+        if (builtPassage == null) return
         countdownRoomId = room.roomId
         _loadingMessage.value = null
         countdownJob?.cancel()
@@ -789,586 +913,394 @@ class MultiplayerCoordinator(
             if (room.hostUid == currentUid) {
                 repository.markRoomInProgress(room.roomId, room.roomCode, isHost = true)
             }
-            lastMyScore = 0
-            lastMyFound = 0
-            lastMyTotal = passage.session.targetWords.size
-            lastMyAccuracy = 100
-            lastMyHints = 0
-            lastMyElapsed = 0
+            resetMatchCounters()
             launchMatchIfNeeded(room)
-            startHeartbeatMonitorIfNeeded(room)
+            syncRoundTracker(room)
+            startMatchTickerIfNeeded()
         }
+    }
+
+    private fun resetMatchCounters() {
+        trackedRoundIndex = -1
+        currentRoundStartedAtMs = 0L
+        currentRoundWrongTaps = 0
+        currentRoundAssistsUsed = 0
+        currentRoundExtraPaidAssistsUsed = 0
+        currentRoundSubmittedLock = false
+        isClaimingRound = false
+        lastAdvanceAttemptRound = -1
+        lastAdvanceAttemptMs = 0L
+        freeHintsUsedInMatch = 0
+        freeClueHelpersUsedInMatch = 0
+        extraPaidAssistsInMatch = 0
+        hintsUsedInMatch = 0
+        clueHelpersUsedInMatch = 0
+        totalFoundInMatch = 0
+        totalMistakesInMatch = 0
+        roundsWonInMatch = 0
+        totalPointsInMatch = 0
+        forfeitedBySelf = false
     }
 
     private fun launchMatchIfNeeded(room: MultiplayerRoomDoc) {
         if (launchedMatchRoomId == room.roomId) return
         val passage = builtPassage ?: return
         launchedMatchRoomId = room.roomId
-        matchStartedAtMs = System.currentTimeMillis()
-        refreshLiveHud(room, _activeRoomPlayers.value)
+        matchStartedAtMs = room.startsAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+        refreshLiveHud(room, _activeRoomPlayers.value, _activeRoomRounds.value)
         onStartMatchSession(passage.session)
         _navigationEvent.value = ROUTE_GAME
     }
 
-    private fun startHeartbeatMonitorIfNeeded(room: MultiplayerRoomDoc) {
-        if (heartbeatJob?.isActive == true) return
+    /**
+     * Local 500ms ticker drives increasing `mm:ss` timer, grace countdown banner,
+     * idempotent `advanceExpiredRound` calls, and lightweight 30s idle heartbeat.
+     */
+    private fun startMatchTickerIfNeeded() {
+        if (matchTickerJob?.isActive == true) return
         val uid = currentUid ?: return
-        heartbeatJob = scope.launch {
+        matchTickerJob = scope.launch {
             var lastHeartbeatSentMs = 0L
             while (true) {
-                val currentRoom = _activeRoom.value ?: break
-                if (currentRoom.status != MultiplayerRoomStatus.IN_PROGRESS) break
+                val room = _activeRoom.value ?: break
+                if (room.status != MultiplayerRoomStatus.IN_PROGRESS) break
                 val nowMs = System.currentTimeMillis()
                 if (nowMs - lastHeartbeatSentMs >= MultiplayerConstants.HEARTBEAT_INTERVAL_MS) {
                     lastHeartbeatSentMs = nowMs
-                    repository.sendHeartbeat(currentRoom.roomId, uid)
+                    repository.sendHeartbeat(room.roomId, uid)
                 }
+
                 val players = _activeRoomPlayers.value
-                refreshLiveHud(currentRoom, players)
+                refreshLiveHud(room, players, _activeRoomRounds.value)
+
+                // Check grace window or AFK hard cap expiry
+                val maxRoundMs = VsModeConstants.maxRoundSecondsFor(room.difficultyLevel) * 1_000L
+                val isGraceExpired = room.roundGraceEndsAtMs > 0L && nowMs >= room.roundGraceEndsAtMs
+                val isAfkExpired = room.roundGraceEndsAtMs <= 0L &&
+                    room.roundStartedAtMs > 0L &&
+                    nowMs >= room.roundStartedAtMs + maxRoundMs
+                if ((isGraceExpired || isAfkExpired) &&
+                    (room.currentRoundIndex != lastAdvanceAttemptRound || nowMs - lastAdvanceAttemptMs >= 3_000L)
+                ) {
+                    lastAdvanceAttemptRound = room.currentRoundIndex
+                    lastAdvanceAttemptMs = nowMs
+                    scope.launch {
+                        repository.advanceExpiredRound(room.roomId, room.currentRoundIndex)
+                    }
+                }
 
                 // Check enemy disconnect grace timeout (90s)
-                val myTeam = currentRoom.teamOf(uid)
-                val enemies = players.filter { currentRoom.teamOf(it.uid) != myTeam }
+                val myTeam = room.teamOf(uid)
+                val rivalTeam = if (myTeam == "A") "B" else "A"
+                val enemies = players.filter { room.teamOf(it.uid) == rivalTeam }
                 val allEnemiesAbandoned = enemies.isNotEmpty() && enemies.all { opp ->
                     opp.forfeited || (
-                        !opp.finished &&
-                            opp.lastHeartbeatMs > 0L &&
+                        opp.lastHeartbeatMs > 0L &&
                             matchStartedAtMs > 0L &&
                             nowMs - matchStartedAtMs > MultiplayerConstants.RECONNECT_FORFEIT_THRESHOLD_MS &&
                             nowMs - opp.lastHeartbeatMs > MultiplayerConstants.RECONNECT_FORFEIT_THRESHOLD_MS
                         )
                 }
-                if (allEnemiesAbandoned) {
-                    if (currentRoom.roomId !in settledRoomIds) {
-                        val settled = repository.settleRoom(
-                            roomId = currentRoom.roomId,
-                            roomCode = currentRoom.roomCode,
-                            isHost = currentRoom.hostUid == uid,
-                            winnerTeam = myTeam
+                if (allEnemiesAbandoned && room.roomId !in settledRoomIds) {
+                    settledRoomIds.add(room.roomId)
+                    val finalized = repository.finalizeMatchIfReady(
+                        roomId = room.roomId,
+                        roomCode = room.roomCode,
+                        isHost = room.hostUid == uid,
+                        forfeitedTeam = rivalTeam
+                    )
+                    if (finalized.isSuccess) {
+                        val completedRoom = room.copy(
+                            status = MultiplayerRoomStatus.COMPLETED,
+                            winnerTeam = finalized.getOrNull() ?: myTeam,
+                            endedAtMs = nowMs
                         )
-                        if (settled.isSuccess) {
-                            settledRoomIds.add(currentRoom.roomId)
-                            val completedRoom = currentRoom.copy(
-                                status = MultiplayerRoomStatus.COMPLETED,
-                                winnerTeam = myTeam
-                            )
-                            onMatchFinishedCleanup()
-                            evaluateAndSettleIfReady(
-                                completedRoom,
-                                players,
-                                forceLocalFinished = true,
-                                localForfeited = false
-                            )
-                            _navigationEvent.value = ROUTE_MP_RESULT
-                            break
-                        }
-                    } else {
+                        onMatchFinishedCleanup()
+                        evaluateCompletedMatch(completedRoom, players, _activeRoomRounds.value, localForfeited = false)
+                        _navigationEvent.value = ROUTE_MP_RESULT
                         break
                     }
                 }
-                delay(2_000L)
+                delay(500L)
             }
         }
     }
 
-    private fun refreshLiveHud(room: MultiplayerRoomDoc, players: List<MultiplayerPlayerDoc>) {
+    private fun refreshLiveHud(
+        room: MultiplayerRoomDoc,
+        players: List<MultiplayerPlayerDoc>,
+        rounds: List<MultiplayerRoundDoc>
+    ) {
         val uid = currentUid ?: return
         val myTeam = room.teamOf(uid)
         val opp = players.firstOrNull { room.teamOf(it.uid) != myTeam }
         val teammate = players.firstOrNull { it.uid != uid && room.teamOf(it.uid) == myTeam }
         val nowMs = System.currentTimeMillis()
         val oppStale = players.any { p ->
-            room.teamOf(p.uid) != myTeam && !p.finished && !p.forfeited &&
+            room.teamOf(p.uid) != myTeam && !p.forfeited &&
                 p.lastHeartbeatMs > 0L &&
                 (nowMs - p.lastHeartbeatMs) > MultiplayerConstants.RECONNECT_BANNER_THRESHOLD_MS
         }
-        val mateStale = teammate != null && !teammate.finished && !teammate.forfeited &&
+        val mateStale = teammate != null && !teammate.forfeited &&
             teammate.lastHeartbeatMs > 0L &&
             (nowMs - teammate.lastHeartbeatMs) > MultiplayerConstants.RECONNECT_BANNER_THRESHOLD_MS
 
-        val teamAScore = players.filter { room.teamOf(it.uid) == "A" }
-            .sumOf { if (it.uid == uid) lastMyScore else it.score }
-        val teamBScore = players.filter { room.teamOf(it.uid) == "B" }
-            .sumOf { if (it.uid == uid) lastMyScore else it.score }
-
-        val remainingSec = if (room.endsAtMs > 0L) {
-            ((room.endsAtMs - nowMs) / 1_000L).toInt().coerceAtLeast(0)
+        val startBase = room.startsAtMs.takeIf { it > 0L } ?: matchStartedAtMs
+        val elapsedMatchSec = if (startBase > 0L) {
+            ((nowMs - startBase) / 1_000L).toInt().coerceAtLeast(0)
         } else {
             0
         }
+        val graceSecRemaining = if (room.roundGraceEndsAtMs > 0L) {
+            ((room.roundGraceEndsAtMs - nowMs + 999L) / 1_000L).toInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+        val graceForMyTeam = graceSecRemaining > 0 &&
+            room.roundFirstTeam != null &&
+            room.roundFirstTeam != myTeam
+
+        val maxRoundSec = VsModeConstants.maxRoundSecondsFor(room.difficultyLevel)
+        val roundStartBase = room.roundStartedAtMs.takeIf { it > 0L } ?: currentRoundStartedAtMs
+        val roundRemainingSec = if (graceSecRemaining > 0) {
+            graceSecRemaining
+        } else if (roundStartBase > 0L) {
+            (maxRoundSec - ((nowMs - roundStartBase) / 1_000L).toInt()).coerceAtLeast(0)
+        } else {
+            maxRoundSec
+        }
+
+        val totalRounds = room.totalRounds.takeIf { it > 0 }
+            ?: builtPassage?.session?.targetWords?.size
+            ?: 0
+        val myFoundRounds = rounds.count { if (myTeam == "A") it.teamALocked else it.teamBLocked }
+        val oppFoundRounds = rounds.count { if (myTeam == "A") it.teamBLocked else it.teamALocked }
+
         _liveHud.value = MultiplayerLiveHudState(
             roomId = room.roomId,
             roomCode = room.roomCode,
             targetWordCount = room.passage?.targetWordCount ?: _roomConfig.value.targetWordCount,
-            difficultyLevel = room.passage?.difficultyLevel ?: _roomConfig.value.difficultyLevel,
-            myScore = lastMyScore,
-            myFound = lastMyFound,
-            myTotal = lastMyTotal,
+            difficultyLevel = room.difficultyLevel,
+            myScore = if (myTeam == "A") room.teamAPoints else room.teamBPoints,
+            myFound = myFoundRounds,
+            myTotal = totalRounds,
             opponentName = opp?.let { "@${it.username}" } ?: "Opponent",
-            opponentScore = opp?.score ?: 0,
-            opponentFound = opp?.foundCount ?: 0,
-            opponentTotal = opp?.totalWords?.takeIf { it > 0 } ?: lastMyTotal,
+            opponentScore = if (myTeam == "A") room.teamBPoints else room.teamAPoints,
+            opponentFound = oppFoundRounds,
+            opponentTotal = totalRounds,
             opponentReconnecting = oppStale,
             opponentForfeited = opp?.forfeited == true,
-            opponentFinished = opp?.finished == true,
-            remainingSeconds = remainingSec,
+            opponentFinished = false,
+            remainingSeconds = roundRemainingSec,
             isTvT = room.isTvT,
-            stakeCoins = room.stakeCoins,
+            stakeCoins = 0,
             myTeam = myTeam,
-            teamAScore = teamAScore,
-            teamBScore = teamBScore,
-            teammateStatus = teammate?.let { "@${it.username}: ${it.foundCount}/${it.totalWords.takeIf { t -> t > 0 } ?: lastMyTotal} · ${it.score} pts" }.orEmpty(),
-            teammateReconnecting = mateStale
+            teamAScore = room.teamAPoints,
+            teamBScore = room.teamBPoints,
+            teammateStatus = teammate?.let { "@${it.username}: ${it.totalPoints} pts" }.orEmpty(),
+            teammateReconnecting = mateStale,
+            currentRoundIndex = room.currentRoundIndex,
+            totalRounds = totalRounds,
+            elapsedMatchSeconds = elapsedMatchSec,
+            graceSecondsRemaining = graceSecRemaining,
+            graceForMyTeam = graceForMyTeam,
+            roundFirstTeam = room.roundFirstTeam
         )
     }
 
-    private fun evaluateAndSettleIfReady(
+    private fun evaluateCompletedMatch(
         room: MultiplayerRoomDoc,
         players: List<MultiplayerPlayerDoc>,
-        forceLocalFinished: Boolean,
-        localForfeited: Boolean
-    ) {
-        val uid = currentUid ?: return
-        if (room.isTvT) {
-            evaluateAndSettleTvT(room, players, forceLocalFinished, localForfeited)
-            return
-        }
-        val meDoc = players.firstOrNull { it.uid == uid }
-        val oppDoc = players.firstOrNull { it.uid != uid }
-        val localFinished = forceLocalFinished || meDoc?.finished == true || localForfeited
-        val oppFinished = oppDoc?.finished == true || oppDoc?.forfeited == true
-        val roomCompleted = room.status == MultiplayerRoomStatus.COMPLETED
-
-        if (!localFinished && !roomCompleted && !(oppDoc?.forfeited == true)) {
-            return
-        }
-
-        val targetWords = room.passage?.targetWordCount ?: _roomConfig.value.targetWordCount
-        val diffLevel = room.passage?.difficultyLevel ?: _roomConfig.value.difficultyLevel
-
-        val myFound = if (forceLocalFinished) lastMyFound else (meDoc?.foundCount ?: lastMyFound)
-        val myTotal = (if (forceLocalFinished) lastMyTotal else (meDoc?.totalWords ?: lastMyTotal)).coerceAtLeast(1)
-        val myAcc = if (forceLocalFinished) lastMyAccuracy else (meDoc?.accuracyPct ?: lastMyAccuracy)
-        val myHints = if (forceLocalFinished) lastMyHints else (meDoc?.hintsUsed ?: lastMyHints)
-        val myElapsed = if (forceLocalFinished) lastMyElapsed else (meDoc?.elapsedSeconds ?: lastMyElapsed)
-        val myForfeit = localForfeited || meDoc?.forfeited == true
-
-        val myBreakdown = MultiplayerScoring.calculateScoreBreakdown(
-            targetWordCount = targetWords,
-            difficultyLevel = diffLevel,
-            foundWords = myFound,
-            totalTargetWords = myTotal,
-            accuracyPct = myAcc,
-            hintsUsed = myHints
-        )
-        val myEval = MultiplayerScoring.evaluatePlayer(
-            MultiplayerPlayerScoreInput(
-                uid = uid,
-                targetWordCount = targetWords,
-                difficultyLevel = diffLevel,
-                foundWords = myFound,
-                totalTargetWords = myTotal,
-                accuracyPct = myAcc,
-                hintsUsed = myHints,
-                elapsedSeconds = myElapsed
-            ),
-            forfeited = myForfeit
-        )
-        val myCard = MultiplayerPlayerResultCard(
-            uid = uid,
-            displayName = meDoc?.displayName ?: "You",
-            username = meDoc?.username ?: "",
-            isMe = true,
-            team = room.teamOf(uid),
-            foundWords = myFound,
-            totalWords = myTotal,
-            accuracyPct = myAcc,
-            hintsUsed = myHints,
-            elapsedSeconds = myElapsed,
-            forfeited = myForfeit,
-            breakdown = myBreakdown
-        )
-
-        val oppCard = oppDoc?.let { opp ->
-            val oppBreakdown = MultiplayerScoring.calculateScoreBreakdown(
-                targetWordCount = targetWords,
-                difficultyLevel = diffLevel,
-                foundWords = opp.foundCount,
-                totalTargetWords = opp.totalWords.coerceAtLeast(myTotal),
-                accuracyPct = opp.accuracyPct,
-                hintsUsed = opp.hintsUsed
-            )
-            MultiplayerPlayerResultCard(
-                uid = opp.uid,
-                displayName = opp.displayName,
-                username = opp.username,
-                isMe = false,
-                team = room.teamOf(opp.uid),
-                foundWords = opp.foundCount,
-                totalWords = opp.totalWords.coerceAtLeast(myTotal),
-                accuracyPct = opp.accuracyPct,
-                hintsUsed = opp.hintsUsed,
-                elapsedSeconds = opp.elapsedSeconds,
-                forfeited = opp.forfeited,
-                breakdown = oppBreakdown
-            )
-        }
-
-        val waitingForOpponent = !roomCompleted && !oppFinished && !myForfeit && !(oppDoc?.forfeited == true)
-        if (waitingForOpponent) {
-            _resultSummary.value = MultiplayerMatchResultSummary(
-                roomId = room.roomId,
-                roomCode = room.roomCode,
-                targetWordCount = targetWords,
-                difficultyLevel = diffLevel,
-                winnerLabel = "Waiting for ${oppDoc?.let { "@${it.username}" } ?: "opponent"}…",
-                iWon = false,
-                isDraw = false,
-                tieBreakReason = "",
-                me = myCard,
-                opponent = oppCard,
-                winnerCoinsAwarded = 0,
-                waitingForOpponent = true,
-                dailyRewardsRemaining = 0
-            )
-            return
-        }
-
-        val oppEval = oppDoc?.let { opp ->
-            MultiplayerScoring.evaluatePlayer(
-                MultiplayerPlayerScoreInput(
-                    uid = opp.uid,
-                    targetWordCount = targetWords,
-                    difficultyLevel = diffLevel,
-                    foundWords = opp.foundCount,
-                    totalTargetWords = opp.totalWords.coerceAtLeast(myTotal),
-                    accuracyPct = opp.accuracyPct,
-                    hintsUsed = opp.hintsUsed,
-                    elapsedSeconds = opp.elapsedSeconds
-                ),
-                forfeited = opp.forfeited
-            )
-        }
-
-        val (iWon, isDraw, reason) = if (oppEval != null) {
-            val outcome = MultiplayerScoring.resolveDuelOutcome(myEval, oppEval)
-            val tieReason = when {
-                myEval.forfeited != oppEval.forfeited -> if (myEval.forfeited) "You forfeited" else "Opponent forfeited"
-                myEval.finalPoints != oppEval.finalPoints -> "Higher total points"
-                myEval.accuracyPct != oppEval.accuracyPct -> "Accuracy tie-breaker"
-                myEval.hintsUsed != oppEval.hintsUsed -> "Fewer hints tie-breaker"
-                myEval.elapsedSeconds != oppEval.elapsedSeconds -> "Faster time tie-breaker"
-                else -> "Exact draw"
-            }
-            Triple(
-                outcome == MultiplayerMatchWinner.SIDE_A,
-                outcome == MultiplayerMatchWinner.DRAW,
-                tieReason
-            )
-        } else {
-            val myTeam = room.teamOf(uid)
-            val winTeam = room.winnerTeam
-            Triple(winTeam == myTeam, winTeam == "DRAW" || winTeam == null, if (winTeam == myTeam) "Opponent disconnected" else "Match settled")
-        }
-
-        val winnerTeam = when {
-            isDraw -> "DRAW"
-            iWon -> room.teamOf(uid)
-            else -> if (room.teamOf(uid) == "A") "B" else "A"
-        }
-
-        if (!roomCompleted && room.roomId !in settledRoomIds) {
-            settledRoomIds.add(room.roomId)
-            scope.launch {
-                repository.settleRoom(
-                    roomId = room.roomId,
-                    roomCode = room.roomCode,
-                    isHost = room.hostUid == uid,
-                    winnerTeam = winnerTeam
-                )
-            }
-        }
-
-        val winnerLabel = when {
-            isDraw -> "It's a Draw!"
-            iWon -> "Victory!"
-            else -> "${oppDoc?.let { "@${it.username}" } ?: "Opponent"} Wins"
-        }
-
-        val qualifiesForBonus = iWon && !myForfeit && oppDoc != null && myFound > 0
-        scope.launch {
-            val dateKey = todayDateKey()
-            var coinsAwarded = 0
-            val alreadyRewarded = room.roomId in rewardedRoomIds
-            val usedToday = prefsRepository.getDailyFreeDuelRewardsCount(dateKey)
-            val remaining = if (qualifiesForBonus && !alreadyRewarded) {
-                val candidate = MultiplayerScoring.freeDuelWinnerCoins(
-                    targetWordCount = targetWords,
-                    rewardedTodayCount = usedToday,
-                    qualifiesForReward = true
-                )
-                rewardedRoomIds.add(room.roomId)
-                if (candidate > 0) {
-                    coinsAwarded = candidate
-                    val rem = prefsRepository.recordFreeDuelReward(dateKey, candidate)
-                    onCloudSyncNeeded()
-                    rem
-                } else {
-                    (com.example.domain.model.MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY - usedToday).coerceAtLeast(0)
-                }
-            } else {
-                (com.example.domain.model.MultiplayerSpec.MAX_REWARDED_FREE_DUELS_PER_DAY - usedToday).coerceAtLeast(0)
-            }
-
-            _resultSummary.value = MultiplayerMatchResultSummary(
-                roomId = room.roomId,
-                roomCode = room.roomCode,
-                targetWordCount = targetWords,
-                difficultyLevel = diffLevel,
-                winnerLabel = winnerLabel,
-                iWon = iWon,
-                isDraw = isDraw,
-                tieBreakReason = reason,
-                me = myCard,
-                opponent = oppCard,
-                winnerCoinsAwarded = coinsAwarded,
-                waitingForOpponent = false,
-                dailyRewardsRemaining = remaining
-            )
-            _liveHud.value = null
-            if (_navigationEvent.value == null && launchedMatchRoomId == room.roomId) {
-                _navigationEvent.value = ROUTE_MP_RESULT
-            }
-        }
-    }
-
-    private fun evaluateAndSettleTvT(
-        room: MultiplayerRoomDoc,
-        players: List<MultiplayerPlayerDoc>,
-        forceLocalFinished: Boolean,
+        rounds: List<MultiplayerRoundDoc>,
         localForfeited: Boolean
     ) {
         val uid = currentUid ?: return
         val myTeam = room.teamOf(uid)
-        val meDoc = players.firstOrNull { it.uid == uid }
-        val localFinished = forceLocalFinished || meDoc?.finished == true || localForfeited
-        val roomCompleted = room.status == MultiplayerRoomStatus.COMPLETED
-        val allFinished = players.size >= 4 && players.all { it.finished || it.forfeited }
+        val sortedRounds = rounds.sortedBy { it.roundIndex }
+        val resolvedRounds = sortedRounds.map { it.toRoundOutcome(room.difficultyLevel) }
+        val rivalTeam = if (myTeam == "A") "B" else "A"
+        val myTeamForfeited = localForfeited || players.filter { room.teamOf(it.uid) == myTeam }.all { it.forfeited && players.any { p -> room.teamOf(p.uid) == myTeam } }
+        val rivalForfeited = players.any { room.teamOf(it.uid) == rivalTeam } &&
+            players.filter { room.teamOf(it.uid) == rivalTeam }.all { it.forfeited }
 
-        val targetWords = room.passage?.targetWordCount ?: _roomConfig.value.targetWordCount
-        val diffLevel = room.passage?.difficultyLevel ?: _roomConfig.value.difficultyLevel
+        val outcome = MultiplayerScoring.resolveVsMatchOutcome(
+            rounds = resolvedRounds,
+            teamAForfeited = if (myTeam == "A") myTeamForfeited else rivalForfeited,
+            teamBForfeited = if (myTeam == "B") myTeamForfeited else rivalForfeited
+        )
 
-        val evals = mutableListOf<Pair<String, MultiplayerPlayerResult>>()
-        val cards = mutableListOf<MultiplayerPlayerResultCard>()
-
-        players.forEach { p ->
-            val isMe = p.uid == uid
-            val found = if (isMe && forceLocalFinished) lastMyFound else p.foundCount
-            val total = (if (isMe && forceLocalFinished) lastMyTotal else p.totalWords).coerceAtLeast(1)
-            val acc = if (isMe && forceLocalFinished) lastMyAccuracy else p.accuracyPct
-            val hints = if (isMe && forceLocalFinished) lastMyHints else p.hintsUsed
-            val elapsed = if (isMe && forceLocalFinished) lastMyElapsed else p.elapsedSeconds
-            val forfeit = (isMe && localForfeited) || p.forfeited
-            val team = room.teamOf(p.uid)
-            val breakdown = MultiplayerScoring.calculateScoreBreakdown(
-                targetWordCount = targetWords,
-                difficultyLevel = diffLevel,
-                foundWords = found,
-                totalTargetWords = total,
-                accuracyPct = acc,
-                hintsUsed = hints
-            )
-            val eval = MultiplayerScoring.evaluatePlayer(
-                MultiplayerPlayerScoreInput(
-                    uid = p.uid,
-                    targetWordCount = targetWords,
-                    difficultyLevel = diffLevel,
-                    foundWords = found,
-                    totalTargetWords = total,
-                    accuracyPct = acc,
-                    hintsUsed = hints,
-                    elapsedSeconds = elapsed
-                ),
-                forfeited = forfeit
-            )
-            evals.add(team to eval)
-            cards.add(
-                MultiplayerPlayerResultCard(
-                    uid = p.uid,
-                    displayName = p.displayName,
-                    username = p.username,
-                    isMe = isMe,
-                    team = team,
-                    foundWords = found,
-                    totalWords = total,
-                    accuracyPct = acc,
-                    hintsUsed = hints,
-                    elapsedSeconds = elapsed,
-                    forfeited = forfeit,
-                    breakdown = breakdown
-                )
-            )
-        }
-
-        val myCard = cards.firstOrNull { it.isMe } ?: return
-        val teamACards = cards.filter { it.team == "A" }
-        val teamBCards = cards.filter { it.team == "B" }
-        val teamAEvals = evals.filter { it.first == "A" }.map { it.second }
-        val teamBEvals = evals.filter { it.first == "B" }.map { it.second }
-
-        val teamAAllForfeited = teamAEvals.size >= 2 && teamAEvals.all { it.forfeited }
-        val teamBAllForfeited = teamBEvals.size >= 2 && teamBEvals.all { it.forfeited }
-
-        val waiting = !roomCompleted && !allFinished && !teamAAllForfeited && !teamBAllForfeited
-        if (waiting && !localFinished) return
-
-        val teamOutcome = MultiplayerScoring.resolveTeamOutcome(teamAEvals, teamBEvals)
-        if (waiting) {
-            val finishedCount = players.count { it.finished || it.forfeited }
-            _resultSummary.value = MultiplayerMatchResultSummary(
-                roomId = room.roomId,
-                roomCode = room.roomCode,
-                targetWordCount = targetWords,
-                difficultyLevel = diffLevel,
-                winnerLabel = "Waiting for teammates & opponents ($finishedCount/4)…",
-                iWon = false,
-                isDraw = false,
-                tieBreakReason = "",
-                me = myCard,
-                opponent = teamBCards.firstOrNull() ?: teamACards.firstOrNull { !it.isMe },
-                winnerCoinsAwarded = 0,
-                waitingForOpponent = true,
-                dailyRewardsRemaining = 0,
-                isTvT = true,
-                stakeCoins = room.stakeCoins,
-                rakePercent = room.rakePercent,
-                teamASummary = teamOutcome.teamA,
-                teamBSummary = teamOutcome.teamB,
-                teamAPlayers = teamACards,
-                teamBPlayers = teamBCards
-            )
-            return
-        }
-
-        val winningTeam = when (teamOutcome.winner) {
+        val winningTeam = room.winnerTeam?.takeIf { it in setOf("A", "B", "DRAW") } ?: when (outcome.winner) {
             MultiplayerMatchWinner.SIDE_A -> "A"
             MultiplayerMatchWinner.SIDE_B -> "B"
             MultiplayerMatchWinner.DRAW -> "DRAW"
         }
         val isDraw = winningTeam == "DRAW"
         val iWon = !isDraw && winningTeam == myTeam
-        val payout = MultiplayerScoring.calculateTvTPayout(
-            stakePerPlayer = room.stakeCoins,
-            playerCount = 4,
-            winnersCount = 2,
-            isDrawOrCancelled = isDraw
+        val myLoss = !isDraw && !iWon
+
+        val totalRounds = room.totalRounds.takeIf { it > 0 } ?: sortedRounds.size.coerceAtLeast(1)
+        val matchEndMs = room.endedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val matchElapsedMs = if (room.startsAtMs > 0L) (matchEndMs - room.startsAtMs).coerceAtLeast(0L) else 0L
+        val matchElapsedSec = (matchElapsedMs / 1_000L).toInt()
+
+        val cards = players.map { p ->
+            val isMe = p.uid == uid
+            val totalTaps = (p.totalFound + p.totalMistakes).coerceAtLeast(1)
+            val accPct = if (p.totalFound + p.totalMistakes == 0) 100
+            else ((p.totalFound.toFloat() / totalTaps.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+            val finalPts = if (isMe) maxOf(p.totalPoints, totalPointsInMatch) else p.totalPoints
+            MultiplayerPlayerResultCard(
+                uid = p.uid,
+                displayName = p.displayName,
+                username = p.username,
+                avatarId = p.avatarId,
+                isMe = isMe,
+                team = room.teamOf(p.uid),
+                foundWords = if (isMe) maxOf(p.totalFound, totalFoundInMatch) else p.totalFound,
+                totalWords = totalRounds,
+                accuracyPct = accPct,
+                hintsUsed = if (isMe) maxOf(p.hintsUsed + p.clueHelpersUsed, hintsUsedInMatch + clueHelpersUsedInMatch)
+                else (p.hintsUsed + p.clueHelpersUsed),
+                elapsedSeconds = matchElapsedSec,
+                forfeited = (isMe && localForfeited) || p.forfeited,
+                breakdown = MultiplayerScoreBreakdown(
+                    wordCountFactor = totalRounds,
+                    difficultyFactor = 1.0 + (room.difficultyLevel * 0.12),
+                    baseScore = VsModeConstants.BASE_CLUE_POINTS,
+                    progressRatio = (p.totalFound.toDouble() / totalRounds.toDouble()).coerceIn(0.0, 1.0),
+                    accuracyFactor = accPct / 100.0,
+                    hintFactor = 1.0,
+                    finalPoints = finalPts
+                )
+            )
+        }
+        val myCard = cards.firstOrNull { it.isMe } ?: MultiplayerPlayerResultCard(
+            uid = uid,
+            displayName = "You",
+            username = "",
+            isMe = true,
+            team = myTeam,
+            foundWords = totalFoundInMatch,
+            totalWords = totalRounds,
+            accuracyPct = 100,
+            hintsUsed = hintsUsedInMatch + clueHelpersUsedInMatch,
+            elapsedSeconds = matchElapsedSec,
+            forfeited = localForfeited,
+            breakdown = MultiplayerScoreBreakdown(totalRounds, 1.0, VsModeConstants.BASE_CLUE_POINTS, 0.0, 1.0, 1.0, totalPointsInMatch)
+        )
+        val oppCard = cards.firstOrNull { it.team != myTeam }
+        val teamASummary = MultiplayerTeamSummary(
+            totalPoints = room.teamAPoints,
+            combinedAccuracyPct = (outcome.teamA.averageAccuracyFactor * 100.0).roundToInt().coerceIn(0, 100),
+            combinedHintsUsed = outcome.teamA.totalAssistsUsed,
+            maxElapsedSeconds = matchElapsedSec,
+            allForfeited = if (myTeam == "A") myTeamForfeited else rivalForfeited
+        )
+        val teamBSummary = MultiplayerTeamSummary(
+            totalPoints = room.teamBPoints,
+            combinedAccuracyPct = (outcome.teamB.averageAccuracyFactor * 100.0).roundToInt().coerceIn(0, 100),
+            combinedHintsUsed = outcome.teamB.totalAssistsUsed,
+            maxElapsedSeconds = matchElapsedSec,
+            allForfeited = if (myTeam == "B") myTeamForfeited else rivalForfeited
         )
 
-        if (!roomCompleted && room.roomId !in settledRoomIds) {
-            settledRoomIds.add(room.roomId)
-            scope.launch {
-                repository.settleRoom(
-                    roomId = room.roomId,
-                    roomCode = room.roomCode,
-                    isHost = room.hostUid == uid,
-                    winnerTeam = winningTeam
-                )
-            }
+        val reasonText = when {
+            localForfeited -> "You forfeited"
+            rivalForfeited -> "Winning by forfeit"
+            isDraw -> "Exact draw"
+            outcome.reason == "points" -> "Higher total clue points"
+            outcome.reason == "accuracy_tiebreak" -> "Accuracy tie-breaker"
+            outcome.reason == "assists_tiebreak" -> "Fewer assists tie-breaker"
+            outcome.reason == "speed_tiebreak" -> "Faster lock tie-breaker"
+            else -> "Higher total clue points"
         }
 
-        val reasonText = when (teamOutcome.reason) {
-            "forfeit" -> "Winning by forfeit"
-            "points" -> "Higher combined team points"
-            "accuracy_tiebreak" -> "Combined accuracy tie-breaker"
-            "hints_tiebreak" -> "Fewer team hints tie-breaker"
-            "speed_tiebreak" -> "Faster team finish tie-breaker"
-            else -> "Exact draw — full stake refunded"
+        val winnerLabel = when {
+            isDraw -> "It's a Draw!"
+            room.isTvT && iWon -> "Team $myTeam Wins!"
+            room.isTvT -> "Team $winningTeam Wins"
+            iWon -> "Victory!"
+            else -> "${oppCard?.let { "@${it.username}" } ?: "Opponent"} Wins"
         }
 
-        val netDelta = when {
-            isDraw -> 0
-            iWon -> payout.payoutPerWinner - room.stakeCoins
-            else -> -room.stakeCoins
-        }
+        val primaryOpponentUid = oppCard?.uid.orEmpty()
+        val roundsCompleted = sortedRounds.count { it.closed || it.teamALocked || it.teamBLocked }
 
         scope.launch {
-            val alreadySettled = room.roomId in settledStakeRoomIds || meDoc?.stakeSettled == true
-            if (alreadySettled) {
-                settledStakeRoomIds.add(room.roomId)
-            } else if (settlingStakeRoomIds.add(room.roomId)) {
-                try {
-                    when {
-                        isDraw -> {
-                            val res = repository.recordStakeLedgerIdempotent(
-                                roomId = room.roomId,
-                                txType = "REFUND",
-                                amountCoins = payout.refundPerPlayer,
-                                markPlayerSettled = true
-                            )
-                            res.onSuccess { createdNew ->
-                                settledStakeRoomIds.add(room.roomId)
-                                if (createdNew && payout.refundPerPlayer > 0) {
-                                    prefsRepository.creditCoins(payout.refundPerPlayer)
-                                    onCloudSyncNeeded()
-                                }
-                            }
-                        }
-                        iWon -> {
-                            val res = repository.recordStakeLedgerIdempotent(
-                                roomId = room.roomId,
-                                txType = "PAYOUT",
-                                amountCoins = payout.payoutPerWinner,
-                                markPlayerSettled = true
-                            )
-                            res.onSuccess { createdNew ->
-                                settledStakeRoomIds.add(room.roomId)
-                                if (createdNew && payout.payoutPerWinner > 0) {
-                                    prefsRepository.creditCoins(payout.payoutPerWinner)
-                                    onCloudSyncNeeded()
-                                }
-                            }
-                        }
-                        else -> {
-                            val res = repository.markPlayerStakeSettled(room.roomId, uid)
-                            if (res.isSuccess) {
-                                settledStakeRoomIds.add(room.roomId)
-                            }
-                        }
-                    }
-                } finally {
-                    settlingStakeRoomIds.remove(room.roomId)
-                }
-            }
+            val dateKey = todayDateKey()
+            val rewardState = prefsRepository.getOnlineRewardState(dateKey, primaryOpponentUid)
+            var coinsAwarded = 0
+            var diamondsAwarded = 0
+            var remainingDaily = (VsModeConstants.MAX_REWARDED_WINS_PER_DAY - rewardState.winsToday).coerceAtLeast(0)
 
-            val winnerLabel = when {
-                isDraw -> "Draw! Stakes Refunded"
-                iWon -> "Team $myTeam Wins!"
-                else -> "Team $winningTeam Wins"
+            if (room.roomId !in rewardedRoomIds) {
+                rewardedRoomIds.add(room.roomId)
+                val eval = MultiplayerScoring.evaluateOnlineMatchReward(
+                    isWinner = iWon,
+                    isDraw = isDraw,
+                    isTvT = room.isTvT,
+                    difficultyLevel = room.difficultyLevel,
+                    roundsCompleted = roundsCompleted,
+                    elapsedMs = matchElapsedMs,
+                    forfeitedBySelf = localForfeited,
+                    forfeitedByOpponent = rivalForfeited,
+                    dailyRewardedWinsToday = rewardState.winsToday,
+                    opponentRewardedWinsToday = rewardState.opponentWinsToday
+                )
+                coinsAwarded = eval.coinsAwarded
+                diamondsAwarded = eval.diamondsAwarded
+                remainingDaily = eval.remainingDailyWins
+                val ptsDelta = when {
+                    iWon -> 25
+                    isDraw -> 5
+                    else -> 0
+                }
+                prefsRepository.recordOnlineMatchOutcome(
+                    dateKey = dateKey,
+                    opponentUid = primaryOpponentUid,
+                    isWin = iWon,
+                    isLoss = myLoss,
+                    isDraw = isDraw,
+                    coinsEarned = coinsAwarded,
+                    diamondsEarned = diamondsAwarded,
+                    onlinePointsDelta = ptsDelta,
+                    consumesDailyWinSlot = eval.consumesDailyWinSlot
+                )
+                onCloudSyncNeeded()
+            } else {
+                _resultSummary.value?.let { existing ->
+                    if (existing.roomId == room.roomId) {
+                        coinsAwarded = existing.winnerCoinsAwarded
+                        diamondsAwarded = existing.winnerDiamondsAwarded
+                        remainingDaily = existing.dailyRewardsRemaining
+                    }
+                }
             }
 
             _resultSummary.value = MultiplayerMatchResultSummary(
                 roomId = room.roomId,
                 roomCode = room.roomCode,
-                targetWordCount = targetWords,
-                difficultyLevel = diffLevel,
+                targetWordCount = room.passage?.targetWordCount ?: _roomConfig.value.targetWordCount,
+                difficultyLevel = room.difficultyLevel,
                 winnerLabel = winnerLabel,
                 iWon = iWon,
                 isDraw = isDraw,
                 tieBreakReason = reasonText,
                 me = myCard,
-                opponent = null,
-                winnerCoinsAwarded = 0,
+                opponent = oppCard,
+                winnerCoinsAwarded = coinsAwarded,
+                winnerDiamondsAwarded = diamondsAwarded,
                 waitingForOpponent = false,
-                dailyRewardsRemaining = 0,
-                isTvT = true,
-                stakeCoins = room.stakeCoins,
-                rakePercent = room.rakePercent,
-                netCoinDelta = netDelta,
-                tvtPayout = payout,
-                teamASummary = teamOutcome.teamA,
-                teamBSummary = teamOutcome.teamB,
-                teamAPlayers = teamACards,
-                teamBPlayers = teamBCards
+                dailyRewardsRemaining = remainingDaily,
+                isTvT = room.isTvT,
+                stakeCoins = 0,
+                rakePercent = 0,
+                netCoinDelta = coinsAwarded,
+                teamASummary = teamASummary,
+                teamBSummary = teamBSummary,
+                teamAPlayers = cards.filter { it.team == "A" },
+                teamBPlayers = cards.filter { it.team == "B" },
+                roundBreakdown = sortedRounds
             )
             _liveHud.value = null
             if (_navigationEvent.value == null && launchedMatchRoomId == room.roomId) {
@@ -1380,20 +1312,24 @@ class MultiplayerCoordinator(
     private fun detachRoomListeners(clearResult: Boolean) {
         roomJob?.cancel()
         playersJob?.cancel()
+        roundsJob?.cancel()
         countdownJob?.cancel()
-        heartbeatJob?.cancel()
+        matchTickerJob?.cancel()
         roomJob = null
         playersJob = null
+        roundsJob = null
         countdownJob = null
-        heartbeatJob = null
+        matchTickerJob = null
         builtPassage = null
         loadedPassageHash = null
         loadingGuestPassage = false
         launchedMatchRoomId = null
         countdownRoomId = null
         matchStartedAtMs = 0L
+        resetMatchCounters()
         _activeRoom.value = null
         _activeRoomPlayers.value = emptyList()
+        _activeRoomRounds.value = emptyList()
         _loadingMessage.value = null
         _countdownSeconds.value = null
         _liveHud.value = null

@@ -1,13 +1,15 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Global safety net: default deny everything
+    // Default deny catch-all
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // --- Core Primitives ---
+    // --- Core Helpers ---
+
     function isSignedIn() {
       return request.auth != null;
     }
@@ -21,312 +23,380 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function isValidUsername(name) {
-      return name is string && name.size() >= 3 && name.size() <= 20 && name.matches('^[a-z0-9_]+$');
+      return name is string &&
+             name.size() >= 3 &&
+             name.size() <= 20 &&
+             name.matches('^[a-z0-9_]+$');
     }
 
     function isValidRoomCode(code) {
-      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+      return code is string &&
+             code.size() == 6 &&
+             code.matches('^[A-Z0-9]{6}$');
     }
 
-    // --- Entity Validators (Kept flat & lean to stay well under CEL's 1000-expression limit) ---
+    function isValidDateKey(key) {
+      return key is string &&
+             key.size() == 10 &&
+             key.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
 
-    function isValidUserProfile(data) {
-      return data.keys().hasOnly([
-               'uid', 'email', 'username', 'displayName', 'photoUrl', 'schemaVersion',
-               'journeyLevel', 'completedCampaignLevelsBits', 'pureReadCampaignLevelsBits',
-               'masteryDiamondLevelsBits', 'campaignLevelStarsPacked', 'campaignLevelMasteryPacked',
-               'campaignLevelAttemptsJson',
+    function isValidAvatarId(avatarId) {
+      return avatarId is string &&
+             avatarId.size() >= 1 &&
+             avatarId.size() <= 40 &&
+             avatarId.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidRankTier(tier) {
+      return tier is string && tier.size() >= 1 && tier.size() <= 32;
+    }
+
+    function isValidMode(mode) {
+      return mode == 'PVP_1V1' || mode == 'TVT_2V2';
+    }
+
+    function isValidTeam(team) {
+      return team == 'A' || team == 'B';
+    }
+
+    function isValidRoomStatus(status) {
+      return status in ['LOBBY', 'LOADING', 'COUNTDOWN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
+    }
+
+    function isValidInviteStatus(status) {
+      return status in ['PENDING', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'CANCELLED'];
+    }
+
+    function isValidInt(v, minV, maxV) {
+      return v is int && v >= minV && v <= maxV;
+    }
+
+    function isPastOrNowTs(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUidList(lst, minSize, maxSize) {
+      return lst is list && lst.size() >= minSize && lst.size() <= maxSize;
+    }
+
+    // --- Entity Validators ---
+
+    function isValidUserProfile(d, uid) {
+      return d.keys().hasAll(['uid', 'schemaVersion', 'coins', 'diamonds', 'journeyLevel', 'createdAt', 'updatedAt']) &&
+             d.keys().hasOnly([
+               'uid', 'email', 'username', 'displayName', 'avatarId', 'rankTier',
+               'onlinePoints', 'wins', 'losses', 'draws', 'schemaVersion',
+               'journeyLevel', 'completedCampaignLevelsBits', 'masteryDiamondLevelsBits',
+               'campaignLevelStarsPacked', 'campaignLevelMasteryPacked', 'campaignLevelAttemptsJson',
                'unlockedCampaignBatches', 'huntTopicTiers', 'coins', 'diamonds',
-               'lastDailyCoinsClaimMs', 'checkInStreakDay', 'pureReadCount', 'streakDays',
-               'lastPlayedEpochDay', 'totalSolved', 'dailySolvedDate', 'dailyStreak',
-               'dailyBestAccuracyPct', 'dailyBestSeconds', 'weeklyDiamondConversionsUsed',
-               'diamondConversionWeekKey', 'dailyFreeDuelRewardsDate', 'dailyFreeDuelRewardsCount',
+               'streakDays', 'lastPlayedEpochDay', 'totalSolved',
                'ownedReadingThemes', 'activeReadingThemeId', 'ownedReadingFonts', 'activeReadingFontId',
                'monthlyCycleNumber', 'monthlyCycleStartEpochDay', 'monthlyClaimedDays', 'monthlyLastClaimEpochDay',
+               'dailySolvedDate', 'dailyStreak', 'dailyBestAccuracyPct', 'dailyBestSeconds',
+               'onlineRewardDate', 'onlineRewardWinsToday', 'onlineRewardOpponentsToday',
                'lastDeviceId', 'createdAt', 'updatedAt'
              ]) &&
-             data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
-             data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10 &&
-             data.journeyLevel is int && data.journeyLevel >= 1 && data.journeyLevel <= 10000 &&
-             data.coins is int && data.coins >= 0 && data.coins <= 100000000 &&
-             data.diamonds is int && data.diamonds >= 0 && data.diamonds <= 10000000 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time &&
-             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 254)) &&
-             (!('username' in data) || data.username == null || data.username == '' || isValidUsername(data.username)) &&
-             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 80)) &&
-             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
-             (!('completedCampaignLevelsBits' in data) || data.completedCampaignLevelsBits == null || (data.completedCampaignLevelsBits is string && data.completedCampaignLevelsBits.size() <= 8192)) &&
-             (!('pureReadCampaignLevelsBits' in data) || data.pureReadCampaignLevelsBits == null || (data.pureReadCampaignLevelsBits is string && data.pureReadCampaignLevelsBits.size() <= 8192)) &&
-             (!('masteryDiamondLevelsBits' in data) || data.masteryDiamondLevelsBits == null || (data.masteryDiamondLevelsBits is string && data.masteryDiamondLevelsBits.size() <= 8192)) &&
-             (!('campaignLevelStarsPacked' in data) || data.campaignLevelStarsPacked == null || (data.campaignLevelStarsPacked is string && data.campaignLevelStarsPacked.size() <= 20000)) &&
-             (!('campaignLevelMasteryPacked' in data) || data.campaignLevelMasteryPacked == null || (data.campaignLevelMasteryPacked is string && data.campaignLevelMasteryPacked.size() <= 20000)) &&
-             (!('campaignLevelAttemptsJson' in data) || data.campaignLevelAttemptsJson == null || (data.campaignLevelAttemptsJson is string && data.campaignLevelAttemptsJson.size() <= 150000)) &&
-             (!('unlockedCampaignBatches' in data) || data.unlockedCampaignBatches == null || (data.unlockedCampaignBatches is int && data.unlockedCampaignBatches >= 1 && data.unlockedCampaignBatches <= 100)) &&
-             (!('huntTopicTiers' in data) || data.huntTopicTiers == null || (data.huntTopicTiers is map && data.huntTopicTiers.size() <= 100)) &&
-             (!('dailyFreeDuelRewardsCount' in data) || data.dailyFreeDuelRewardsCount == null || (data.dailyFreeDuelRewardsCount is int && data.dailyFreeDuelRewardsCount >= 0 && data.dailyFreeDuelRewardsCount <= 5)) &&
-             (!('weeklyDiamondConversionsUsed' in data) || data.weeklyDiamondConversionsUsed == null || (data.weeklyDiamondConversionsUsed is int && data.weeklyDiamondConversionsUsed >= 0 && data.weeklyDiamondConversionsUsed <= 10)) &&
-             (!('dailyBestAccuracyPct' in data) || data.dailyBestAccuracyPct == null || (data.dailyBestAccuracyPct is int && data.dailyBestAccuracyPct >= 0 && data.dailyBestAccuracyPct <= 100)) &&
-             (!('checkInStreakDay' in data) || data.checkInStreakDay == null || (data.checkInStreakDay is int && data.checkInStreakDay >= 0 && data.checkInStreakDay <= 7)) &&
-             (!('ownedReadingThemes' in data) || data.ownedReadingThemes == null || (data.ownedReadingThemes is list && data.ownedReadingThemes.size() <= 32)) &&
-             (!('activeReadingThemeId' in data) || data.activeReadingThemeId == null || (data.activeReadingThemeId is string && data.activeReadingThemeId.size() <= 64)) &&
-             (!('ownedReadingFonts' in data) || data.ownedReadingFonts == null || (data.ownedReadingFonts is list && data.ownedReadingFonts.size() <= 32)) &&
-             (!('activeReadingFontId' in data) || data.activeReadingFontId == null || (data.activeReadingFontId is string && data.activeReadingFontId.size() <= 64)) &&
-             (!('monthlyCycleNumber' in data) || data.monthlyCycleNumber == null || (data.monthlyCycleNumber is int && data.monthlyCycleNumber >= 1 && data.monthlyCycleNumber <= 100000)) &&
-             (!('monthlyCycleStartEpochDay' in data) || data.monthlyCycleStartEpochDay == null || (data.monthlyCycleStartEpochDay is int && data.monthlyCycleStartEpochDay >= -1 && data.monthlyCycleStartEpochDay <= 1000000)) &&
-             (!('monthlyClaimedDays' in data) || data.monthlyClaimedDays == null || (data.monthlyClaimedDays is list && data.monthlyClaimedDays.size() <= 30)) &&
-             (!('monthlyLastClaimEpochDay' in data) || data.monthlyLastClaimEpochDay == null || (data.monthlyLastClaimEpochDay is int && data.monthlyLastClaimEpochDay >= -1 && data.monthlyLastClaimEpochDay <= 1000000));
+             d.uid == uid &&
+             d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 10 &&
+             d.journeyLevel is int && d.journeyLevel >= 1 && d.journeyLevel <= 10000 &&
+             d.coins is int && d.coins >= 0 && d.coins <= 100000000 &&
+             d.diamonds is int && d.diamonds >= 0 && d.diamonds <= 10000000 &&
+             d.createdAt is timestamp && d.createdAt <= request.time &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time &&
+             (d.get('email', '') is string && d.get('email', '').size() <= 254) &&
+             (d.get('username', null) == null || isValidUsername(d.username)) &&
+             (d.get('displayName', null) == null || (d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 24)) &&
+             (d.get('avatarId', null) == null || isValidAvatarId(d.avatarId)) &&
+             (d.get('rankTier', null) == null || isValidRankTier(d.rankTier)) &&
+             (d.get('onlinePoints', 0) is int && d.get('onlinePoints', 0) >= 0) &&
+             (d.get('wins', 0) is int && d.get('wins', 0) >= 0) &&
+             (d.get('losses', 0) is int && d.get('losses', 0) >= 0) &&
+             (d.get('draws', 0) is int && d.get('draws', 0) >= 0) &&
+             (d.get('completedCampaignLevelsBits', '') is string && d.get('completedCampaignLevelsBits', '').size() <= 8192) &&
+             (d.get('masteryDiamondLevelsBits', '') is string && d.get('masteryDiamondLevelsBits', '').size() <= 8192) &&
+             (d.get('campaignLevelStarsPacked', '') is string && d.get('campaignLevelStarsPacked', '').size() <= 16384) &&
+             (d.get('campaignLevelMasteryPacked', '') is string && d.get('campaignLevelMasteryPacked', '').size() <= 16384) &&
+             (d.get('campaignLevelAttemptsJson', '') is string && d.get('campaignLevelAttemptsJson', '').size() <= 32768) &&
+             (d.get('unlockedCampaignBatches', 1) is int && d.get('unlockedCampaignBatches', 1) >= 1 && d.get('unlockedCampaignBatches', 1) <= 100) &&
+             (d.get('huntTopicTiers', {}) is map && d.get('huntTopicTiers', {}).size() <= 100) &&
+             (d.get('streakDays', 0) is int && d.get('streakDays', 0) >= 0) &&
+             (d.get('lastPlayedEpochDay', 0) is int && d.get('lastPlayedEpochDay', 0) >= 0) &&
+             (d.get('totalSolved', 0) is int && d.get('totalSolved', 0) >= 0) &&
+             (d.get('ownedReadingThemes', []) is list && d.get('ownedReadingThemes', []).size() <= 32) &&
+             (d.get('activeReadingThemeId', 'warm_cream') is string && d.get('activeReadingThemeId', 'warm_cream').size() <= 64) &&
+             (d.get('ownedReadingFonts', []) is list && d.get('ownedReadingFonts', []).size() <= 32) &&
+             (d.get('activeReadingFontId', 'plus_jakarta_sans') is string && d.get('activeReadingFontId', 'plus_jakarta_sans').size() <= 64) &&
+             (d.get('monthlyCycleNumber', 1) is int && d.get('monthlyCycleNumber', 1) >= 1) &&
+             (d.get('monthlyCycleStartEpochDay', 0) is int && d.get('monthlyCycleStartEpochDay', 0) >= 0) &&
+             (d.get('monthlyClaimedDays', []) is list && d.get('monthlyClaimedDays', []).size() <= 30) &&
+             (d.get('monthlyLastClaimEpochDay', 0) is int && d.get('monthlyLastClaimEpochDay', 0) >= 0) &&
+             (d.get('dailySolvedDate', '') is string && d.get('dailySolvedDate', '').size() <= 16) &&
+             (d.get('dailyStreak', 0) is int && d.get('dailyStreak', 0) >= 0) &&
+             (d.get('dailyBestAccuracyPct', 0) is int && d.get('dailyBestAccuracyPct', 0) >= 0 && d.get('dailyBestAccuracyPct', 0) <= 100) &&
+             (d.get('dailyBestSeconds', 0) is int && d.get('dailyBestSeconds', 0) >= 0 && d.get('dailyBestSeconds', 0) <= 86400) &&
+             (d.get('onlineRewardDate', '') is string && d.get('onlineRewardDate', '').size() <= 16) &&
+             (d.get('onlineRewardWinsToday', 0) is int && d.get('onlineRewardWinsToday', 0) >= 0 && d.get('onlineRewardWinsToday', 0) <= 20) &&
+             (d.get('onlineRewardOpponentsToday', {}) is map && d.get('onlineRewardOpponentsToday', {}).size() <= 50) &&
+             (d.get('lastDeviceId', '') is string && d.get('lastDeviceId', '').size() <= 128);
     }
 
     function isValidUsernameEntry(data, normalizedUsername) {
-      return data.keys().hasAll(['uid', 'username', 'displayName', 'createdAt']) &&
-             data.keys().hasOnly(['uid', 'username', 'displayName', 'createdAt']) &&
-             data.uid == request.auth.uid &&
-             isValidUsername(data.username) &&
+      return data.keys().hasAll(['uid', 'username', 'displayName', 'avatarId', 'rankTier', 'createdAt']) &&
+             data.keys().hasOnly(['uid', 'username', 'displayName', 'avatarId', 'rankTier', 'createdAt']) &&
+             isValidId(data.uid) &&
              data.username == normalizedUsername &&
-             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
-             data.createdAt is timestamp && data.createdAt <= request.time;
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             isValidAvatarId(data.avatarId) &&
+             isValidRankTier(data.rankTier) &&
+             isPastOrNowTs(data.createdAt);
     }
 
     function isValidInvite(data) {
       return data.keys().hasAll([
-               'roomId', 'fromUid', 'fromUsername', 'toUid', 'toUsername',
-               'mode', 'targetWordCount', 'difficultyLevel', 'stakeCoins',
-               'teamSlot', 'status', 'expiresAtMs', 'createdAt', 'updatedAt'
+               'roomId', 'fromUid', 'fromUsername', 'fromAvatarId', 'toUid', 'toUsername',
+               'mode', 'difficultyLevel', 'topicId', 'teamSlot', 'status', 'expiresAtMs',
+               'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'roomId', 'fromUid', 'fromUsername', 'toUid', 'toUsername',
-               'mode', 'targetWordCount', 'difficultyLevel', 'stakeCoins',
-               'teamSlot', 'status', 'expiresAtMs', 'createdAt', 'updatedAt'
+               'roomId', 'fromUid', 'fromUsername', 'fromAvatarId', 'toUid', 'toUsername',
+               'mode', 'difficultyLevel', 'topicId', 'teamSlot', 'status', 'expiresAtMs',
+               'createdAt', 'updatedAt'
              ]) &&
              isValidId(data.roomId) &&
              isValidId(data.fromUid) &&
-             isValidId(data.toUid) &&
-             data.fromUid != data.toUid &&
              isValidUsername(data.fromUsername) &&
+             isValidAvatarId(data.fromAvatarId) &&
+             isValidId(data.toUid) &&
              isValidUsername(data.toUsername) &&
-             data.mode in ['PVP_1V1', 'TVT_2V2'] &&
-             data.targetWordCount is int && data.targetWordCount >= 2000 && data.targetWordCount <= 30000 &&
+             data.fromUid != data.toUid &&
+             isValidMode(data.mode) &&
              data.difficultyLevel is int && data.difficultyLevel >= 0 && data.difficultyLevel <= 10 &&
-             ((data.mode == 'PVP_1V1' && data.stakeCoins == 0) ||
-              (data.mode == 'TVT_2V2' && data.stakeCoins in [50, 100, 200])) &&
-             data.teamSlot in ['A', 'B'] &&
-             data.status in ['PENDING', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'CANCELLED'] &&
-             data.expiresAtMs is int && data.expiresAtMs > 0 && data.expiresAtMs <= 9999999999999 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
+             data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 64 &&
+             isValidTeam(data.teamSlot) &&
+             isValidInviteStatus(data.status) &&
+             data.expiresAtMs is int && data.expiresAtMs >= 1 && data.expiresAtMs <= 9999999999999 &&
+             isPastOrNowTs(data.createdAt) &&
+             isPastOrNowTs(data.updatedAt);
     }
 
-    function isValidRoomCodeLookup(data, code) {
+    function isValidRoomCodeLookup(data, roomCode) {
       return data.keys().hasAll(['roomId', 'hostUid', 'roomCode', 'mode', 'status', 'createdAt', 'updatedAt']) &&
              data.keys().hasOnly(['roomId', 'hostUid', 'roomCode', 'mode', 'status', 'createdAt', 'updatedAt']) &&
              isValidId(data.roomId) &&
              isValidId(data.hostUid) &&
-             isValidRoomCode(code) &&
-             data.roomCode == code &&
-             data.mode in ['PVP_1V1', 'TVT_2V2'] &&
-             data.status in ['LOBBY', 'LOADING', 'COUNTDOWN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
+             data.roomCode == roomCode &&
+             isValidMode(data.mode) &&
+             isValidRoomStatus(data.status) &&
+             isPastOrNowTs(data.createdAt) &&
+             isPastOrNowTs(data.updatedAt);
     }
 
     function isValidPassageSpec(p) {
       return p is map &&
-             p.keys().hasAll(['sourceType', 'packId', 'segmentIds', 'targetWordCount', 'difficultyLevel', 'displayMode', 'seed']) &&
-             p.keys().hasOnly(['sourceType', 'packId', 'segmentIds', 'targetWordCount', 'difficultyLevel', 'displayMode', 'seed', 'sha256Hint', 'sharedClues']) &&
-             p.sourceType in ['TOPIC_PACK', 'LEVEL_BATCH', 'NEWS_PACK'] &&
-             p.packId is string && p.packId.size() >= 1 && p.packId.size() <= 128 &&
-             p.segmentIds is list && p.segmentIds.size() >= 1 && p.segmentIds.size() <= 100 && p.segmentIds[0] is string &&
-             p.targetWordCount is int && p.targetWordCount >= 2000 && p.targetWordCount <= 30000 &&
-             p.difficultyLevel is int && p.difficultyLevel >= 0 && p.difficultyLevel <= 10 &&
-             p.displayMode in ['MIXED', 'SYNONYM', 'DEFINITION', 'CONTEXT'] &&
-             p.seed is int &&
-             (!('sha256Hint' in p) || p.sha256Hint == null || (p.sha256Hint is string && p.sha256Hint.size() <= 128)) &&
-             (!('sharedClues' in p) || p.sharedClues == null || (p.sharedClues is list && p.sharedClues.size() <= 60));
+             p.keys().hasOnly([
+               'sourceType', 'packId', 'segmentIds', 'targetWordCount',
+               'difficultyLevel', 'displayMode', 'seed', 'sha256Hint', 'sharedClues'
+             ]) &&
+             p.get('sourceType', 'CDN') is string &&
+             p.get('packId', '') is string &&
+             p.get('segmentIds', []).size() <= 50 &&
+             p.get('targetWordCount', 1) is int &&
+             p.get('difficultyLevel', 0) is int &&
+             p.get('displayMode', 'CLEAN') is string &&
+             p.get('seed', 0) is int &&
+             p.get('sha256Hint', '').size() <= 128 &&
+             p.get('sharedClues', []).size() <= 60;
     }
 
-    function isValidRoom(data) {
-      return data.keys().hasAll([
-               'roomCode', 'hostUid', 'mode', 'status', 'stakeCoins', 'rakePercent',
-               'memberUids', 'invitedUids', 'teamA', 'teamB', 'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
-               'roomCode', 'hostUid', 'mode', 'status', 'stakeCoins', 'rakePercent',
-               'memberUids', 'invitedUids', 'teamA', 'teamB', 'passage', 'passageHash',
-               'startsAtMs', 'endsAtMs', 'winnerTeam', 'settledAtMs', 'createdAt', 'updatedAt'
-             ]) &&
-             isValidRoomCode(data.roomCode) &&
-             isValidId(data.hostUid) &&
-             data.mode in ['PVP_1V1', 'TVT_2V2'] &&
-             data.status in ['LOBBY', 'LOADING', 'COUNTDOWN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] &&
-             ((data.mode == 'PVP_1V1' && data.stakeCoins == 0 && data.rakePercent == 0 &&
-               data.memberUids.size() <= 2 && data.teamA.size() <= 1 && data.teamB.size() <= 1) ||
-              (data.mode == 'TVT_2V2' &&
-               ((data.stakeCoins == 50 && data.rakePercent == 0) ||
-                (data.stakeCoins in [100, 200] && data.rakePercent == 5)) &&
-               data.memberUids.size() <= 4 && data.teamA.size() <= 2 && data.teamB.size() <= 2)) &&
-             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids[0] is string &&
-             data.invitedUids is list && data.invitedUids.size() <= 3 && (data.invitedUids.size() == 0 || data.invitedUids[0] is string) &&
-             data.teamA is list && (data.teamA.size() == 0 || data.teamA[0] is string) &&
-             data.teamB is list && (data.teamB.size() == 0 || data.teamB[0] is string) &&
-             (!('passage' in data) || data.passage == null || isValidPassageSpec(data.passage)) &&
-             (!('passageHash' in data) || data.passageHash == null || (data.passageHash is string && data.passageHash.size() <= 128)) &&
-             (!('winnerTeam' in data) || data.winnerTeam == null || data.winnerTeam in ['A', 'B', 'DRAW']) &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidRoomPlayer(data, pathUid) {
-      return data.keys().hasAll([
-               'uid', 'memberUids', 'username', 'displayName', 'team', 'ready',
-               'passageHashVerified', 'foundCount', 'totalWords', 'score',
-               'accuracyPct', 'hintsUsed', 'elapsedSeconds', 'finished',
-               'disconnected', 'forfeited', 'stakeLocked', 'stakeSettled',
+    function isValidRoom(d) {
+      return d.keys().hasAll([
+               'roomCode', 'hostUid', 'mode', 'status', 'difficultyLevel', 'topicId',
+               'memberUids', 'invitedUids', 'teamA', 'teamB',
+               'totalRounds', 'currentRoundIndex', 'teamAPoints', 'teamBPoints',
                'createdAt', 'updatedAt'
              ]) &&
-             data.keys().hasOnly([
-               'uid', 'memberUids', 'username', 'displayName', 'team', 'ready',
-               'passageHashVerified', 'foundCount', 'totalWords', 'score',
-               'accuracyPct', 'hintsUsed', 'elapsedSeconds', 'finished',
-               'finishedAtMs', 'lastHeartbeatMs', 'disconnected', 'forfeited',
-               'stakeLocked', 'stakeSettled', 'createdAt', 'updatedAt'
+             d.keys().hasOnly([
+               'roomCode', 'hostUid', 'mode', 'status', 'difficultyLevel', 'topicId',
+               'memberUids', 'invitedUids', 'teamA', 'teamB',
+               'passage', 'passageHash', 'totalRounds', 'currentRoundIndex',
+               'roundStartedAtMs', 'roundGraceEndsAtMs', 'roundFirstTeam',
+               'teamAPoints', 'teamBPoints', 'winnerTeam',
+               'startsAtMs', 'endedAtMs', 'createdAt', 'updatedAt'
              ]) &&
-             data.uid == pathUid &&
-             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4 && data.memberUids[0] is string &&
+             isValidRoomCode(d.roomCode) &&
+             isValidId(d.hostUid) &&
+             (d.mode == 'PVP_1V1' || d.mode == 'TVT_2V2') &&
+             d.status in ['LOBBY', 'LOADING', 'COUNTDOWN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] &&
+             d.difficultyLevel is int && d.difficultyLevel >= 0 && d.difficultyLevel <= 10 &&
+             d.topicId is string && d.topicId.size() >= 1 && d.topicId.size() <= 64 &&
+             d.memberUids is list && d.memberUids.size() >= 1 && d.memberUids.size() <= (d.mode == 'PVP_1V1' ? 2 : 4) &&
+             d.invitedUids is list && d.invitedUids.size() <= 3 &&
+             d.teamA is list && d.teamA.size() <= (d.mode == 'PVP_1V1' ? 1 : 2) &&
+             d.teamB is list && d.teamB.size() <= (d.mode == 'PVP_1V1' ? 1 : 2) &&
+             (d.teamA.size() + d.teamB.size() == d.memberUids.size()) &&
+             (d.get('passage', null) == null || isValidPassageSpec(d.passage)) &&
+             d.get('passageHash', '').size() <= 128 &&
+             d.totalRounds is int && d.totalRounds >= 0 && d.totalRounds <= 60 &&
+             d.currentRoundIndex is int && d.currentRoundIndex >= 0 && d.currentRoundIndex <= 60 &&
+             d.get('roundStartedAtMs', 0) is int &&
+             d.get('roundGraceEndsAtMs', 0) is int &&
+             d.get('roundFirstTeam', 'A') in ['A', 'B', null] &&
+             d.teamAPoints is int && d.teamAPoints >= 0 && d.teamAPoints <= 1000000 &&
+             d.teamBPoints is int && d.teamBPoints >= 0 && d.teamBPoints <= 1000000 &&
+             d.get('winnerTeam', 'DRAW') in ['A', 'B', 'DRAW', null] &&
+             d.get('startsAtMs', 0) is int &&
+             d.get('endedAtMs', 0) is int &&
+             d.createdAt is timestamp && d.createdAt <= request.time &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidRoomPlayer(data, uid) {
+      return data.keys().hasAll([
+               'uid', 'memberUids', 'username', 'displayName', 'avatarId', 'team',
+               'ready', 'passageHashVerified', 'totalPoints', 'roundsWon',
+               'totalFound', 'totalMistakes', 'hintsUsed', 'clueHelpersUsed',
+               'disconnected', 'forfeited', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'uid', 'memberUids', 'username', 'displayName', 'avatarId', 'team',
+               'ready', 'passageHashVerified', 'totalPoints', 'roundsWon',
+               'totalFound', 'totalMistakes', 'hintsUsed', 'clueHelpersUsed',
+               'lastHeartbeatMs', 'disconnected', 'forfeited', 'createdAt', 'updatedAt'
+             ]) &&
+             data.uid == uid &&
+             isValidUidList(data.memberUids, 1, 4) &&
              isValidUsername(data.username) &&
-             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
-             data.team in ['A', 'B'] &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             isValidAvatarId(data.avatarId) &&
+             isValidTeam(data.team) &&
              data.ready is bool &&
              data.passageHashVerified is bool &&
-             data.foundCount is int && data.foundCount >= 0 && data.foundCount <= 500 &&
-             data.totalWords is int && data.totalWords >= 0 && data.totalWords <= 500 &&
-             data.score is int && data.score >= 0 && data.score <= 1000000 &&
-             data.accuracyPct is int && data.accuracyPct >= 0 && data.accuracyPct <= 100 &&
-             data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 500 &&
-             data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 86400 &&
-             data.finished is bool &&
+             isValidInt(data.totalPoints, 0, 1000000) &&
+             isValidInt(data.roundsWon, 0, 60) &&
+             isValidInt(data.totalFound, 0, 60) &&
+             isValidInt(data.totalMistakes, 0, 10000) &&
+             isValidInt(data.hintsUsed, 0, 500) &&
+             isValidInt(data.clueHelpersUsed, 0, 500) &&
+             (data.get('lastHeartbeatMs', 0) is int && data.get('lastHeartbeatMs', 0) >= 0) &&
              data.disconnected is bool &&
              data.forfeited is bool &&
-             data.stakeLocked is bool &&
-             data.stakeSettled is bool &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
+             isPastOrNowTs(data.createdAt) &&
+             isPastOrNowTs(data.updatedAt);
     }
 
-    function isValidStakeLedger(data) {
-      return data.keys().hasAll(['roomId', 'uid', 'txType', 'amountCoins', 'createdAt']) &&
-             data.keys().hasOnly(['roomId', 'uid', 'txType', 'amountCoins', 'createdAt']) &&
-             isValidId(data.roomId) &&
+    function isValidTeamALockState(data) {
+      return (data.teamALocked == false &&
+              data.teamAFinderUid == null &&
+              data.teamAPoints == 0 &&
+              data.teamAWrongTaps == 0 &&
+              data.teamAAssistsUsed == 0 &&
+              data.teamAElapsedMs == 0 &&
+              data.teamAClaimedAtMs == null) ||
+             (data.teamALocked == true &&
+              data.teamAFinderUid is string &&
+              data.teamAFinderUid in data.memberUids &&
+              isValidInt(data.teamAPoints, 0, 5000) &&
+              isValidInt(data.teamAWrongTaps, 0, 500) &&
+              isValidInt(data.teamAAssistsUsed, 0, 100) &&
+              isValidInt(data.teamAElapsedMs, 0, 600000) &&
+              isValidInt(data.teamAClaimedAtMs, 1, 9999999999999));
+    }
+
+    function isValidTeamBLockState(data) {
+      return (data.teamBLocked == false &&
+              data.teamBFinderUid == null &&
+              data.teamBPoints == 0 &&
+              data.teamBWrongTaps == 0 &&
+              data.teamBAssistsUsed == 0 &&
+              data.teamBElapsedMs == 0 &&
+              data.teamBClaimedAtMs == null) ||
+             (data.teamBLocked == true &&
+              data.teamBFinderUid is string &&
+              data.teamBFinderUid in data.memberUids &&
+              isValidInt(data.teamBPoints, 0, 5000) &&
+              isValidInt(data.teamBWrongTaps, 0, 500) &&
+              isValidInt(data.teamBAssistsUsed, 0, 100) &&
+              isValidInt(data.teamBElapsedMs, 0, 600000) &&
+              isValidInt(data.teamBClaimedAtMs, 1, 9999999999999));
+    }
+
+    function isValidRound(data, roundIndexStr) {
+      return data.keys().hasAll([
+               'roundIndex', 'memberUids',
+               'teamALocked', 'teamAFinderUid', 'teamAPoints', 'teamAWrongTaps', 'teamAAssistsUsed', 'teamAElapsedMs', 'teamAClaimedAtMs',
+               'teamBLocked', 'teamBFinderUid', 'teamBPoints', 'teamBWrongTaps', 'teamBAssistsUsed', 'teamBElapsedMs', 'teamBClaimedAtMs',
+               'graceSecondsGranted', 'rivalTeamWithGrace', 'closed', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'roundIndex', 'memberUids',
+               'teamALocked', 'teamAFinderUid', 'teamAPoints', 'teamAWrongTaps', 'teamAAssistsUsed', 'teamAElapsedMs', 'teamAClaimedAtMs',
+               'teamBLocked', 'teamBFinderUid', 'teamBPoints', 'teamBWrongTaps', 'teamBAssistsUsed', 'teamBElapsedMs', 'teamBClaimedAtMs',
+               'graceSecondsGranted', 'rivalTeamWithGrace', 'closed', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidInt(data.roundIndex, 0, 59) &&
+             string(data.roundIndex) == roundIndexStr &&
+             isValidUidList(data.memberUids, 1, 4) &&
+             data.teamALocked is bool &&
+             data.teamBLocked is bool &&
+             isValidTeamALockState(data) &&
+             isValidTeamBLockState(data) &&
+             isValidInt(data.graceSecondsGranted, 0, 15) &&
+             (data.rivalTeamWithGrace == null || isValidTeam(data.rivalTeamWithGrace)) &&
+             data.closed is bool &&
+             isPastOrNowTs(data.createdAt) &&
+             isPastOrNowTs(data.updatedAt);
+    }
+
+    function isTeamAUnchanged(next, prev) {
+      return next.teamALocked == prev.teamALocked &&
+             next.teamAFinderUid == prev.teamAFinderUid &&
+             next.teamAPoints == prev.teamAPoints &&
+             next.teamAWrongTaps == prev.teamAWrongTaps &&
+             next.teamAAssistsUsed == prev.teamAAssistsUsed &&
+             next.teamAElapsedMs == prev.teamAElapsedMs &&
+             next.teamAClaimedAtMs == prev.teamAClaimedAtMs;
+    }
+
+    function isTeamBUnchanged(next, prev) {
+      return next.teamBLocked == prev.teamBLocked &&
+             next.teamBFinderUid == prev.teamBFinderUid &&
+             next.teamBPoints == prev.teamBPoints &&
+             next.teamBWrongTaps == prev.teamBWrongTaps &&
+             next.teamBAssistsUsed == prev.teamBAssistsUsed &&
+             next.teamBElapsedMs == prev.teamBElapsedMs &&
+             next.teamBClaimedAtMs == prev.teamBClaimedAtMs;
+    }
+
+    function isValidDailyChallengeEntry(data) {
+      return data.keys().hasAll([
+               'uid', 'username', 'displayName', 'avatarId', 'rankTier',
+               'score', 'accuracyPct', 'hintsUsed', 'elapsedSeconds', 'submittedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'uid', 'username', 'displayName', 'avatarId', 'rankTier',
+               'score', 'accuracyPct', 'hintsUsed', 'elapsedSeconds', 'submittedAt'
+             ]) &&
              isValidId(data.uid) &&
-             data.txType in ['LOCK', 'PAYOUT', 'REFUND'] &&
-             data.amountCoins is int && data.amountCoins >= 0 && data.amountCoins <= 800 &&
-             data.createdAt is timestamp && data.createdAt <= request.time;
+             isValidUsername(data.username) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             isValidAvatarId(data.avatarId) &&
+             isValidRankTier(data.rankTier) &&
+             isValidInt(data.score, 0, 100000) &&
+             isValidInt(data.accuracyPct, 0, 100) &&
+             isValidInt(data.hintsUsed, 0, 500) &&
+             isValidInt(data.elapsedSeconds, 0, 86400) &&
+             isPastOrNowTs(data.submittedAt);
     }
 
-    // --- Collection Rules ---
-
-    // 1. Private User Profile & Level 700+ Cloud Restore
-    match /users/{uid} {
-      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
-      allow list: if false;
-
-      allow create: if isSignedIn() &&
-                       isValidId(uid) &&
-                       request.auth.uid == uid &&
-                       incoming().uid == request.auth.uid &&
-                       incoming().keys().hasAll(['uid', 'schemaVersion', 'coins', 'diamonds', 'journeyLevel', 'createdAt', 'updatedAt']) &&
-                       isValidUserProfile(incoming());
-
-      allow update: if isSignedIn() &&
-                       isValidId(uid) &&
-                       request.auth.uid == uid &&
-                       isValidUserProfile(incoming()) &&
-                       incoming().uid == existing().uid &&
-                       incoming().createdAt == existing().createdAt &&
-                       !incoming().diff(existing()).affectedKeys().hasAny(['uid', 'createdAt']);
-
-      allow delete: if false;
-    }
-
-    // 2. Public Non-PII @username Directory (atomic claim via transaction)
-    match /usernames/{normalizedUsername} {
-      allow get: if isSignedIn() && isValidUsername(normalizedUsername);
-      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 20;
-
-      allow create: if isSignedIn() &&
-                       isValidUsername(normalizedUsername) &&
-                       isValidUsernameEntry(incoming(), normalizedUsername) &&
-                       !exists(/databases/$(database)/documents/usernames/$(normalizedUsername));
-
-      allow update: if false;
-      allow delete: if isSignedIn() &&
-                       isValidUsername(normalizedUsername) &&
-                       existing().uid == request.auth.uid;
-    }
-
-    // 3. Friend Match Invites
-    match /invites/{inviteId} {
-      allow get: if isSignedIn() &&
-                    isValidId(inviteId) &&
-                    (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
-
-      allow list: if isSignedIn() &&
-                     (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
-
-      allow create: if isSignedIn() &&
-                       isValidId(inviteId) &&
-                       isValidInvite(incoming()) &&
-                       incoming().fromUid == request.auth.uid &&
-                       incoming().status == 'PENDING' &&
-                       exists(/databases/$(database)/documents/rooms/$(incoming().roomId)) &&
-                       get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.hostUid == request.auth.uid;
-
-      allow update: if isSignedIn() &&
-                       isValidId(inviteId) &&
-                       isValidInvite(incoming()) &&
-                       existing().status == 'PENDING' &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
-                       (
-                         (existing().toUid == request.auth.uid && incoming().status in ['ACCEPTED', 'DECLINED', 'EXPIRED']) ||
-                         (existing().fromUid == request.auth.uid && incoming().status in ['CANCELLED', 'EXPIRED'])
-                       );
-
-      allow delete: if isSignedIn() &&
-                       isValidId(inviteId) &&
-                       (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid) &&
-                       existing().status in ['DECLINED', 'EXPIRED', 'CANCELLED'];
-    }
-
-    // 4. Exact 6-Char Room Code Lookup (no list scraping)
-    match /roomCodes/{roomCode} {
-      allow get: if isSignedIn() && isValidRoomCode(roomCode);
-      allow list: if false;
-
-      allow create: if isSignedIn() &&
-                       isValidRoomCode(roomCode) &&
-                       isValidRoomCodeLookup(incoming(), roomCode) &&
-                       incoming().hostUid == request.auth.uid &&
-                       incoming().status == 'LOBBY' &&
-                       existsAfter(/databases/$(database)/documents/rooms/$(incoming().roomId)) &&
-                       getAfter(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.hostUid == request.auth.uid;
-
-      allow update: if isSignedIn() &&
-                       isValidRoomCode(roomCode) &&
-                       isValidRoomCodeLookup(incoming(), roomCode) &&
-                       existing().hostUid == request.auth.uid &&
-                       existing().roomId == incoming().roomId &&
-                       existing().createdAt == incoming().createdAt &&
-                       !(existing().status in ['COMPLETED', 'CANCELLED']) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
-
-      allow delete: if isSignedIn() &&
-                       isValidRoomCode(roomCode) &&
-                       existing().hostUid == request.auth.uid;
-    }
+    // --- Room Transition Helpers ---
 
     function isSelfRemovedFromList(prevList, nextList, uid) {
       return uid in prevList &&
@@ -353,14 +423,16 @@ service cloud.firestore {
              next.hostUid == prev.hostUid &&
              next.roomCode == prev.roomCode &&
              next.mode == prev.mode &&
-             next.stakeCoins == prev.stakeCoins &&
-             next.rakePercent == prev.rakePercent &&
+             next.difficultyLevel == prev.difficultyLevel &&
+             next.topicId == prev.topicId &&
              next.createdAt == prev.createdAt &&
              (
                (prev.hostUid == uid &&
                 affected.hasOnly([
                   'status', 'invitedUids', 'teamA', 'teamB', 'passage', 'passageHash',
-                  'startsAtMs', 'endsAtMs', 'winnerTeam', 'settledAtMs', 'updatedAt'
+                  'totalRounds', 'currentRoundIndex', 'roundStartedAtMs', 'roundGraceEndsAtMs',
+                  'roundFirstTeam', 'teamAPoints', 'teamBPoints', 'winnerTeam',
+                  'startsAtMs', 'endedAtMs', 'updatedAt'
                 ])) ||
                (uid in prev.memberUids &&
                 (
@@ -368,8 +440,12 @@ service cloud.firestore {
                    next.status == 'CANCELLED' &&
                    affected.hasOnly(['status', 'updatedAt'])) ||
                   (prev.status == 'IN_PROGRESS' &&
-                   next.status == 'COMPLETED' &&
-                   affected.hasOnly(['status', 'winnerTeam', 'settledAtMs', 'updatedAt']))
+                   next.status in ['IN_PROGRESS', 'COMPLETED'] &&
+                   affected.hasOnly([
+                     'status', 'currentRoundIndex', 'roundStartedAtMs', 'roundGraceEndsAtMs',
+                     'roundFirstTeam', 'teamAPoints', 'teamBPoints', 'winnerTeam',
+                     'endedAtMs', 'updatedAt'
+                   ]))
                 )) ||
                (prev.status == 'LOBBY' &&
                 !(uid in prev.memberUids) &&
@@ -382,30 +458,141 @@ service cloud.firestore {
                    uid in next.memberUids &&
                    next.memberUids.size() == prev.memberUids.size() + 1 &&
                    isSelfAddedToOneTeam(prev, next, uid) &&
-                   (!('invitedUids' in affected) || isSelfRemovedFromList(prev.invitedUids, next.invitedUids, uid)))
+                   isSelfRemovedFromList(prev.invitedUids, next.invitedUids, uid))
                 ))
              );
     }
 
-    // 5. Multiplayer Rooms (1v1 Free Duel & 2v2 Coin-Stake TvT)
+    // --- Collection Rules ---
+
+    // 1. Private User Profile & Offline Restore Snapshot
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(uid) &&
+                       request.auth.uid == uid &&
+                       isValidUserProfile(incoming(), uid);
+
+      allow update: if isSignedIn() &&
+                       isValidId(uid) &&
+                       request.auth.uid == uid &&
+                       isValidUserProfile(incoming(), uid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().schemaVersion >= existing().schemaVersion &&
+                       !incoming().diff(existing()).affectedKeys().hasAny(['uid', 'createdAt']);
+
+      allow delete: if false;
+    }
+
+    // 2. Public Non-PII @username Directory (atomic claim via transaction)
+    match /usernames/{normalizedUsername} {
+      allow get: if isSignedIn() && isValidUsername(normalizedUsername);
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 20;
+
+      allow create: if isSignedIn() &&
+                       isValidUsername(normalizedUsername) &&
+                       isValidUsernameEntry(incoming(), normalizedUsername) &&
+                       incoming().uid == request.auth.uid &&
+                       !exists(/databases/$(database)/documents/usernames/$(normalizedUsername));
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       isValidUsername(normalizedUsername) &&
+                       existing().uid == request.auth.uid;
+    }
+
+    // 3. Friend Match Invites (PVP_1V1 & TVT_2V2)
+    match /invites/{inviteId} {
+      allow get: if isSignedIn() &&
+                    isValidId(inviteId) &&
+                    (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+                     (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       isValidInvite(incoming()) &&
+                       incoming().fromUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       exists(/databases/$(database)/documents/rooms/$(incoming().roomId)) &&
+                       get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.hostUid == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       isValidInvite(incoming()) &&
+                       existing().status == 'PENDING' &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                       (
+                         (existing().toUid == request.auth.uid && incoming().status in ['ACCEPTED', 'DECLINED', 'EXPIRED']) ||
+                         (existing().fromUid == request.auth.uid && incoming().status in ['CANCELLED', 'EXPIRED'])
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid) &&
+                       existing().status in ['DECLINED', 'EXPIRED', 'CANCELLED'];
+    }
+
+    // 4. Exact 6-Char Room Code Lookup (get-only, no list scraping)
+    match /roomCodes/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       isValidRoomCodeLookup(incoming(), roomCode) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().status == 'LOBBY' &&
+                       !exists(/databases/$(database)/documents/roomCodes/$(roomCode)) &&
+                       existsAfter(/databases/$(database)/documents/rooms/$(incoming().roomId)) &&
+                       getAfter(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.hostUid == request.auth.uid &&
+                       getAfter(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.roomCode == roomCode;
+
+      allow update: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       isValidRoomCodeLookup(incoming(), roomCode) &&
+                       existing().hostUid == request.auth.uid &&
+                       existing().roomId == incoming().roomId &&
+                       existing().createdAt == incoming().createdAt &&
+                       !(existing().status in ['COMPLETED', 'CANCELLED']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       existing().hostUid == request.auth.uid;
+    }
+
+    // 5. Unified Multiplayer Rooms (PVP_1V1 & TVT_2V2)
     match /rooms/{roomId} {
       allow get: if isSignedIn() &&
                     isValidId(roomId) &&
                     (request.auth.uid in existing().memberUids || request.auth.uid in existing().invitedUids);
 
       allow list: if isSignedIn() &&
-                     (request.auth.uid in existing().memberUids || request.auth.uid in existing().invitedUids);
+                     (request.auth.uid in resource.data.memberUids || request.auth.uid in resource.data.invitedUids);
 
       allow create: if isSignedIn() &&
                        isValidId(roomId) &&
                        isValidRoom(incoming()) &&
                        incoming().hostUid == request.auth.uid &&
                        incoming().status == 'LOBBY' &&
+                       incoming().memberUids.size() == 1 &&
                        request.auth.uid in incoming().memberUids &&
-                       incoming().memberUids.size() == 1;
+                       incoming().teamA.size() == 1 &&
+                       request.auth.uid in incoming().teamA &&
+                       incoming().teamB.size() == 0 &&
+                       incoming().currentRoundIndex == 0 &&
+                       incoming().teamAPoints == 0 &&
+                       incoming().teamBPoints == 0;
 
       allow update: if isSignedIn() &&
                        isValidId(roomId) &&
+                       !(existing().status in ['COMPLETED', 'CANCELLED']) &&
                        isAllowedRoomUpdate(
                          incoming(),
                          existing(),
@@ -424,7 +611,7 @@ service cloud.firestore {
                       request.auth.uid in existing().memberUids;
 
         allow list: if isSignedIn() &&
-                       request.auth.uid in existing().memberUids;
+                       request.auth.uid in resource.data.memberUids;
 
         allow create: if isSignedIn() &&
                          isValidId(roomId) &&
@@ -442,13 +629,11 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          (
                            (request.auth.uid == uid &&
-                            (!existing().stakeLocked || incoming().stakeLocked) &&
-                            (!existing().stakeSettled || incoming().stakeSettled) &&
                             incoming().diff(existing()).affectedKeys().hasOnly([
-                              'username', 'displayName', 'ready', 'passageHashVerified',
-                              'foundCount', 'totalWords', 'score', 'accuracyPct', 'hintsUsed',
-                              'elapsedSeconds', 'finished', 'finishedAtMs', 'lastHeartbeatMs',
-                              'disconnected', 'forfeited', 'stakeLocked', 'stakeSettled', 'updatedAt'
+                              'username', 'displayName', 'avatarId', 'ready', 'passageHashVerified',
+                              'totalPoints', 'roundsWon', 'totalFound', 'totalMistakes',
+                              'hintsUsed', 'clueHelpersUsed', 'lastHeartbeatMs',
+                              'disconnected', 'forfeited', 'updatedAt'
                             ])) ||
                            (!(request.auth.uid in existing().memberUids) &&
                             request.auth.uid in incoming().memberUids &&
@@ -463,24 +648,68 @@ service cloud.firestore {
 
         allow delete: if false;
       }
+
+      // 7. Sticky Single-Clue Rounds (write-once per team via transaction)
+      match /rounds/{roundIndex} {
+        allow get: if isSignedIn() &&
+                      isValidId(roomId) &&
+                      request.auth.uid in existing().memberUids;
+
+        allow list: if isSignedIn() &&
+                       request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidRound(incoming(), roundIndex) &&
+                         request.auth.uid in incoming().memberUids &&
+                         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+                         get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'IN_PROGRESS' &&
+                         request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids &&
+                         incoming().memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids &&
+                         (!incoming().teamALocked || (incoming().teamAFinderUid == request.auth.uid && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.teamA)) &&
+                         (!incoming().teamBLocked || (incoming().teamBFinderUid == request.auth.uid && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.teamB)) &&
+                         !(incoming().teamALocked && incoming().teamBLocked);
+
+        allow update: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         existing().closed == false &&
+                         request.auth.uid in existing().memberUids &&
+                         isValidRound(incoming(), roundIndex) &&
+                         incoming().roundIndex == existing().roundIndex &&
+                         incoming().memberUids == existing().memberUids &&
+                         incoming().createdAt == existing().createdAt &&
+                         (!existing().teamALocked || isTeamAUnchanged(incoming(), existing())) &&
+                         (!existing().teamBLocked || isTeamBUnchanged(incoming(), existing())) &&
+                         ((existing().teamALocked || !incoming().teamALocked) ||
+                          (incoming().teamAFinderUid == request.auth.uid && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.teamA)) &&
+                         ((existing().teamBLocked || !incoming().teamBLocked) ||
+                          (incoming().teamBFinderUid == request.auth.uid && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.teamB)) &&
+                         (
+                           (!existing().teamALocked && !existing().teamBLocked) ||
+                           (incoming().graceSecondsGranted == existing().graceSecondsGranted &&
+                            incoming().rivalTeamWithGrace == existing().rivalTeamWithGrace)
+                         );
+
+        allow delete: if false;
+      }
     }
 
-    // 7. Append-Only Idempotent Coin Stake Ledger
-    match /stakeLedger/{txId} {
-      allow get: if isSignedIn() &&
-                    isValidId(txId) &&
-                    existing().uid == request.auth.uid;
+    // 8. Global Daily Challenge Leaderboard Entries
+    match /dailyChallenges/{utcDateKey}/entries/{uid} {
+      allow get: if isSignedIn() && isValidDateKey(utcDateKey) && isValidId(uid);
 
       allow list: if isSignedIn() &&
-                     existing().uid == request.auth.uid;
+                     isValidDateKey(utcDateKey) &&
+                     request.query.limit != null &&
+                     request.query.limit <= 100;
 
       allow create: if isSignedIn() &&
-                       isValidId(txId) &&
-                       isValidStakeLedger(incoming()) &&
+                       isValidDateKey(utcDateKey) &&
+                       isValidId(uid) &&
+                       request.auth.uid == uid &&
                        incoming().uid == request.auth.uid &&
-                       exists(/databases/$(database)/documents/rooms/$(incoming().roomId)) &&
-                       request.auth.uid in get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.memberUids &&
-                       !exists(/databases/$(database)/documents/stakeLedger/$(txId));
+                       isValidDailyChallengeEntry(incoming()) &&
+                       !exists(/databases/$(database)/documents/dailyChallenges/$(utcDateKey)/entries/$(uid));
 
       allow update, delete: if false;
     }

@@ -48,6 +48,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.local.SavedLevelSummary
+import com.example.domain.engine.VsAssistType
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayDialogPill
@@ -292,6 +293,12 @@ fun LexiHuntApp(
                 onUpdateFontSize = viewModel::setFontSize,
                 onCancelLoading = viewModel::cancelPendingLoad,
                 multiplayerHud = mpLiveHud,
+                vsHintQuote = remember(mpLiveHud?.roomId, mpLiveHud?.currentRoundIndex, gameState.hintsUsed, gameState.freeHintsUsed) {
+                    viewModel.mpQuoteNextAssist(VsAssistType.HINT)
+                },
+                vsClueQuote = remember(mpLiveHud?.roomId, mpLiveHud?.currentRoundIndex, gameState.clueHelperCount, gameState.freeClueHelpersUsed) {
+                    viewModel.mpQuoteNextAssist(VsAssistType.CLUE_HELPER)
+                },
                 onForfeitMultiplayer = viewModel::forfeitActiveMultiplayerMatch
             )
         }

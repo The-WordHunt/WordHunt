@@ -3,7 +3,9 @@ package com.example.data.remote.firebase
 import android.content.Context
 import com.example.domain.engine.CloudSyncMerger
 import com.example.domain.engine.MultiplayerPassageSpec
-import com.example.domain.model.MultiplayerSpec
+import com.example.domain.engine.VsTeam
+import com.example.domain.model.AvatarCatalog
+import com.example.domain.model.VsModeConstants
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -22,6 +24,10 @@ import java.util.UUID
 
 class RoomAccessDeniedException(message: String) : IllegalStateException(message)
 
+/**
+ * Lean `(default)` Firestore repository for unified PvP (`1v1`) & TvT (`2v2`) sticky
+ * single-clue matches. Strictly matches `firestore.rules` 1:1 with zero `stakeLedger` writes.
+ */
 class MultiplayerRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
@@ -43,54 +49,98 @@ class MultiplayerRepository(
     }
 
     private fun sanitizeDisplayName(raw: String, fallbackUsername: String): String =
-        raw.trim().ifBlank { "@$fallbackUsername" }.take(80)
+        AvatarCatalog.sanitizeDisplayName(raw).ifBlank { "@$fallbackUsername" }
+            .take(AvatarCatalog.MAX_DISPLAY_NAME_LENGTH)
+
+    private fun sanitizeTopicId(raw: String?): String =
+        raw?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.take(64)
+            ?: VsModeConstants.DEFAULT_TOPIC_ID
 
     private fun normalizeRoomCode(raw: String): String =
         raw.trim().uppercase(Locale.ROOT).filter { it in 'A'..'Z' || it in '0'..'9' }.take(6)
 
-    suspend fun createPvPRoom(
-        hostUsername: String,
-        hostDisplayName: String
-    ): Result<MultiplayerRoomDoc> = createRoomInternal(
-        mode = MultiplayerConstants.MODE_PVP_1V1,
-        stakeCoins = MultiplayerSpec.PVP_1V1_STAKE_COINS,
-        rakePercent = 0,
-        hostUsername = hostUsername,
-        hostDisplayName = hostDisplayName
+    private fun sanitizeMode(mode: String): String =
+        if (mode == MultiplayerConstants.MODE_TVT_2V2) {
+            MultiplayerConstants.MODE_TVT_2V2
+        } else {
+            MultiplayerConstants.MODE_PVP_1V1
+        }
+
+    private fun buildNewPlayerMap(
+        uid: String,
+        memberUids: List<String>,
+        username: String,
+        displayName: String,
+        avatarId: String,
+        team: String,
+        nowMs: Long
+    ): LinkedHashMap<String, Any> = linkedMapOf(
+        "uid" to uid,
+        "memberUids" to memberUids,
+        "username" to username,
+        "displayName" to displayName,
+        "avatarId" to AvatarCatalog.sanitizeId(avatarId),
+        "team" to if (team == "B") "B" else "A",
+        "ready" to false,
+        "passageHashVerified" to false,
+        "totalPoints" to 0,
+        "roundsWon" to 0,
+        "totalFound" to 0,
+        "totalMistakes" to 0,
+        "hintsUsed" to 0,
+        "clueHelpersUsed" to 0,
+        "lastHeartbeatMs" to nowMs,
+        "disconnected" to false,
+        "forfeited" to false,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
     )
 
-    suspend fun createTvTRoom(
-        stakeCoins: Int,
-        hostUsername: String,
-        hostDisplayName: String
-    ): Result<MultiplayerRoomDoc> {
-        if (!MultiplayerSpec.isValidTvTStake(stakeCoins)) {
-            return Result.failure(
-                IllegalArgumentException("Select a valid 2v2 stake: ${MultiplayerSpec.TVT_STAKE_TIERS_COINS.joinToString("/")} Coins.")
-            )
-        }
-        return createRoomInternal(
-            mode = MultiplayerConstants.MODE_TVT_2V2,
-            stakeCoins = stakeCoins,
-            rakePercent = MultiplayerSpec.tvtRakePercent(stakeCoins),
-            hostUsername = hostUsername,
-            hostDisplayName = hostDisplayName
-        )
-    }
+    private fun buildRoundFieldsMap(doc: MultiplayerRoundDoc): LinkedHashMap<String, Any?> = linkedMapOf(
+        "roundIndex" to doc.roundIndex,
+        "memberUids" to doc.memberUids,
+        "teamALocked" to doc.teamALocked,
+        "teamAFinderUid" to doc.teamAFinderUid,
+        "teamAPoints" to doc.teamAPoints,
+        "teamAWrongTaps" to doc.teamAWrongTaps,
+        "teamAAssistsUsed" to doc.teamAAssistsUsed,
+        "teamAElapsedMs" to doc.teamAElapsedMs,
+        "teamAClaimedAtMs" to doc.teamAClaimedAtMs,
+        "teamBLocked" to doc.teamBLocked,
+        "teamBFinderUid" to doc.teamBFinderUid,
+        "teamBPoints" to doc.teamBPoints,
+        "teamBWrongTaps" to doc.teamBWrongTaps,
+        "teamBAssistsUsed" to doc.teamBAssistsUsed,
+        "teamBElapsedMs" to doc.teamBElapsedMs,
+        "teamBClaimedAtMs" to doc.teamBClaimedAtMs,
+        "graceSecondsGranted" to doc.graceSecondsGranted,
+        "rivalTeamWithGrace" to doc.rivalTeamWithGrace,
+        "closed" to doc.closed
+    )
 
-    private suspend fun createRoomInternal(
+    /**
+     * Unified room creation transaction with collision-safe 6-char `roomCodes/{code}` allocation.
+     */
+    suspend fun createRoom(
         mode: String,
-        stakeCoins: Int,
-        rakePercent: Int,
+        difficultyLevel: Int,
+        topicId: String,
         hostUsername: String,
-        hostDisplayName: String
+        hostDisplayName: String,
+        hostAvatarId: String = AvatarCatalog.DEFAULT_ID
     ): Result<MultiplayerRoomDoc> {
         val roomId = "room_${UUID.randomUUID().toString().replace("-", "").take(20)}"
         val path = "$COLLECTION_ROOMS/$roomId"
         return try {
             val uid = requireUid()
+            val safeMode = sanitizeMode(mode)
+            val safeDiff = VsModeConstants.clampDifficultyLevel(difficultyLevel)
+            val safeTopic = sanitizeTopicId(topicId)
             val safeUsername = sanitizeUsername(hostUsername, uid)
             val safeDisplay = sanitizeDisplayName(hostDisplayName, safeUsername)
+            val safeAvatar = AvatarCatalog.sanitizeId(hostAvatarId)
             val nowMs = System.currentTimeMillis()
 
             val roomRef = db.collection(COLLECTION_ROOMS).document(roomId)
@@ -98,22 +148,26 @@ class MultiplayerRepository(
 
             var createdRoomCode = ""
             var attempt = 0
-            while (attempt < 3) {
+            while (attempt < 4) {
                 attempt++
                 val candidateCode = MultiplayerConstants.generateRoomCode()
                 val codeRef = db.collection(COLLECTION_ROOM_CODES).document(candidateCode)
 
-                val roomData = linkedMapOf<String, Any>(
+                val roomData = linkedMapOf<String, Any?>(
                     "roomCode" to candidateCode,
                     "hostUid" to uid,
-                    "mode" to mode,
+                    "mode" to safeMode,
                     "status" to MultiplayerRoomStatus.LOBBY.wireName,
-                    "stakeCoins" to stakeCoins,
-                    "rakePercent" to rakePercent,
+                    "difficultyLevel" to safeDiff,
+                    "topicId" to safeTopic,
                     "memberUids" to listOf(uid),
                     "invitedUids" to emptyList<String>(),
                     "teamA" to listOf(uid),
                     "teamB" to emptyList<String>(),
+                    "totalRounds" to 0,
+                    "currentRoundIndex" to 0,
+                    "teamAPoints" to 0,
+                    "teamBPoints" to 0,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -121,40 +175,24 @@ class MultiplayerRepository(
                     "roomId" to roomId,
                     "hostUid" to uid,
                     "roomCode" to candidateCode,
-                    "mode" to mode,
+                    "mode" to safeMode,
                     "status" to MultiplayerRoomStatus.LOBBY.wireName,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                val playerData = linkedMapOf<String, Any>(
-                    "uid" to uid,
-                    "memberUids" to listOf(uid),
-                    "username" to safeUsername,
-                    "displayName" to safeDisplay,
-                    "team" to "A",
-                    "ready" to false,
-                    "passageHashVerified" to false,
-                    "foundCount" to 0,
-                    "totalWords" to 0,
-                    "score" to 0,
-                    "accuracyPct" to 100,
-                    "hintsUsed" to 0,
-                    "elapsedSeconds" to 0,
-                    "finished" to false,
-                    "lastHeartbeatMs" to nowMs,
-                    "disconnected" to false,
-                    "forfeited" to false,
-                    "stakeLocked" to false,
-                    "stakeSettled" to false,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+                val playerData = buildNewPlayerMap(
+                    uid = uid,
+                    memberUids = listOf(uid),
+                    username = safeUsername,
+                    displayName = safeDisplay,
+                    avatarId = safeAvatar,
+                    team = "A",
+                    nowMs = nowMs
                 )
 
                 val collision = db.runTransaction { tx ->
                     val existingCode = tx.get(codeRef)
-                    if (existingCode.exists()) {
-                        return@runTransaction true
-                    }
+                    if (existingCode.exists()) return@runTransaction true
                     tx.set(roomRef, roomData)
                     tx.set(codeRef, codeData)
                     tx.set(playerRef, playerData)
@@ -166,6 +204,7 @@ class MultiplayerRepository(
                     break
                 }
             }
+
             if (createdRoomCode.isEmpty()) {
                 return Result.failure(IllegalStateException("Could not allocate a unique room code. Please try again."))
             }
@@ -175,10 +214,10 @@ class MultiplayerRepository(
                     roomId = roomId,
                     roomCode = createdRoomCode,
                     hostUid = uid,
-                    mode = mode,
+                    mode = safeMode,
                     status = MultiplayerRoomStatus.LOBBY,
-                    stakeCoins = stakeCoins,
-                    rakePercent = rakePercent,
+                    difficultyLevel = safeDiff,
+                    topicId = safeTopic,
                     memberUids = listOf(uid),
                     invitedUids = emptyList(),
                     teamA = listOf(uid),
@@ -196,9 +235,10 @@ class MultiplayerRepository(
     suspend fun sendInvite(
         room: MultiplayerRoomDoc,
         fromUsername: String,
+        fromAvatarId: String = AvatarCatalog.DEFAULT_ID,
         target: UsernameSearchResult,
-        targetWordCount: Int,
-        difficultyLevel: Int,
+        difficultyLevel: Int = room.difficultyLevel,
+        topicId: String = room.topicId,
         teamSlot: String = "B"
     ): Result<MultiplayerInviteDoc> {
         val inviteId = "inv_${UUID.randomUUID().toString().replace("-", "").take(20)}"
@@ -211,15 +251,13 @@ class MultiplayerRepository(
             if (room.hostUid != uid) {
                 return Result.failure(IllegalStateException("Only the host can send invites."))
             }
-            if (target.uid !in room.invitedUids && room.invitedUids.size >= 3) {
-                return Result.failure(IllegalStateException("Maximum of 3 pending invites per room."))
-            }
             val safeFrom = sanitizeUsername(fromUsername, uid)
+            val safeFromAvatar = AvatarCatalog.sanitizeId(fromAvatarId)
             val safeTo = sanitizeUsername(target.username, target.uid)
-            val safeWords = MultiplayerSpec.clampWordCount(targetWordCount)
-            val safeDiff = MultiplayerSpec.clampDifficultyLevel(difficultyLevel)
+            val safeDiff = VsModeConstants.clampDifficultyLevel(difficultyLevel)
+            val safeTopic = sanitizeTopicId(topicId)
             val safeSlot = if (teamSlot == "A") "A" else "B"
-            val expiresAtMs = System.currentTimeMillis() + MultiplayerSpec.INVITE_EXPIRY_MS
+            val expiresAtMs = System.currentTimeMillis() + VsModeConstants.INVITE_EXPIRY_MS
 
             val roomRef = db.collection(COLLECTION_ROOMS).document(room.roomId)
             val inviteRef = db.collection(COLLECTION_INVITES).document(inviteId)
@@ -228,12 +266,12 @@ class MultiplayerRepository(
                 "roomId" to room.roomId,
                 "fromUid" to uid,
                 "fromUsername" to safeFrom,
+                "fromAvatarId" to safeFromAvatar,
                 "toUid" to target.uid,
                 "toUsername" to safeTo,
-                "mode" to room.mode,
-                "targetWordCount" to safeWords,
+                "mode" to sanitizeMode(room.mode),
                 "difficultyLevel" to safeDiff,
-                "stakeCoins" to room.stakeCoins,
+                "topicId" to safeTopic,
                 "teamSlot" to safeSlot,
                 "status" to "PENDING",
                 "expiresAtMs" to expiresAtMs,
@@ -243,12 +281,8 @@ class MultiplayerRepository(
 
             db.runTransaction { tx ->
                 val roomSnap = tx.get(roomRef)
-                if (!roomSnap.exists()) {
-                    throw IllegalStateException("This duel room no longer exists.")
-                }
-                if (roomSnap.getString("hostUid") != uid) {
-                    throw IllegalStateException("Only the host can send invites.")
-                }
+                if (!roomSnap.exists()) throw IllegalStateException("This room no longer exists.")
+                if (roomSnap.getString("hostUid") != uid) throw IllegalStateException("Only the host can send invites.")
                 val status = MultiplayerRoomStatus.fromWireName(roomSnap.getString("status"))
                 if (status != MultiplayerRoomStatus.LOBBY) {
                     throw IllegalStateException("Invites can only be sent while in the lobby.")
@@ -278,12 +312,12 @@ class MultiplayerRepository(
                     roomId = room.roomId,
                     fromUid = uid,
                     fromUsername = safeFrom,
+                    fromAvatarId = safeFromAvatar,
                     toUid = target.uid,
                     toUsername = safeTo,
-                    mode = room.mode,
-                    targetWordCount = safeWords,
+                    mode = sanitizeMode(room.mode),
                     difficultyLevel = safeDiff,
-                    stakeCoins = room.stakeCoins,
+                    topicId = safeTopic,
                     teamSlot = safeSlot,
                     status = "PENDING",
                     expiresAtMs = expiresAtMs
@@ -325,7 +359,8 @@ class MultiplayerRepository(
     suspend fun acceptInvite(
         invite: MultiplayerInviteDoc,
         myUsername: String,
-        myDisplayName: String
+        myDisplayName: String,
+        myAvatarId: String = AvatarCatalog.DEFAULT_ID
     ): Result<String> {
         val path = "$COLLECTION_ROOMS/${invite.roomId}"
         return try {
@@ -336,17 +371,15 @@ class MultiplayerRepository(
             }
             val safeUsername = sanitizeUsername(myUsername, uid)
             val safeDisplay = sanitizeDisplayName(myDisplayName, safeUsername)
+            val safeAvatar = AvatarCatalog.sanitizeId(myAvatarId)
             val nowMs = System.currentTimeMillis()
 
             val inviteRef = db.collection(COLLECTION_INVITES).document(invite.inviteId)
             val roomRef = db.collection(COLLECTION_ROOMS).document(invite.roomId)
             val myPlayerRef = roomRef.collection(SUBCOLLECTION_PLAYERS).document(uid)
 
-            db.runTransaction { transaction ->
-                val roomSnap = transaction.get(roomRef)
-                if (!roomSnap.exists()) {
-                    throw IllegalStateException("This duel room no longer exists.")
-                }
+            db.runTransaction { tx ->
+                val roomSnap = transactionGetRoom(tx, roomRef)
                 val mode = roomSnap.getString("mode") ?: MultiplayerConstants.MODE_PVP_1V1
                 val isTvT = mode == MultiplayerConstants.MODE_TVT_2V2
                 val maxMembers = if (isTvT) 4 else 2
@@ -369,14 +402,14 @@ class MultiplayerRepository(
                     )
                 }
 
-                // Read all existing player docs BEFORE any writes (Firestore transaction requirement).
+                // Read all existing player docs BEFORE any writes.
                 val existingPlayerSnaps = existingMembers
                     .filter { it != uid }
                     .map { memberId ->
                         val ref = roomRef.collection(SUBCOLLECTION_PLAYERS).document(memberId)
-                        ref to transaction.get(ref)
+                        ref to tx.get(ref)
                     }
-                val myPlayerSnap = transaction.get(myPlayerRef)
+                val myPlayerSnap = tx.get(myPlayerRef)
 
                 val updatedMembers = if (alreadyMember) existingMembers else (existingMembers + uid).distinct()
                 var updatedTeamA = existingTeamA
@@ -403,12 +436,9 @@ class MultiplayerRepository(
                     }
                 }
 
-                transaction.update(
+                tx.update(
                     inviteRef,
-                    mapOf(
-                        "status" to "ACCEPTED",
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                    mapOf("status" to "ACCEPTED", "updatedAt" to FieldValue.serverTimestamp())
                 )
 
                 if (!alreadyMember) {
@@ -421,15 +451,14 @@ class MultiplayerRepository(
                     if (uid in existingInvited) {
                         roomUpdates["invitedUids"] = existingInvited.filter { it != uid }
                     }
-                    transaction.update(roomRef, roomUpdates)
+                    tx.update(roomRef, roomUpdates)
                 }
 
-                // Keep memberUids denormalized across all existing player docs for non-get() list queries.
                 existingPlayerSnaps.forEach { (ref, snap) ->
                     if (snap.exists()) {
                         val docMembers = snap.stringList("memberUids")
                         if (uid !in docMembers) {
-                            transaction.update(
+                            tx.update(
                                 ref,
                                 mapOf(
                                     "memberUids" to (docMembers + uid).distinct(),
@@ -441,30 +470,18 @@ class MultiplayerRepository(
                 }
 
                 if (!myPlayerSnap.exists()) {
-                    val myPlayerData = linkedMapOf<String, Any>(
-                        "uid" to uid,
-                        "memberUids" to updatedMembers,
-                        "username" to safeUsername,
-                        "displayName" to safeDisplay,
-                        "team" to assignedTeam,
-                        "ready" to false,
-                        "passageHashVerified" to false,
-                        "foundCount" to 0,
-                        "totalWords" to 0,
-                        "score" to 0,
-                        "accuracyPct" to 100,
-                        "hintsUsed" to 0,
-                        "elapsedSeconds" to 0,
-                        "finished" to false,
-                        "lastHeartbeatMs" to nowMs,
-                        "disconnected" to false,
-                        "forfeited" to false,
-                        "stakeLocked" to false,
-                        "stakeSettled" to false,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                    tx.set(
+                        myPlayerRef,
+                        buildNewPlayerMap(
+                            uid = uid,
+                            memberUids = updatedMembers,
+                            username = safeUsername,
+                            displayName = safeDisplay,
+                            avatarId = safeAvatar,
+                            team = assignedTeam,
+                            nowMs = nowMs
+                        )
                     )
-                    transaction.set(myPlayerRef, myPlayerData)
                 }
             }.await()
 
@@ -475,6 +492,15 @@ class MultiplayerRepository(
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
+    }
+
+    private fun transactionGetRoom(
+        tx: com.google.firebase.firestore.Transaction,
+        roomRef: com.google.firebase.firestore.DocumentReference
+    ): DocumentSnapshot {
+        val snap = tx.get(roomRef)
+        if (!snap.exists()) throw IllegalStateException("This room no longer exists.")
+        return snap
     }
 
     suspend fun declineInvite(inviteId: String): Result<Unit> =
@@ -493,20 +519,13 @@ class MultiplayerRepository(
 
             db.runTransaction { tx ->
                 val inviteSnap = tx.get(inviteRef)
-                if (!inviteSnap.exists()) {
-                    throw IllegalStateException("Invite not found.")
-                }
-                if (inviteSnap.getString("status") != "PENDING") {
-                    return@runTransaction
-                }
+                if (!inviteSnap.exists()) throw IllegalStateException("Invite not found.")
+                if (inviteSnap.getString("status") != "PENDING") return@runTransaction
                 roomIdToClean = inviteSnap.getString("roomId").orEmpty()
                 targetUidToClean = inviteSnap.getString("toUid").orEmpty()
                 tx.update(
                     inviteRef,
-                    mapOf(
-                        "status" to nextStatus,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                    mapOf("status" to nextStatus, "updatedAt" to FieldValue.serverTimestamp())
                 )
             }.await()
 
@@ -544,10 +563,6 @@ class MultiplayerRepository(
         }
     }
 
-    /**
-     * Looks up a 6-character room code and returns its `roomId` when the signed-in user
-     * is invited or already a member. Returns a clear message if uninvited.
-     */
     suspend fun lookupRoomByCode(rawCode: String): Result<String> {
         val code = normalizeRoomCode(rawCode)
         if (code.length != 6) {
@@ -565,12 +580,12 @@ class MultiplayerRepository(
                 return Result.failure(IllegalStateException("Room code \"$code\" is invalid."))
             }
             if (status == MultiplayerRoomStatus.COMPLETED || status == MultiplayerRoomStatus.CANCELLED) {
-                return Result.failure(IllegalStateException("That duel has already ended."))
+                return Result.failure(IllegalStateException("That match has already ended."))
             }
             try {
                 val roomSnap = db.collection(COLLECTION_ROOMS).document(roomId).get().await()
                 if (!roomSnap.exists()) {
-                    return Result.failure(IllegalStateException("Duel room not found."))
+                    return Result.failure(IllegalStateException("Match room not found."))
                 }
                 Result.success(roomId)
             } catch (e: FirebaseFirestoreException) {
@@ -624,6 +639,27 @@ class MultiplayerRepository(
                 throw error
             }
 
+    fun observeRoomRounds(roomId: String): Flow<List<MultiplayerRoundDoc>> =
+        db.collection(COLLECTION_ROOMS).document(roomId)
+            .collection(SUBCOLLECTION_ROUNDS)
+            .whereArrayContains("memberUids", requireUid())
+            .snapshots()
+            .map { snapshot ->
+                snapshot.documents
+                    .mapNotNull { it.toRoundDoc() }
+                    .sortedBy { it.roundIndex }
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                (firestoreError ?: (error as? Exception))?.let {
+                    handleFirestoreError(it, OperationType.LIST, "$COLLECTION_ROOMS/$roomId/$SUBCOLLECTION_ROUNDS")
+                }
+                throw error
+            }
+
     suspend fun publishPassageAndStartLoading(
         roomId: String,
         roomCode: String,
@@ -633,12 +669,18 @@ class MultiplayerRepository(
         val path = "$COLLECTION_ROOMS/$roomId"
         return try {
             requireUid()
+            val totalRounds = spec.sharedClues.size.coerceIn(0, VsModeConstants.MAX_TOTAL_ROUNDS)
             db.runBatch { batch ->
                 batch.update(
                     db.collection(COLLECTION_ROOMS).document(roomId),
                     mapOf(
                         "passage" to spec.toFirestoreMap(),
-                        "passageHash" to passageHash,
+                        "passageHash" to passageHash.take(128),
+                        "totalRounds" to totalRounds,
+                        "currentRoundIndex" to 0,
+                        "roundStartedAtMs" to 0L,
+                        "roundGraceEndsAtMs" to 0L,
+                        "roundFirstTeam" to null,
                         "status" to MultiplayerRoomStatus.LOADING.wireName,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -663,7 +705,7 @@ class MultiplayerRepository(
     suspend fun markPlayerReady(
         roomId: String,
         uid: String,
-        totalWords: Int,
+        @Suppress("UNUSED_PARAMETER") totalWords: Int = 0,
         hashVerified: Boolean
     ): Result<Unit> {
         val path = "$COLLECTION_ROOMS/$roomId/$SUBCOLLECTION_PLAYERS/$uid"
@@ -676,7 +718,6 @@ class MultiplayerRepository(
                     mapOf(
                         "ready" to hashVerified,
                         "passageHashVerified" to hashVerified,
-                        "totalWords" to totalWords.coerceIn(0, 500),
                         "lastHeartbeatMs" to System.currentTimeMillis(),
                         "disconnected" to false,
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -695,22 +736,20 @@ class MultiplayerRepository(
         roomId: String,
         roomCode: String,
         isHost: Boolean,
-        targetWordCount: Int
+        @Suppress("UNUSED_PARAMETER") targetWordCount: Int = 0
     ): Result<Unit> {
         val path = "$COLLECTION_ROOMS/$roomId"
         return try {
-            val nowMs = System.currentTimeMillis()
-            val startsAtMs = nowMs + 4_000L
-            // Generous match clock scaling from 8 min (2k) to 45 min (30k)
-            val durationMinutes = (6 + (targetWordCount / 1_000) * 1.2).toLong().coerceIn(8L, 45L)
-            val endsAtMs = startsAtMs + durationMinutes * 60_000L
-
+            val startsAtMs = System.currentTimeMillis() + 4_000L
             db.collection(COLLECTION_ROOMS).document(roomId)
                 .update(
                     mapOf(
                         "status" to MultiplayerRoomStatus.COUNTDOWN.wireName,
                         "startsAtMs" to startsAtMs,
-                        "endsAtMs" to endsAtMs,
+                        "roundStartedAtMs" to startsAtMs,
+                        "roundGraceEndsAtMs" to 0L,
+                        "roundFirstTeam" to null,
+                        "currentRoundIndex" to 0,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -737,10 +776,12 @@ class MultiplayerRepository(
     suspend fun markRoomInProgress(roomId: String, roomCode: String, isHost: Boolean): Result<Unit> {
         val path = "$COLLECTION_ROOMS/$roomId"
         return try {
+            val nowMs = System.currentTimeMillis()
             db.collection(COLLECTION_ROOMS).document(roomId)
                 .update(
                     mapOf(
                         "status" to MultiplayerRoomStatus.IN_PROGRESS.wireName,
+                        "roundStartedAtMs" to nowMs,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -764,42 +805,317 @@ class MultiplayerRepository(
         }
     }
 
-    suspend fun updatePlayerProgress(
+    /**
+     * Atomic sticky single-clue lock transaction (`rooms/{roomId}/rounds/{roundIndex}`).
+     * - Writes **once per team** (simultaneous-find race conditions handled cleanly).
+     * - First team starts the rival grace window (`min(15s, 5s + wrongTaps * 2s)`).
+     * - Second team records its steal inside the window, closes the round, and advances
+     *   `room.currentRoundIndex` (or marks `COMPLETED` after the final round).
+     */
+    suspend fun claimRoundFind(
+        roomId: String,
+        roundIndex: Int,
+        team: VsTeam,
+        wrongTaps: Int,
+        assistsUsed: Int,
+        extraPaidAssistsUsed: Int,
+        elapsedMs: Long
+    ): Result<RoundClaimResult> {
+        val safeRound = roundIndex.coerceIn(0, VsModeConstants.MAX_TOTAL_ROUNDS - 1)
+        val path = "$COLLECTION_ROOMS/$roomId/$SUBCOLLECTION_ROUNDS/$safeRound"
+        return try {
+            val uid = requireUid()
+            val roomRef = db.collection(COLLECTION_ROOMS).document(roomId)
+            val roundRef = roomRef.collection(SUBCOLLECTION_ROUNDS).document(safeRound.toString())
+            val nowMs = System.currentTimeMillis()
+
+            val result = db.runTransaction { tx ->
+                val roomSnap = transactionGetRoom(tx, roomRef)
+                val status = MultiplayerRoomStatus.fromWireName(roomSnap.getString("status"))
+                if (status != MultiplayerRoomStatus.IN_PROGRESS) {
+                    return@runTransaction RoundClaimResult(
+                        roundIndex = safeRound,
+                        claimed = false,
+                        roundAlreadyClosed = true,
+                        roundClosed = true,
+                        matchCompleted = status == MultiplayerRoomStatus.COMPLETED
+                    )
+                }
+
+                val currentRound = (roomSnap.getLong("currentRoundIndex") ?: 0L).toInt()
+                if (currentRound != safeRound) {
+                    return@runTransaction RoundClaimResult(
+                        roundIndex = safeRound,
+                        claimed = false,
+                        roundAlreadyClosed = true,
+                        roundClosed = true,
+                        nextRoundIndex = currentRound
+                    )
+                }
+
+                val memberUids = roomSnap.stringList("memberUids")
+                val teamA = roomSnap.stringList("teamA")
+                val teamB = roomSnap.stringList("teamB")
+                if (uid !in memberUids) {
+                    throw RoomAccessDeniedException("You are not a member of this room.")
+                }
+                val expectedTeamList = if (team == VsTeam.A) teamA else teamB
+                if (uid !in expectedTeamList) {
+                    throw RoomAccessDeniedException("Player does not belong to Team ${team.name}.")
+                }
+
+                val roundSnap = tx.get(roundRef)
+                val existingRound = roundSnap.toRoundDoc()
+                val diffLevel = (roomSnap.getLong("difficultyLevel") ?: 4L).toInt()
+                val totalRounds = (roomSnap.getLong("totalRounds") ?: 0L).toInt()
+                val prevTeamAPts = (roomSnap.getLong("teamAPoints") ?: 0L).toInt()
+                val prevTeamBPts = (roomSnap.getLong("teamBPoints") ?: 0L).toInt()
+
+                val (nextRound, claimResult) = MultiplayerConstants.computeRoundClaimTransition(
+                    existing = existingRound,
+                    roundIndex = safeRound,
+                    memberUids = memberUids,
+                    difficultyLevel = diffLevel,
+                    team = team,
+                    finderUid = uid,
+                    wrongTaps = wrongTaps,
+                    assistsUsed = assistsUsed,
+                    extraPaidAssistsUsed = extraPaidAssistsUsed,
+                    elapsedMs = elapsedMs,
+                    nowMs = nowMs
+                )
+                if (!claimResult.claimed) {
+                    return@runTransaction claimResult.copy(nextRoundIndex = currentRound)
+                }
+
+                val roundFields = buildRoundFieldsMap(nextRound)
+                roundFields["updatedAt"] = FieldValue.serverTimestamp()
+                if (!roundSnap.exists()) {
+                    roundFields["createdAt"] = FieldValue.serverTimestamp()
+                    tx.set(roundRef, roundFields)
+                } else {
+                    tx.update(roundRef, roundFields)
+                }
+
+                val newTeamAPts = (prevTeamAPts + if (team == VsTeam.A) claimResult.pointsAwarded else 0)
+                    .coerceIn(0, 1_000_000)
+                val newTeamBPts = (prevTeamBPts + if (team == VsTeam.B) claimResult.pointsAwarded else 0)
+                    .coerceIn(0, 1_000_000)
+
+                val roomUpdates = mutableMapOf<String, Any?>(
+                    "teamAPoints" to newTeamAPts,
+                    "teamBPoints" to newTeamBPts,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+
+                var nextRoundIdx = safeRound
+                var matchCompleted = false
+                if (claimResult.isFirstFinder) {
+                    roomUpdates["roundFirstTeam"] = team.name
+                    roomUpdates["roundGraceEndsAtMs"] = claimResult.graceEndsAtMs
+                } else {
+                    nextRoundIdx = (safeRound + 1).coerceAtMost(totalRounds.coerceAtLeast(safeRound + 1))
+                    roomUpdates["currentRoundIndex"] = nextRoundIdx
+                    roomUpdates["roundFirstTeam"] = null
+                    roomUpdates["roundGraceEndsAtMs"] = 0L
+                    roomUpdates["roundStartedAtMs"] = nowMs
+                    if (totalRounds > 0 && nextRoundIdx >= totalRounds) {
+                        matchCompleted = true
+                        roomUpdates["status"] = MultiplayerRoomStatus.COMPLETED.wireName
+                        roomUpdates["winnerTeam"] = MultiplayerConstants.winnerTeamFromPoints(newTeamAPts, newTeamBPts)
+                        roomUpdates["endedAtMs"] = nowMs
+                    }
+                }
+                tx.update(roomRef, roomUpdates)
+
+                claimResult.copy(
+                    matchCompleted = matchCompleted,
+                    nextRoundIndex = nextRoundIdx
+                )
+            }.await()
+
+            Result.success(result)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Idempotent transition when either the rival's grace window OR the per-clue AFK max timer
+     * expires. Returns `true` if this client performed the transition, `false` if already moved.
+     */
+    suspend fun advanceExpiredRound(roomId: String, roundIndex: Int): Result<Boolean> {
+        val safeRound = roundIndex.coerceIn(0, VsModeConstants.MAX_TOTAL_ROUNDS - 1)
+        val path = "$COLLECTION_ROOMS/$roomId/$SUBCOLLECTION_ROUNDS/$safeRound"
+        return try {
+            val uid = requireUid()
+            val roomRef = db.collection(COLLECTION_ROOMS).document(roomId)
+            val roundRef = roomRef.collection(SUBCOLLECTION_ROUNDS).document(safeRound.toString())
+            val nowMs = System.currentTimeMillis()
+
+            val advanced = db.runTransaction { tx ->
+                val roomSnap = transactionGetRoom(tx, roomRef)
+                val status = MultiplayerRoomStatus.fromWireName(roomSnap.getString("status"))
+                if (status != MultiplayerRoomStatus.IN_PROGRESS) return@runTransaction false
+
+                val memberUids = roomSnap.stringList("memberUids")
+                if (uid !in memberUids) return@runTransaction false
+
+                val currentRound = (roomSnap.getLong("currentRoundIndex") ?: 0L).toInt()
+                if (currentRound != safeRound) return@runTransaction false
+
+                val diffLevel = (roomSnap.getLong("difficultyLevel") ?: 4L).toInt()
+                val totalRounds = (roomSnap.getLong("totalRounds") ?: 0L).toInt()
+                val roundStartedAtMs = roomSnap.getLong("roundStartedAtMs") ?: 0L
+                val roundGraceEndsAtMs = roomSnap.getLong("roundGraceEndsAtMs") ?: 0L
+
+                val isExpired = if (roundGraceEndsAtMs > 0L) {
+                    nowMs >= roundGraceEndsAtMs
+                } else {
+                    val maxMs = VsModeConstants.maxRoundSecondsFor(diffLevel) * 1_000L
+                    roundStartedAtMs > 0L && nowMs >= roundStartedAtMs + maxMs
+                }
+                if (!isExpired) return@runTransaction false
+
+                val roundSnap = tx.get(roundRef)
+                val existingRound = roundSnap.toRoundDoc()
+                if (existingRound?.closed == true) {
+                    // Round already closed; just ensure room index catches up if needed.
+                } else if (existingRound != null) {
+                    tx.update(
+                        roundRef,
+                        mapOf("closed" to true, "updatedAt" to FieldValue.serverTimestamp())
+                    )
+                } else {
+                    val emptyClosed = buildRoundFieldsMap(
+                        MultiplayerRoundDoc(roundIndex = safeRound, memberUids = memberUids, closed = true)
+                    )
+                    emptyClosed["createdAt"] = FieldValue.serverTimestamp()
+                    emptyClosed["updatedAt"] = FieldValue.serverTimestamp()
+                    tx.set(roundRef, emptyClosed)
+                }
+
+                val nextRoundIdx = (safeRound + 1).coerceAtMost(totalRounds.coerceAtLeast(safeRound + 1))
+                val teamAPts = (roomSnap.getLong("teamAPoints") ?: 0L).toInt()
+                val teamBPts = (roomSnap.getLong("teamBPoints") ?: 0L).toInt()
+                val roomUpdates = mutableMapOf<String, Any?>(
+                    "currentRoundIndex" to nextRoundIdx,
+                    "roundFirstTeam" to null,
+                    "roundGraceEndsAtMs" to 0L,
+                    "roundStartedAtMs" to nowMs,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (totalRounds > 0 && nextRoundIdx >= totalRounds) {
+                    roomUpdates["status"] = MultiplayerRoomStatus.COMPLETED.wireName
+                    roomUpdates["winnerTeam"] = MultiplayerConstants.winnerTeamFromPoints(teamAPts, teamBPts)
+                    roomUpdates["endedAtMs"] = nowMs
+                }
+                tx.update(roomRef, roomUpdates)
+                true
+            }.await()
+
+            Result.success(advanced)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Marks the room `COMPLETED` idempotently from total per-clue `teamAPoints` vs `teamBPoints`
+     * (or opponent win on forfeit).
+     */
+    suspend fun finalizeMatchIfReady(
+        roomId: String,
+        roomCode: String,
+        isHost: Boolean,
+        forfeitedTeam: String? = null
+    ): Result<String> {
+        val path = "$COLLECTION_ROOMS/$roomId"
+        return try {
+            requireUid()
+            val roomRef = db.collection(COLLECTION_ROOMS).document(roomId)
+            val nowMs = System.currentTimeMillis()
+            val winner = db.runTransaction { tx ->
+                val roomSnap = transactionGetRoom(tx, roomRef)
+                val status = MultiplayerRoomStatus.fromWireName(roomSnap.getString("status"))
+                if (status == MultiplayerRoomStatus.COMPLETED || status == MultiplayerRoomStatus.CANCELLED) {
+                    return@runTransaction roomSnap.getString("winnerTeam") ?: "DRAW"
+                }
+                val teamAPts = (roomSnap.getLong("teamAPoints") ?: 0L).toInt()
+                val teamBPts = (roomSnap.getLong("teamBPoints") ?: 0L).toInt()
+                val computedWinner = MultiplayerConstants.winnerTeamFromPoints(teamAPts, teamBPts, forfeitedTeam)
+                tx.update(
+                    roomRef,
+                    mapOf(
+                        "status" to MultiplayerRoomStatus.COMPLETED.wireName,
+                        "winnerTeam" to computedWinner,
+                        "endedAtMs" to nowMs,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                computedWinner
+            }.await()
+
+            if (isHost) {
+                runCatching {
+                    db.collection(COLLECTION_ROOM_CODES).document(roomCode)
+                        .update(
+                            mapOf(
+                                "status" to MultiplayerRoomStatus.COMPLETED.wireName,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                }
+            }
+            Result.success(winner)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Lean player stat sync matching `isValidRoomPlayer` allow-listed keys strictly.
+     */
+    suspend fun updatePlayerStats(
         roomId: String,
         uid: String,
-        foundCount: Int,
-        totalWords: Int,
-        score: Int,
-        accuracyPct: Int,
+        totalPoints: Int,
+        roundsWon: Int,
+        totalFound: Int,
+        totalMistakes: Int,
         hintsUsed: Int,
-        elapsedSeconds: Int,
-        finished: Boolean,
+        clueHelpersUsed: Int,
         forfeited: Boolean = false
     ): Result<Unit> {
         val path = "$COLLECTION_ROOMS/$roomId/$SUBCOLLECTION_PLAYERS/$uid"
         return try {
             val signedInUid = requireUid()
-            check(signedInUid == uid) { "Cannot update another player's match progress." }
-            val nowMs = System.currentTimeMillis()
-            val payload = linkedMapOf<String, Any>(
-                "foundCount" to foundCount.coerceIn(0, 500),
-                "totalWords" to totalWords.coerceIn(0, 500),
-                "score" to score.coerceIn(0, 1_000_000),
-                "accuracyPct" to accuracyPct.coerceIn(0, 100),
-                "hintsUsed" to hintsUsed.coerceIn(0, 500),
-                "elapsedSeconds" to elapsedSeconds.coerceIn(0, 86_400),
-                "finished" to (finished || forfeited),
-                "forfeited" to forfeited,
-                "disconnected" to false,
-                "lastHeartbeatMs" to nowMs,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            if (finished || forfeited) {
-                payload["finishedAtMs"] = nowMs
-            }
+            check(signedInUid == uid) { "Cannot update another player's stats." }
             db.collection(COLLECTION_ROOMS).document(roomId)
                 .collection(SUBCOLLECTION_PLAYERS).document(uid)
-                .update(payload).await()
+                .update(
+                    mapOf(
+                        "totalPoints" to totalPoints.coerceIn(0, 1_000_000),
+                        "roundsWon" to roundsWon.coerceIn(0, 60),
+                        "totalFound" to totalFound.coerceIn(0, 60),
+                        "totalMistakes" to totalMistakes.coerceIn(0, 10_000),
+                        "hintsUsed" to hintsUsed.coerceIn(0, 500),
+                        "clueHelpersUsed" to clueHelpersUsed.coerceIn(0, 500),
+                        "forfeited" to forfeited,
+                        "disconnected" to false,
+                        "lastHeartbeatMs" to System.currentTimeMillis(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -809,9 +1125,8 @@ class MultiplayerRepository(
         }
     }
 
-    suspend fun sendHeartbeat(roomId: String, uid: String): Result<Unit> {
-        val path = "$COLLECTION_ROOMS/$roomId/$SUBCOLLECTION_PLAYERS/$uid"
-        return try {
+    suspend fun sendHeartbeat(roomId: String, uid: String): Result<Unit> =
+        try {
             db.collection(COLLECTION_ROOMS).document(roomId)
                 .collection(SUBCOLLECTION_PLAYERS).document(uid)
                 .update(
@@ -825,14 +1140,9 @@ class MultiplayerRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Do not crash gameplay on transient heartbeat blip
             Result.failure(e)
         }
-    }
 
-    /**
-     * Moves a player between Team A and Team B while the room is in LOBBY (host only).
-     */
     suspend fun swapPlayerTeam(
         roomId: String,
         targetUid: String,
@@ -845,8 +1155,7 @@ class MultiplayerRepository(
             val roomRef = db.collection(COLLECTION_ROOMS).document(roomId)
             val playerRef = roomRef.collection(SUBCOLLECTION_PLAYERS).document(targetUid)
             db.runTransaction { tx ->
-                val roomSnap = tx.get(roomRef)
-                if (!roomSnap.exists()) throw IllegalStateException("Room not found.")
+                val roomSnap = transactionGetRoom(tx, roomRef)
                 if (roomSnap.getString("hostUid") != uid) throw IllegalStateException("Only the host can assign teams.")
                 val status = MultiplayerRoomStatus.fromWireName(roomSnap.getString("status"))
                 if (status != MultiplayerRoomStatus.LOBBY) throw IllegalStateException("Teams are locked once loading begins.")
@@ -874,140 +1183,9 @@ class MultiplayerRepository(
                 )
                 tx.update(
                     playerRef,
-                    mapOf(
-                        "team" to safeTeam,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                    mapOf("team" to safeTeam, "updatedAt" to FieldValue.serverTimestamp())
                 )
             }.await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    /**
-     * Records an append-only idempotent stake ledger entry (`LOCK`, `PAYOUT`, or `REFUND`).
-     * Returns `true` if newly created, or `false` if this deterministic transaction already ran.
-     */
-    suspend fun recordStakeLedgerIdempotent(
-        roomId: String,
-        txType: String,
-        amountCoins: Int,
-        markPlayerLocked: Boolean? = null,
-        markPlayerSettled: Boolean? = null
-    ): Result<Boolean> {
-        val safeType = when (txType.uppercase(Locale.ROOT)) {
-            "LOCK", "PAYOUT", "REFUND" -> txType.uppercase(Locale.ROOT)
-            else -> return Result.failure(IllegalArgumentException("Invalid ledger txType: $txType"))
-        }
-        val uid = try {
-            requireUid()
-        } catch (e: Exception) {
-            return Result.failure(e)
-        }
-        val txId = "${roomId}_${uid}_${safeType.lowercase(Locale.ROOT)}"
-        val ledgerRef = db.collection(COLLECTION_STAKE_LEDGER).document(txId)
-        val playerRef = db.collection(COLLECTION_ROOMS).document(roomId)
-            .collection(SUBCOLLECTION_PLAYERS).document(uid)
-
-        return try {
-            var createdNew = false
-            db.runTransaction { tx ->
-                val existing = tx.get(ledgerRef)
-                if (existing.exists()) {
-                    createdNew = false
-                    return@runTransaction
-                }
-                tx.set(
-                    ledgerRef,
-                    linkedMapOf<String, Any>(
-                        "roomId" to roomId,
-                        "uid" to uid,
-                        "txType" to safeType,
-                        "amountCoins" to amountCoins.coerceIn(0, 800),
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                val playerUpdates = mutableMapOf<String, Any>(
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                if (markPlayerLocked != null) playerUpdates["stakeLocked"] = markPlayerLocked
-                if (markPlayerSettled != null) playerUpdates["stakeSettled"] = markPlayerSettled
-                if (playerUpdates.size > 1) {
-                    tx.update(playerRef, playerUpdates)
-                }
-                createdNew = true
-            }.await()
-            Result.success(createdNew)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_STAKE_LEDGER/$txId")
-            Result.failure(e)
-        }
-    }
-
-    suspend fun markPlayerStakeSettled(
-        roomId: String,
-        uid: String
-    ): Result<Unit> {
-        val path = "$COLLECTION_ROOMS/$roomId/$SUBCOLLECTION_PLAYERS/$uid"
-        return try {
-            val signedInUid = requireUid()
-            check(signedInUid == uid) { "Cannot settle another player's stake status." }
-            db.collection(COLLECTION_ROOMS).document(roomId)
-                .collection(SUBCOLLECTION_PLAYERS).document(uid)
-                .update(
-                    mapOf(
-                        "stakeSettled" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun settleRoom(
-        roomId: String,
-        roomCode: String,
-        isHost: Boolean,
-        winnerTeam: String
-    ): Result<Unit> {
-        val path = "$COLLECTION_ROOMS/$roomId"
-        val safeWinner = when (winnerTeam) {
-            "A", "B", "DRAW" -> winnerTeam
-            else -> "DRAW"
-        }
-        return try {
-            db.collection(COLLECTION_ROOMS).document(roomId)
-                .update(
-                    mapOf(
-                        "status" to MultiplayerRoomStatus.COMPLETED.wireName,
-                        "winnerTeam" to safeWinner,
-                        "settledAtMs" to System.currentTimeMillis(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            if (isHost) {
-                runCatching {
-                    db.collection(COLLECTION_ROOM_CODES).document(roomCode)
-                        .update(
-                            mapOf(
-                                "status" to MultiplayerRoomStatus.COMPLETED.wireName,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        ).await()
-                }
-            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1047,6 +1225,100 @@ class MultiplayerRepository(
         }
     }
 
+    // --- Temporary Compatibility Overloads (Removed in Step 6 when Coordinator migrates) ---
+
+    @Deprecated("Use createRoom(mode, difficultyLevel, topicId, ...) in Step 6.")
+    suspend fun createPvPRoom(
+        hostUsername: String,
+        hostDisplayName: String
+    ): Result<MultiplayerRoomDoc> = createRoom(
+        mode = MultiplayerConstants.MODE_PVP_1V1,
+        difficultyLevel = 4,
+        topicId = VsModeConstants.DEFAULT_TOPIC_ID,
+        hostUsername = hostUsername,
+        hostDisplayName = hostDisplayName
+    )
+
+    @Deprecated("Use createRoom(mode, difficultyLevel, topicId, ...) in Step 6.")
+    suspend fun createTvTRoom(
+        @Suppress("UNUSED_PARAMETER") stakeCoins: Int,
+        hostUsername: String,
+        hostDisplayName: String
+    ): Result<MultiplayerRoomDoc> = createRoom(
+        mode = MultiplayerConstants.MODE_TVT_2V2,
+        difficultyLevel = 4,
+        topicId = VsModeConstants.DEFAULT_TOPIC_ID,
+        hostUsername = hostUsername,
+        hostDisplayName = hostDisplayName
+    )
+
+    @Deprecated("Use sendInvite(room, fromUsername, fromAvatarId, target, difficultyLevel, topicId, teamSlot) in Step 6.")
+    suspend fun sendInvite(
+        room: MultiplayerRoomDoc,
+        fromUsername: String,
+        target: UsernameSearchResult,
+        @Suppress("UNUSED_PARAMETER") targetWordCount: Int,
+        difficultyLevel: Int,
+        teamSlot: String = "B"
+    ): Result<MultiplayerInviteDoc> = sendInvite(
+        room = room,
+        fromUsername = fromUsername,
+        fromAvatarId = AvatarCatalog.DEFAULT_ID,
+        target = target,
+        difficultyLevel = difficultyLevel,
+        topicId = room.topicId,
+        teamSlot = teamSlot
+    )
+
+    @Deprecated("Use updatePlayerStats in Step 6.")
+    suspend fun updatePlayerProgress(
+        roomId: String,
+        uid: String,
+        foundCount: Int,
+        @Suppress("UNUSED_PARAMETER") totalWords: Int,
+        score: Int,
+        @Suppress("UNUSED_PARAMETER") accuracyPct: Int,
+        hintsUsed: Int,
+        @Suppress("UNUSED_PARAMETER") elapsedSeconds: Int,
+        @Suppress("UNUSED_PARAMETER") finished: Boolean,
+        forfeited: Boolean = false
+    ): Result<Unit> = updatePlayerStats(
+        roomId = roomId,
+        uid = uid,
+        totalPoints = score,
+        roundsWon = 0,
+        totalFound = foundCount,
+        totalMistakes = 0,
+        hintsUsed = hintsUsed,
+        clueHelpersUsed = 0,
+        forfeited = forfeited
+    )
+
+    @Deprecated("stakeLedger removed in sticky buzzer rewrite; returns no-op false until Step 6 removes caller.")
+    suspend fun recordStakeLedgerIdempotent(
+        @Suppress("UNUSED_PARAMETER") roomId: String,
+        @Suppress("UNUSED_PARAMETER") txType: String,
+        @Suppress("UNUSED_PARAMETER") amountCoins: Int,
+        @Suppress("UNUSED_PARAMETER") markPlayerLocked: Boolean? = null,
+        @Suppress("UNUSED_PARAMETER") markPlayerSettled: Boolean? = null
+    ): Result<Boolean> = Result.success(false)
+
+    @Deprecated("stakeLedger removed; no-op until Step 6 removes caller.")
+    suspend fun markPlayerStakeSettled(
+        @Suppress("UNUSED_PARAMETER") roomId: String,
+        @Suppress("UNUSED_PARAMETER") uid: String
+    ): Result<Unit> = Result.success(Unit)
+
+    @Deprecated("Use finalizeMatchIfReady in Step 6.")
+    suspend fun settleRoom(
+        roomId: String,
+        roomCode: String,
+        isHost: Boolean,
+        @Suppress("UNUSED_PARAMETER") winnerTeam: String
+    ): Result<Unit> = finalizeMatchIfReady(roomId, roomCode, isHost, forfeitedTeam = null).map { Unit }
+
+    // --- Snapshot Mappers ---
+
     private fun DocumentSnapshot.stringList(field: String): List<String> =
         (get(field) as? List<*>)?.mapNotNull { it as? String }.orEmpty()
 
@@ -1060,45 +1332,77 @@ class MultiplayerRepository(
             hostUid = (data["hostUid"] as? String).orEmpty(),
             mode = (data["mode"] as? String) ?: MultiplayerConstants.MODE_PVP_1V1,
             status = MultiplayerRoomStatus.fromWireName(data["status"] as? String),
-            stakeCoins = (data["stakeCoins"] as? Number)?.toInt() ?: 0,
-            rakePercent = (data["rakePercent"] as? Number)?.toInt() ?: 0,
+            difficultyLevel = ((data["difficultyLevel"] as? Number)?.toInt() ?: 4)
+                .coerceIn(VsModeConstants.MIN_DIFFICULTY_LEVEL, VsModeConstants.MAX_DIFFICULTY_LEVEL),
+            topicId = sanitizeTopicId(data["topicId"] as? String),
             memberUids = stringList("memberUids"),
             invitedUids = stringList("invitedUids"),
             teamA = stringList("teamA"),
             teamB = stringList("teamB"),
             passage = passageSpec,
             passageHash = (data["passageHash"] as? String).orEmpty(),
-            startsAtMs = (data["startsAtMs"] as? Number)?.toLong() ?: 0L,
-            endsAtMs = (data["endsAtMs"] as? Number)?.toLong() ?: 0L,
+            totalRounds = (data["totalRounds"] as? Number)?.toInt() ?: 0,
+            currentRoundIndex = (data["currentRoundIndex"] as? Number)?.toInt() ?: 0,
+            roundStartedAtMs = (data["roundStartedAtMs"] as? Number)?.toLong() ?: 0L,
+            roundGraceEndsAtMs = (data["roundGraceEndsAtMs"] as? Number)?.toLong() ?: 0L,
+            roundFirstTeam = data["roundFirstTeam"] as? String,
+            teamAPoints = (data["teamAPoints"] as? Number)?.toInt() ?: 0,
+            teamBPoints = (data["teamBPoints"] as? Number)?.toInt() ?: 0,
             winnerTeam = data["winnerTeam"] as? String,
-            settledAtMs = (data["settledAtMs"] as? Number)?.toLong() ?: 0L
+            startsAtMs = (data["startsAtMs"] as? Number)?.toLong() ?: 0L,
+            endedAtMs = (data["endedAtMs"] as? Number)?.toLong() ?: 0L
         )
     }
 
     private fun DocumentSnapshot.toPlayerDoc(): MultiplayerPlayerDoc? {
         if (!exists()) return null
         val data = data ?: return null
+        val totalPts = (data["totalPoints"] as? Number)?.toInt() ?: 0
+        val totalFound = (data["totalFound"] as? Number)?.toInt() ?: 0
         return MultiplayerPlayerDoc(
             uid = (data["uid"] as? String) ?: id,
             memberUids = stringList("memberUids"),
             username = (data["username"] as? String).orEmpty(),
             displayName = (data["displayName"] as? String).orEmpty(),
+            avatarId = AvatarCatalog.sanitizeId(data["avatarId"] as? String),
             team = (data["team"] as? String) ?: "A",
             ready = data["ready"] == true,
             passageHashVerified = data["passageHashVerified"] == true,
-            foundCount = (data["foundCount"] as? Number)?.toInt() ?: 0,
-            totalWords = (data["totalWords"] as? Number)?.toInt() ?: 0,
-            score = (data["score"] as? Number)?.toInt() ?: 0,
-            accuracyPct = (data["accuracyPct"] as? Number)?.toInt() ?: 100,
+            totalPoints = totalPts,
+            roundsWon = (data["roundsWon"] as? Number)?.toInt() ?: 0,
+            totalFound = totalFound,
+            totalMistakes = (data["totalMistakes"] as? Number)?.toInt() ?: 0,
             hintsUsed = (data["hintsUsed"] as? Number)?.toInt() ?: 0,
-            elapsedSeconds = (data["elapsedSeconds"] as? Number)?.toInt() ?: 0,
-            finished = data["finished"] == true,
-            finishedAtMs = (data["finishedAtMs"] as? Number)?.toLong() ?: 0L,
+            clueHelpersUsed = (data["clueHelpersUsed"] as? Number)?.toInt() ?: 0,
             lastHeartbeatMs = (data["lastHeartbeatMs"] as? Number)?.toLong() ?: 0L,
             disconnected = data["disconnected"] == true,
-            forfeited = data["forfeited"] == true,
-            stakeLocked = data["stakeLocked"] == true,
-            stakeSettled = data["stakeSettled"] == true
+            forfeited = data["forfeited"] == true
+        )
+    }
+
+    private fun DocumentSnapshot.toRoundDoc(): MultiplayerRoundDoc? {
+        if (!exists()) return null
+        val data = data ?: return null
+        return MultiplayerRoundDoc(
+            roundIndex = (data["roundIndex"] as? Number)?.toInt() ?: id.toIntOrNull() ?: 0,
+            memberUids = stringList("memberUids"),
+            teamALocked = data["teamALocked"] == true,
+            teamAFinderUid = data["teamAFinderUid"] as? String,
+            teamAPoints = (data["teamAPoints"] as? Number)?.toInt() ?: 0,
+            teamAWrongTaps = (data["teamAWrongTaps"] as? Number)?.toInt() ?: 0,
+            teamAAssistsUsed = (data["teamAAssistsUsed"] as? Number)?.toInt() ?: 0,
+            teamAElapsedMs = (data["teamAElapsedMs"] as? Number)?.toLong() ?: 0L,
+            teamAClaimedAtMs = (data["teamAClaimedAtMs"] as? Number)?.toLong(),
+            teamBLocked = data["teamBLocked"] == true,
+            teamBFinderUid = data["teamBFinderUid"] as? String,
+            teamBPoints = (data["teamBPoints"] as? Number)?.toInt() ?: 0,
+            teamBWrongTaps = (data["teamBWrongTaps"] as? Number)?.toInt() ?: 0,
+            teamBAssistsUsed = (data["teamBAssistsUsed"] as? Number)?.toInt() ?: 0,
+            teamBElapsedMs = (data["teamBElapsedMs"] as? Number)?.toLong() ?: 0L,
+            teamBClaimedAtMs = (data["teamBClaimedAtMs"] as? Number)?.toLong(),
+            graceSecondsGranted = (data["graceSecondsGranted"] as? Number)?.toInt() ?: 0,
+            rivalTeamWithGrace = data["rivalTeamWithGrace"] as? String,
+            closed = data["closed"] == true
         )
     }
 
@@ -1110,12 +1414,13 @@ class MultiplayerRepository(
             roomId = (data["roomId"] as? String).orEmpty(),
             fromUid = (data["fromUid"] as? String).orEmpty(),
             fromUsername = (data["fromUsername"] as? String).orEmpty(),
+            fromAvatarId = AvatarCatalog.sanitizeId(data["fromAvatarId"] as? String),
             toUid = (data["toUid"] as? String).orEmpty(),
             toUsername = (data["toUsername"] as? String).orEmpty(),
             mode = (data["mode"] as? String) ?: MultiplayerConstants.MODE_PVP_1V1,
-            targetWordCount = ((data["targetWordCount"] as? Number)?.toInt() ?: MultiplayerSpec.DEFAULT_WORDS),
-            difficultyLevel = ((data["difficultyLevel"] as? Number)?.toInt() ?: 4),
-            stakeCoins = ((data["stakeCoins"] as? Number)?.toInt() ?: 0),
+            difficultyLevel = ((data["difficultyLevel"] as? Number)?.toInt() ?: 4)
+                .coerceIn(VsModeConstants.MIN_DIFFICULTY_LEVEL, VsModeConstants.MAX_DIFFICULTY_LEVEL),
+            topicId = sanitizeTopicId(data["topicId"] as? String),
             teamSlot = (data["teamSlot"] as? String) ?: "B",
             status = (data["status"] as? String) ?: "PENDING",
             expiresAtMs = (data["expiresAtMs"] as? Number)?.toLong() ?: 0L
@@ -1126,7 +1431,7 @@ class MultiplayerRepository(
         const val COLLECTION_INVITES = "invites"
         const val COLLECTION_ROOM_CODES = "roomCodes"
         const val COLLECTION_ROOMS = "rooms"
-        const val COLLECTION_STAKE_LEDGER = "stakeLedger"
         const val SUBCOLLECTION_PLAYERS = "players"
+        const val SUBCOLLECTION_ROUNDS = "rounds"
     }
 }
