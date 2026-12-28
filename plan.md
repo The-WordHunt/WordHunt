@@ -204,6 +204,60 @@
 
 ---
 
+## Firebase Cost, Quota & Security Hardening Plan (Audit Fixes)
+
+> **Scope:** Stepwise fixes for the concrete quota/bill/abuse gaps found during the codebase & `firestore.rules` audit (Steps 10–13).  
+> **Deferred:** **Cloud Functions** (e.g., server-side TTL cleanup, triggers, and anti-abuse functions) are **explicitly postponed** until later.
+
+- [ ] **Step 10 — Zombie Listener Cleanup (`ON_STOP` & Terminal Room States)**
+  - **Files:**
+    - `app/src/main/java/com/example/ui/MultiplayerCoordinator.kt`
+    - `app/src/main/java/com/example/ui/LexiHuntViewModel.kt`
+    - `app/src/main/java/com/example/ui/LexiHuntApp.kt`
+  - **Changes:**
+    - Add `onAppBackgrounded()` / `onAppForegrounded()` on `MultiplayerCoordinator` and invoke them from `LexiHuntApp.kt`'s lifecycle observer (`ON_STOP` / `ON_RESUME`):
+      - On `ON_STOP`: cancel `invitesJob` and pause active room listeners (`roomJob`, `playersJob`, `roundsJob`) + `matchTickerJob` (keeping `activeRoom` / `_resultSummary` metadata in memory so resume works cleanly).
+      - On `ON_RESUME`: re-attach `invitesJob` if signed in, and re-attach room listeners only if an active non-terminal room (`LOBBY`, `LOADING`, `COUNTDOWN`, `IN_PROGRESS`) is still open.
+    - In `handleRoomUpdate`: when a room transitions to `COMPLETED` (after `evaluateCompletedMatch` produces `_resultSummary`) or `CANCELLED`, immediately cancel `roomJob`, `playersJob`, and `roundsJob` instead of keeping them open while the user sits on the Result/Cancelled screen (keep `activeRoom` metadata in memory for `Rematch` / `exitResultsToOnline` host cleanup).
+    - Keep `CloudSyncRepository.observeUserProfile` unused or remove dead helper so no accidental unbounded profile listener is attached later.
+  - **Acceptance:** Zero active Firestore snapshot listeners while the app is backgrounded (`ON_STOP`) or sitting on Result/Cancelled screens; `compile_applet` and unit tests pass.
+
+- [ ] **Step 11 — Bound `invites` & `rooms` Queries (Client `.limit()` + `firestore.rules` Caps)**
+  - **Files:**
+    - `app/src/main/java/com/example/data/remote/firebase/MultiplayerRepository.kt`
+    - `app/src/main/java/com/example/data/remote/firebase/CloudSyncRepository.kt`
+    - `firestore.rules`
+    - `firestore.test.js`
+  - **Changes:**
+    - In `MultiplayerRepository.observePendingInvites`: add `.limit(25)` to prevent invite-spam read spikes.
+    - In `CloudSyncRepository.deleteUserCloudData`: bound `fromUid` and `toUid` invite cleanup queries with `.limit(100)` (looping in bounded chunks if needed) so account deletion never runs an unbounded read.
+    - In `firestore.rules`:
+      - On `match /invites/{inviteId}` `allow list`: require `request.query.limit != null && request.query.limit <= 100`.
+      - On `match /rooms/{roomId}` `allow list`: require `request.query.limit != null && request.query.limit <= 20`.
+    - Confirm every client `list` query sends an explicit `.limit(...)` <= its matching rule cap.
+    - Update `firestore.test.js` to assert unbounded `invites` / `rooms` list queries are denied and bounded queries pass.
+  - **Acceptance:** `firestore.test.js` passes against local Firestore emulator; `compile_applet` green. Reminder: copy-paste & publish updated `firestore.rules` in Firebase Console afterward.
+
+- [ ] **Step 12 — Enable Firebase App Check (Play Integrity + Debug Provider)**
+  - **Files:**
+    - `gradle/libs.versions.toml`
+    - `app/build.gradle.kts`
+    - `app/src/main/java/com/example/MainActivity.kt` (or `Application` class)
+  - **Changes:**
+    - Enable `firebase-appcheck-playintegrity` (release) and `firebase-appcheck-debug` (debug build type only, via `debugImplementation` / `BuildConfig.DEBUG` guard).
+    - Initialize `Firebase.appCheck.installAppCheckProviderFactory(...)` before any Firestore/Auth calls at app startup.
+    - Never hardcode debug tokens in source control (use `.env` / AI Studio Secrets panel if local debug attestation is needed).
+    - Manual Firebase Console rollout: enable **App Check → Play Integrity** for `com.english.thewordhunt` (`gen-lang-client-0530616075`), link Play Console, monitor verification metrics first, and turn on **Firestore Enforcement** only after confirming Release APK traffic passes cleanly.
+  - **Acceptance:** Release APK passes Play Integrity App Check verification; modded APKs/scripts are blocked once Enforcement is toggled ON in Firebase Console.
+
+- [ ] **Step 13 — Hardening Verification & Rules Publish**
+  - **Verification:**
+    - Run `compile_applet`, `./gradlew :app:testDebugUnitTest`, and `firestore.test.js` against the local Firestore emulator.
+    - Publish updated `firestore.rules` on **`gen-lang-client-0530616075` / `(default)`**.
+    - Smoke-test background/resume during active duel & invite wait, Result screen listener detach, invite `.limit()` cap, and App Check attestation before enabling Enforcement.
+
+---
+
 ## Progress Log
 - `2026-12-27`: Replaced previous completed Topics/RAM `plan.md` with this clean-slate **Firebase `(default)` Rebuild, Google OAuth & Online System Plan (Steps 1–9)** based on the design locked in `onlinetabdiscussion.md`. No code or Firebase config files modified yet.
 - `2026-12-27`: **Completed Step 1** — Switched `firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml` and `database` in `firebase.json` to `(default)`. Updated `FirestoreDatabaseProvider.get(context)` in `FirestoreErrorHandler.kt` to call `FirebaseFirestore.getInstance()` for `(default)`/blank IDs (keeping named fallback otherwise). Added `AuthRepository.mapAuthError` for `NoCredentialException`, `GetCredentialProviderConfigurationException`, offline/network errors, `DEVELOPER_ERROR`/SHA-1 mismatch, and invalid credentials; kept `CredentialManager` + `GetSignInWithGoogleOption` + `default_web_client_id` lookup intact with zero prohibited auth fallbacks. Verified `app/google-services.json` targets `gen-lang-client-0530616075` / `com.english.thewordhunt` (Web OAuth client present; **1** Android SHA-1 currently listed — add Release/Play App Signing SHA-1 in Firebase Console if separate). Verified `compile_applet` and `./gradlew :app:testDebugUnitTest` both passed.
@@ -227,5 +281,6 @@
 - `2026-12-28`: **In-App Cloud-Only Account Deletion (SettingsScreen)** — Enabled owner-only `delete` on `users/{uid}` and `dailyChallenges/{utcDateKey}/entries/{uid}` in `firestore.rules` (updated `firestore.test.js`, `12/12` passing). Added `clearCloudSyncLink()` (`PreferencesRepository.kt`, preserving all local offline progress), `needsRecentLogin()` / `reauthenticateWithGoogle()` / `deleteCurrentUser()` (`AuthRepository.kt`), `deleteUserCloudData()` (`CloudSyncRepository.kt`: invites, past 31 days + known Daily Challenge entries, `@username`, `users/{uid}`), and `isDeletingAccount` / `deleteAccountAndCloudData()` with pre-delete re-auth and auto-sync race guard (`LexiHuntViewModel.kt`). Added the **Delete Cloud Account** card + confirmation dialog exclusively on `SettingsScreen.kt` (shown when signed in; `ProfileScreen.kt` untouched), wired in `LexiHuntApp.kt` with strings in `strings.xml`. Verified `compile_applet` and `firestore.test.js` (`12/12`) green. Play Store web deletion page deferred.
 - `2026-12-28`: **UI Fixes (Gear Popup & Masthead Profile Icon)** — In `GameScreen.kt`, hid the **Replay Daily / Next Passage** button inside the Daily Challenge settings gear popup (collapsing the enclosing `Row` when empty), pinned the popup header (`title` + close button), and added `.clip(RoundedCornerShape(28.dp))` + `.clipToBounds()` on the scrollable body so clue cards clip cleanly inside the popup across Hunt, Levels, Daily, and Online. In `TactileComponents.kt` (`NewspaperMasthead`), moved `HeaderBackButton` outside `Crossfade` so only the inner icon/avatar crossfades and the 3D bottom lip no longer blinks when switching to the Online tab. Verified `compile_applet` green.
 - `2026-12-28`: **Mandatory `@username` Setup, `Claim @` Removal & `PERMISSION_DENIED` Fix** — Completely removed the `"Claim @"` button and fallback logic from `FriendSearchCard` in `OnlineScreen.kt` (hiding the action button when `!hasUsername`, replacing `"Claim @username First"` copy in 1v1/2v2 cards with `"Set up @username First"`, and updating `online_username_claim_button` to `"OK"`). Added non-dismissible `MandatoryUsernameSetupDialog` (`OnlineScreen.kt`, mounted globally in `LexiHuntApp.kt`) triggered only when `CloudSyncUiState.Synced.needsUsernameSetup` is confirmed `true` after Firestore sync returns a blank username (with live DB check on **OK**: `"@name is already taken. Try another."` if taken, otherwise reserves handle and dismisses; includes `"Sign out"` escape button). Fixed `CloudSyncRepository.claimUsername` to read `prevRef` inside the transaction before deleting it only when it exists and belongs to `uid` (preventing `PERMISSION_DENIED` on missing/mismatched legacy handles). Fixed `CloudSyncMerger.merge` (`isSwitchingAccount`) and `LexiHuntViewModel.signOutGoogle` to stop leaking previous account usernames and wait for cloud sync on online login so existing users automatically see their `@username` with zero flicker. Added `cloudSyncMerger_accountSwitchDoesNotLeakUsernameAndRestoresExistingHandle` in `CloudSyncAndBitsetTest.kt`. Verified `compile_applet` and `./gradlew :app:testDebugUnitTest --tests com.example.CloudSyncAndBitsetTest` green.
+- `2026-12-28`: **Firebase Cost/Quota/Security Audit Added to Plan (Steps 10–13)** — Audited codebase & `firestore.rules` for trigger loops, zombie listeners, unbounded queries, heavy per-move writes, and App Check. Confirmed no Cloud Functions / trigger loops and safe CDN + `30s` heartbeat writes. Added stepwise `[ ]` remediation plan: Step 10 (`ON_STOP` & terminal room listener cleanup), Step 11 (`.limit()` + `firestore.rules` caps on `invites` & `rooms`), Step 12 (Firebase App Check with Play Integrity + debug provider), and Step 13 (verification & rules publish). Cloud Functions explicitly deferred. No app code or rules modified in this turn.
 
 
