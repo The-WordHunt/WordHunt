@@ -58,6 +58,7 @@ import com.example.ui.components.ClayDialogPill
 import com.example.ui.screens.BatchLevelsScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.MandatoryUsernameSetupDialog
 import com.example.ui.screens.MultiplayerLobbyScreen
 import com.example.ui.screens.MultiplayerResultScreen
 import com.example.ui.screens.PasteTextScreen
@@ -99,6 +100,9 @@ fun LexiHuntApp(
     val navController = rememberNavController()
     val preferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
     val mpNavigationEvent by viewModel.mpNavigationEvent.collectAsStateWithLifecycle()
+    val authUser by viewModel.authUser.collectAsStateWithLifecycle()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
+    val isDeletingAccount by viewModel.isDeletingAccount.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var offlineGateState by remember { mutableStateOf<OfflineGateDialogState?>(null) }
@@ -145,8 +149,6 @@ fun LexiHuntApp(
         composable(ROUTE_HOME) { homeEntry ->
             val loadingState by viewModel.loadingState.collectAsStateWithLifecycle()
             val savedHuntSummaries by viewModel.savedHuntSummaries.collectAsStateWithLifecycle()
-            val authUser by viewModel.authUser.collectAsStateWithLifecycle()
-            val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
             val friendSearchResults by viewModel.friendSearchResults.collectAsStateWithLifecycle()
             val isSearchingFriends by viewModel.isSearchingFriends.collectAsStateWithLifecycle()
             val friendSearchError by viewModel.friendSearchError.collectAsStateWithLifecycle()
@@ -518,8 +520,6 @@ fun LexiHuntApp(
         }
 
         composable(ROUTE_PROFILE) { profileEntry ->
-            val authUser by viewModel.authUser.collectAsStateWithLifecycle()
-            val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
             val rankBadgeInfo = remember(preferences.campaignLevelStars, preferences.wins, preferences.onlinePoints, preferences.dailyStreak) {
                 viewModel.currentRankBadge(preferences)
             }
@@ -680,6 +680,20 @@ fun LexiHuntApp(
                 }
             }
         }
+    }
+
+    val syncedState = cloudSyncState as? CloudSyncUiState.Synced
+    val requiresUsernameSetup = authUser != null &&
+        !isDeletingAccount &&
+        syncedState != null &&
+        syncedState.needsUsernameSetup &&
+        syncedState.username.isBlank()
+
+    if (requiresUsernameSetup) {
+        MandatoryUsernameSetupDialog(
+            onConfirmUsername = viewModel::claimUsername,
+            onSignOutClick = { viewModel.signOutGoogle(context) }
+        )
     }
 }
 

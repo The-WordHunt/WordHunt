@@ -439,11 +439,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     _globalLeaderboardState.value = GlobalLeaderboardUiState.Idle
                 } else if (lastSyncedUid != user.uid) {
                     lastSyncedUid = user.uid
-                    val cachedName = runCatching { prefsRepository.getCachedUsername() }.getOrDefault("")
-                    val lastMs = runCatching { prefsRepository.getLastCloudSyncedMs() }.getOrDefault(0L)
-                    _cloudSyncState.value = CloudSyncUiState.Synced(username = cachedName, lastSyncedMs = lastMs)
                     if (isOnline()) {
+                        _cloudSyncState.value = CloudSyncUiState.Syncing("Loading account...")
                         syncCloudNow(force = true)
+                    } else {
+                        val cachedName = runCatching { prefsRepository.getCachedUsername() }.getOrDefault("")
+                        val lastMs = runCatching { prefsRepository.getLastCloudSyncedMs() }.getOrDefault(0L)
+                        _cloudSyncState.value = CloudSyncUiState.Synced(
+                            username = cachedName,
+                            lastSyncedMs = lastMs,
+                            needsUsernameSetup = false
+                        )
                     }
                 }
             }
@@ -664,6 +670,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 _friendSearchError.value = null
                 _isSearchingFriends.value = false
                 _cloudSyncState.value = CloudSyncUiState.SignedOut
+                viewModelScope.launch {
+                    runCatching { prefsRepository.setCachedUsername("") }
+                }
             }
         )
     }
@@ -910,7 +919,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     restoredFromCloud = mergeOutcome.action == MergeAction.RESTORE_CLOUD,
                     displayName = mergeOutcome.merged.displayName,
                     avatarId = mergeOutcome.merged.avatarId,
-                    rankTier = mergeOutcome.merged.rankTier
+                    rankTier = mergeOutcome.merged.rankTier,
+                    needsUsernameSetup = mergeOutcome.merged.username.isBlank()
                 )
 
                 val postSync = runCatching { prefsRepository.getLocalSyncState() }.getOrNull()
@@ -967,7 +977,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     restoredFromCloud = useCloud,
                     displayName = chosen.displayName,
                     avatarId = chosen.avatarId,
-                    rankTier = chosen.rankTier
+                    rankTier = chosen.rankTier,
+                    needsUsernameSetup = chosen.username.isBlank()
                 )
             } else {
                 _cloudSyncState.value = CloudSyncUiState.Error(
@@ -987,7 +998,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             return
         }
         if (!isOnline()) {
-            onResult(Result.failure(IllegalStateException("Internet required to claim a @username.")))
+            onResult(Result.failure(IllegalStateException("Internet required to save your @username.")))
             return
         }
         val repo = cloudSyncRepository ?: run {
@@ -1013,7 +1024,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     lastSyncedMs = maxOf(lastMs, System.currentTimeMillis()),
                     displayName = resolvedDisplayName,
                     avatarId = prefs.avatarId,
-                    rankTier = prefs.rankTier
+                    rankTier = prefs.rankTier,
+                    needsUsernameSetup = false
                 )
             }
             onResult(result)

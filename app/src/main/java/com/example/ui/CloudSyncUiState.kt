@@ -12,7 +12,8 @@ sealed interface CloudSyncUiState {
         val restoredFromCloud: Boolean = false,
         val displayName: String = "",
         val avatarId: String = AvatarCatalog.DEFAULT_ID,
-        val rankTier: String = AvatarCatalog.DEFAULT_RANK_TIER
+        val rankTier: String = AvatarCatalog.DEFAULT_RANK_TIER,
+        val needsUsernameSetup: Boolean = false
     ) : CloudSyncUiState
     data class Conflict(
         val summary: String,

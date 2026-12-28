@@ -87,9 +87,13 @@
     <string name="online_sign_in_desc">Sign in with Google to back up and restore all your progress across reinstalls and devices — every Level, Hunt tier, Coin, Diamond, streak, and Daily best — customize your avatar &amp; @username, and challenge friends in PvP &amp; TvT.</string>
     <string name="online_google_sign_in">Sign in with Google</string>
     <string name="online_username_kicker">Unique Handle</string>
-    <string name="online_username_title">Claim Your @username</string>
+    <string name="online_username_title">Choose Your @username</string>
     <string name="online_username_desc">Choose 3–20 lowercase letters, numbers, or underscores so friends can find and invite you.</string>
-    <string name="online_username_claim_button">Claim @username</string>
+    <string name="online_username_claim_button">OK</string>
+    <string name="username_setup_dialog_title">Choose Your @username</string>
+    <string name="username_setup_dialog_desc">Pick a unique username to finish setting up your account. If it is already taken, we will ask you to try another.</string>
+    <string name="username_setup_checking">Checking…</string>
+    <string name="username_setup_sign_out">Sign out</string>
     <string name="online_friend_search_kicker">Find Friends</string>
     <string name="online_friend_search_title">Search by @username</string>
     <string name="online_multiplayer_kicker">Friend Vs Modes · No Stake</string>

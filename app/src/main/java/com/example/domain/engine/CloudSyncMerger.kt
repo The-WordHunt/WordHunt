@@ -432,7 +432,11 @@ object CloudSyncMerger {
 
         val merged = CloudUserSnapshot(
             uid = uid,
-            username = cloud.username.ifBlank { localSnap.username },
+            username = if (isSwitchingAccount) {
+                cloud.username
+            } else {
+                cloud.username.ifBlank { localSnap.username }
+            },
             displayName = mergedDisplayName,
             avatarId = mergedAvatarId,
             rankTier = mergedRankTier,

@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
 class UsernameTakenException(username: String) :
-    IllegalStateException("@$username is already taken.")
+    IllegalStateException("@$username is already taken. Try another.")
 
 data class UsernameSearchResult(
     val uid: String,
@@ -159,6 +159,11 @@ class CloudSyncRepository(
                     ?.let { CloudSyncMerger.normalizeUsername(it) }
                     ?.takeIf { CloudSyncMerger.isValidUsername(it) && it != normalized }
 
+                // Read previous handle doc before any writes so Firestore rules never fail
+                // with PERMISSION_DENIED when deleting a missing or differently-owned handle.
+                val prevRef = previousUsername?.let { db.collection(COLLECTION_USERNAMES).document(it) }
+                val prevSnap = prevRef?.let { transaction.get(it) }
+
                 if (!existingUsernameSnap.exists()) {
                     val usernameDoc = mapOf(
                         "uid" to uid,
@@ -171,8 +176,7 @@ class CloudSyncRepository(
                     transaction.set(usernameRef, usernameDoc)
                 }
 
-                if (previousUsername != null) {
-                    val prevRef = db.collection(COLLECTION_USERNAMES).document(previousUsername)
+                if (prevRef != null && prevSnap?.exists() == true && prevSnap.getString("uid") == uid) {
                     transaction.delete(prevRef)
                 }
 

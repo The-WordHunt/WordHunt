@@ -81,6 +81,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.remote.firebase.AuthUser
 import com.example.data.remote.firebase.GlobalLeaderboardEntry
@@ -89,6 +91,7 @@ import com.example.data.remote.firebase.MultiplayerInviteDoc
 import com.example.data.remote.firebase.MultiplayerPackCatalog
 import com.example.data.remote.firebase.MultiplayerRoomConfig
 import com.example.data.remote.firebase.UsernameSearchResult
+import com.example.data.remote.firebase.UsernameTakenException
 import com.example.domain.engine.CloudSyncMerger
 import com.example.domain.engine.GlobalAttemptAccess
 import com.example.domain.engine.GlobalChallengeSpec
@@ -656,7 +659,8 @@ fun OnlineTabContent(
                         results = friendSearchResults,
                         isSearching = isSearchingFriends,
                         errorMessage = friendSearchError,
-                        canInvite = activeUsername.isNotBlank() && !mpIsBusy,
+                        hasUsername = activeUsername.isNotBlank(),
+                        isBusy = mpIsBusy,
                         onSearch = onSearchFriends,
                         onClear = onClearFriendSearch,
                         onInviteFriend = onInviteFriendToDuel
@@ -1862,7 +1866,10 @@ internal fun UsernamePickerCard(
         onClaimUsername(normalized) { result ->
             isClaiming = false
             result.onFailure { err ->
-                feedbackError = err.localizedMessage ?: "Couldn't claim @$normalized."
+                feedbackError = when (err) {
+                    is UsernameTakenException -> "@$normalized is already taken. Try another."
+                    else -> err.localizedMessage ?: "Couldn't save @$normalized."
+                }
             }
         }
     }
@@ -2005,7 +2012,7 @@ internal fun UsernamePickerCard(
                         )
                     } else {
                         Text(
-                            text = if (isChangingExisting) "Save @$normalized" else stringResource(id = R.string.online_username_claim_button),
+                            text = stringResource(id = R.string.online_username_claim_button),
                             fontFamily = FredokaFontFamily,
                             fontSize = 16.sp,
                             color = Color.White
@@ -2017,12 +2024,204 @@ internal fun UsernamePickerCard(
     }
 }
 
+/**
+ * Non-dismissible setup dialog shown after account creation (or when a signed-in
+ * account has no @username yet). Checks availability against Firestore on OK.
+ */
+@Composable
+internal fun MandatoryUsernameSetupDialog(
+    onConfirmUsername: (rawUsername: String, onResult: (Result<String>) -> Unit) -> Unit,
+    onSignOutClick: () -> Unit
+) {
+    var draft by remember { mutableStateOf("") }
+    var isChecking by remember { mutableStateOf(false) }
+    var feedbackError by remember { mutableStateOf<String?>(null) }
+
+    val normalized = remember(draft) { CloudSyncMerger.normalizeUsername(draft) }
+    val isValidFormat = remember(normalized) { CloudSyncMerger.isValidUsername(normalized) }
+
+    fun submit() {
+        if (!isValidFormat || isChecking) return
+        isChecking = true
+        feedbackError = null
+        onConfirmUsername(normalized) { result ->
+            isChecking = false
+            result.onFailure { err ->
+                feedbackError = when (err) {
+                    is UsernameTakenException -> "@$normalized is already taken. Try another."
+                    else -> err.localizedMessage ?: "Couldn't save @$normalized. Try again."
+                }
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        )
+    ) {
+        ClayCard(
+            topColor = ClayWhite,
+            bottomColor = ClayGreenContainer.copy(alpha = 0.48f),
+            lipColor = ClayGreenLip.copy(alpha = 0.42f),
+            cornerRadius = 26.dp,
+            lipHeight = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("mandatory_username_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SectionKicker(
+                    text = stringResource(id = R.string.online_username_kicker),
+                    accentColor = ClayGreen
+                )
+                Text(
+                    text = stringResource(id = R.string.username_setup_dialog_title),
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 20.sp,
+                    color = ClayInk
+                )
+                Text(
+                    text = stringResource(id = R.string.username_setup_dialog_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayMutedInk
+                )
+
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { input ->
+                        draft = input.lowercase()
+                            .filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }
+                            .take(20)
+                        feedbackError = null
+                    },
+                    enabled = !isChecking,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AlternateEmail,
+                            contentDescription = null,
+                            tint = if (isValidFormat) ClayGreen else ClayMutedInk
+                        )
+                    },
+                    trailingIcon = {
+                        if (draft.isNotEmpty() && isValidFormat && feedbackError == null) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Valid username format",
+                                tint = ClayGreen,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    },
+                    label = { Text("Username") },
+                    placeholder = { Text("e.g. word_hunter") },
+                    singleLine = true,
+                    isError = feedbackError != null,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ClayGreen,
+                        unfocusedBorderColor = ClayBorder
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mandatory_username_input")
+                )
+
+                val helperText = when {
+                    feedbackError != null -> feedbackError!!
+                    draft.isEmpty() -> "3–20 characters: a–z, 0–9, _"
+                    !isValidFormat -> "Enter at least 3 characters (a–z, 0–9, _)."
+                    else -> "Tap OK to check availability & save @$normalized."
+                }
+                val helperColor = when {
+                    feedbackError != null -> OnClayRedContainer
+                    isValidFormat -> OnClayGreenContainer
+                    else -> ClayMutedInk
+                }
+                Text(
+                    text = helperText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = helperColor,
+                    modifier = Modifier.testTag("mandatory_username_error_text")
+                )
+
+                ClayButton(
+                    onClick = { submit() },
+                    enabled = isValidFormat && !isChecking,
+                    topColor = ClayGreenTop,
+                    baseColor = ClayGreen,
+                    lipColor = ClayGreenLip,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mandatory_username_ok_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (isChecking) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(id = R.string.username_setup_checking),
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 15.5.sp,
+                                color = Color.White
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(id = R.string.online_username_claim_button),
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 16.sp,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
+                TextButton(
+                    onClick = onSignOutClick,
+                    enabled = !isChecking,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .heightIn(min = 48.dp)
+                        .testTag("mandatory_username_sign_out_button")
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.username_setup_sign_out),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 13.5.sp,
+                        color = ClayMutedInk
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun FriendSearchCard(
     results: List<UsernameSearchResult>,
     isSearching: Boolean,
     errorMessage: String?,
-    canInvite: Boolean,
+    hasUsername: Boolean,
+    isBusy: Boolean,
     onSearch: (String) -> Unit,
     onClear: () -> Unit,
     onInviteFriend: (UsernameSearchResult) -> Unit
@@ -2202,26 +2401,29 @@ private fun FriendSearchCard(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Surface(
-                                        onClick = { onInviteFriend(friend) },
-                                        enabled = canInvite,
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (canInvite) ClayGreen else ClaySoftTray,
-                                        border = if (canInvite) null else BorderStroke(1.dp, ClayBorder),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("online_invite_friend_${friend.username}")
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    if (hasUsername) {
+                                        val inviteEnabled = !isBusy
+                                        Surface(
+                                            onClick = { onInviteFriend(friend) },
+                                            enabled = inviteEnabled,
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (inviteEnabled) ClayGreen else ClaySoftTray,
+                                            border = if (inviteEnabled) null else BorderStroke(1.dp, ClayBorder),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("online_invite_friend_${friend.username}")
                                         ) {
-                                            Text(
-                                                text = if (canInvite) "Invite" else "Claim @",
-                                                fontFamily = FredokaFontFamily,
-                                                fontSize = 13.5.sp,
-                                                color = if (canInvite) Color.White else ClayMutedInk
-                                            )
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isBusy) "Busy…" else "Invite",
+                                                    fontFamily = FredokaFontFamily,
+                                                    fontSize = 13.5.sp,
+                                                    color = if (inviteEnabled) Color.White else ClayMutedInk
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -2487,7 +2689,7 @@ private fun LivePvpDuelCard(
                     Text(
                         text = when {
                             !signedIn -> "Sign in to Start Duel"
-                            !hasUsername -> "Claim @username First"
+                            !hasUsername -> "Set up @username First"
                             else -> "Create 1v1 Duel Room"
                         },
                         fontFamily = FredokaFontFamily,
@@ -2658,7 +2860,7 @@ private fun LiveTvTCard(
                     Text(
                         text = when {
                             !signedIn -> "Sign in to Play TvT"
-                            !hasUsername -> "Claim @username First"
+                            !hasUsername -> "Set up @username First"
                             else -> "Create 2v2 TvT Room"
                         },
                         fontFamily = FredokaFontFamily,

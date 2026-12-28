@@ -541,4 +541,36 @@ class CloudSyncAndBitsetTest {
         assertEquals(setOf(1), rolloverMerged.monthlyClaimedDays)
         assertEquals(20_430L, rolloverMerged.monthlyLastClaimEpochDay)
     }
+
+    @Test
+    fun cloudSyncMerger_accountSwitchDoesNotLeakUsernameAndRestoresExistingHandle() {
+        val localAccountA = LocalSyncState(
+            preferences = ReadingPreferences(totalSolved = 5, coins = 300),
+            cachedUsername = "user_alpha",
+            localUpdatedAtMs = 30_000L,
+            lastSyncedUid = "uid_a",
+            lastSyncedMs = 25_000L
+        )
+        val cloudAccountBWithoutHandle = CloudUserSnapshot(
+            uid = "uid_b",
+            username = "",
+            totalSolved = 2,
+            coins = 150,
+            updatedAtMs = 20_000L
+        )
+        val switchedToB = CloudSyncMerger.merge(
+            uid = "uid_b",
+            local = localAccountA,
+            cloud = cloudAccountBWithoutHandle
+        )
+        assertEquals("", switchedToB.merged.username)
+
+        val cloudAccountBWithHandle = cloudAccountBWithoutHandle.copy(username = "user_beta")
+        val restoredB = CloudSyncMerger.merge(
+            uid = "uid_b",
+            local = localAccountA,
+            cloud = cloudAccountBWithHandle
+        )
+        assertEquals("user_beta", restoredB.merged.username)
+    }
 }
