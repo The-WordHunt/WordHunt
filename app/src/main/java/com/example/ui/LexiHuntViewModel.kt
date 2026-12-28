@@ -23,6 +23,8 @@ import kotlinx.coroutines.CancellationException
 import com.example.data.remote.firebase.AuthRepository
 import com.example.data.remote.firebase.AuthUser
 import com.example.data.remote.firebase.CloudSyncRepository
+import com.example.data.remote.firebase.DailyChallengeRepository
+import com.example.data.remote.firebase.GlobalLeaderboardEntry
 import com.example.data.remote.firebase.MultiplayerInviteDoc
 import com.example.data.remote.firebase.MultiplayerLiveHudState
 import com.example.data.remote.firebase.MultiplayerMatchResultSummary
@@ -34,6 +36,11 @@ import com.example.data.remote.firebase.MultiplayerRoundDoc
 import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.data.repository.PassageRepository
 import com.example.domain.engine.CloudSyncMerger
+import com.example.domain.engine.GlobalAttemptAccess
+import com.example.domain.engine.GlobalChallengeEngine
+import com.example.domain.engine.GlobalChallengeSpec
+import com.example.domain.engine.RankBadgeEngine
+import com.example.domain.engine.RankBadgeInfo
 import com.example.domain.engine.VsAssistCostQuote
 import com.example.domain.engine.VsAssistType
 import com.example.domain.engine.ClueHelperEngine
@@ -82,6 +89,18 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+
+sealed interface GlobalLeaderboardUiState {
+    data object Idle : GlobalLeaderboardUiState
+    data object Loading : GlobalLeaderboardUiState
+    data class Loaded(
+        val utcDateKey: String,
+        val entries: List<GlobalLeaderboardEntry>,
+        val myEntry: GlobalLeaderboardEntry?,
+        val myRank: Int?
+    ) : GlobalLeaderboardUiState
+    data class Error(val message: String) : GlobalLeaderboardUiState
+}
 
 data class GameUiState(
     val session: PuzzleSession? = null,
@@ -185,6 +204,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
     private val multiplayerRepository: MultiplayerRepository? = if (isFirebaseInitialized) {
         runCatching { MultiplayerRepository(application) }.getOrNull()
+    } else {
+        null
+    }
+    private val dailyChallengeRepository: DailyChallengeRepository? = if (isFirebaseInitialized) {
+        runCatching { DailyChallengeRepository(application) }.getOrNull()
     } else {
         null
     }
@@ -367,6 +391,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     private val _offlineDictStatus = MutableStateFlow(OfflineDictStatus())
     val offlineDictStatus: StateFlow<OfflineDictStatus> = _offlineDictStatus.asStateFlow()
 
+    private val _globalLeaderboardState = MutableStateFlow<GlobalLeaderboardUiState>(GlobalLeaderboardUiState.Idle)
+    val globalLeaderboardState: StateFlow<GlobalLeaderboardUiState> = _globalLeaderboardState.asStateFlow()
+
+    private val _globalChallengeMessage = MutableStateFlow<String?>(null)
+    val globalChallengeMessage: StateFlow<String?> = _globalChallengeMessage.asStateFlow()
+
+    private var lastLeaderboardDateKey: String? = null
     private var isProcessingPaidAction = false
 
     private enum class PlayKind { LEVELS, HUNT, TOPIC, LOREM, DAILY }
@@ -395,7 +426,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 multiplayerCoordinator?.onAuthChanged(user)
                 if (user == null) {
                     lastSyncedUid = null
+                    lastLeaderboardDateKey = null
                     _cloudSyncState.value = CloudSyncUiState.SignedOut
+                    _globalLeaderboardState.value = GlobalLeaderboardUiState.Idle
                 } else if (lastSyncedUid != user.uid) {
                     lastSyncedUid = user.uid
                     val cachedName = runCatching { prefsRepository.getCachedUsername() }.getOrDefault("")
@@ -440,14 +473,76 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun todayDateKey(): String {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        return sdf.format(Date())
+    fun todayDateKey(): String = GlobalChallengeSpec.utcDateKey()
+
+    private fun yesterdayDateKey(): String = GlobalChallengeSpec.yesterdayUtcDateKey()
+
+    fun globalAttemptAccess(prefs: ReadingPreferences = readingPreferences.value): GlobalAttemptAccess {
+        return GlobalChallengeEngine.evaluateAttemptAccess(
+            storedDateKey = prefs.globalChallengeDate,
+            currentUtcDateKey = todayDateKey(),
+            storedAttemptsUsed = prefs.globalChallengeAttempts,
+            storedCompleted = prefs.globalChallengeCompleted
+        )
     }
 
-    private fun yesterdayDateKey(): String {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        return sdf.format(Date(System.currentTimeMillis() - 86_400_000L))
+    fun currentRankBadge(prefs: ReadingPreferences = readingPreferences.value): RankBadgeInfo {
+        return RankBadgeEngine.resolveBadge(
+            totalCampaignStars = prefs.campaignLevelStars.values.sum(),
+            onlineWins = prefs.wins,
+            onlinePoints = prefs.onlinePoints,
+            dailyStreak = prefs.dailyStreak
+        )
+    }
+
+    fun clearGlobalChallengeMessage() {
+        _globalChallengeMessage.value = null
+    }
+
+    fun refreshGlobalLeaderboard(force: Boolean = false) {
+        val dateKey = todayDateKey()
+        if (authRepository.currentUser.value == null) {
+            _globalLeaderboardState.value = GlobalLeaderboardUiState.Idle
+            return
+        }
+        val repo = dailyChallengeRepository ?: run {
+            _globalLeaderboardState.value = GlobalLeaderboardUiState.Error("Leaderboard unavailable offline.")
+            return
+        }
+        if (!force && lastLeaderboardDateKey == dateKey && _globalLeaderboardState.value is GlobalLeaderboardUiState.Loaded) {
+            return
+        }
+        if (!isOnline()) {
+            _globalLeaderboardState.value = GlobalLeaderboardUiState.Error("Connect to internet to load today's Top 50.")
+            return
+        }
+        _globalLeaderboardState.value = GlobalLeaderboardUiState.Loading
+        viewModelScope.launch {
+            repo.fetchTopLeaderboard(dateKey, GlobalChallengeSpec.LEADERBOARD_TOP_LIMIT)
+                .onSuccess { res ->
+                    lastLeaderboardDateKey = dateKey
+                    _globalLeaderboardState.value = GlobalLeaderboardUiState.Loaded(
+                        utcDateKey = res.utcDateKey,
+                        entries = res.topEntries,
+                        myEntry = res.myEntry,
+                        myRank = res.myRank
+                    )
+                }
+                .onFailure { err ->
+                    _globalLeaderboardState.value = GlobalLeaderboardUiState.Error(
+                        err.message ?: "Could not load leaderboard right now."
+                    )
+                }
+        }
+    }
+
+    private fun syncComputedRankTierIfNeeded(prefs: ReadingPreferences = readingPreferences.value) {
+        val badge = currentRankBadge(prefs)
+        if (badge.tierName != prefs.rankTier) {
+            viewModelScope.launch {
+                runCatching { prefsRepository.setProfileRankTier(badge.tierName) }
+            }
+        }
     }
 
     fun setFontSize(sizeSp: Float) {
@@ -1208,28 +1303,72 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         playCampaignLevel(readingPreferences.value.nextRecommendedCampaignLevel, onReady)
     }
 
-    fun playDailyChallenge(onReady: () -> Unit) {
-        launchSessionLoad { token ->
-            val dateKey = todayDateKey()
-            val daySeed = (System.currentTimeMillis() / 86_400_000L).toInt().coerceAtLeast(1)
-            val levelSpec = LevelSpec.forDailyChallenge(daySeed)
-            lastPlayKind = PlayKind.DAILY
-            _loadingState.value = LoadingUiState(
-                isLoading = true,
-                statusText = "Setting Today's Daily Edition..."
-            )
-            val fetched = passageRepository.fetchDailyChallenge(dateKey, levelSpec)
-            if (loadingRequestToken != token) return@launchSessionLoad
-            val session = passageRepository.buildEnrichedSession(
-                document = fetched.document,
-                levelSpec = levelSpec,
-                isJourneyMode = false,
-                gameMode = GameMode.DAILY
-            )
-            if (loadingRequestToken != token) return@launchSessionLoad
-            _loadingState.value = LoadingUiState(isLoading = false)
-            activateSession(session, fetched.statusNote)
-            onReady()
+    fun playDailyChallenge(
+        confirmDiamondSpend: Boolean = false,
+        onReady: () -> Unit
+    ) {
+        if (isProcessingPaidAction) return
+        val dateKey = todayDateKey()
+        val prefs = readingPreferences.value
+        val access = globalAttemptAccess(prefs)
+        when {
+            access.isAlreadyCompleted -> {
+                _globalChallengeMessage.value = "You already completed today's Global Challenge ($dateKey UTC)."
+                return
+            }
+            access.isLockedOut -> {
+                val resetLabel = GlobalChallengeSpec.formatCountdownHhMm(
+                    GlobalChallengeSpec.secondsUntilNextUtcMidnight()
+                )
+                _globalChallengeMessage.value = "No retries left today. Resets in $resetLabel (00:00 UTC)."
+                return
+            }
+            access.diamondCost > 0 && !confirmDiamondSpend -> {
+                _globalChallengeMessage.value = "Confirm spending ${access.diamondCost} 💎 to start attempt #${access.nextAttemptNumber}."
+                return
+            }
+        }
+
+        _globalChallengeMessage.value = null
+        isProcessingPaidAction = true
+        viewModelScope.launch {
+            val consume = try {
+                prefsRepository.consumeGlobalChallengeAttempt(
+                    utcDateKey = dateKey,
+                    expectedDiamondCost = access.diamondCost
+                )
+            } finally {
+                isProcessingPaidAction = false
+            }
+            if (!consume.allowed) {
+                _globalChallengeMessage.value = consume.reason ?: "Unable to start today's Global Challenge."
+                return@launch
+            }
+            if (access.diamondCost > 0) {
+                scheduleBackgroundCloudPush()
+            }
+            launchSessionLoad { token ->
+                val daySeed = GlobalChallengeSpec.utcDaySeed(dateKey)
+                val levelSpec = LevelSpec.forDailyChallenge(daySeed)
+                lastPlayKind = PlayKind.DAILY
+                _loadingState.value = LoadingUiState(
+                    isLoading = true,
+                    statusText = "Preparing Global Challenge (20,000 words)..."
+                )
+                val fetched = passageRepository.fetchDailyChallenge(dateKey, levelSpec)
+                if (loadingRequestToken != token) return@launchSessionLoad
+                val session = passageRepository.buildEnrichedSession(
+                    document = fetched.document,
+                    levelSpec = levelSpec,
+                    isJourneyMode = false,
+                    gameMode = GameMode.DAILY,
+                    attemptIndex = consume.attemptNumber - 1
+                )
+                if (loadingRequestToken != token) return@launchSessionLoad
+                _loadingState.value = LoadingUiState(isLoading = false)
+                activateSession(session, fetched.statusNote)
+                onReady()
+            }
         }
     }
 
@@ -1468,7 +1607,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 }
                 playCampaignLevel(targetNext) {}
             }
-            PlayKind.DAILY -> playDailyChallenge {}
+            PlayKind.DAILY -> playDailyChallenge(confirmDiamondSpend = false) {}
             PlayKind.TOPIC -> playHuntTopic(lastSelectedTopic) {}
             PlayKind.HUNT, PlayKind.LOREM -> playCustomGame {}
         }
@@ -1521,10 +1660,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             activeHuntHiddenTier = HuntAdaptiveEngine.clampTier(huntHiddenTier),
             activeHuntMood = huntMood,
             activeSavedHuntId = null,
-            huntAssistQuota = if (session.gameMode == GameMode.HUNT) {
-                HuntDifficultyCatalog.freeAssistQuotaFor(session.levelSpec.levelNumber)
-            } else {
-                HuntAssistQuota(0, 0, 0)
+            huntAssistQuota = when (session.gameMode) {
+                GameMode.HUNT -> HuntDifficultyCatalog.freeAssistQuotaFor(session.levelSpec.levelNumber)
+                GameMode.DAILY -> GlobalChallengeSpec.freeAssistQuota()
+                GameMode.LEVELS -> HuntAssistQuota(0, 0, 0)
             }
         )
         startTimer()
@@ -1704,6 +1843,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 when {
                     huntRewardBreakdown != null -> huntRewardBreakdown.netCoins
                     session.gameMode == GameMode.LEVELS -> 0 // Credited atomically via Option A mastery payout
+                    session.gameMode == GameMode.DAILY -> GlobalChallengeSpec.COMPLETION_COINS_REWARD
                     else -> HuntCoinEconomy.rewardForCompletedSession(
                         gameMode = session.gameMode,
                         source = session.document.source,
@@ -1811,13 +1951,60 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             }
                         }
                         GameMode.DAILY -> {
-                            prefsRepository.recordDailySolved(
-                                dateKey = todayDateKey(),
-                                yesterdayKey = yesterdayDateKey(),
+                            val utcKey = todayDateKey()
+                            val yUtcKey = yesterdayDateKey()
+                            val prefsNow = readingPreferences.value
+                            val globalScore = GlobalChallengeEngine.calculateScore(
                                 accuracyPct = accuracyPct,
                                 elapsedSeconds = finalElapsedSeconds,
-                                coinsEarned = coinsAwarded
+                                hintsUsed = currentState.hintsUsed,
+                                adAssistsUsed = currentState.adAssistsUsed
                             )
+                            val nextStreakEstimate = when (prefsNow.dailySolvedDate) {
+                                utcKey -> prefsNow.dailyStreak.coerceAtLeast(1)
+                                yUtcKey -> prefsNow.dailyStreak + 1
+                                else -> 1
+                            }
+                            val updatedBadge = RankBadgeEngine.resolveBadge(
+                                totalCampaignStars = prefsNow.campaignLevelStars.values.sum(),
+                                onlineWins = prefsNow.wins,
+                                onlinePoints = prefsNow.onlinePoints + GlobalChallengeSpec.COMPLETION_ONLINE_POINTS,
+                                dailyStreak = nextStreakEstimate
+                            )
+                            prefsRepository.recordGlobalChallengeCompleted(
+                                utcDateKey = utcKey,
+                                yesterdayUtcKey = yUtcKey,
+                                score = globalScore,
+                                accuracyPct = accuracyPct,
+                                elapsedSeconds = finalElapsedSeconds,
+                                coinsEarned = GlobalChallengeSpec.COMPLETION_COINS_REWARD,
+                                onlinePointsBonus = GlobalChallengeSpec.COMPLETION_ONLINE_POINTS,
+                                newRankTier = updatedBadge.tierName
+                            )
+                            val signedInUser = authRepository.currentUser.value
+                            val username = when (val cs = _cloudSyncState.value) {
+                                is CloudSyncUiState.Synced -> cs.username
+                                is CloudSyncUiState.Error -> cs.username
+                                else -> runCatching { prefsRepository.getCachedUsername() }.getOrDefault("")
+                            }.trim()
+                            if (signedInUser != null && CloudSyncMerger.isValidUsername(username) && isOnline()) {
+                                val safeDisplay = prefsNow.displayName
+                                    .ifBlank { signedInUser.displayName.orEmpty() }
+                                    .ifBlank { username }
+                                dailyChallengeRepository?.submitEntry(
+                                    utcDateKey = utcKey,
+                                    username = username,
+                                    displayName = safeDisplay,
+                                    avatarId = prefsNow.avatarId,
+                                    rankTier = updatedBadge.tierName,
+                                    score = globalScore,
+                                    accuracyPct = accuracyPct,
+                                    hintsUsed = currentState.hintsUsed,
+                                    elapsedSeconds = finalElapsedSeconds
+                                )?.onSuccess {
+                                    refreshGlobalLeaderboard(force = true)
+                                }
+                            }
                         }
                         GameMode.HUNT -> {
                             currentState.activeSavedHuntId?.let { savedId ->
@@ -1952,19 +2139,24 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             onResult(false)
             return
         }
-        val isHuntMode = session.gameMode == GameMode.HUNT
-        if (isHuntMode && currentState.remainingFreeHints <= 0) {
+        val isHuntStyleAssists = session.gameMode == GameMode.HUNT || session.gameMode == GameMode.DAILY
+        if (isHuntStyleAssists && currentState.remainingFreeHints <= 0) {
             _gameState.update {
-                it.copy(statusBanner = "No free Hints left for this Hunt. Watch Ad option coming soon.")
+                it.copy(
+                    statusBanner = if (session.gameMode == GameMode.DAILY) {
+                        "All free Hints used! Watch Ad (+5 Assists · Soon)."
+                    } else {
+                        "No free Hints left for this Hunt. Watch Ad option coming soon."
+                    }
+                )
             }
             onResult(false)
             return
         }
 
         val cost = when (session.gameMode) {
-            GameMode.HUNT -> 0
+            GameMode.HUNT, GameMode.DAILY -> 0
             GameMode.LEVELS -> HuntCoinEconomy.nextLevelsHintCoinCost(currentState.highlighterCount)
-            GameMode.DAILY -> HuntCoinEconomy.nextHintCoinCost(currentState.hintsUsed)
         }
         val seedKey = "${session.document.id}_${session.levelSpec.levelNumber}_${nextTarget.id}_${currentState.hintsUsed}"
 
@@ -1992,7 +2184,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                         it.copy(
                             activeHintZones = mapOf(targetToHint.id to zoneTokenIds),
                             hintsUsed = it.hintsUsed + 1,
-                            freeHintsUsed = if (isHuntMode) it.freeHintsUsed + 1 else it.freeHintsUsed,
+                            freeHintsUsed = if (isHuntStyleAssists) it.freeHintsUsed + 1 else it.freeHintsUsed,
                             score = (it.score - 20).coerceAtLeast(0),
                             statusBanner = "Find your word into highlighted words."
                         )
@@ -2127,17 +2319,23 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        val isHuntMode = session.gameMode == GameMode.HUNT
-        if (isHuntMode && currentState.huntAssistQuota.clueHelpers <= 0) {
+        val isHuntStyleAssists = session.gameMode == GameMode.HUNT || session.gameMode == GameMode.DAILY
+        if (isHuntStyleAssists && currentState.huntAssistQuota.clueHelpers <= 0) {
             _gameState.update {
                 it.copy(statusBanner = "Clue Helper unlocks at Hunt LV 1+.")
             }
             onResult(false)
             return
         }
-        if (isHuntMode && currentState.remainingFreeClueHelpers <= 0) {
+        if (isHuntStyleAssists && currentState.remainingFreeClueHelpers <= 0) {
             _gameState.update {
-                it.copy(statusBanner = "No free Clue Helpers left for this Hunt. Watch Ad option coming soon.")
+                it.copy(
+                    statusBanner = if (session.gameMode == GameMode.DAILY) {
+                        "All free Clue Helpers used! Watch Ad (+5 Assists · Soon)."
+                    } else {
+                        "No free Clue Helpers left for this Hunt. Watch Ad option coming soon."
+                    }
+                )
             }
             onResult(false)
             return
@@ -2183,9 +2381,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
 
         val cost = when (session.gameMode) {
-            GameMode.HUNT -> 0
+            GameMode.HUNT, GameMode.DAILY -> 0
             GameMode.LEVELS -> HuntCoinEconomy.nextLevelsClueHelperCoinCost(currentState.clueHelperCount)
-            GameMode.DAILY -> HuntCoinEconomy.nextClueHelperCoinCost(currentState.clueHelperCount)
         }
         val applyBoost: () -> Unit = {
             val latest = _gameState.value
@@ -2196,7 +2393,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         hintsUsed = it.hintsUsed + 1,
                         clueHelperCount = it.clueHelperCount + 1,
-                        freeClueHelpersUsed = if (isHuntMode) it.freeClueHelpersUsed + 1 else it.freeClueHelpersUsed,
+                        freeClueHelpersUsed = if (isHuntStyleAssists) it.freeClueHelpersUsed + 1 else it.freeClueHelpersUsed,
                         clueHelperRevealedIds = it.clueHelperRevealedIds + target.id,
                         score = (it.score - 25).coerceAtLeast(0),
                         statusBanner = solvedText
@@ -2258,8 +2455,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             onResult(false)
             return
         }
-        val isHuntMode = session.gameMode == GameMode.HUNT
-        if (isHuntMode) {
+        val isHuntStyleAssists = session.gameMode == GameMode.HUNT || session.gameMode == GameMode.DAILY
+        if (isHuntStyleAssists) {
             if (currentState.huntAssistQuota.revealers <= 0) {
                 _gameState.update {
                     it.copy(statusBanner = "Free Revealer unlocks at LV 5+.")
@@ -2269,7 +2466,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             }
             if (currentState.remainingFreeRevealers <= 0) {
                 _gameState.update {
-                    it.copy(statusBanner = "No free Revealers left for this Hunt. Watch Ad option coming soon.")
+                    it.copy(
+                        statusBanner = if (session.gameMode == GameMode.DAILY) {
+                            "All free Revealers used! Watch Ad (+5 Assists · Soon)."
+                        } else {
+                            "No free Revealers left for this Hunt. Watch Ad option coming soon."
+                        }
+                    )
                 }
                 onResult(false)
                 return
@@ -2290,7 +2493,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 return
             }
 
-        if (isHuntMode) {
+        if (isHuntStyleAssists) {
             val latest = _gameState.value
             if (latest.session != null && !latest.isCompleted) {
                 _gameState.update {
@@ -2466,6 +2669,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     fun joinDuelRoomByCode(code: String) { requireMpCoordinator()?.joinRoomByCode(code) }
     fun updateMpRoomConfig(transform: (MultiplayerRoomConfig) -> MultiplayerRoomConfig) {
         multiplayerCoordinator?.updateConfig(transform)
+    }
+    fun updateOnlineProfile(displayName: String, avatarId: String) {
+        viewModelScope.launch {
+            prefsRepository.setProfileDisplayName(displayName)
+            prefsRepository.setProfileAvatarId(avatarId)
+            scheduleBackgroundCloudPush()
+        }
     }
     fun hostStartLoadingMpPassage() { requireMpCoordinator()?.hostStartLoadingPassage() }
     fun retryGuestMpPassageLoad() { requireMpCoordinator()?.retryGuestPassageLoad() }

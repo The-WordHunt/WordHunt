@@ -182,6 +182,10 @@ class PreferencesRepository(private val context: Context) {
         val ONLINE_REWARD_DATE = stringPreferencesKey("online_reward_date")
         val ONLINE_REWARD_WINS_TODAY = intPreferencesKey("online_reward_wins_today")
         val ONLINE_REWARD_OPPONENTS_TODAY = stringSetPreferencesKey("online_reward_opponents_today")
+        val GLOBAL_CHALLENGE_DATE = stringPreferencesKey("global_challenge_date")
+        val GLOBAL_CHALLENGE_ATTEMPTS = intPreferencesKey("global_challenge_attempts")
+        val GLOBAL_CHALLENGE_COMPLETED = booleanPreferencesKey("global_challenge_completed")
+        val GLOBAL_CHALLENGE_BEST_SCORE = intPreferencesKey("global_challenge_best_score")
     }
 
     val preferences: Flow<ReadingPreferences> = context.readingPrefsDataStore.data.map { prefs ->
@@ -258,6 +262,10 @@ class PreferencesRepository(private val context: Context) {
         val onlineRewardWinsToday = (prefs[Keys.ONLINE_REWARD_WINS_TODAY] ?: 0)
             .coerceIn(0, AvatarCatalog.MAX_ONLINE_REWARD_WINS_PER_DAY)
         val onlineRewardOpponentsToday = parseOnlineOpponentsMap(prefs[Keys.ONLINE_REWARD_OPPONENTS_TODAY])
+        val globalChallengeDate = prefs[Keys.GLOBAL_CHALLENGE_DATE].orEmpty().take(16)
+        val globalChallengeAttempts = (prefs[Keys.GLOBAL_CHALLENGE_ATTEMPTS] ?: 0).coerceIn(0, 10)
+        val globalChallengeCompleted = prefs[Keys.GLOBAL_CHALLENGE_COMPLETED] ?: false
+        val globalChallengeBestScore = (prefs[Keys.GLOBAL_CHALLENGE_BEST_SCORE] ?: 0).coerceAtLeast(0)
 
         ReadingPreferences(
             fontSizeSp = fontSize,
@@ -306,7 +314,11 @@ class PreferencesRepository(private val context: Context) {
             draws = onlineDraws,
             onlineRewardDate = onlineRewardDate,
             onlineRewardWinsToday = onlineRewardWinsToday,
-            onlineRewardOpponentsToday = onlineRewardOpponentsToday
+            onlineRewardOpponentsToday = onlineRewardOpponentsToday,
+            globalChallengeDate = globalChallengeDate,
+            globalChallengeAttempts = globalChallengeAttempts,
+            globalChallengeCompleted = globalChallengeCompleted,
+            globalChallengeBestScore = globalChallengeBestScore
         )
     }
 
@@ -1577,6 +1589,133 @@ class PreferencesRepository(private val context: Context) {
             )
         }
         return snapshot
+    }
+
+    data class GlobalAttemptConsumeResult(
+        val allowed: Boolean,
+        val attemptNumber: Int,
+        val diamondsRemaining: Int,
+        val reason: String? = null
+    )
+
+    /**
+     * Atomically reserves one Global Challenge attempt for the given UTC date key:
+     * Attempt 1 = Free (`0 💎`), Attempt 2 = `5 💎`, Attempt 3 = `10 💎`, Attempt 4+ = Locked.
+     */
+    suspend fun consumeGlobalChallengeAttempt(
+        utcDateKey: String,
+        expectedDiamondCost: Int
+    ): GlobalAttemptConsumeResult {
+        val safeDate = utcDateKey.trim().take(16)
+        val safeCost = expectedDiamondCost.coerceAtLeast(0)
+        var result = GlobalAttemptConsumeResult(allowed = false, attemptNumber = 0, diamondsRemaining = 0)
+        context.readingPrefsDataStore.edit { prefs ->
+            val currentDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+            val storedDate = prefs[Keys.GLOBAL_CHALLENGE_DATE].orEmpty()
+            val sameDay = storedDate == safeDate
+            val used = if (sameDay) (prefs[Keys.GLOBAL_CHALLENGE_ATTEMPTS] ?: 0).coerceAtLeast(0) else 0
+            val completed = sameDay && (prefs[Keys.GLOBAL_CHALLENGE_COMPLETED] ?: false)
+
+            when {
+                completed -> {
+                    result = GlobalAttemptConsumeResult(
+                        allowed = false,
+                        attemptNumber = used,
+                        diamondsRemaining = currentDiamonds,
+                        reason = "You already completed today's Global Challenge!"
+                    )
+                }
+                used >= com.example.domain.engine.GlobalChallengeSpec.MAX_ATTEMPTS_PER_DAY -> {
+                    result = GlobalAttemptConsumeResult(
+                        allowed = false,
+                        attemptNumber = used,
+                        diamondsRemaining = currentDiamonds,
+                        reason = "All 3 attempts used today. Come back after 00:00 UTC."
+                    )
+                }
+                currentDiamonds < safeCost -> {
+                    result = GlobalAttemptConsumeResult(
+                        allowed = false,
+                        attemptNumber = used + 1,
+                        diamondsRemaining = currentDiamonds,
+                        reason = "Need $safeCost 💎 to retry today's Global Challenge (you have $currentDiamonds)."
+                    )
+                }
+                else -> {
+                    val remaining = currentDiamonds - safeCost
+                    if (safeCost > 0) prefs[Keys.DIAMONDS] = remaining
+                    val nextAttempt = used + 1
+                    prefs[Keys.GLOBAL_CHALLENGE_DATE] = safeDate
+                    prefs[Keys.GLOBAL_CHALLENGE_ATTEMPTS] = nextAttempt
+                    if (!sameDay) {
+                        prefs[Keys.GLOBAL_CHALLENGE_COMPLETED] = false
+                        prefs[Keys.GLOBAL_CHALLENGE_BEST_SCORE] = 0
+                    }
+                    markCloudDirty(prefs)
+                    result = GlobalAttemptConsumeResult(
+                        allowed = true,
+                        attemptNumber = nextAttempt,
+                        diamondsRemaining = remaining
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    suspend fun recordGlobalChallengeCompleted(
+        utcDateKey: String,
+        yesterdayUtcKey: String,
+        score: Int,
+        accuracyPct: Int,
+        elapsedSeconds: Int,
+        coinsEarned: Int,
+        onlinePointsBonus: Int,
+        newRankTier: String
+    ) {
+        val safeDate = utcDateKey.trim().take(16)
+        val safeCoins = coinsEarned.coerceAtLeast(0)
+        val safeScore = score.coerceIn(0, com.example.domain.engine.GlobalChallengeSpec.MAX_SCORE)
+        val todayEpochDay = System.currentTimeMillis() / 86_400_000L
+        context.readingPrefsDataStore.edit { prefs ->
+            val storedDate = prefs[Keys.GLOBAL_CHALLENGE_DATE].orEmpty()
+            val alreadyCompletedToday = storedDate == safeDate && (prefs[Keys.GLOBAL_CHALLENGE_COMPLETED] ?: false)
+
+            prefs[Keys.TOTAL_SOLVED] = (prefs[Keys.TOTAL_SOLVED] ?: 0) + 1
+            if (safeCoins > 0 && !alreadyCompletedToday) addCoins(prefs, safeCoins)
+            if (onlinePointsBonus > 0 && !alreadyCompletedToday) {
+                val curPts = (prefs[Keys.ONLINE_POINTS] ?: 0).coerceAtLeast(0)
+                prefs[Keys.ONLINE_POINTS] = curPts + onlinePointsBonus
+            }
+
+            val prevDailyDate = prefs[Keys.DAILY_SOLVED_DATE] ?: ""
+            val prevStreak = prefs[Keys.DAILY_STREAK] ?: 0
+            val nextDailyStreak = when (prevDailyDate) {
+                safeDate -> prevStreak.coerceAtLeast(1)
+                yesterdayUtcKey -> prevStreak + 1
+                else -> 1
+            }
+            prefs[Keys.DAILY_SOLVED_DATE] = safeDate
+            prefs[Keys.DAILY_STREAK] = nextDailyStreak
+            if (prevDailyDate != safeDate) {
+                prefs[Keys.DAILY_BEST_ACCURACY] = accuracyPct.coerceIn(0, 100)
+                prefs[Keys.DAILY_BEST_SECONDS] = elapsedSeconds.coerceIn(0, 86_400)
+            } else {
+                val prevAcc = prefs[Keys.DAILY_BEST_ACCURACY] ?: 0
+                val prevSec = prefs[Keys.DAILY_BEST_SECONDS] ?: Int.MAX_VALUE
+                if (accuracyPct > prevAcc) prefs[Keys.DAILY_BEST_ACCURACY] = accuracyPct.coerceIn(0, 100)
+                if (elapsedSeconds < prevSec) prefs[Keys.DAILY_BEST_SECONDS] = elapsedSeconds.coerceIn(0, 86_400)
+            }
+
+            prefs[Keys.GLOBAL_CHALLENGE_DATE] = safeDate
+            prefs[Keys.GLOBAL_CHALLENGE_COMPLETED] = true
+            val prevBest = if (storedDate == safeDate) (prefs[Keys.GLOBAL_CHALLENGE_BEST_SCORE] ?: 0) else 0
+            if (safeScore > prevBest) prefs[Keys.GLOBAL_CHALLENGE_BEST_SCORE] = safeScore
+            prefs[Keys.PROFILE_RANK_TIER] = AvatarCatalog.sanitizeRankTier(newRankTier)
+
+            updateGeneralStreak(prefs, todayEpochDay)
+            markCloudDirty(prefs)
+        }
     }
 
     private fun markCloudDirty(

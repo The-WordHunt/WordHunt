@@ -18,6 +18,7 @@ import com.example.data.remote.WordClueEnricher
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.cdn.CdnPackManager
 import com.example.data.remote.cdn.OfflineDictStatus
+import com.example.domain.engine.GlobalChallengeSpec
 import com.example.domain.engine.HuntTopic
 import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.LoremScrambleGenerator
@@ -98,87 +99,91 @@ class PassageRepository(
     }
 
     /**
-     * Deterministic Daily Edition passage for a given date key (YYYY-MM-DD).
+     * Deterministic Global Challenge passage for a given UTC date key (YYYY-MM-DD).
+     * Every timezone receives the exact same 20,000-word passage per UTC day.
      */
-    suspend fun fetchDailyChallenge(dateKey: String, levelSpec: LevelSpec): FetchResult {
-        val cdnDailyDoc = cdnPackManager?.let { manager ->
-            runCatching {
-                manager.refreshManifestForNews(force = false)
-                manager.getOrFetchDailyEdition(
-                    dateKey = dateKey,
-                    maxWords = levelSpec.maxPassageWords
+    suspend fun fetchDailyChallenge(dateKey: String, levelSpec: LevelSpec): FetchResult =
+        withContext(Dispatchers.Default) {
+            val targetWords = levelSpec.maxPassageWords
+                .coerceIn(1_200, GlobalChallengeSpec.TARGET_WORDS)
+            val seed = GlobalChallengeSpec.utcDaySeed(dateKey)
+
+            val cdnDailyDoc = cdnPackManager?.let { manager ->
+                runCatching {
+                    manager.refreshManifestForNews(force = false)
+                    manager.getOrFetchDailyEdition(
+                        dateKey = dateKey,
+                        maxWords = targetWords
+                    )
+                }.getOrNull()
+            }
+
+            if (cdnDailyDoc != null &&
+                cdnDailyDoc.wordCount >= targetWords - 200 &&
+                cdnDailyDoc.cleanedBody.isNotBlank()
+            ) {
+                return@withContext FetchResult(
+                    document = cdnDailyDoc.copy(
+                        subtitle = "Global Challenge · $dateKey UTC · ${cdnDailyDoc.wordCount} words"
+                    )
                 )
-            }.getOrNull()
-        }
-        if (cdnDailyDoc != null && cdnDailyDoc.wordCount >= 110 && cdnDailyDoc.cleanedBody.isNotBlank()) {
-            return FetchResult(document = cdnDailyDoc)
-        }
+            }
 
-        val seed = abs(dateKey.hashCode())
-        val themePool = PassageTheme.entries.filter {
-            it != PassageTheme.MIXED &&
-                it != PassageTheme.GIBBERISH &&
-                it != PassageTheme.LOREM_IPSUM &&
-                it != PassageTheme.WORD_SWARM
-        }
-        val dailyTheme = themePool[seed % themePool.size]
-        val keyword = dailyTheme.keywords[seed % dailyTheme.keywords.size]
+            // Deterministically stitch a 20,000-word edition keyed solely on UTC dateKey seed
+            // so all players across every timezone get identical content.
+            val parts = mutableListOf<String>()
+            val baseTitle: String
+            val baseDoc: PassageDocument
+            var currentWords = 0
 
-        val remoteDoc = tryFailoverChain(
-            listOf(
-                {
-                    wikiSource.searchTopicPassage(
-                        query = keyword,
-                        flavor = WikiFlavor.ENGLISH_WIKI,
-                        theme = dailyTheme,
-                        maxWords = levelSpec.maxPassageWords,
-                        attemptIndex = seed % 4
-                    )
-                },
-                {
-                    wikiSource.fetchWikipediaFeaturedNewsOrToday(
-                        theme = dailyTheme,
-                        maxWords = levelSpec.maxPassageWords,
-                        attemptIndex = seed % 5
-                    )
-                },
-                {
-                    rssNewsSource.fetchCategoryNews(
-                        category = RssTopicCategory.WORLD_NEWS,
-                        theme = dailyTheme,
-                        maxWords = levelSpec.maxPassageWords,
-                        attemptIndex = seed % 4
-                    )
+            if (cdnDailyDoc != null && cdnDailyDoc.cleanedBody.isNotBlank()) {
+                baseDoc = cdnDailyDoc
+                baseTitle = cdnDailyDoc.title
+                parts.add(cdnDailyDoc.cleanedBody)
+                currentWords += cdnDailyDoc.wordCount
+            } else {
+                val curated = CuratedPassages.all[seed % CuratedPassages.all.size]
+                baseDoc = curated
+                baseTitle = curated.title
+                parts.add(curated.cleanedBody)
+                currentWords += TextCleaner.countWords(curated.cleanedBody)
+            }
+
+            var partIndex = 0
+            while (currentWords < targetWords && partIndex < 8) {
+                val remaining = (targetWords - currentWords + 120).coerceAtLeast(1_000)
+                val levelForPart = ((seed + partIndex * 997) % LevelSpec.MAX_CAMPAIGN_LEVEL) + 1
+                val chunk = OfflineLevelsSource.generateDummyOfflinePassage(
+                    level = levelForPart,
+                    targetWords = remaining.coerceAtMost(7_500)
+                )
+                parts.add(chunk.cleanedBody)
+                currentWords += TextCleaner.countWords(chunk.cleanedBody)
+                partIndex++
+            }
+
+            val cleaned = TextCleaner.cleanCustomText(
+                rawText = parts.joinToString("\n\n"),
+                maxWords = targetWords
+            )
+            val finalWordCount = TextCleaner.countWords(cleaned)
+            val usedOfflineFallback = cdnDailyDoc == null
+            FetchResult(
+                document = baseDoc.copy(
+                    id = if (cdnDailyDoc != null) cdnDailyDoc.id else "daily_offline_$dateKey",
+                    title = baseTitle,
+                    subtitle = "Global Challenge · $dateKey UTC · $finalWordCount words",
+                    cleanedBody = cleaned,
+                    wordCount = finalWordCount
+                ),
+                usedFallback = usedOfflineFallback,
+                statusNote = if (usedOfflineFallback) {
+                    "Global Challenge ($dateKey UTC) · $finalWordCount words ready offline."
+                } else {
+                    null
                 }
             )
-        )
-        if (remoteDoc != null) {
-            val dailyDoc = remoteDoc.copy(
-                id = "daily_${dateKey}_${remoteDoc.id}",
-                subtitle = "Daily Edition · $dateKey · ${remoteDoc.wordCount} words"
-            )
-            return FetchResult(document = dailyDoc)
         }
-
-        // Offline deterministic fallback using date seed
-        val curated = CuratedPassages.all[seed % CuratedPassages.all.size]
-        val dummySupplement = OfflineLevelsSource.generateDummyOfflinePassage(
-            level = (seed % 50) + 1,
-            targetWords = 1_100
-        )
-        val combinedBody = "${curated.cleanedBody}\n\n${dummySupplement.cleanedBody}"
-        val cleaned = TextCleaner.cleanCustomText(combinedBody, maxWords = levelSpec.maxPassageWords)
-        return FetchResult(
-            document = curated.copy(
-                id = "daily_offline_$dateKey",
-                subtitle = "Daily Offline Edition · $dateKey · ${TextCleaner.countWords(cleaned)} words",
-                cleanedBody = cleaned,
-                wordCount = TextCleaner.countWords(cleaned)
-            ),
-            usedFallback = true,
-            statusNote = "Offline mode — loaded today's Daily Edition."
-        )
-    }
 
     suspend fun fetchForThemeAndLevel(
         theme: PassageTheme,

@@ -97,14 +97,18 @@ import com.example.R
 import com.example.data.local.SavedHuntSummary
 import com.example.data.remote.firebase.AuthUser
 import com.example.data.remote.firebase.MultiplayerInviteDoc
+import com.example.data.remote.firebase.MultiplayerRoomConfig
 import com.example.data.remote.firebase.UsernameSearchResult
 import com.example.domain.engine.BatchCatalog
 import com.example.domain.engine.BatchUnlockStatus
+import com.example.domain.engine.GlobalAttemptAccess
+import com.example.domain.engine.GlobalChallengeSpec
 import com.example.domain.engine.HuntAdaptiveEngine
 import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.domain.engine.HuntMasteryBadge
 import com.example.domain.engine.HuntMood
 import com.example.domain.engine.HuntTopicsCatalog
+import com.example.domain.engine.RankBadgeInfo
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
@@ -113,6 +117,7 @@ import com.example.domain.model.PassageTheme
 import com.example.domain.model.ReadingPreferences
 import com.example.domain.model.TargetDisplayMode
 import com.example.ui.CloudSyncUiState
+import com.example.ui.GlobalLeaderboardUiState
 import com.example.ui.LoadingUiState
 import com.example.ui.components.BlockingLoadingOverlay
 import com.example.ui.components.ClayButton
@@ -177,7 +182,7 @@ fun HomeScreen(
     onOpenTopics: () -> Unit,
     onPlayCampaignLevel: (Int) -> Unit,
     onOpenBatchLevels: (Int) -> Unit = {},
-    onPlayDailyChallenge: () -> Unit,
+    onPlayDailyChallenge: (confirmDiamondSpend: Boolean) -> Unit,
     onPlaySpecificPassage: (PassageDocument) -> Unit,
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenPasteText: () -> Unit,
@@ -210,6 +215,15 @@ fun HomeScreen(
     onDeclineInvite: (String) -> Unit = {},
     onJoinRoomByCode: (String) -> Unit = {},
     onClearMpError: () -> Unit = {},
+    mpRoomConfig: MultiplayerRoomConfig = MultiplayerRoomConfig(),
+    onUpdateMpRoomConfig: ((MultiplayerRoomConfig) -> MultiplayerRoomConfig) -> Unit = {},
+    onUpdateOnlineProfile: (displayName: String, avatarId: String) -> Unit = { _, _ -> },
+    globalAttemptAccess: GlobalAttemptAccess = GlobalAttemptAccess(0, GlobalChallengeSpec.MAX_ATTEMPTS_PER_DAY, 1, 0, false, false),
+    globalChallengeMessage: String? = null,
+    onClearGlobalMessage: () -> Unit = {},
+    rankBadgeInfo: RankBadgeInfo? = null,
+    globalLeaderboardState: GlobalLeaderboardUiState = GlobalLeaderboardUiState.Idle,
+    onRefreshGlobalLeaderboard: () -> Unit = {},
     onCancelLoading: () -> Unit = {}
 ) {
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
@@ -366,7 +380,23 @@ fun HomeScreen(
                             onAcceptInvite = onAcceptInvite,
                             onDeclineInvite = onDeclineInvite,
                             onJoinRoomByCode = onJoinRoomByCode,
-                            onClearMpError = onClearMpError
+                            onClearMpError = onClearMpError,
+                            displayName = preferences.displayName,
+                            avatarId = preferences.avatarId,
+                            rankTier = preferences.rankTier,
+                            onlineWins = preferences.wins,
+                            onlineLosses = preferences.losses,
+                            onlineDraws = preferences.draws,
+                            roomConfig = mpRoomConfig,
+                            onUpdateRoomConfig = onUpdateMpRoomConfig,
+                            onUpdateOnlineProfile = onUpdateOnlineProfile,
+                            globalAttemptAccess = globalAttemptAccess,
+                            globalChallengeBestScore = preferences.globalChallengeBestScore,
+                            globalChallengeMessage = globalChallengeMessage,
+                            onClearGlobalMessage = onClearGlobalMessage,
+                            rankBadgeInfo = rankBadgeInfo,
+                            globalLeaderboardState = globalLeaderboardState,
+                            onRefreshGlobalLeaderboard = onRefreshGlobalLeaderboard
                         )
                     }
                 }

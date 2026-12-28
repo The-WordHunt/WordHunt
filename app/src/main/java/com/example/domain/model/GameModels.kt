@@ -169,20 +169,21 @@ data class LevelSpec(
         fun forJourneyLevel(level: Int): LevelSpec = forCampaignLevel(level)
 
         fun forDailyChallenge(dayNumber: Int = 1): LevelSpec {
-            return LevelSpec(
+            val lv4Spec = com.example.domain.engine.HuntDifficultyCatalog.specFor(
+                customLevel = com.example.domain.engine.GlobalChallengeSpec.CLUE_DIFFICULTY_LEVEL,
+                displayMode = TargetDisplayMode.MIXED,
+                theme = PassageTheme.MIXED,
+                isCustomParagraph = false
+            )
+            val profile = lv4Spec.difficultyProfile.copy(
+                targetWordCount = com.example.domain.engine.GlobalChallengeSpec.CLUE_COUNT
+            )
+            return lv4Spec.copy(
                 levelNumber = dayNumber,
-                targetWordCount = 6,
-                minWordLength = 5,
-                maxPassageWords = 1_200,
-                allowedClueKinds = listOf(
-                    WordClueKind.DIRECT,
-                    WordClueKind.JUMBLED,
-                    WordClueKind.SYNONYM,
-                    WordClueKind.DEFINITION,
-                    WordClueKind.BLANKS
-                ),
-                tierName = "Daily Edition",
-                isSimpleLanguagePreferred = false
+                targetWordCount = com.example.domain.engine.GlobalChallengeSpec.CLUE_COUNT,
+                maxPassageWords = com.example.domain.engine.GlobalChallengeSpec.TARGET_WORDS,
+                tierName = "Global Challenge",
+                difficultyProfile = profile
             )
         }
 
@@ -833,7 +834,11 @@ data class ReadingPreferences(
     val draws: Int = 0,
     val onlineRewardDate: String = "",
     val onlineRewardWinsToday: Int = 0,
-    val onlineRewardOpponentsToday: Map<String, Int> = emptyMap()
+    val onlineRewardOpponentsToday: Map<String, Int> = emptyMap(),
+    val globalChallengeDate: String = "",
+    val globalChallengeAttempts: Int = 0,
+    val globalChallengeCompleted: Boolean = false,
+    val globalChallengeBestScore: Int = 0
 ) {
     val activeReadingTheme: ReadingPaperTheme
         get() = ReadingPaperTheme.fromId(activeReadingThemeId)

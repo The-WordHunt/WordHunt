@@ -3,9 +3,9 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -61,10 +60,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -78,7 +78,7 @@ import com.example.data.remote.firebase.MultiplayerRoomConfig
 import com.example.data.remote.firebase.MultiplayerRoomDoc
 import com.example.data.remote.firebase.MultiplayerRoomStatus
 import com.example.data.remote.firebase.UsernameSearchResult
-import com.example.domain.engine.MultiplayerScoring
+import com.example.domain.model.AvatarCatalog
 import com.example.domain.model.MultiplayerSpec
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
@@ -99,7 +99,6 @@ import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClayRed
 import com.example.ui.theme.ClayRedContainer
-import com.example.ui.theme.ClayRedLip
 import com.example.ui.theme.ClaySoftTray
 import com.example.ui.theme.ClayWhite
 import com.example.ui.theme.ClayWhiteLip
@@ -110,6 +109,7 @@ import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
+import com.example.ui.theme.avatarDrawableRes
 
 @Composable
 fun MultiplayerLobbyScreen(
@@ -134,7 +134,7 @@ fun MultiplayerLobbyScreen(
     onLeaveLobby: () -> Unit,
     onInviteFriendToSlot: (UsernameSearchResult, String) -> Unit = { friend, _ -> onInviteFriend(friend) },
     onSwapTeam: (targetUid: String, toTeam: String) -> Unit = { _, _ -> },
-    userCoins: Int = 0
+    @Suppress("UNUSED_PARAMETER") userCoins: Int = 0
 ) {
     var showLeaveDialog by remember { mutableStateOf(false) }
     var copiedCodeBanner by remember { mutableStateOf(false) }
@@ -150,10 +150,15 @@ fun MultiplayerLobbyScreen(
     val isTvT = room?.isTvT == true
     val isHost = room != null && room.hostUid == myUid
     val isLoadingStage = room?.status == MultiplayerRoomStatus.LOADING
-    val hasEnoughCoinsForStake = !isTvT || room == null || userCoins >= room.stakeCoins ||
-        players.firstOrNull { it.uid == myUid }?.stakeLocked == true
     val canStartDuel = isHost && room != null && room.isFullForMode && !isBusy &&
-        room.status == MultiplayerRoomStatus.LOBBY && hasEnoughCoinsForStake
+        room.status == MultiplayerRoomStatus.LOBBY
+
+    val activeTopicId = room?.passage?.packId?.takeIf { it.isNotBlank() }
+        ?: room?.topicId?.takeIf { it.isNotBlank() }
+        ?: config.topicId
+    val activeTopicTitle = MultiplayerPackCatalog.options
+        .firstOrNull { it.packId == activeTopicId }?.title ?: config.selectedPack.title
+    val activeDiff = room?.passage?.difficultyLevel ?: room?.difficultyLevel ?: config.difficultyLevel
 
     Box(
         modifier = Modifier
@@ -182,16 +187,13 @@ fun MultiplayerLobbyScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Leave duel lobby",
+                        contentDescription = "Leave lobby",
                         tint = ClayInk
                     )
                 }
-                val tvtPayout = if (isTvT && room != null) {
-                    runCatching { MultiplayerScoring.calculateTvTPayout(room.stakeCoins) }.getOrNull()
-                } else null
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isTvT) "2v2 Coin-Stake TvT" else "1v1 Free Friend Duel",
+                        text = if (isTvT) "2v2 Team Match" else "1v1 Vs Duel",
                         fontFamily = FredokaFontFamily,
                         fontSize = 21.sp,
                         color = ClayInk,
@@ -199,11 +201,7 @@ fun MultiplayerLobbyScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isTvT && tvtPayout != null && room != null) {
-                            "Pot ${tvtPayout.grossPot}c · ${room.rakePercent}% rake · ${tvtPayout.payoutPerWinner}c/winner"
-                        } else {
-                            "0 Coins stake · Daily winner bonus"
-                        },
+                        text = "LV $activeDiff · $activeTopicTitle · Sticky 1-Clue",
                         style = MaterialTheme.typography.bodySmall,
                         color = ClayMutedInk,
                         maxLines = 1,
@@ -212,17 +210,17 @@ fun MultiplayerLobbyScreen(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = if (isTvT) ClayYellowContainer else ClayGreenContainer,
+                    color = if (isTvT) ClayRedContainer else ClayBlueContainer,
                     border = BorderStroke(
                         1.dp,
-                        if (isTvT) ClayYellow.copy(alpha = 0.6f) else ClayGreen.copy(alpha = 0.4f)
+                        if (isTvT) ClayRed.copy(alpha = 0.45f) else ClayBlue.copy(alpha = 0.45f)
                     )
                 ) {
                     Text(
-                        text = if (isTvT && room != null) "${room.stakeCoins}c STAKE" else "FREE",
+                        text = if (isTvT) "2v2 TVT" else "1v1 PVP",
                         fontFamily = FredokaFontFamily,
                         fontSize = 12.sp,
-                        color = if (isTvT) OnClayYellowContainer else OnClayGreenContainer,
+                        color = if (isTvT) OnClayRedContainer else OnClayBlueContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
@@ -237,294 +235,190 @@ fun MultiplayerLobbyScreen(
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                if (room == null) {
-                    item(key = "mp_lobby_empty", contentType = "mp_empty") {
-                        ClayCard(
-                            topColor = ClayWhite,
-                            bottomColor = ClaySoftTray,
-                            lipColor = ClayWhiteLip,
-                            cornerRadius = 22.dp,
-                            lipHeight = 4.dp
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CircularProgressIndicator(color = ClayBlue, strokeWidth = 3.dp)
-                                Text(
-                                    text = "Connecting to duel room…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = ClayMutedInk
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    // 1. Room Code Card
-                    item(key = "mp_room_code_card", contentType = "mp_room_code") {
-                        ClayCard(
-                            topColor = ClayWhite,
-                            bottomColor = ClayBlueContainer.copy(alpha = 0.5f),
-                            lipColor = ClayBlueLip.copy(alpha = 0.35f),
-                            cornerRadius = 24.dp,
-                            lipHeight = 5.dp,
-                            modifier = Modifier.testTag("mp_lobby_room_code_card")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    SectionKicker(text = "Room Code", accentColor = ClayBlue)
-                                    Text(
-                                        text = room.roomCode,
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 30.sp,
-                                        letterSpacing = 4.sp,
-                                        color = ClayInk,
-                                        modifier = Modifier.testTag("mp_lobby_room_code_text")
-                                    )
-                                    if (copiedCodeBanner) {
-                                        Text(
-                                            text = "Copied!",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = OnClayGreenContainer
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    onClick = {
-                                        clipboardManager.setText(AnnotatedString(room.roomCode))
-                                        copiedCodeBanner = true
-                                    },
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = ClayBlue,
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("mp_lobby_copy_code_button")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = "Copy room code",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = "Copy",
-                                            fontFamily = FredokaFontFamily,
-                                            fontSize = 14.sp,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 2. Status / Error banners
-                    if (errorMessage != null) {
-                        item(key = "mp_error_banner", contentType = "mp_banner") {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = ClayRedContainer,
-                                border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mp_lobby_error_banner")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = errorMessage,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = OnClayRedContainer,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (!isHost && room.status == MultiplayerRoomStatus.LOADING) {
-                                        TextButton(
-                                            onClick = onGuestRetryLoad,
-                                            modifier = Modifier.testTag("mp_lobby_retry_load_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Refresh,
-                                                contentDescription = "Retry passage download",
-                                                tint = ClayBlue,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Retry", color = ClayBlue)
-                                        }
-                                    } else {
-                                        IconButton(onClick = onClearError) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Dismiss error",
-                                                tint = OnClayRedContainer,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (loadingMessage != null) {
-                        item(key = "mp_loading_banner", contentType = "mp_banner") {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = ClayBlueContainer,
-                                border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.35f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mp_lobby_loading_banner")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = ClayBlue,
-                                        strokeWidth = 2.5.dp,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = loadingMessage,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = OnClayBlueContainer
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 3. Player Slots (1v1 or 2v2 Team A vs Team B)
-                    item(key = "mp_players_card", contentType = "mp_players") {
-                        ClayCard(
-                            topColor = ClayWhite,
-                            bottomColor = ClaySoftTray,
-                            lipColor = ClayWhiteLip,
-                            cornerRadius = 24.dp,
-                            lipHeight = 5.dp
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                SectionKicker(
-                                    text = "Players (${players.size}/${room.requiredPlayers})",
-                                    accentColor = if (room.isTvT) ClayRed else ClayGreen
-                                )
-                                if (room.isTvT) {
-                                    val teamAPlayers = players.filter { room.teamOf(it.uid) == "A" }
-                                    val teamBPlayers = players.filter { room.teamOf(it.uid) == "B" }
-                                    SectionKicker(
-                                        text = "Team A (${teamAPlayers.size}/2)",
-                                        accentColor = ClayBlue
-                                    )
-                                    repeat(2) { slotIdx ->
-                                        val p = teamAPlayers.getOrNull(slotIdx)
-                                        LobbyPlayerRow(
-                                            label = p?.let {
-                                                if (it.uid == myUid) "${it.displayName} (You)" else it.displayName
-                                            } ?: "Open Team A slot",
-                                            handle = p?.let { "@${it.username}" } ?: "Invite to Team A below",
-                                            isHostBadge = p != null && room.hostUid == p.uid,
-                                            isVerified = p?.passageHashVerified == true,
-                                            isStakeLocked = p?.stakeLocked == true,
-                                            isLoadingStage = isLoadingStage,
-                                            isEmpty = p == null,
-                                            teamAccent = ClayBlue,
-                                            canSwap = isHost && p != null && room.status == MultiplayerRoomStatus.LOBBY && teamBPlayers.size < 2,
-                                            onSwapClick = {
-                                                if (p != null) onSwapTeam(p.uid, "B")
-                                            },
-                                            swapTestTag = p?.let { "mp_lobby_swap_${it.username}" }
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    SectionKicker(
-                                        text = "Team B (${teamBPlayers.size}/2)",
-                                        accentColor = ClayRed
-                                    )
-                                    repeat(2) { slotIdx ->
-                                        val p = teamBPlayers.getOrNull(slotIdx)
-                                        LobbyPlayerRow(
-                                            label = p?.let {
-                                                if (it.uid == myUid) "${it.displayName} (You)" else it.displayName
-                                            } ?: "Open Team B slot",
-                                            handle = p?.let { "@${it.username}" } ?: "Invite to Team B below",
-                                            isHostBadge = p != null && room.hostUid == p.uid,
-                                            isVerified = p?.passageHashVerified == true,
-                                            isStakeLocked = p?.stakeLocked == true,
-                                            isLoadingStage = isLoadingStage,
-                                            isEmpty = p == null,
-                                            teamAccent = ClayRed,
-                                            canSwap = isHost && p != null && room.status == MultiplayerRoomStatus.LOBBY && teamAPlayers.size < 2,
-                                            onSwapClick = {
-                                                if (p != null) onSwapTeam(p.uid, "A")
-                                            },
-                                            swapTestTag = p?.let { "mp_lobby_swap_${it.username}" }
-                                        )
-                                    }
-                                    if (!room.isFullForMode && players.size == room.requiredPlayers) {
-                                        Text(
-                                            text = "Balance teams to 2 vs 2 before starting.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = OnClayRedContainer
-                                        )
-                                    }
-                                } else {
-                                    val me = players.firstOrNull { it.uid == myUid }
-                                    val opponent = players.firstOrNull { it.uid != myUid }
-                                    LobbyPlayerRow(
-                                        label = me?.let { "${it.displayName} (You)" } ?: "You",
-                                        handle = me?.let { "@${it.username}" }.orEmpty(),
-                                        isHostBadge = room.hostUid == myUid,
-                                        isVerified = me?.passageHashVerified == true,
-                                        isLoadingStage = isLoadingStage,
-                                        isEmpty = false
-                                    )
-                                    LobbyPlayerRow(
-                                        label = opponent?.displayName ?: "Waiting for friend…",
-                                        handle = opponent?.let { "@${it.username}" } ?: "Invite by @username below",
-                                        isHostBadge = opponent != null && room.hostUid == opponent.uid,
-                                        isVerified = opponent?.passageHashVerified == true,
-                                        isLoadingStage = isLoadingStage,
-                                        isEmpty = opponent == null
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. Invite friend slot (host only while room isn't full)
-                    if (isHost && players.size < room.requiredPlayers && room.status == MultiplayerRoomStatus.LOBBY) {
-                        item(key = "mp_invite_card", contentType = "mp_invite") {
+                    if (room == null) {
+                        item(key = "mp_lobby_empty", contentType = "mp_empty") {
                             ClayCard(
                                 topColor = ClayWhite,
-                                bottomColor = ClayYellowContainer.copy(alpha = 0.45f),
-                                lipColor = ClayYellow.copy(alpha = 0.35f),
+                                bottomColor = ClaySoftTray,
+                                lipColor = ClayWhiteLip,
+                                cornerRadius = 22.dp,
+                                lipHeight = 4.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    CircularProgressIndicator(color = ClayBlue, strokeWidth = 3.dp)
+                                    Text(
+                                        text = "Connecting to match room…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ClayMutedInk
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // 1. Room Code Card
+                        item(key = "mp_room_code_card", contentType = "mp_room_code") {
+                            ClayCard(
+                                topColor = ClayWhite,
+                                bottomColor = ClayBlueContainer.copy(alpha = 0.5f),
+                                lipColor = ClayBlueLip.copy(alpha = 0.35f),
                                 cornerRadius = 24.dp,
                                 lipHeight = 5.dp,
-                                modifier = Modifier.testTag("mp_lobby_invite_card")
+                                modifier = Modifier.testTag("mp_lobby_room_code_card")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        SectionKicker(text = "Room Code", accentColor = ClayBlue)
+                                        Text(
+                                            text = room.roomCode,
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 30.sp,
+                                            letterSpacing = 4.sp,
+                                            color = ClayInk,
+                                            modifier = Modifier.testTag("mp_lobby_room_code_text")
+                                        )
+                                        if (copiedCodeBanner) {
+                                            Text(
+                                                text = "Copied!",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = OnClayGreenContainer
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(room.roomCode))
+                                            copiedCodeBanner = true
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = ClayBlue,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("mp_lobby_copy_code_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = "Copy room code",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Copy",
+                                                fontFamily = FredokaFontFamily,
+                                                fontSize = 14.sp,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2. Status / Error banners
+                        if (errorMessage != null) {
+                            item(key = "mp_error_banner", contentType = "mp_banner") {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = ClayRedContainer,
+                                    border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("mp_lobby_error_banner")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = errorMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = OnClayRedContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (!isHost && room.status == MultiplayerRoomStatus.LOADING) {
+                                            TextButton(
+                                                onClick = onGuestRetryLoad,
+                                                modifier = Modifier.testTag("mp_lobby_retry_load_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Refresh,
+                                                    contentDescription = "Retry passage download",
+                                                    tint = ClayBlue,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Retry", color = ClayBlue)
+                                            }
+                                        } else {
+                                            IconButton(onClick = onClearError) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Dismiss error",
+                                                    tint = OnClayRedContainer,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (loadingMessage != null) {
+                            item(key = "mp_loading_banner", contentType = "mp_banner") {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = ClayBlueContainer,
+                                    border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("mp_lobby_loading_banner")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = ClayBlue,
+                                            strokeWidth = 2.5.dp,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = loadingMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = OnClayBlueContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3. Player Slots (unified 1v1 & 2v2 Team A vs Team B)
+                        item(key = "mp_players_card", contentType = "mp_players") {
+                            ClayCard(
+                                topColor = ClayWhite,
+                                bottomColor = ClaySoftTray,
+                                lipColor = ClayWhiteLip,
+                                cornerRadius = 24.dp,
+                                lipHeight = 5.dp
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -533,174 +427,311 @@ fun MultiplayerLobbyScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     SectionKicker(
-                                        text = if (room.isTvT) "Invite Friends (up to 3)" else "Invite a Friend",
-                                        accentColor = ClayYellow
+                                        text = "Players (${players.size}/${room.requiredPlayers})",
+                                        accentColor = if (room.isTvT) ClayRed else ClayGreen
                                     )
                                     if (room.isTvT) {
+                                        val teamAPlayers = players.filter { room.teamOf(it.uid) == "A" }
+                                        val teamBPlayers = players.filter { room.teamOf(it.uid) == "B" }
+                                        SectionKicker(
+                                            text = "Team A (${teamAPlayers.size}/2)",
+                                            accentColor = ClayBlue
+                                        )
+                                        repeat(2) { slotIdx ->
+                                            val p = teamAPlayers.getOrNull(slotIdx)
+                                            LobbyPlayerRow(
+                                                label = p?.let {
+                                                    if (it.uid == myUid) "${it.displayName} (You)" else it.displayName
+                                                } ?: "Open Team A slot",
+                                                handle = p?.let { "@${it.username}" } ?: "Invite to Team A below",
+                                                avatarId = p?.avatarId,
+                                                isHostBadge = p != null && room.hostUid == p.uid,
+                                                isVerified = p?.passageHashVerified == true,
+                                                isReady = p?.ready == true,
+                                                isLoadingStage = isLoadingStage,
+                                                isEmpty = p == null,
+                                                teamAccent = ClayBlue,
+                                                canSwap = isHost && p != null && room.status == MultiplayerRoomStatus.LOBBY && teamBPlayers.size < 2,
+                                                onSwapClick = {
+                                                    if (p != null) onSwapTeam(p.uid, "B")
+                                                },
+                                                swapTestTag = p?.let { "mp_lobby_swap_${it.username}" }
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        SectionKicker(
+                                            text = "Team B (${teamBPlayers.size}/2)",
+                                            accentColor = ClayRed
+                                        )
+                                        repeat(2) { slotIdx ->
+                                            val p = teamBPlayers.getOrNull(slotIdx)
+                                            LobbyPlayerRow(
+                                                label = p?.let {
+                                                    if (it.uid == myUid) "${it.displayName} (You)" else it.displayName
+                                                } ?: "Open Team B slot",
+                                                handle = p?.let { "@${it.username}" } ?: "Invite to Team B below",
+                                                avatarId = p?.avatarId,
+                                                isHostBadge = p != null && room.hostUid == p.uid,
+                                                isVerified = p?.passageHashVerified == true,
+                                                isReady = p?.ready == true,
+                                                isLoadingStage = isLoadingStage,
+                                                isEmpty = p == null,
+                                                teamAccent = ClayRed,
+                                                canSwap = isHost && p != null && room.status == MultiplayerRoomStatus.LOBBY && teamAPlayers.size < 2,
+                                                onSwapClick = {
+                                                    if (p != null) onSwapTeam(p.uid, "A")
+                                                },
+                                                swapTestTag = p?.let { "mp_lobby_swap_${it.username}" }
+                                            )
+                                        }
+                                        if (!room.isFullForMode && players.size == room.requiredPlayers) {
+                                            Text(
+                                                text = "Balance teams to 2 vs 2 before starting.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = OnClayRedContainer
+                                            )
+                                        }
+                                    } else {
+                                        val me = players.firstOrNull { it.uid == myUid }
+                                        val opponent = players.firstOrNull { it.uid != myUid }
+                                        LobbyPlayerRow(
+                                            label = me?.let { "${it.displayName} (You)" } ?: "You",
+                                            handle = me?.let { "@${it.username}" }.orEmpty(),
+                                            avatarId = me?.avatarId,
+                                            isHostBadge = room.hostUid == myUid,
+                                            isVerified = me?.passageHashVerified == true,
+                                            isReady = me?.ready == true,
+                                            isLoadingStage = isLoadingStage,
+                                            isEmpty = false,
+                                            teamAccent = ClayBlue
+                                        )
+                                        LobbyPlayerRow(
+                                            label = opponent?.displayName ?: "Waiting for friend…",
+                                            handle = opponent?.let { "@${it.username}" } ?: "Invite by @username below",
+                                            avatarId = opponent?.avatarId,
+                                            isHostBadge = opponent != null && room.hostUid == opponent.uid,
+                                            isVerified = opponent?.passageHashVerified == true,
+                                            isReady = opponent?.ready == true,
+                                            isLoadingStage = isLoadingStage,
+                                            isEmpty = opponent == null,
+                                            teamAccent = ClayRed
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4. Invite friend slot (host only while room isn't full)
+                        if (isHost && players.size < room.requiredPlayers && room.status == MultiplayerRoomStatus.LOBBY) {
+                            item(key = "mp_invite_card", contentType = "mp_invite") {
+                                ClayCard(
+                                    topColor = ClayWhite,
+                                    bottomColor = ClayYellowContainer.copy(alpha = 0.45f),
+                                    lipColor = ClayYellow.copy(alpha = 0.35f),
+                                    cornerRadius = 24.dp,
+                                    lipHeight = 5.dp,
+                                    modifier = Modifier.testTag("mp_lobby_invite_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        SectionKicker(
+                                            text = if (room.isTvT) "Invite Friends (up to 3)" else "Invite a Friend",
+                                            accentColor = ClayYellow
+                                        )
+                                        if (room.isTvT) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Slot:",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = ClayInk
+                                                )
+                                                listOf("A" to ClayBlue, "B" to ClayRed).forEach { (slot, accent) ->
+                                                    val chosen = selectedInviteTeam == slot
+                                                    Surface(
+                                                        onClick = { selectedInviteTeam = slot },
+                                                        shape = CircleShape,
+                                                        color = if (chosen) accent else ClayWhite,
+                                                        border = BorderStroke(1.dp, if (chosen) accent else ClayBorder),
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("mp_lobby_invite_slot_$slot")
+                                                    ) {
+                                                        Box(
+                                                            contentAlignment = Alignment.Center,
+                                                            modifier = Modifier.padding(horizontal = 16.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = "Team $slot",
+                                                                fontFamily = FredokaFontFamily,
+                                                                fontSize = 13.5.sp,
+                                                                color = if (chosen) Color.White else ClayInk
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = "Slot:",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = ClayInk
+                                            OutlinedTextField(
+                                                value = inviteQuery,
+                                                onValueChange = { input ->
+                                                    inviteQuery = input.lowercase()
+                                                        .filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }
+                                                        .take(20)
+                                                    if (inviteQuery.isEmpty()) onClearFriendSearch()
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.PersonSearch,
+                                                        contentDescription = null,
+                                                        tint = ClayBlue
+                                                    )
+                                                },
+                                                placeholder = { Text("Search @username") },
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(
+                                                    capitalization = KeyboardCapitalization.None,
+                                                    imeAction = ImeAction.Search
+                                                ),
+                                                keyboardActions = KeyboardActions(onSearch = { onSearchFriends(inviteQuery) }),
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    focusedBorderColor = ClayBlue,
+                                                    unfocusedBorderColor = ClayBorder
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("mp_lobby_invite_input")
                                             )
-                                            listOf("A" to ClayBlue, "B" to ClayRed).forEach { (slot, accent) ->
-                                                val chosen = selectedInviteTeam == slot
-                                                Surface(
-                                                    onClick = { selectedInviteTeam = slot },
-                                                    shape = CircleShape,
-                                                    color = if (chosen) accent else ClayWhite,
-                                                    border = BorderStroke(1.dp, if (chosen) accent else ClayBorder),
-                                                    modifier = Modifier
-                                                        .heightIn(min = 48.dp)
-                                                        .testTag("mp_lobby_invite_slot_$slot")
-                                                ) {
-                                                    Box(
-                                                        contentAlignment = Alignment.Center,
-                                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = "Team $slot",
-                                                            fontFamily = FredokaFontFamily,
-                                                            fontSize = 13.5.sp,
-                                                            color = if (chosen) Color.White else ClayInk
+                                            Surface(
+                                                onClick = { onSearchFriends(inviteQuery) },
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = ClayBlue,
+                                                modifier = Modifier
+                                                    .size(52.dp)
+                                                    .testTag("mp_lobby_invite_search_button")
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    if (isSearchingFriends) {
+                                                        CircularProgressIndicator(
+                                                            color = Color.White,
+                                                            strokeWidth = 2.dp,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Search,
+                                                            contentDescription = "Search friends to invite",
+                                                            tint = Color.White
                                                         )
                                                     }
                                                 }
                                             }
                                         }
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedTextField(
-                                            value = inviteQuery,
-                                            onValueChange = { input ->
-                                                inviteQuery = input.lowercase()
-                                                    .filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }
-                                                    .take(20)
-                                                if (inviteQuery.isEmpty()) onClearFriendSearch()
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.PersonSearch,
-                                                    contentDescription = null,
-                                                    tint = ClayBlue
-                                                )
-                                            },
-                                            placeholder = { Text("Search @username") },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(
-                                                capitalization = KeyboardCapitalization.None,
-                                                imeAction = ImeAction.Search
-                                            ),
-                                            keyboardActions = KeyboardActions(onSearch = { onSearchFriends(inviteQuery) }),
-                                            shape = RoundedCornerShape(16.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedBorderColor = ClayBlue,
-                                                unfocusedBorderColor = ClayBorder
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("mp_lobby_invite_input")
-                                        )
-                                        Surface(
-                                            onClick = { onSearchFriends(inviteQuery) },
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = ClayBlue,
-                                            modifier = Modifier
-                                                .size(52.dp)
-                                                .testTag("mp_lobby_invite_search_button")
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                if (isSearchingFriends) {
-                                                    CircularProgressIndicator(
-                                                        color = Color.White,
-                                                        strokeWidth = 2.dp,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                } else {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Search,
-                                                        contentDescription = "Search friends to invite",
-                                                        tint = Color.White
-                                                    )
-                                                }
-                                            }
+                                        if (inviteFeedback != null) {
+                                            Text(
+                                                text = inviteFeedback,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = OnClayGreenContainer,
+                                                modifier = Modifier.testTag("mp_lobby_invite_feedback")
+                                            )
                                         }
-                                    }
-                                    if (inviteFeedback != null) {
-                                        Text(
-                                            text = inviteFeedback,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = OnClayGreenContainer,
-                                            modifier = Modifier.testTag("mp_lobby_invite_feedback")
-                                        )
-                                    }
-                                    AnimatedVisibility(visible = friendSearchResults.isNotEmpty()) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            friendSearchResults.forEach { friend ->
-                                                Surface(
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    color = ClayWhite,
-                                                    border = BorderStroke(1.dp, ClayBorder),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        AnimatedVisibility(visible = friendSearchResults.isNotEmpty()) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                friendSearchResults.forEach { friend ->
+                                                    val avatarOption = AvatarCatalog.fromId(friend.avatarId)
+                                                    Surface(
+                                                        shape = RoundedCornerShape(14.dp),
+                                                        color = ClayWhite,
+                                                        border = BorderStroke(1.dp, ClayBorder),
+                                                        modifier = Modifier.fillMaxWidth()
                                                     ) {
-                                                        Column(modifier = Modifier.weight(1f)) {
-                                                            Text(
-                                                                text = "@${friend.username}",
-                                                                fontFamily = FredokaFontFamily,
-                                                                fontSize = 15.sp,
-                                                                color = ClayInk
-                                                            )
-                                                            Text(
-                                                                text = friend.displayName,
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = ClayMutedInk,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        }
-                                                        Surface(
-                                                            onClick = {
-                                                                val slot = if (room.isTvT) selectedInviteTeam else "B"
-                                                                onInviteFriendToSlot(friend, slot)
-                                                            },
-                                                            shape = RoundedCornerShape(14.dp),
-                                                            color = ClayGreen,
+                                                        Row(
                                                             modifier = Modifier
-                                                                .heightIn(min = 48.dp)
-                                                                .testTag("mp_lobby_send_invite_${friend.username}")
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                                         ) {
-                                                            Row(
-                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(38.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(Color(avatarOption.bgTintHex))
+                                                                    .border(
+                                                                        1.5.dp,
+                                                                        Color(avatarOption.accentHex).copy(alpha = 0.45f),
+                                                                        CircleShape
+                                                                    ),
+                                                                contentAlignment = Alignment.Center
                                                             ) {
-                                                                Icon(
-                                                                    imageVector = Icons.Rounded.Send,
-                                                                    contentDescription = "Send match invite",
-                                                                    tint = Color.White,
-                                                                    modifier = Modifier.size(16.dp)
+                                                                Image(
+                                                                    painter = painterResource(id = avatarDrawableRes(avatarOption.id)),
+                                                                    contentDescription = "${friend.displayName} avatar",
+                                                                    contentScale = ContentScale.Crop,
+                                                                    modifier = Modifier
+                                                                        .size(34.dp)
+                                                                        .clip(CircleShape)
+                                                                )
+                                                            }
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = "@${friend.username}",
+                                                                    fontFamily = FredokaFontFamily,
+                                                                    fontSize = 15.sp,
+                                                                    color = ClayInk,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
                                                                 )
                                                                 Text(
-                                                                    text = if (room.isTvT) "Team $selectedInviteTeam" else "Invite",
-                                                                    fontFamily = FredokaFontFamily,
-                                                                    fontSize = 13.5.sp,
-                                                                    color = Color.White
+                                                                    text = "${friend.displayName} · ${friend.rankTier}",
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = ClayMutedInk,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
                                                                 )
+                                                            }
+                                                            Surface(
+                                                                onClick = {
+                                                                    val slot = if (room.isTvT) selectedInviteTeam else "B"
+                                                                    onInviteFriendToSlot(friend, slot)
+                                                                },
+                                                                shape = RoundedCornerShape(14.dp),
+                                                                color = ClayGreen,
+                                                                modifier = Modifier
+                                                                    .heightIn(min = 48.dp)
+                                                                    .testTag("mp_lobby_send_invite_${friend.username}")
+                                                            ) {
+                                                                Row(
+                                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Rounded.Send,
+                                                                        contentDescription = "Send match invite",
+                                                                        tint = Color.White,
+                                                                        modifier = Modifier.size(16.dp)
+                                                                    )
+                                                                    Text(
+                                                                        text = if (room.isTvT) "Team $selectedInviteTeam" else "Invite",
+                                                                        fontFamily = FredokaFontFamily,
+                                                                        fontSize = 13.5.sp,
+                                                                        color = Color.White
+                                                                    )
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -711,231 +742,200 @@ fun MultiplayerLobbyScreen(
                                 }
                             }
                         }
-                    }
 
-                    // 5. Match Config Card (Editable by host in LOBBY, read-only summary for guest)
-                    item(key = "mp_config_card", contentType = "mp_config") {
-                        ClayCard(
-                            topColor = ClayWhite,
-                            bottomColor = ClaySoftTray,
-                            lipColor = ClayWhiteLip,
-                            cornerRadius = 24.dp,
-                            lipHeight = 5.dp
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                        // 5. Match Config Card (LV 0–10 + Topic — single shared paragraph)
+                        item(key = "mp_config_card", contentType = "mp_config") {
+                            ClayCard(
+                                topColor = ClayWhite,
+                                bottomColor = ClaySoftTray,
+                                lipColor = ClayWhiteLip,
+                                cornerRadius = 24.dp,
+                                lipHeight = 5.dp
                             ) {
-                                SectionKicker(
-                                    text = if (isHost) "Match Setup (Host)" else "Match Settings",
-                                    accentColor = ClayRed
-                                )
-
-                                if (isHost && room.status == MultiplayerRoomStatus.LOBBY) {
-                                    // Word count presets: 2k..30k
-                                    Text(
-                                        text = "Passage Length",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = ClayInk
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    SectionKicker(
+                                        text = if (isHost) "Match Setup (Host)" else "Match Settings",
+                                        accentColor = ClayRed
                                     )
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        MultiplayerSpec.WORD_COUNT_PRESETS.forEach { count ->
-                                            val selected = config.targetWordCount == count
-                                            Surface(
-                                                onClick = { onUpdateConfig { it.copy(targetWordCount = count) } },
-                                                shape = RoundedCornerShape(14.dp),
-                                                color = if (selected) ClayBlue else ClayWhite,
-                                                border = BorderStroke(1.dp, if (selected) ClayBlue else ClayBorder),
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("mp_length_${count / 1000}k")
-                                            ) {
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier.padding(horizontal = 14.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "${count / 1000}k",
-                                                        fontFamily = FredokaFontFamily,
-                                                        fontSize = 15.sp,
-                                                        color = if (selected) Color.White else ClayInk
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
 
-                                    // Difficulty LV 0..10 stepper
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column {
-                                            Text(
-                                                text = "Difficulty Level",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = ClayInk
-                                            )
-                                            Text(
-                                                text = "LV ${config.difficultyLevel} (${MultiplayerSpec.MIN_DIFFICULTY_LEVEL}–${MultiplayerSpec.MAX_DIFFICULTY_LEVEL})",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = ClayMutedInk
-                                            )
-                                        }
+                                    if (isHost && room.status == MultiplayerRoomStatus.LOBBY) {
+                                        // Difficulty LV 0..10 stepper
                                         Row(
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Surface(
-                                                onClick = {
-                                                    onUpdateConfig {
-                                                        it.copy(
-                                                            difficultyLevel = (it.difficultyLevel - 1)
-                                                                .coerceAtLeast(MultiplayerSpec.MIN_DIFFICULTY_LEVEL)
-                                                        )
-                                                    }
-                                                },
-                                                shape = CircleShape,
-                                                color = ClayWhite,
-                                                border = BorderStroke(1.dp, ClayBorder),
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .testTag("mp_diff_minus")
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Remove,
-                                                        contentDescription = "Decrease difficulty",
-                                                        tint = ClayInk
-                                                    )
-                                                }
+                                            Column {
+                                                Text(
+                                                    text = "Difficulty Level",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = ClayInk
+                                                )
+                                                Text(
+                                                    text = "LV ${config.difficultyLevel} (${MultiplayerSpec.MIN_DIFFICULTY_LEVEL}–${MultiplayerSpec.MAX_DIFFICULTY_LEVEL})",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = ClayMutedInk
+                                                )
                                             }
-                                            Text(
-                                                text = "LV ${config.difficultyLevel}",
-                                                fontFamily = FredokaFontFamily,
-                                                fontSize = 17.sp,
-                                                color = ClayInk,
-                                                modifier = Modifier.width(52.dp),
-                                                textAlign = TextAlign.Center
-                                            )
-                                            Surface(
-                                                onClick = {
-                                                    onUpdateConfig {
-                                                        it.copy(
-                                                            difficultyLevel = (it.difficultyLevel + 1)
-                                                                .coerceAtMost(MultiplayerSpec.MAX_DIFFICULTY_LEVEL)
-                                                        )
-                                                    }
-                                                },
-                                                shape = CircleShape,
-                                                color = ClayWhite,
-                                                border = BorderStroke(1.dp, ClayBorder),
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .testTag("mp_diff_plus")
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Add,
-                                                        contentDescription = "Increase difficulty",
-                                                        tint = ClayInk
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // CDN Pack picker
-                                    Text(
-                                        text = "CDN Passage Pack",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = ClayInk
-                                    )
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        MultiplayerPackCatalog.options.forEach { pack ->
-                                            val selected = config.selectedPack.packId == pack.packId
-                                            Surface(
-                                                onClick = { onUpdateConfig { it.copy(selectedPack = pack) } },
-                                                shape = RoundedCornerShape(14.dp),
-                                                color = if (selected) ClayBlueContainer else ClayWhite,
-                                                border = BorderStroke(
-                                                    width = if (selected) 1.5.dp else 1.dp,
-                                                    color = if (selected) ClayBlue else ClayBorder
-                                                ),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("mp_pack_${pack.packId}")
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                Surface(
+                                                    onClick = {
+                                                        onUpdateConfig {
+                                                            it.copy(
+                                                                difficultyLevel = (it.difficultyLevel - 1)
+                                                                    .coerceAtLeast(MultiplayerSpec.MIN_DIFFICULTY_LEVEL)
+                                                            )
+                                                        }
+                                                    },
+                                                    shape = CircleShape,
+                                                    color = ClayWhite,
+                                                    border = BorderStroke(1.dp, ClayBorder),
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("mp_diff_minus")
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.SportsEsports,
-                                                        contentDescription = null,
-                                                        tint = if (selected) ClayBlue else ClayMutedInk,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = pack.title,
-                                                            fontFamily = FredokaFontFamily,
-                                                            fontSize = 14.5.sp,
-                                                            color = ClayInk
-                                                        )
-                                                        Text(
-                                                            text = pack.subtitle,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = ClayMutedInk
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Remove,
+                                                            contentDescription = "Decrease difficulty",
+                                                            tint = ClayInk
                                                         )
                                                     }
-                                                    if (selected) {
+                                                }
+                                                Text(
+                                                    text = "LV ${config.difficultyLevel}",
+                                                    fontFamily = FredokaFontFamily,
+                                                    fontSize = 17.sp,
+                                                    color = ClayInk,
+                                                    modifier = Modifier.width(52.dp),
+                                                    textAlign = TextAlign.Center
+                                                )
+                                                Surface(
+                                                    onClick = {
+                                                        onUpdateConfig {
+                                                            it.copy(
+                                                                difficultyLevel = (it.difficultyLevel + 1)
+                                                                    .coerceAtMost(MultiplayerSpec.MAX_DIFFICULTY_LEVEL)
+                                                            )
+                                                        }
+                                                    },
+                                                    shape = CircleShape,
+                                                    color = ClayWhite,
+                                                    border = BorderStroke(1.dp, ClayBorder),
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("mp_diff_plus")
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.CheckCircle,
-                                                            contentDescription = "Selected pack",
-                                                            tint = ClayBlue,
-                                                            modifier = Modifier.size(20.dp)
+                                                            imageVector = Icons.Rounded.Add,
+                                                            contentDescription = "Increase difficulty",
+                                                            tint = ClayInk
                                                         )
                                                     }
                                                 }
                                             }
                                         }
+
+                                        // Topic Pack picker
+                                        Text(
+                                            text = "Passage Topic Pack",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = ClayInk
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            MultiplayerPackCatalog.options.forEach { pack ->
+                                                val selected = config.selectedPack.packId == pack.packId
+                                                Surface(
+                                                    onClick = {
+                                                        onUpdateConfig {
+                                                            it.copy(
+                                                                selectedPack = pack,
+                                                                topicId = pack.packId
+                                                            )
+                                                        }
+                                                    },
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = if (selected) ClayBlueContainer else ClayWhite,
+                                                    border = BorderStroke(
+                                                        width = if (selected) 1.5.dp else 1.dp,
+                                                        color = if (selected) ClayBlue else ClayBorder
+                                                    ),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("mp_pack_${pack.packId}")
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.SportsEsports,
+                                                            contentDescription = null,
+                                                            tint = if (selected) ClayBlue else ClayMutedInk,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = pack.title,
+                                                                fontFamily = FredokaFontFamily,
+                                                                fontSize = 14.5.sp,
+                                                                color = ClayInk
+                                                            )
+                                                            Text(
+                                                                text = pack.subtitle,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = ClayMutedInk
+                                                            )
+                                                        }
+                                                        if (selected) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.CheckCircle,
+                                                                contentDescription = "Selected pack",
+                                                                tint = ClayBlue,
+                                                                modifier = Modifier.size(20.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            text = "LV $activeDiff · $activeTopicTitle",
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 16.sp,
+                                            color = ClayInk
+                                        )
+                                        Text(
+                                            text = if (isHost) {
+                                                "Synchronizing identical single-paragraph passage & clues…"
+                                            } else {
+                                                "Single shared paragraph · Sticky 1-clue buzzer · SHA-256 verified"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ClayMutedInk
+                                        )
                                     }
-                                } else {
-                                    val wordsShown = room.passage?.targetWordCount ?: config.targetWordCount
-                                    val diffShown = room.passage?.difficultyLevel ?: config.difficultyLevel
-                                    val packShown = room.passage?.packId ?: config.selectedPack.title
-                                    Text(
-                                        text = "${wordsShown / 1000}k words · LV $diffShown · $packShown",
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 16.sp,
-                                        color = ClayInk
-                                    )
-                                    Text(
-                                        text = if (isHost) "Synchronizing identical passage & clues…" else "Host picks the passage length, difficulty, and CDN pack.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ClayMutedInk
-                                    )
                                 }
                             }
                         }
-                    }
 
-                    item(key = "mp_bottom_spacer", contentType = "mp_spacer") {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        item(key = "mp_bottom_spacer", contentType = "mp_spacer") {
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                     }
                 }
-            }
             }
 
             // Bottom Primary CTA Bar
@@ -987,9 +987,8 @@ fun MultiplayerLobbyScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = when {
-                                                !hasEnoughCoinsForStake -> "Need ${room.stakeCoins}c Coins"
-                                                room.isFullForMode && room.isTvT -> "Lock Stake & Start 2v2"
-                                                room.isFullForMode -> "Start Duel"
+                                                room.isFullForMode && room.isTvT -> "Start 2v2 Match"
+                                                room.isFullForMode -> "Start 1v1 Duel"
                                                 else -> "Waiting for Players (${players.size}/${room.requiredPlayers})"
                                             },
                                             fontFamily = FredokaFontFamily,
@@ -1022,8 +1021,8 @@ fun MultiplayerLobbyScreen(
                                     Text(
                                         text = when (room.status) {
                                             MultiplayerRoomStatus.LOADING -> "Verifying passage hash…"
-                                            MultiplayerRoomStatus.COUNTDOWN -> "Starting duel!"
-                                            else -> "Waiting for host to start duel…"
+                                            MultiplayerRoomStatus.COUNTDOWN -> "Starting match!"
+                                            else -> "Waiting for host to start match…"
                                         },
                                         fontFamily = FredokaFontFamily,
                                         fontSize = 15.sp,
@@ -1066,7 +1065,7 @@ fun MultiplayerLobbyScreen(
                             color = ClayBlue
                         )
                         Text(
-                            text = "Duel starting in sync…",
+                            text = "Match starting in sync…",
                             style = MaterialTheme.typography.bodyMedium,
                             color = ClayMutedInk
                         )
@@ -1080,16 +1079,13 @@ fun MultiplayerLobbyScreen(
         AlertDialog(
             onDismissRequest = { showLeaveDialog = false },
             containerColor = ClayWhite,
-            title = { Text("Leave Duel Lobby?", color = ClayInk, fontFamily = FredokaFontFamily) },
+            title = { Text("Leave Match Lobby?", color = ClayInk, fontFamily = FredokaFontFamily) },
             text = {
                 Text(
-                    text = when {
-                        isTvT && room?.status == MultiplayerRoomStatus.LOADING ->
-                            "Leaving during loading cancels the match and auto-refunds your ${room.stakeCoins} Coins stake."
-                        isHost ->
-                            "Leaving now cancels this room for all players."
-                        else ->
-                            "You can rejoin later if invited again."
+                    text = if (isHost) {
+                        "Leaving now cancels this room for all players."
+                    } else {
+                        "You can rejoin later if invited again."
                     },
                     color = ClayMutedInk
                 )
@@ -1118,11 +1114,12 @@ fun MultiplayerLobbyScreen(
 private fun LobbyPlayerRow(
     label: String,
     handle: String,
+    avatarId: String?,
     isHostBadge: Boolean,
     isVerified: Boolean,
+    isReady: Boolean,
     isLoadingStage: Boolean,
     isEmpty: Boolean,
-    isStakeLocked: Boolean = false,
     teamAccent: Color = ClayBlue,
     canSwap: Boolean = false,
     onSwapClick: () -> Unit = {},
@@ -1141,23 +1138,41 @@ private fun LobbyPlayerRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isEmpty) Brush.verticalGradient(listOf(ClayBorder, ClayBorder))
-                        else Brush.verticalGradient(listOf(teamAccent.copy(alpha = 0.85f), teamAccent))
+            if (isEmpty || avatarId == null) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(ClayBorder.copy(alpha = 0.7f))
+                        .border(1.5.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "?",
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 17.sp,
+                        color = ClayMutedInk
                     )
-                    .border(1.5.dp, Color.White, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isEmpty) "?" else label.firstOrNull()?.uppercaseChar()?.toString() ?: "P",
-                    fontFamily = FredokaFontFamily,
-                    fontSize = 16.sp,
-                    color = Color.White
-                )
+                }
+            } else {
+                val avatarOption = AvatarCatalog.fromId(avatarId)
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Color(avatarOption.bgTintHex))
+                        .border(1.5.dp, teamAccent.copy(alpha = 0.65f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = avatarDrawableRes(avatarOption.id)),
+                        contentDescription = "$label avatar",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1196,7 +1211,7 @@ private fun LobbyPlayerRow(
                 isVerified -> {
                     Surface(shape = CircleShape, color = ClayGreenContainer) {
                         Text(
-                            text = if (isStakeLocked) "Locked ✓" else "Ready ✓",
+                            text = "SHA-256 ✓",
                             style = MaterialTheme.typography.labelSmall,
                             color = OnClayGreenContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1206,7 +1221,7 @@ private fun LobbyPlayerRow(
                 isLoadingStage && !isEmpty -> {
                     Surface(shape = CircleShape, color = ClayBlueContainer) {
                         Text(
-                            text = if (isStakeLocked) "Locked…" else "Loading…",
+                            text = "Loading…",
                             style = MaterialTheme.typography.labelSmall,
                             color = OnClayBlueContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1219,6 +1234,16 @@ private fun LobbyPlayerRow(
                             text = "Host",
                             style = MaterialTheme.typography.labelSmall,
                             color = OnClayYellowContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                isReady && !isEmpty -> {
+                    Surface(shape = CircleShape, color = ClayGreenContainer) {
+                        Text(
+                            text = "Ready",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OnClayGreenContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }

@@ -131,8 +131,17 @@ fun LexiHuntApp(
             val isSearchingFriends by viewModel.isSearchingFriends.collectAsStateWithLifecycle()
             val friendSearchError by viewModel.friendSearchError.collectAsStateWithLifecycle()
             val mpPendingInvites by viewModel.mpPendingInvites.collectAsStateWithLifecycle()
+            val mpRoomConfig by viewModel.mpRoomConfig.collectAsStateWithLifecycle()
             val mpErrorMessage by viewModel.mpErrorMessage.collectAsStateWithLifecycle()
             val mpIsBusy by viewModel.mpIsBusy.collectAsStateWithLifecycle()
+            val globalLeaderboardState by viewModel.globalLeaderboardState.collectAsStateWithLifecycle()
+            val globalChallengeMessage by viewModel.globalChallengeMessage.collectAsStateWithLifecycle()
+            val globalAttemptAccess = remember(preferences.globalChallengeDate, preferences.globalChallengeAttempts, preferences.globalChallengeCompleted) {
+                viewModel.globalAttemptAccess(preferences)
+            }
+            val rankBadgeInfo = remember(preferences.campaignLevelStars, preferences.wins, preferences.onlinePoints, preferences.dailyStreak) {
+                viewModel.currentRankBadge(preferences)
+            }
             HomeScreen(
                 curatedPassages = viewModel.curatedPassages,
                 preferences = preferences,
@@ -160,8 +169,8 @@ fun LexiHuntApp(
                 onOpenBatchLevels = { batchNumber ->
                     navController.safeNavigate("$ROUTE_BATCH_LEVELS/$batchNumber", homeEntry)
                 },
-                onPlayDailyChallenge = {
-                    viewModel.playDailyChallenge {
+                onPlayDailyChallenge = { confirmDiamondSpend ->
+                    viewModel.playDailyChallenge(confirmDiamondSpend = confirmDiamondSpend) {
                         navController.safeNavigateSingleTop(ROUTE_GAME)
                     }
                 },
@@ -220,6 +229,15 @@ fun LexiHuntApp(
                 onDeclineInvite = viewModel::decline1v1Invite,
                 onJoinRoomByCode = viewModel::joinDuelRoomByCode,
                 onClearMpError = viewModel::clearMpError,
+                mpRoomConfig = mpRoomConfig,
+                onUpdateMpRoomConfig = viewModel::updateMpRoomConfig,
+                onUpdateOnlineProfile = viewModel::updateOnlineProfile,
+                globalAttemptAccess = globalAttemptAccess,
+                globalChallengeMessage = globalChallengeMessage,
+                onClearGlobalMessage = viewModel::clearGlobalChallengeMessage,
+                rankBadgeInfo = rankBadgeInfo,
+                globalLeaderboardState = globalLeaderboardState,
+                onRefreshGlobalLeaderboard = { viewModel.refreshGlobalLeaderboard(force = false) },
                 onCancelLoading = viewModel::cancelPendingLoad
             )
         }

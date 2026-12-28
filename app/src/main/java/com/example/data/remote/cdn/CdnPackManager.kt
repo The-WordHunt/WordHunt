@@ -1034,19 +1034,47 @@ class CdnPackManager(
         val pool = sameDay.ifEmpty { eligible }
         val startIdx = seed % pool.size
 
-        val safeMaxWords = maxWords.coerceIn(250, 5_000)
+        val safeMaxWords = maxWords.coerceIn(250, 20_000)
+        val combinedParts = mutableListOf<String>()
+        var accumulatedWords = 0
+        var leadTitle = "Global WordHunt Challenge"
+        var leadUrl: String? = null
+        var leadId = "global"
+        var pickedAny = false
+
         for (offset in pool.indices) {
+            if (accumulatedWords >= safeMaxWords) break
             val article = pool[(startIdx + offset) % pool.size]
-            val doc = mapFeedArticleToDocument(
-                article = article,
-                docId = "daily_${cleanDate}_${article.id}",
-                maxWords = safeMaxWords,
-                isNewsPack = true,
-                customSubtitleOverride = { wc -> "Daily Edition · $cleanDate · $wc words" }
-            )
-            if (doc != null) return doc
+            val bodyTrimmed = article.body.trim()
+            if (bodyTrimmed.isBlank()) continue
+            if (!pickedAny) {
+                pickedAny = true
+                leadTitle = article.title.trim().ifBlank { leadTitle }
+                leadUrl = article.sourceUrl?.takeIf { it.isNotBlank() }
+                leadId = article.id.ifBlank { leadId }
+            }
+            combinedParts.add(bodyTrimmed)
+            accumulatedWords += com.example.domain.engine.TextCleaner.countWords(bodyTrimmed)
         }
-        return null
+        if (!pickedAny || combinedParts.isEmpty()) return null
+
+        val stitchedRaw = combinedParts.joinToString("\n\n")
+        val cleaned = com.example.domain.engine.TextCleaner.cleanCustomText(
+            rawText = stitchedRaw,
+            maxWords = safeMaxWords
+        )
+        val wordCount = com.example.domain.engine.TextCleaner.countWords(cleaned)
+        if (wordCount < 110) return null
+        return PassageDocument(
+            id = "daily_${cleanDate}_$leadId",
+            title = leadTitle,
+            subtitle = "Daily Edition · $cleanDate UTC · $wordCount words",
+            source = PassageSource.NEWS,
+            theme = PassageTheme.MIXED,
+            cleanedBody = cleaned,
+            wordCount = wordCount,
+            sourceUrl = leadUrl
+        )
     }
 
     /**

@@ -138,6 +138,8 @@ import com.example.R
 import com.example.data.remote.WordMeaningState
 import com.example.data.remote.firebase.MultiplayerLiveHudState
 import com.example.domain.engine.ClueHelperEngine
+import com.example.domain.engine.GlobalChallengeEngine
+import com.example.domain.engine.GlobalChallengeSpec
 import com.example.domain.engine.HuntDifficultyCatalog
 import com.example.domain.engine.LevelMasteryTier
 import com.example.domain.engine.VsAssistCostQuote
@@ -255,6 +257,7 @@ fun GameScreen(
     var showIntroWordsPopup by remember { mutableStateOf(false) }
     var showHuntExitDialog by remember { mutableStateOf(false) }
     var showLevelsExitDialog by remember { mutableStateOf(false) }
+    var showGlobalExitDialog by remember { mutableStateOf(false) }
     var showMpForfeitDialog by remember { mutableStateOf(false) }
     var lastIntroSessionSignature by remember { mutableStateOf<String?>(null) }
     var foundToastWord by remember { mutableStateOf<String?>(null) }
@@ -262,6 +265,7 @@ fun GameScreen(
     val isLiveDuel = multiplayerHud != null
     val levelsFoundCount = session?.takeIf { it.gameMode == GameMode.LEVELS }?.targetWords?.count { it.found } ?: 0
     val interceptHuntExit = !isLiveDuel && session != null && session.gameMode == GameMode.HUNT && !gameState.isCompleted
+    val interceptGlobalExit = !isLiveDuel && session != null && session.gameMode == GameMode.DAILY && !gameState.isCompleted
     val interceptLevelsExit = !isLiveDuel &&
         session != null &&
         session.gameMode == GameMode.LEVELS &&
@@ -270,14 +274,16 @@ fun GameScreen(
     val requestBack: () -> Unit = {
         when {
             isLiveDuel && !gameState.isCompleted -> showMpForfeitDialog = true
+            interceptGlobalExit -> showGlobalExitDialog = true
             interceptHuntExit -> showHuntExitDialog = true
             interceptLevelsExit -> showLevelsExitDialog = true
             else -> onBack()
         }
     }
-    BackHandler(enabled = (isLiveDuel && !gameState.isCompleted) || interceptHuntExit || interceptLevelsExit) {
+    BackHandler(enabled = (isLiveDuel && !gameState.isCompleted) || interceptGlobalExit || interceptHuntExit || interceptLevelsExit) {
         when {
             isLiveDuel -> showMpForfeitDialog = true
+            interceptGlobalExit -> showGlobalExitDialog = true
             interceptHuntExit -> showHuntExitDialog = true
             interceptLevelsExit -> showLevelsExitDialog = true
         }
@@ -760,6 +766,46 @@ fun GameScreen(
         }
     }
 
+    if (showGlobalExitDialog && session != null && !gameState.isCompleted) {
+        AlertDialog(
+            onDismissRequest = { showGlobalExitDialog = false },
+            containerColor = ClayWhite,
+            title = {
+                Text(
+                    text = "Leave Global Challenge?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ClayInk
+                )
+            },
+            text = {
+                Text(
+                    text = "This run already counts as one attempt. If you leave before finishing, your next retry costs 5 💎 (then 10 💎, then locked until 00:00 UTC).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayMutedInk
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showGlobalExitDialog = false },
+                    modifier = Modifier.testTag("global_exit_stay_button")
+                ) {
+                    Text("Keep Playing", color = ClayGreen)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showGlobalExitDialog = false
+                        onBack()
+                    },
+                    modifier = Modifier.testTag("global_exit_leave_button")
+                ) {
+                    Text("Leave Run", color = ClayRed)
+                }
+            }
+        )
+    }
+
     if (showHuntExitDialog && session != null && !gameState.isCompleted) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { showHuntExitDialog = false }
@@ -1118,7 +1164,7 @@ private fun TargetWordsIntroDialog(
                         Text(
                             text = when (session.gameMode) {
                                 GameMode.LEVELS -> "Level ${session.levelSpec.levelNumber}"
-                                GameMode.DAILY -> "Daily Edition · ${session.levelSpec.tierName}"
+                                GameMode.DAILY -> "Global Challenge · LV ${GlobalChallengeSpec.CLUE_DIFFICULTY_LEVEL} · ${GlobalChallengeSpec.CLUE_COUNT} Clues"
                                 GameMode.HUNT -> session.document.theme.label
                             },
                             style = MaterialTheme.typography.labelMedium,
@@ -1404,7 +1450,8 @@ private fun GameSettingsGearDialog(
                     }
                 }
 
-                val isHuntMode = session.gameMode == GameMode.HUNT && multiplayerHud == null
+                val isGlobalDailyMode = session.gameMode == GameMode.DAILY && multiplayerHud == null
+                val isHuntMode = (session.gameMode == GameMode.HUNT || session.gameMode == GameMode.DAILY) && multiplayerHud == null
                 val hasUnfoundTarget = session.targetWords.any { !it.found }
 
                 if (multiplayerHud != null) {
@@ -1505,10 +1552,13 @@ private fun GameSettingsGearDialog(
                     }
 
                     Text(
-                        text = if (session.document.source == PassageSource.CUSTOM) {
-                            "Hunt LV $huntLevel · Free assists (0 c) · Playground mode (0 c reward)."
-                        } else {
-                            "Hunt LV $huntLevel · Free assists (0 c) · Coins range ${coinRange.first}–${coinRange.second} c."
+                        text = when {
+                            isGlobalDailyMode ->
+                                "Global Challenge · LV ${GlobalChallengeSpec.CLUE_DIFFICULTY_LEVEL} clues · LV ${GlobalChallengeSpec.ASSIST_DIFFICULTY_LEVEL} free assists (11 total)."
+                            session.document.source == PassageSource.CUSTOM ->
+                                "Hunt LV $huntLevel · Free assists (0 c) · Playground mode (0 c reward)."
+                            else ->
+                                "Hunt LV $huntLevel · Free assists (0 c) · Coins range ${coinRange.first}–${coinRange.second} c."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = ClayMutedInk
@@ -1567,12 +1617,20 @@ private fun GameSettingsGearDialog(
                         )
                     }
 
-                    val anyUnlockedExhausted = hasUnfoundTarget && (
+                    val allGlobalFreeExhausted = isGlobalDailyMode &&
+                        GlobalChallengeEngine.allFreeAssistsExhausted(
+                            freeHintsUsed = gameState.freeHintsUsed,
+                            freeClueHelpersUsed = gameState.freeClueHelpersUsed,
+                            freeRevealersUsed = gameState.freeRevealersUsed
+                        )
+                    val showWatchAdSlot = hasUnfoundTarget && if (isGlobalDailyMode) {
+                        allGlobalFreeExhausted
+                    } else {
                         hintsLeft == 0 ||
                             (!clueLockedByLevel && cluesLeft == 0) ||
                             (!revealLockedByLevel && revealsLeft == 0)
-                        )
-                    if (anyUnlockedExhausted) {
+                    }
+                    if (showWatchAdSlot) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = ClaySoftTray,
@@ -1596,7 +1654,11 @@ private fun GameSettingsGearDialog(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Watch Ad (Soon) · Extra assists coming in update",
+                                    text = if (isGlobalDailyMode) {
+                                        "+${GlobalChallengeSpec.AD_BONUS_ASSISTS} Assists · Watch Ad (Soon)"
+                                    } else {
+                                        "Watch Ad (Soon) · Extra assists coming in update"
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = ClayMutedInk,
                                     maxLines = 1,
@@ -2519,7 +2581,7 @@ private fun VictoryDialog(
                             Text(
                                 text = when (session.gameMode) {
                                     GameMode.LEVELS -> "Level ${session.levelSpec.levelNumber} Cleared!"
-                                    GameMode.DAILY -> "Daily Edition Complete!"
+                                    GameMode.DAILY -> "Global Challenge Complete!"
                                     GameMode.HUNT -> "Hunt Edition Completed!"
                                 },
                                 style = MaterialTheme.typography.headlineMedium,
@@ -2538,7 +2600,7 @@ private fun VictoryDialog(
                                     "Best Kept: ${gameState.lastLevelBestStars}★ (${gameState.lastLevelBestAccuracyPct}%) · Replay awarded 0 c / 0 💎."
                                 isLevels -> null
                                 isDaily ->
-                                    "You solved today's front-page dispatch in ${formatElapsed(gameState.elapsedSeconds)}."
+                                    "Solved ${session.targetWords.size} clues in ${formatElapsed(gameState.elapsedSeconds)} · Score synced to UTC Top 50."
                                 session.document.source == PassageSource.CUSTOM ->
                                     "All ${session.targetWords.size} words found in \"${session.document.title}\". Custom pasted text doesn't award coins."
                                 else ->
@@ -2805,44 +2867,60 @@ private fun VictoryDialog(
                     StatLine("Hints Used", "${gameState.hintsUsed}", ClayRed)
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        val primaryLabel = when {
-                            isLevels -> "Next Level"
-                            isDaily -> "Replay Daily"
-                            else -> "Next Passage"
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                TextButton(
-                                    onClick = onReplay,
-                                    modifier = Modifier.testTag("victory_replay_button")
-                                ) {
-                                    Text(stringResource(R.string.action_play_again), color = ClayBlue)
-                                }
-                                TextButton(
-                                    onClick = onBackToLibrary,
-                                    modifier = Modifier.testTag("victory_library_button")
-                                ) {
-                                    Text("Home", color = ClayMutedInk)
-                                }
-                            }
+                        if (isDaily) {
                             ClayButton(
-                                onClick = onNextPassage,
+                                onClick = onBackToLibrary,
                                 topColor = ClayGreenTop,
                                 baseColor = ClayGreen,
                                 lipColor = ClayGreenLip,
                                 cornerRadius = 16.dp,
                                 lipHeight = 4.dp,
-                                modifier = Modifier.testTag("victory_next_button")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("victory_global_done_button")
                             ) {
                                 Text(
-                                    text = primaryLabel,
+                                    text = "View UTC Leaderboard",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = Color.White
                                 )
+                            }
+                        } else {
+                            val primaryLabel = if (isLevels) "Next Level" else "Next Passage"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    TextButton(
+                                        onClick = onReplay,
+                                        modifier = Modifier.testTag("victory_replay_button")
+                                    ) {
+                                        Text(stringResource(R.string.action_play_again), color = ClayBlue)
+                                    }
+                                    TextButton(
+                                        onClick = onBackToLibrary,
+                                        modifier = Modifier.testTag("victory_library_button")
+                                    ) {
+                                        Text("Home", color = ClayMutedInk)
+                                    }
+                                }
+                                ClayButton(
+                                    onClick = onNextPassage,
+                                    topColor = ClayGreenTop,
+                                    baseColor = ClayGreen,
+                                    lipColor = ClayGreenLip,
+                                    cornerRadius = 16.dp,
+                                    lipHeight = 4.dp,
+                                    modifier = Modifier.testTag("victory_next_button")
+                                ) {
+                                    Text(
+                                        text = primaryLabel,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                     }
