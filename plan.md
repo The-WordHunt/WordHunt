@@ -1,110 +1,208 @@
-# Plan — Topics CDN Caching & High-Level Passage Sizing
+# The WordHunt — Clean Firebase `(default)` Rebuild, Google OAuth & Online System Plan
 
-> Scope: Locked **Topics** improvements only (cache-first pack loading, high-level word-budget sizing/stitching, recent-ID tracking & smooth wrap-around, and unit tests).
-> Do **not** modify `applicationId`, `namespace`, Firebase config (`app/google-services.json`, project `gen-lang-client-0530616075`), signing configs, `Hunt LV 0–10` Coin ranges (`20–60c` → `100–300c`), Settings `+10,000c / +20💎` testing currency boost, or internal enum names / DataStore keys. Do **not** bump release version numbers.
+> **Purpose:** Step-by-step execution plan for another workspace to cleanly **rewrite the Firebase layer on the new `(default)` Firestore database** (same Project ID `gen-lang-client-0530616075`) and implement the redesigned **Google OAuth Profile, Cloud Restore, Unified PvP/TvT Sticky Single-Clue Buzzer Duel, and Online Tab**.  
+> **Reference Notes:** Read **`onlinetabdiscussion.md`** alongside this file for full design reasoning, Spark read/write estimates, and anti-farm notes.  
+> **Previously Completed Baseline (Do NOT Revert):** Topics CDN cache-first loading & stitching (`TopicsPackLoadingTest.kt`), Tier 1 RAM optimization + `freqRankMap` compaction (`RamOptimizationTest.kt`), 30-day Monthly Calendar, Levels scaling, Reading Themes/Fonts pickers, and Settings Offline Dictionary downloader are all already completed and passing.
 
 ---
 
-## Baseline Facts (Verified on Disk)
-- `CdnPackManager.resolveTopicPackInfo()` (`app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt:772–796`) calls `refreshManifest(force = false)` whenever `allowNetwork && baseUrl.isNotBlank()`, even if `hasVerifiedDiskPack(packId, localFile)` is already `true` (`:767–770`).
-- `CdnPackManager.getOrFetchTopicPassage()` (`:803–835`) calls `selectFeedArticleDocument(..., isNewsPack = false, allowNewsDigest = false)`.
-- `CdnPackManager.selectFeedArticleDocument()` (`:1450–1562`):
-  - Filters `title.isNotBlank() && body.isNotBlank()`, excludes immediate `excludeDocumentId`, then excludes `excludeDocumentIds` (falling back if exhausted).
-  - For `safeMaxWords >= 600`, sorts `unseenCandidates` by `publishedDate desc, wordCount desc` (`:1484–1491`).
-  - `mapFeedArticleToDocument()` skips articles under `110` words (`:1578`).
-  - Because `allowNewsDigest = false`, mid/high Hunt levels (`1,500–5,000w`) never combine shorter articles when no single long article fills the budget.
-- `PassageRepository.fetchForHuntTopic()` (`app/src/main/java/com/example/data/repository/PassageRepository.kt:310–370`) delegates to `manager.getOrFetchTopicPassage(...)` and handles `surprise_mix` offline pool filtering.
-- `PreferencesRepository.getRecentTopicArticleIds()` / `recordRecentTopicArticle()` (`app/src/main/java/com/example/data/local/PreferencesRepository.kt:1016–1045`) stores up to `160` recent IDs per topic (`maxPerTopic = 160`, shared across Hunt levels).
-- `LexiHuntViewModel.kt:1318–1329` reads `recentTopicIds`, calls `fetchForHuntTopic(...)`, and records only `fetched.document.id`.
-- `tools/cdn_builder/sync_news_topics.py` builds topic packs with `DEFAULT_PER_TOPIC = 150`.
+## Mandatory Safety & Compatibility Rules
+- **Keep unchanged:**
+  - Firebase **Project ID:** `gen-lang-client-0530616075` (Project Number `250436442408`)
+  - **`applicationId`:** `com.english.thewordhunt` · **`namespace`:** `com.example`
+  - `signingConfigs`, `debug.keystore` / `debug.keystore.base64`, `.github/workflows/*.yml` (`GOOGLE_SERVICES_JSON` secret restore)
+  - `Hunt LV 0–10` Coin ranges (`20–60c` → `100–300c`)
+  - Settings `+10,000 Coins · +20 Diamonds` testing boost button (retain until pre-release cleanup)
+  - Existing **local DataStore keys** & offline gameplay progress formats (users who haven't signed in keep their local progress cleanly)
+- **New Database Target:**
+  - Firestore Database ID: **`(default)`** *(replaces old `ai-studio-android-wordhunt-4951a574-4d26-4e91-ad65-88b2346e90ef`)*
+  - Region: **`eur3`** (Europe Multi-Region — balanced for India + Europe + US)
+  - Firebase Plan: **Spark (Free)** (`50k` reads/day, `20k` writes/day) — design all listeners/writes lean, no Cloud Functions assumed.
+- **No live users yet:** Old Firestore collections & legacy dead fields (`pureReadCampaignLevelsBits`, `pureReadCount`, `checkInStreakDay`, `weeklyDiamondConversionsUsed`, `diamondConversionWeekKey`) are **removed completely** in the rewrite.
+- **Do NOT bump release version numbers** during intermediate steps.
+- **Never commit/hardcode raw API keys or service-account JSON.**
+
+---
+
+## Target Clean Firestore Schema (`(default)`)
+
+> Single unified model powers **both `PvP (1v1)` and `TvT (2v2+)`** via `teamA` / `teamB` arrays. No Firebase Storage needed (avatars are bundled in-app illustrations).
+
+1. **`users/{uid}`** *(private, owner read/write only — `list: false`, `delete: false`)*
+   - Identity & Profile: `uid`, `email`, `username` (`@handle`), `displayName` (1–24 chars), `avatarId` (in-app illustration key, e.g. `avatar_owl`), `rankTier` / `onlinePoints`, `wins`, `losses`, `draws`, `schemaVersion`
+   - Offline Restore State: `journeyLevel`, `completedCampaignLevelsBits`, `masteryDiamondLevelsBits`, `campaignLevelStarsPacked`, `campaignLevelMasteryPacked`, `campaignLevelAttemptsJson`, `unlockedCampaignBatches`, `huntTopicTiers`, `coins`, `diamonds`, `streakDays`, `lastPlayedEpochDay`, `totalSolved`
+   - Reading Cosmetics & 30-Day Calendar: `ownedReadingThemes`, `activeReadingThemeId`, `ownedReadingFonts`, `activeReadingFontId`, `monthlyCycleNumber`, `monthlyCycleStartEpochDay`, `monthlyClaimedDays`, `monthlyLastClaimEpochDay`
+   - Daily / Online Anti-Farm Tracking: `dailySolvedDate`, `dailyStreak`, `dailyBestAccuracyPct`, `dailyBestSeconds`, `onlineRewardDate`, `onlineRewardWinsToday`, `onlineRewardOpponentsToday` (map of `opponentUid -> count`, small bounded size)
+   - Meta: `lastDeviceId`, `createdAt`, `updatedAt`
+2. **`usernames/{normalizedUsername}`** *(signed-in read, atomic create, owner delete, `update: false`)*
+   - `uid`, `username`, `displayName`, `avatarId`, `rankTier`, `createdAt`
+3. **`invites/{inviteId}`** *(only `fromUid` or `toUid` read/update)*
+   - `roomId`, `fromUid`, `fromUsername`, `fromAvatarId`, `toUid`, `toUsername`, `mode` (`PVP_1V1` | `TVT_2V2`), `difficultyLevel` (`0..10`), `topicId`, `teamSlot` (`A` | `B`), `status` (`PENDING` | `ACCEPTED` | `DECLINED` | `EXPIRED` | `CANCELLED`), `expiresAtMs`, `createdAt`, `updatedAt`
+4. **`roomCodes/{roomCode}`** *(exact 6-char `get` only, `list: false`)*
+   - `roomId`, `hostUid`, `roomCode`, `mode`, `status`, `createdAt`, `updatedAt`
+5. **`rooms/{roomId}`** *(only `memberUids` or `invitedUids`)*
+   - Unified PvP/TvT header: `roomCode`, `hostUid`, `mode` (`PVP_1V1` | `TVT_2V2`), `status` (`LOBBY` | `LOADING` | `COUNTDOWN` | `IN_PROGRESS` | `COMPLETED` | `CANCELLED`), `difficultyLevel` (`0..10`), `topicId`, `memberUids`, `invitedUids`, `teamA`, `teamB`
+   - Passage & Round Sync: `passage` (compact CDN spec: `sourceType`, `packId`, `segmentIds`, `targetWordCount`, `difficultyLevel`, `displayMode`, `seed`, `sha256Hint`, `sharedClues`), `passageHash`, `totalRounds`, `currentRoundIndex`, `roundStartedAtMs`, `roundGraceEndsAtMs`, `roundFirstTeam` (`A` | `B` | null), `teamAPoints`, `teamBPoints`, `winnerTeam` (`A` | `B` | `DRAW` | null), `startsAtMs`, `endedAtMs`, `createdAt`, `updatedAt`
+6. **`rooms/{roomId}/players/{uid}`** *(denormalized `memberUids` for non-`get()` list rules)*
+   - `uid`, `memberUids`, `username`, `displayName`, `avatarId`, `team` (`A` | `B`), `ready`, `passageHashVerified`, `totalPoints`, `roundsWon`, `totalFound`, `totalMistakes`, `hintsUsed`, `clueHelpersUsed`, `lastHeartbeatMs`, `disconnected`, `forfeited`, `createdAt`, `updatedAt`
+7. **`rooms/{roomId}/rounds/{roundIndex}`** *(one lean doc per clue, written max 1× per team via transaction)*
+   - `roundIndex`, `memberUids`, `teamALocked`, `teamAFinderUid`, `teamAPoints`, `teamAWrongTaps`, `teamAAssistsUsed`, `teamAElapsedMs`, `teamAClaimedAtMs`, `teamBLocked`, `teamBFinderUid`, `teamBPoints`, `teamBWrongTaps`, `teamBAssistsUsed`, `teamBElapsedMs`, `teamBClaimedAtMs`, `graceSecondsGranted`, `rivalTeamWithGrace`, `closed`
+8. **`dailyChallenges/{utcDateKey}/entries/{uid}`** *(for Global Challenge — finalize rules in Step 8)*
+   - `uid`, `username`, `displayName`, `avatarId`, `rankTier`, `score`, `accuracyPct`, `hintsUsed`, `elapsedSeconds`, `submittedAt`
+
+---
+
+## Locked Vs-Mode Rules (PvP `1v1` & TvT `2v2`)
+- **No random Quick Duel matchmaking** in Phase 1 (revisit once player base grows).
+- **Invite flow kept simple:** `@username` search + Invite + 6-char Room Code *(no Share Links/QR/Clubs)*.
+- **Pre-invite setup:** Host picks **`LV 0–10` + `Topic`** before inviting; friend sees both on the invite card before Accept/Decline.
+- **Passage format:** **Single shared paragraph** loaded from CDN/local cache (`0` Firestore text reads; SHA-256 verified).
+- **Sticky single-clue header:** Only **1 clue at a time** is pinned in the header; both teams race together `Clue 1 → 2 → ... → N`.
+- **Mistake-to-Rival Bonus Time (Self-balancing anti-spam):**
+  - When Team A locks a clue first, Team B gets a **grace window** that grows with Team A's wrong taps on that clue (`teamWrongTaps`), **capped on both counted wrong taps and total duration**.
+  - Default tuning constants (keep centralized in one config object for easy adjustment):
+    - `BASE_GRACE_SECONDS = 5`
+    - `BONUS_SECONDS_PER_WRONG_TAP = 2`
+    - `MAX_COUNTED_WRONG_TAPS = 5` *(→ max grace window `15s`)*
+    - `MAX_ROUND_SECONDS = 60` (LV 0–5) / `90` (LV 6–10) *(hard AFK/stuck auto-advance cap)*
+  - In **TvT**, every member is a finder: any member's find scores for the whole team (**max 1 lock per team per clue**), and any member's wrong tap counts into `teamWrongTaps` for the rival team's grace time.
+- **Assists (`Diamond Sink`):** **`Revealer` = OFF**. Only **Hint** and **Clue Helper** are enabled — starting free allowance equals Hunt tab for that `LV`, extras cost **doubling Diamonds** (`1 → 2 → 4 → 8 💎` default; keep configurable). Hints remain private to the player who used them.
+- **Winner & Score:** **Direct Total Per-Clue Points (Sum)** (`basePts × accuracyFactor + cleanFirstBonus - extraAssistPenalty`).
+- **Rewards & Anti-Farm:** Separate higher Online **Coins + Diamonds** reward pool, protected by:
+  - Daily rewarded-win cap (e.g. `5` wins/day; unlimited unrewarded matches after)
+  - Per-opponent daily reward cap (e.g. `2` wins/day vs same friend)
+  - Minimum genuine-play check (no instant-forfeit payouts)
+- **Timer (`mm:ss`):** Increasing `mm:ss` computed locally from `room.startsAtMs` (`0` Firestore writes/sec). Heartbeat kept light (`25–30s` idle only).
 
 ---
 
 ## Stepwise Implementation Plan
 
-- [x] **Step 1 — Cache-First Topic Pack Loading (No Blocking Manifest Wait)**
+- [ ] **Step 1 — Switch Firebase Config to `(default)` & Verify Google OAuth Plumbing**
   - **Files:**
-    - `app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt` (`resolveTopicPackInfo`, `getOrFetchTopicPassage`, `ensureAndReadFeedPack`)
-    - `app/src/main/java/com/example/data/repository/PassageRepository.kt` (`fetchForHuntTopic`)
+    - `app/src/main/res/values/firebase_applet_config.xml`
+    - `firebase.json`
+    - `app/src/main/java/com/example/data/remote/firebase/FirestoreErrorHandler.kt`
+    - `app/src/main/java/com/example/data/remote/firebase/AuthRepository.kt` *(verify only; keep `CredentialManager` `GetSignInWithGoogleOption` + `default_web_client_id`)*
   - **Changes:**
-    - When `resolveTopicPackInfo()` resolves a topic pack that already passes `hasVerifiedDiskPack(packId, localFile)` (or cached manifest descriptor points to a verified local file), return it immediately without blocking on `refreshManifest(force = false)` even after the 6h manifest TTL expires.
-    - Keep manifest/SHA-256 refresh for uncached packs, missing/corrupt files, or optional non-blocking background update checks (so new packs can still roll out without adding latency to tapping Play).
-    - Preserve existing `allowNetwork = false` offline fallback behavior and `surprise_mix` cached pool selection in `PassageRepository.fetchForHuntTopic()`.
-  - **Acceptance:** A topic pack already verified on disk opens immediately from RAM/disk with zero blocking HTTP request to `manifest.json`.
+    - Set `firestore_database_id` to `(default)` in `firebase_applet_config.xml` and `"database": "(default)"` in `firebase.json`.
+    - Update `FirestoreDatabaseProvider.get(context)` so `(default)` uses `FirebaseFirestore.getInstance()` cleanly (falling back to named `getInstance(dbId)` only if non-default).
+    - Verify `AuthRepository` handles missing `default_web_client_id`, `DEVELOPER_ERROR` (SHA-1 mismatch), network offline, and cancel cleanly with clear user-facing errors.
+    - **Prerequisite check note:** Confirm user has enabled **Google Sign-In** in Firebase Console (`gen-lang-client-0530616075`) and added both **Debug & Release SHA-1/SHA-256** fingerprints for `com.english.thewordhunt`.
+  - **Acceptance:** App builds and targets `(default)` DB; Google Sign-In code path is clean with zero hardcoded keys.
 
-- [x] **Step 2 — High-Level Topic Word-Budget Sizing & Multi-Article Combining**
+- [ ] **Step 2 — Rewrite `firestore.rules`, `firebase-blueprint.json`, `firestore.indexes.json` & `firestore.test.js`**
   - **Files:**
-    - `app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt` (`getOrFetchTopicPassage`, `selectFeedArticleDocument`)
-    - `app/src/main/java/com/example/data/repository/PassageRepository.kt` (`fetchForHuntTopic`, `FetchResult` if needed)
-    - `app/src/main/java/com/example/ui/LexiHuntViewModel.kt` (`:1318–1329`)
+    - `firestore.rules`
+    - `firebase-blueprint.json`
+    - `firebase.json` *(wire `indexes` if created)*
+    - `firestore.indexes.json` *(new — optional if using compound leaderboard queries)*
+    - `firestore.test.js`
   - **Changes:**
-    - For mid/high Hunt levels (`safeMaxWords >= 600`), keep preferring a single cohesive unseen article that meets a sensible word-count floor first.
-    - When the lead unseen article is substantially shorter than `safeMaxWords` (e.g., short-article topic packs), cleanly stitch additional unseen articles from the same topic pack using `———` headline dividers up to `safeMaxWords` (reusing the existing digest builder logic in `selectFeedArticleDocument()` behind a topic-safe flag or helper, while keeping `isNewsPack = false` credit rules intact).
-    - Surface all included article IDs alongside the returned passage so `LexiHuntViewModel` calls `recordRecentTopicArticle` for **every** stitched article (not just the lead article), preventing stitched stories from immediately repeating on the next run.
-  - **Acceptance:** Mid/high Hunt level topic runs fill closer to the level's word budget without exceeding `maxWords`, contain zero duplicate articles within a single passage, and record every included article ID.
+    - Rewrite `firestore.rules` from scratch matching the **Target Clean Firestore Schema** above:
+      - Drop all legacy dead fields (`pureRead*`, `checkInStreakDay`, `weeklyDiamondConversions*`, old `stakeCoins`/`rakePercent`/`stakeLedger` complexity).
+      - Add strict validators for `users/{uid}` (including `avatarId`, `rankTier`, `wins`/`losses`/`draws`, `onlineReward*`), `usernames`, `invites` (with `difficultyLevel`, `topicId`), `roomCodes`, `rooms` (with `currentRoundIndex`, `totalRounds`, `teamAPoints`, `teamBPoints`), `rooms/{id}/players`, `rooms/{id}/rounds/{roundIndex}` (write-once-per-team transaction guard!), and `dailyChallenges/{utcDateKey}/entries/{uid}`.
+      - Keep default-deny catch-all, `isSignedIn()`, `request.auth.uid` ownership checks, timestamp bounds, and lean CEL expression counts well under the 1,000 limit.
+    - Update `firebase-blueprint.json` and rewrite `firestore.test.js` covering: owner-only user read/write, username atomic claim uniqueness, invite privacy, room code exact-get only, round write-once-per-team enforcement, non-member denial, and daily challenge entry validation.
+  - **Acceptance:** Clean rules pass all emulator tests (if emulator/node available) and stay syntactically valid for deployment via `firebase deploy --only firestore:rules` (or `deploy_firebase` tool).
 
-- [x] **Step 3 — Smooth Exhaustion & Wrap-Around Rotation**
+- [ ] **Step 3 — Clean Cloud Sync & Profile Restore (`avatarId`, `displayName`, `rankTier`)**
   - **Files:**
-    - `app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt` (`selectFeedArticleDocument`)
-    - `app/src/main/java/com/example/data/local/PreferencesRepository.kt` (`recordRecentTopicArticle` — verify signature/limits only if needed)
+    - `app/src/main/java/com/example/data/remote/firebase/CloudSyncRepository.kt`
+    - `app/src/main/java/com/example/domain/engine/CloudSyncMerger.kt`
+    - `app/src/main/java/com/example/domain/model/GameModels.kt`
+    - `app/src/main/java/com/example/data/local/PreferencesRepository.kt`
+    - `app/src/main/java/com/example/ui/CloudSyncUiState.kt`
+    - `app/src/test/java/com/example/CloudSyncAndBitsetTest.kt`
   - **Changes:**
-    - When all ~150 articles in a topic pack are in `excludeDocumentIds` (`maxPerTopic = 160`), verify wrap-around cleanly falls back to `excludeImmediate` (excluding only the immediately previous article) instead of returning `null` or repeating the exact last passage.
-    - Confirm stitched extra-article selection also avoids duplicates (`usedIds`) and prefers unseen articles before wrapping into previously played ones.
-    - Preserve existing DataStore keys and backward compatibility for stored `TOPIC_RECENT_ARTICLES` entries.
-  - **Acceptance:** Exhausting a topic pack wraps smoothly without crashes, nulls, duplicate stitched sections, or immediate back-to-back repeats.
+    - Add bundled **in-app avatar catalog** (e.g. `AvatarCatalog` with 6–10 crisp vector/clay illustration IDs — generate art via `generate_image` or clean vector drawables if new assets are desired; zero Storage uploads).
+    - Add `avatarId`, `displayName`, `rankTier`, `wins`, `losses`, `draws`, `onlineRewardDate`, `onlineRewardWinsToday`, `onlineRewardOpponentsToday` to local preferences (backward-compatible defaults) and `CloudSyncRepository` / `CloudSyncMerger`.
+    - Remove dead writes of `pureRead*`, `checkInStreakDay`, `weeklyDiamondConversions*` from `CloudSyncRepository`.
+    - Ensure Google Sign-In restores Levels, Stars, Mastery, Coins, Diamonds, 30-day Monthly Calendar, Reading Themes/Fonts, `@username`, `displayName`, `avatarId`, and Rank stats cleanly (preserving conflict prompt when offline local vs cloud diverge).
+  - **Acceptance:** `CloudSyncAndBitsetTest` passes with new profile fields + backward compatibility for existing DataStore entries.
 
-- [x] **Step 4 — Unit Tests & Build Verification**
+- [ ] **Step 4 — Pure Kotlin Vs-Mode Round Engine & Anti-Farm Reward Rules**
   - **Files:**
-    - `app/src/test/java/com/example/...` (add focused tests in `PuzzleEngineTest.kt` or a dedicated `TopicsPackLoadingTest.kt`)
-  - **Test cases:**
-    1. Verified on-disk topic pack loads with zero HTTP call to `manifest.json` (even when cached manifest TTL is expired).
-    2. High-level budget (`maxWords >= 600`) picks a cohesive long article when available, and stitches multiple unseen shorter articles cleanly within `maxWords` with no duplicate IDs when short.
-    3. Every included article ID from a stitched passage is recorded and excluded from the subsequent run.
-    4. Full exhaustion wraps around cleanly excluding only the immediately previous article.
+    - `app/src/main/java/com/example/domain/engine/MultiplayerScoring.kt`
+    - `app/src/main/java/com/example/domain/engine/MultiplayerPassageBuilder.kt`
+    - `app/src/main/java/com/example/domain/model/GameModels.kt` *(centralize `VsModeConstants`)*
+    - `app/src/test/java/com/example/MultiplayerScoringTest.kt`
+    - `app/src/test/java/com/example/MultiplayerPassageBuilderTest.kt`
+  - **Changes:**
+    - Replace legacy single-race coin-stake scoring with the **per-clue sticky buzzer engine**:
+      - `graceSecondsFor(teamWrongTaps)` → `(5 + teamWrongTaps.coerceAtMost(5) * 2).coerceAtMost(15)` (configurable constants).
+      - `maxRoundSecondsFor(difficultyLevel)` → `60s` (`LV 0–5`) / `90s` (`LV 6–10`) hard AFK cap.
+      - Per-clue points formula: `basePoints × accuracyFactor + cleanFirstBonus - extraAssistPenalty` (no `Revealer`).
+      - Team parity aggregator: `max 1 lock per team per clue`, winner = higher **Total Per-Clue Points (Sum)** (tie-break: higher accuracy → fewer assists → lower total find time → `DRAW`).
+      - Diamond extra-assist doubling cost helper (`1 → 2 → 4 → 8 💎`, Hunt free allowance first).
+      - Anti-farm reward evaluator: higher Online Coins + Diamonds bonus gated by daily rewarded-win cap, per-opponent daily cap, and minimum genuine-play threshold.
+    - Ensure `MultiplayerPassageBuilder` supports Topic + `LV 0–10` single shared paragraph selection with deterministic clue ordering (`Clue 1..N`) and SHA-256 hash verification.
+  - **Acceptance:** Comprehensive unit tests verify grace-time math/caps, spam-tap beats prevention, team parity (no double-stacking), `Revealer` blocked, Diamond doubling, and anti-farm caps.
+
+- [ ] **Step 5 — Rewrite `MultiplayerModels.kt` & `MultiplayerRepository.kt` (Lean Transactions)**
+  - **Files:**
+    - `app/src/main/java/com/example/data/remote/firebase/MultiplayerModels.kt`
+    - `app/src/main/java/com/example/data/remote/firebase/MultiplayerRepository.kt`
+  - **Changes:**
+    - Update models to match the unified `teamA` / `teamB` + `rounds/{roundIndex}` schema (`difficultyLevel`, `topicId`, `avatarId`, `teamWrongTaps`, `graceSecondsGranted`, `totalPoints`).
+    - Implement **atomic Firestore transactions** for:
+      - `createRoom(mode, difficultyLevel, topicId)` + collision-safe 6-char `roomCodes/{code}`
+      - `sendInvite(toUid, roomId, difficultyLevel, topicId, teamSlot)` / `acceptInvite` / `declineInvite`
+      - `claimRoundFind(roomId, roundIndex, team, finderUid, wrongTaps, assistsUsed, elapsedMs)` — writes **once per team**; first team sets `roundFirstTeam` + `roundGraceEndsAtMs` using `min(maxGrace, baseGrace + teamWrongTaps * perWrongTap)`; second team records steal inside the window and advances `currentRoundIndex`!
+      - `advanceExpiredRound(roomId, roundIndex)` — clean idempotent transition when grace window or AFK max timer expires.
+      - `finalizeMatchIfReady(roomId)` — marks `COMPLETED`, computes `winnerTeam` from total per-clue sums.
+    - Remove legacy `stakeLedger` / `stakeCoins` / `rakePercent` flows.
+    - Keep reads/writes ultra-lean: timer runs locally from `startsAtMs`/`roundStartedAtMs`, idle heartbeat every `30s` only.
+  - **Acceptance:** Compiles cleanly; handles simultaneous-find race conditions cleanly via transactions.
+
+- [ ] **Step 6 — Wire `MultiplayerCoordinator.kt` & Sticky Single-Clue `GameScreen` UI**
+  - **Files:**
+    - `app/src/main/java/com/example/ui/MultiplayerCoordinator.kt`
+    - `app/src/main/java/com/example/ui/LexiHuntViewModel.kt`
+    - `app/src/main/java/com/example/ui/screens/GameScreen.kt`
+  - **Changes:**
+    - Drive active Vs-mode matches with a **single sticky clue pinned in the game header** (hiding multi-clue list clutter while in `PVP_1V1`/`TVT_2V2`).
+    - Show **increasing `mm:ss` timer** + compact live team scores (`Team A / You` vs `Team B / Rival`) + **grace countdown banner** (*"Found! Rival gets +Xs bonus"* / *"Rival found! Ys left for a clean steal!"*).
+    - Wire **`Revealer` = OFF** (hidden/disabled in Vs mode) and **Hint / Clue Helper** using Hunt free allowance → **doubling Diamonds** deduction (private to the player).
+    - Track per-clue `wrongTaps`, `assistsUsed`, and `elapsedMs`; submit `claimRoundFind` on correct word tap; handle local timeout -> `advanceExpiredRound`.
+    - Deduct Diamonds atomically via `PreferencesRepository` and push updated profile/rewards to cloud on match completion (enforcing anti-farm caps before awarding Coins + Diamonds).
+  - **Acceptance:** Full playable end-to-end 1v1 and 2v2 sticky-clue flow with smooth animations and clean dark-mode-safe clay styling.
+
+- [ ] **Step 7 — Redesign `OnlineScreen`, Profile Card, `MultiplayerLobbyScreen` & `MultiplayerResultScreen`**
+  - **Files:**
+    - `app/src/main/java/com/example/ui/screens/OnlineScreen.kt`
+    - `app/src/main/java/com/example/ui/screens/MultiplayerLobbyScreen.kt`
+    - `app/src/main/java/com/example/ui/screens/MultiplayerResultScreen.kt`
+    - `app/src/main/res/values/strings.xml`
+  - **Changes:**
+    - **Online Tab Profile Card:** Display **in-app illustration PFP** (with picker dialog), editable **Display Name**, **`@username`** claim/edit, **Rank Badge**, Win/Loss/Draw chip, and Cloud Sync pill.
+    - **Host Pre-Invite Setup Card:** Select **`LV 0–10` + `Topic`** before creating room or sending `@username` invite; show chosen `LV` + `Topic` inside pending invite cards.
+    - **Lobby Screen:** Unified `1v1` / `2v2` slot layout showing avatars, Rank Badges, team swap (host), 6-char room code, Ready state, and SHA-256 passage prep status.
+    - **Result Screen:** Per-clue round breakdown table (who locked first, accuracy, bonus time given, points per clue), Total Score comparison, Coins + Diamonds earned (or daily cap notice), and **Rematch** button.
+    - Keep `>=48.dp` touch targets, `testTag`s, `NoOverscroll` + `verticalSpringBounce()`, and dark-mode-safe clay tokens.
+  - **Acceptance:** Polished, uncluttered Online Tab focused cleanly on **Profile, Global Challenge, PvP (`1v1`), and TvT (`2v2`)** (no Quick Duel clutter).
+
+- [ ] **Step 8 — Global Challenge (Daily) & Rank Badge Wiring *(Confirm Final Rules Before Coding)***
+  - **Files:**
+    - `app/src/main/java/com/example/data/remote/firebase/CloudSyncRepository.kt` (or new `DailyChallengeRepository.kt`)
+    - `app/src/main/java/com/example/ui/screens/OnlineScreen.kt`
+    - `app/src/main/java/com/example/ui/LexiHuntViewModel.kt`
+  - **Changes (confirm exact user preference first if still open):**
+    - Sync today's UTC **Global Challenge** run to `dailyChallenges/{utcDateKey}/entries/{uid}`.
+    - Show **Global Top 50 Leaderboard** + player's own rank (avatar, `@username`, Rank Badge, accuracy, time).
+    - Compute & display **Rank Badge** (e.g. `Novice → Reader → Sleuth → Scholar → Grandmaster`) from agreed formula (Campaign Stars + Online Wins/Global points).
+  - **Acceptance:** Global Challenge works cleanly even with 1 player and enforces selected try/assist rules.
+
+- [ ] **Step 9 — Full Test Suite, Rules Deployment & Release Build Verification**
   - **Verification:**
-    - Run `./gradlew :app:testDebugUnitTest`
+    - Run `./gradlew :app:testDebugUnitTest` (all pure JVM + Robolectric suites green)
     - Run `compile_applet`
-
----
-
-## Locked Upcoming Plan — Tier 1 RAM Optimization + `freqRankMap` Compaction *(Safe, Low-Risk)*
-
-> Scope: Safe memory bounds, `onTrimMemory()` cleanup, duplicate-list elimination, and zero-API-change `freqRankMap` compaction (sorted `Array<String>` + parallel `IntArray`). The heavier SQLite/disk migration for WordNet & Rhyme stays parked in `discussion.md` Section 13.
-
-- [x] **Step 5 — Bound `WordClueEnricher.meaningCache` with LRU**
-  - **Files:** `app/src/main/java/com/example/data/remote/WordClueEnricher.kt`
-  - **Changes:** Replace the unbounded `ConcurrentHashMap<String, WordMeaningState.Ready>` with a synchronized LRU `LinkedHashMap` capped at `180` entries and add `clearMemoryCache()` (Room cache & `OfflineLexicon` stay intact).
-
-- [x] **Step 6 — Drop Duplicate `cdnWords` List in `WordSwarmGenerator`**
-  - **Files:** `app/src/main/java/com/example/domain/engine/WordSwarmGenerator.kt`
-  - **Changes:** After `cachedFullPool` is built, keep only a compact signature (`size + first/mid/last`) for change detection and release the duplicate raw `cdnWords` list reference; add `clearMemoryCache()` helper.
-
-- [x] **Step 7 — Wire `onTrimMemory()` Across App Caches**
-  - **Files:**
-    - `app/src/main/java/com/example/data/remote/cdn/CdnPackManager.kt` (`clearMemoryCaches()`)
-    - `app/src/main/java/com/example/MainActivity.kt` (`onTrimMemory(level)`)
-  - **Changes:** Clear parsed CDN packs/dict buckets/level batch, `WordClueEnricher.meaningCache`, and `WordSwarmGenerator.cachedFullPool` on `TRIM_MEMORY_UI_HIDDEN` / `TRIM_MEMORY_BACKGROUND` / `TRIM_MEMORY_RUNNING_LOW`. All disk/Room files remain safe and reload transparently.
-
-- [x] **Step 8 — Compact `OfflineLexicon.freqRankMap` (Sorted Arrays + Binary Search)**
-  - **Files:** `app/src/main/java/com/example/domain/engine/OfflineLexicon.kt`
-  - **Changes:** Replace `ConcurrentHashMap<String, Int>` (`80,000` boxed `Int`s) with a sorted `Array<String>` + parallel `IntArray` looked up via `Arrays.binarySearch`, preserving identical `rarityOf()` / `allKnownWords()` / frequency behavior and zero-change public API.
-
-- [x] **Step 9 — Unit Tests & Build Verification**
-  - **Files:** `app/src/test/java/com/example/...`
-  - **Test cases:** LRU eviction cap + `clearMemoryCache()` on `meaningCache`, `WordSwarmGenerator` signature dedup & reload safety, `CdnPackManager.clearMemoryCaches()` re-parsing from disk without network calls, and `OfflineLexicon` frequency/rarity parity after array compaction.
-  - **Verification:** Run `./gradlew :app:testDebugUnitTest` and `compile_applet`.
+    - Run `firestore.test.js` against local Firestore emulator (if available)
+    - Deploy `firestore.rules` (and `firestore.indexes.json` if added) to **`gen-lang-client-0530616075` / `(default)`** database.
+    - Smoke-test Google Sign-In, cloud restore on fresh install, 1v1 sticky-clue duel (clean find + spam bonus-time + Diamond extra assist + `Revealer` hidden), 2v2 team lock/wrong-tap parity, and Global Challenge leaderboard.
+    - Update `GOOGLE_SERVICES_JSON` GitHub secret only if `app/google-services.json` was changed.
 
 ---
 
 ## Progress Log
-- `2026-12-27`: Created `plan.md` capturing the locked stepwise Topics CDN cache-first loading, high-level word-budget sizing/stitching, wrap-around rotation, and test plan (no code changes yet).
-- `2026-12-27`: Completed **Step 1** — made `CdnPackManager.resolveTopicPackInfo()` & `getOrFetchTopicPassage()` cache-first so verified on-disk topic packs open immediately from RAM/disk with zero blocking HTTP call to `manifest.json` (even past the 6h TTL), kept manifest/SHA-256 fallback recovery for missing/corrupt/empty packs, added `refreshTopicPackIfStale()` helper across `CdnPackManager` & `PassageRepository`, and preserved `allowNetwork = false` offline fallback + `surprise_mix` cached pool selection. Also archived both RAM optimization fix tiers into `discussion.md` Section 13.
-- `2026-12-27`: Completed **Step 2** — added `TopicPassageSelection`, `getOrFetchTopicPassageSelection()`, and `selectFeedArticleSelection()` in `CdnPackManager` so mid/high Hunt topic budgets (`>= 600w`) prefer cohesive unseen articles (`>= 70%` budget, min `450w`) first and stitch additional unique topic articles with `———` headline dividers without exceeding `maxWords`; surfaced `includedDocumentIds` through `FetchResult` (`PassageRepository`) and recorded every stitched article ID in `LexiHuntViewModel`.
-- `2026-12-27`: Completed **Step 3** — hardened exhaustion wrap-around in `selectFeedArticleSelection()` (`eligible.distinctBy { it.id }`, lead fallback chain `rankedLeadPool → excludeImmediate → eligible`, and stitched extras strictly ordered `unseen (rotated) → excludeImmediate → eligible` without duplicates). Verified `PreferencesRepository.recordRecentTopicArticle()` (`maxPerTopic = 160`, max `60` topics, `TOPIC_RECENT_ARTICLES`) remains backward-compatible with zero schema edits.
-- `2026-12-27`: Completed **Step 4** — added `app/src/test/java/com/example/TopicsPackLoadingTest.kt` (5 tests: cache-first zero-manifest-HTTP past 6h TTL + `refreshTopicPackIfStale`, cohesive-first & duplicate-safe high-level stitching within `maxWords`, recording/excluding all stitched IDs via `PassageRepository.fetchForHuntTopic`, exhaustion wrap-around + `< 110w` lead fallback, and corrupt pack recovery).
-- `2026-12-27`: Locked **Tier 1 RAM Optimization (Steps 5–8)** into `plan.md` (not implemented yet). Tier 2 stays parked pending risk review.
-- `2026-12-27`: Added **Step 8 (`OfflineLexicon.freqRankMap` compaction)** into `plan.md` (renumbered verification to **Step 9**) and completed **Step 5** — replaced unbounded `ConcurrentHashMap` in `WordClueEnricher` with synchronized access-ordered LRU `LinkedHashMap` (`MAX_MEANING_CACHE_ENTRIES = 180`), added `clearMemoryCache()` + `cachedMeaningCount()`.
-- `2026-12-27`: Completed **Step 6** — replaced retained `cdnWords` list in `WordSwarmGenerator` with `pendingCdnWords` + compact `WordListSignature`, released `pendingCdnWords` immediately once `cachedFullPool` is built, kept `hasCdnWords` accurate via `cdnSignature`, and added `clearMemoryCache()` so `PassageRepository` reloads from disk transparently after trim.
-- `2026-12-27`: Completed **Step 7** — added `clearMemoryCaches()` to `CdnPackManager`, `PassageRepository`, and `LexiHuntViewModel` (also called in `onCleared()`), and wired `MainActivity.onTrimMemory(level)` to release parsed CDN packs, dict buckets, level batch, `meaningCache`, and `WordSwarmGenerator` pool on `TRIM_MEMORY_UI_HIDDEN` / `TRIM_MEMORY_BACKGROUND` / `TRIM_MEMORY_RUNNING_LOW` / `TRIM_MEMORY_RUNNING_CRITICAL`.
-- `2026-12-27`: Completed **Step 8** — replaced `OfflineLexicon.freqRankMap` (`ConcurrentHashMap<String, Int>`, ~80k boxed `Int`s) with immutable `@Volatile FrequencyIndex` (`Array<String>` sorted + parallel primitive `IntArray` looked up via `Arrays.binarySearch`), keeping public API and rank semantics identical.
-- `2026-12-27`: Completed **Step 9** — added `app/src/test/java/com/example/RamOptimizationTest.kt` (4 tests covering `meaningCache` LRU cap & clear, `WordSwarmGenerator` raw CDN list release & trim reset, `CdnPackManager.clearMemoryCaches()` zero-network disk reload, and `OfflineLexicon` compacted frequency parity).
+- `2026-12-27`: Replaced previous completed Topics/RAM `plan.md` with this clean-slate **Firebase `(default)` Rebuild, Google OAuth & Online System Plan (Steps 1–9)** based on the design locked in `onlinetabdiscussion.md`. No code or Firebase config files modified yet.
