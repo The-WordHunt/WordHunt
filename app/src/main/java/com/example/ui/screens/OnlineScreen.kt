@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Remove
@@ -77,7 +76,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -407,90 +405,73 @@ fun OnlineTabContent(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SectionKicker(
-                                text = stringResource(id = R.string.daily_challenge_title),
-                                accentColor = ClayRed
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            Surface(
+                                shape = CircleShape,
+                                color = statusBadgeBg,
+                                border = BorderStroke(1.dp, statusBadgeInk.copy(alpha = 0.35f))
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = statusBadgeBg,
-                                    border = BorderStroke(1.dp, statusBadgeInk.copy(alpha = 0.35f))
-                                ) {
-                                    Text(
-                                        text = statusBadgeText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = statusBadgeInk,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { showDailyInfoDialog = true },
-                                    modifier = Modifier.testTag("daily_challenge_info_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Info,
-                                        contentDescription = stringResource(id = R.string.daily_challenge_info_content_description),
-                                        tint = ClayInk.copy(alpha = 0.72f),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                Text(
+                                    text = statusBadgeText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusBadgeInk,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { showDailyInfoDialog = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("daily_challenge_info_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = stringResource(id = R.string.daily_challenge_info_content_description),
+                                    tint = ClayMutedInk,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
 
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = when {
-                                        solvedToday -> "Completed Today!"
-                                        isLocked -> "Out of Attempts"
-                                        else -> stringResource(id = R.string.daily_challenge_title)
-                                    },
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 21.sp,
-                                    lineHeight = 26.sp,
-                                    color = ClayInk
-                                )
-                                Text(
-                                    text = when {
-                                        solvedToday -> "Score $globalChallengeBestScore · ${dailyBestAccuracyPct}% · ${dailyBestSeconds}s"
-                                        isLocked -> "Resets in $resetLabel (00:00 local)"
-                                        else -> "Resets in $resetLabel (00:00 local)"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ClayMutedInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Image(
-                                painter = painterResource(id = R.drawable.img_clay_hero_daily_1796890320233),
-                                contentDescription = "Daily Challenge calendar illustration",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .border(1.5.dp, Color.White, RoundedCornerShape(16.dp))
+                            Text(
+                                text = when {
+                                    solvedToday -> "Completed Today!"
+                                    isLocked -> "Out of Attempts"
+                                    else -> stringResource(id = R.string.daily_challenge_title)
+                                },
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 22.sp,
+                                lineHeight = 27.sp,
+                                color = ClayInk,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = when {
+                                    solvedToday -> "Score $globalChallengeBestScore · ${dailyBestAccuracyPct}% · ${dailyBestSeconds}s"
+                                    isLocked -> "Resets in $resetLabel (00:00 local)"
+                                    else -> "Resets in $resetLabel (00:00 local)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ClayMutedInk,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
@@ -572,8 +553,8 @@ fun OnlineTabContent(
                                     text = when {
                                         solvedToday -> "Completed Today"
                                         isLocked -> "Locked until 00:00"
-                                        globalAttemptAccess.diamondCost > 0 && !rolledOverToNewDay -> "Retry #${globalAttemptAccess.nextAttemptNumber} (${globalAttemptAccess.diamondCost} 💎)"
-                                        else -> "Play Now (Free)"
+                                        globalAttemptAccess.diamondCost > 0 && !rolledOverToNewDay -> "Retry #${globalAttemptAccess.nextAttemptNumber}"
+                                        else -> "Play Now"
                                     },
                                     fontFamily = FredokaFontFamily,
                                     fontSize = 15.5.sp,
@@ -732,7 +713,7 @@ private fun DailyChallengeInfoDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Info,
+                    imageVector = Icons.Outlined.Info,
                     contentDescription = null,
                     tint = ClayRed,
                     modifier = Modifier.size(22.dp)
@@ -766,13 +747,13 @@ private fun DailyChallengeInfoDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     GlobalMetaChip("20,000 words", ClaySoftTray, ClayInk)
-                    GlobalMetaChip("30 Clues", ClayBlueContainer, OnClayBlueContainer)
-                    GlobalMetaChip("LV 4 Clues", ClayYellowContainer, OnClayYellowContainer)
-                    GlobalMetaChip("11 Free Assists", ClayGreenContainer, OnClayGreenContainer)
+                    GlobalMetaChip("30 Direct Clues", ClayBlueContainer, OnClayBlueContainer)
+                    GlobalMetaChip("15 Hints · 5 Revealers", ClayGreenContainer, OnClayGreenContainer)
+                    GlobalMetaChip("500–2,000 Coins", ClayYellowContainer, OnClayYellowContainer)
                 }
 
                 Text(
-                    text = "Free assists include 5 Hints, 4 Clue Helpers, and 2 Revealers. Each run must be finished in one session.",
+                    text = "Direct clues only with 15 free Hints and 5 free Revealers. When a quota runs out, watch an ad for +1 Hint or +1 Revealer (coming soon). Scoring: Accuracy 55k + Assists 30k (-1k/Hint, -3k/Revealer; same for ad assists) + Time 15k (60m par). Rewards scale from 500 to 2,000 Coins (no Diamonds).",
                     style = MaterialTheme.typography.bodySmall,
                     color = ClayMutedInk
                 )

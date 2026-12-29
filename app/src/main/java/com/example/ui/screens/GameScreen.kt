@@ -1165,7 +1165,7 @@ private fun TargetWordsIntroDialog(
                         Text(
                             text = when (session.gameMode) {
                                 GameMode.LEVELS -> "Level ${session.levelSpec.levelNumber}"
-                                GameMode.DAILY -> "Global Challenge · LV ${GlobalChallengeSpec.CLUE_DIFFICULTY_LEVEL} · ${GlobalChallengeSpec.CLUE_COUNT} Clues"
+                                GameMode.DAILY -> "Daily Challenge · Direct · ${GlobalChallengeSpec.CLUE_COUNT} Clues"
                                 GameMode.HUNT -> session.document.theme.label
                             },
                             style = MaterialTheme.typography.labelMedium,
@@ -1535,17 +1535,20 @@ private fun GameSettingsGearDialog(
                         ClueHelperEngine.isEligibleTarget(it, gameState.clueHelperRevealedIds)
                     }
                     val clueLockedByLevel = quota.clueHelpers <= 0
-                    val canHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && hintsLeft > 0
+                    val revealLockedByLevel = quota.revealers <= 0
+                    val isHintAdMode = isGlobalDailyMode && !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && hintsLeft == 0
+                    val isRevealAdMode = isGlobalDailyMode && !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && !revealLockedByLevel && revealsLeft == 0
+                    val canHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && (hintsLeft > 0 || isHintAdMode)
                     val canClue = !gameState.isCompleted && (
                         clueHelperSelectMode ||
                             (hasEligibleClueTarget && !clueLockedByLevel && cluesLeft > 0)
                         )
-                    val revealLockedByLevel = quota.revealers <= 0
-                    val canReveal = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && !revealLockedByLevel && revealsLeft > 0
+                    val canReveal = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && !revealLockedByLevel && (revealsLeft > 0 || isRevealAdMode)
 
                     val hintLabel = when {
                         !hasUnfoundTarget -> "Done"
                         gameState.hasActiveHint -> "Find!"
+                        isHintAdMode -> "Ad +1 Hint"
                         else -> "Hint ($hintsLeft)"
                     }
                     val clueLabel = when {
@@ -1559,13 +1562,14 @@ private fun GameSettingsGearDialog(
                         !hasUnfoundTarget -> "Done"
                         revealLockedByLevel -> "LV 5+"
                         gameState.hasActiveHint -> "Find!"
+                        isRevealAdMode -> "Ad +1 Reveal"
                         else -> "Reveal ($revealsLeft)"
                     }
 
                     Text(
                         text = when {
                             isGlobalDailyMode ->
-                                "Global Challenge · LV ${GlobalChallengeSpec.CLUE_DIFFICULTY_LEVEL} clues · LV ${GlobalChallengeSpec.ASSIST_DIFFICULTY_LEVEL} free assists (11 total)."
+                                "Daily Challenge · Direct clues · ${GlobalChallengeSpec.FREE_HINTS} Hints · ${GlobalChallengeSpec.FREE_REVEALERS} Revealers · 500–2,000 Coins."
                             session.document.source == PassageSource.CUSTOM ->
                                 "Hunt LV $huntLevel · Free assists (0 c) · Playground mode (0 c reward)."
                             else ->
@@ -1580,12 +1584,12 @@ private fun GameSettingsGearDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         PopupClayActionTile(
-                            icon = Icons.Rounded.Lightbulb,
+                            icon = if (isHintAdMode) Icons.Rounded.OndemandVideo else Icons.Rounded.Lightbulb,
                             label = hintLabel,
-                            topColor = ClayYellowContainer,
-                            bottomColor = ClayYellowTileBottom,
-                            lipColor = ClayYellowTileLip,
-                            contentTint = OnClayYellowContainer,
+                            topColor = if (isHintAdMode) ClaySoftTray else ClayYellowContainer,
+                            bottomColor = if (isHintAdMode) ClaySoftTray else ClayYellowTileBottom,
+                            lipColor = if (isHintAdMode) ClayBorder else ClayYellowTileLip,
+                            contentTint = if (isHintAdMode) ClayInk else OnClayYellowContainer,
                             enabled = canHint,
                             onClick = {
                                 clueHelperSelectMode = false
@@ -1593,30 +1597,32 @@ private fun GameSettingsGearDialog(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("hint_button")
+                                .testTag(if (isHintAdMode) "watch_ad_hint_soon_button" else "hint_button")
                         )
+                        if (!isGlobalDailyMode) {
+                            PopupClayActionTile(
+                                icon = if (clueHelperSelectMode) Icons.Rounded.Close else Icons.Rounded.Psychology,
+                                label = clueLabel,
+                                topColor = ClayGreenContainer,
+                                bottomColor = ClayGreenTileBottom,
+                                lipColor = ClayGreenTileLip,
+                                contentTint = OnClayGreenContainer,
+                                enabled = canClue,
+                                onClick = {
+                                    clueHelperSelectMode = !clueHelperSelectMode
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("clue_helper_button")
+                            )
+                        }
                         PopupClayActionTile(
-                            icon = if (clueHelperSelectMode) Icons.Rounded.Close else Icons.Rounded.Psychology,
-                            label = clueLabel,
-                            topColor = ClayGreenContainer,
-                            bottomColor = ClayGreenTileBottom,
-                            lipColor = ClayGreenTileLip,
-                            contentTint = OnClayGreenContainer,
-                            enabled = canClue,
-                            onClick = {
-                                clueHelperSelectMode = !clueHelperSelectMode
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("clue_helper_button")
-                        )
-                        PopupClayActionTile(
-                            icon = Icons.Rounded.Visibility,
+                            icon = if (isRevealAdMode) Icons.Rounded.OndemandVideo else Icons.Rounded.Visibility,
                             label = revealLabel,
-                            topColor = ClayBlueContainer,
-                            bottomColor = ClayBlueTileBottom,
-                            lipColor = ClayBlueTileLip,
-                            contentTint = OnClayBlueContainer,
+                            topColor = if (isRevealAdMode) ClaySoftTray else ClayBlueContainer,
+                            bottomColor = if (isRevealAdMode) ClaySoftTray else ClayBlueTileBottom,
+                            lipColor = if (isRevealAdMode) ClayBorder else ClayBlueTileLip,
+                            contentTint = if (isRevealAdMode) ClayInk else OnClayBlueContainer,
                             enabled = canReveal,
                             onClick = {
                                 clueHelperSelectMode = false
@@ -1624,23 +1630,15 @@ private fun GameSettingsGearDialog(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("exact_reveal_button")
+                                .testTag(if (isRevealAdMode) "watch_ad_revealer_soon_button" else "exact_reveal_button")
                         )
                     }
 
-                    val allGlobalFreeExhausted = isGlobalDailyMode &&
-                        GlobalChallengeEngine.allFreeAssistsExhausted(
-                            freeHintsUsed = gameState.freeHintsUsed,
-                            freeClueHelpersUsed = gameState.freeClueHelpersUsed,
-                            freeRevealersUsed = gameState.freeRevealersUsed
-                        )
-                    val showWatchAdSlot = hasUnfoundTarget && if (isGlobalDailyMode) {
-                        allGlobalFreeExhausted
-                    } else {
+                    val showWatchAdSlot = !isGlobalDailyMode && hasUnfoundTarget && (
                         hintsLeft == 0 ||
                             (!clueLockedByLevel && cluesLeft == 0) ||
                             (!revealLockedByLevel && revealsLeft == 0)
-                    }
+                        )
                     if (showWatchAdSlot) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -1665,11 +1663,7 @@ private fun GameSettingsGearDialog(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = if (isGlobalDailyMode) {
-                                        "+${GlobalChallengeSpec.AD_BONUS_ASSISTS} Assists · Watch Ad (Soon)"
-                                    } else {
-                                        "Watch Ad (Soon) · Extra assists coming in update"
-                                    },
+                                    text = "Watch Ad (Soon) · Extra assists coming in update",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = ClayMutedInk,
                                     maxLines = 1,
@@ -2857,6 +2851,39 @@ private fun VictoryDialog(
                         "H ${gameState.highlighterCount} · C ${gameState.clueHelperCount} · R ${gameState.revealerCount}",
                         ClayRed
                     )
+                } else if (isDaily) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ClayYellowContainer,
+                        border = BorderStroke(1.2.dp, ClayYellow.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("victory_daily_coins_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                        ) {
+                            ClayCoinIcon(size = 28.dp, contentDescription = "Coins earned")
+                            Text(
+                                text = "+${gameState.coinsEarned} Coins",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 22.sp,
+                                color = OnClayYellowContainer
+                            )
+                        }
+                    }
+                    StatLine("Accuracy", "$accuracyPct%", ClayGreen)
+                    StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
+                    StatLine(
+                        "Assists",
+                        "H ${gameState.freeHintsUsed} · R ${gameState.freeRevealersUsed}",
+                        ClayBlue
+                    )
+                    StatLine("Reward Range", "${GlobalChallengeSpec.MIN_COINS_REWARD}–${GlobalChallengeSpec.MAX_COINS_REWARD} c", ClayMutedInk)
                 } else {
                     if (gameState.coinsEarned > 0) {
                         val tags = buildList {
@@ -2876,7 +2903,7 @@ private fun VictoryDialog(
                     StatLine("Accuracy", "$accuracyPct%", ClayGreen)
                     StatLine("Time", formatElapsed(gameState.elapsedSeconds), ClayYellowLip)
                     StatLine("Hints Used", "${gameState.hintsUsed}", ClayRed)
-                        }
+                }
                         Spacer(modifier = Modifier.height(4.dp))
                         if (isDaily) {
                             ClayButton(

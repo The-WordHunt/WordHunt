@@ -2315,11 +2315,22 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             } else {
                 null
             }
+            val dailyGlobalScore = if (allDone && session.gameMode == GameMode.DAILY) {
+                GlobalChallengeEngine.calculateScore(
+                    accuracyPct = accuracyPct,
+                    elapsedSeconds = finalElapsedSeconds,
+                    hintsUsed = currentState.freeHintsUsed,
+                    revealersUsed = currentState.freeRevealersUsed
+                )
+            } else {
+                null
+            }
+            val dailyCoinsReward = dailyGlobalScore?.let { GlobalChallengeEngine.coinsRewardForScore(it) }
             val coinsAwarded = if (allDone) {
                 when {
                     huntRewardBreakdown != null -> huntRewardBreakdown.netCoins
                     session.gameMode == GameMode.LEVELS -> 0 // Credited atomically via Option A mastery payout
-                    session.gameMode == GameMode.DAILY -> GlobalChallengeSpec.COMPLETION_COINS_REWARD
+                    dailyCoinsReward != null -> dailyCoinsReward
                     else -> HuntCoinEconomy.rewardForCompletedSession(
                         gameMode = session.gameMode,
                         source = session.document.source,
@@ -2353,7 +2364,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             _gameState.update {
                 it.copy(
                     session = updatedSession,
-                    score = it.score + pointsEarned,
+                    score = dailyGlobalScore ?: (it.score + pointsEarned),
                     streak = newStreak,
                     bestStreak = maxOf(it.bestStreak, newStreak),
                     activeHintZones = nextHintZones,
@@ -2430,12 +2441,13 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                             val utcKey = todayDateKey()
                             val yUtcKey = yesterdayDateKey()
                             val prefsNow = readingPreferences.value
-                            val globalScore = GlobalChallengeEngine.calculateScore(
+                            val globalScore = dailyGlobalScore ?: GlobalChallengeEngine.calculateScore(
                                 accuracyPct = accuracyPct,
                                 elapsedSeconds = finalElapsedSeconds,
-                                hintsUsed = currentState.hintsUsed,
-                                adAssistsUsed = currentState.adAssistsUsed
+                                hintsUsed = currentState.freeHintsUsed,
+                                revealersUsed = currentState.freeRevealersUsed
                             )
+                            val rewardCoins = dailyCoinsReward ?: GlobalChallengeEngine.coinsRewardForScore(globalScore)
                             val nextStreakEstimate = when (prefsNow.dailySolvedDate) {
                                 utcKey -> prefsNow.dailyStreak.coerceAtLeast(1)
                                 yUtcKey -> prefsNow.dailyStreak + 1
@@ -2453,7 +2465,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                                 score = globalScore,
                                 accuracyPct = accuracyPct,
                                 elapsedSeconds = finalElapsedSeconds,
-                                coinsEarned = GlobalChallengeSpec.COMPLETION_COINS_REWARD,
+                                coinsEarned = rewardCoins,
                                 onlinePointsBonus = GlobalChallengeSpec.COMPLETION_ONLINE_POINTS,
                                 newRankTier = updatedBadge.tierName
                             )
@@ -2628,7 +2640,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             _gameState.update {
                 it.copy(
                     statusBanner = if (session.gameMode == GameMode.DAILY) {
-                        "All free Hints used! Watch Ad (+5 Assists · Soon)."
+                        "All free Hints used! Watch Ad for +1 Hint (Soon)."
                     } else {
                         "No free Hints left for this Hunt. Watch Ad option coming soon."
                     }
@@ -2952,7 +2964,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 _gameState.update {
                     it.copy(
                         statusBanner = if (session.gameMode == GameMode.DAILY) {
-                            "All free Revealers used! Watch Ad (+5 Assists · Soon)."
+                            "All free Revealers used! Watch Ad for +1 Revealer (Soon)."
                         } else {
                             "No free Revealers left for this Hunt. Watch Ad option coming soon."
                         }

@@ -82,32 +82,43 @@ class GlobalChallengeEngineTest {
     }
 
     @Test
-    fun dailySpec_matches20kWords_30Clues_lv4ClueKinds_lv10Assists() {
+    fun dailySpec_matches20kWords_30DirectClues_15Hints_5Revealers() {
         val spec = LevelSpec.forDailyChallenge(dayNumber = 42)
-        val lv4 = HuntDifficultyCatalog.specFor(customLevel = 4)
         assertEquals(20_000, spec.maxPassageWords)
         assertEquals(30, spec.targetWordCount)
-        assertEquals(lv4.allowedClueKinds, spec.allowedClueKinds)
-        assertTrue(WordClueKind.SYNONYM in spec.allowedClueKinds)
-        assertTrue(WordClueKind.CONTEXT in spec.allowedClueKinds)
+        assertEquals(listOf(WordClueKind.DIRECT), spec.allowedClueKinds)
 
         val quota = GlobalChallengeSpec.freeAssistQuota()
-        assertEquals(5, quota.hints)
-        assertEquals(4, quota.clueHelpers)
-        assertEquals(2, quota.revealers)
-        assertEquals(11, quota.total)
-        assertFalse(GlobalChallengeEngine.allFreeAssistsExhausted(5, 4, 1))
-        assertTrue(GlobalChallengeEngine.allFreeAssistsExhausted(5, 4, 2))
+        assertEquals(15, quota.hints)
+        assertEquals(0, quota.clueHelpers)
+        assertEquals(5, quota.revealers)
+        assertEquals(20, quota.total)
+        assertEquals(1, GlobalChallengeSpec.AD_BONUS_ASSISTS)
+        assertFalse(GlobalChallengeEngine.allFreeAssistsExhausted(15, 0, 4))
+        assertTrue(GlobalChallengeEngine.allFreeAssistsExhausted(15, 0, 5))
     }
 
     @Test
-    fun scoreAndRankBadge_stayBoundedAndMonotonic() {
-        val perfectFast = GlobalChallengeEngine.calculateScore(100, 300, 0, 0)
-        val slowerWithHints = GlobalChallengeEngine.calculateScore(85, 1800, 6, 0)
-        val adAssisted = GlobalChallengeEngine.calculateScore(85, 1800, 6, 1)
-        assertTrue(perfectFast in 0..GlobalChallengeSpec.MAX_SCORE)
-        assertTrue(perfectFast > slowerWithHints)
-        assertTrue(slowerWithHints > adAssisted)
+    fun scoreCoinsAndRankBadge_stayBoundedAndExact() {
+        val perfectInstant = GlobalChallengeEngine.calculateScore(100, 0, 0, 0)
+        assertEquals(100_000, perfectInstant)
+        assertEquals(2_000, GlobalChallengeEngine.coinsRewardForScore(perfectInstant))
+
+        // 100% acc (55k) + 60m elapsed (0) + 15 Hints (-15k) + 5 Revealers (-15k) = 55k
+        val allFreeUsedSlow = GlobalChallengeEngine.calculateScore(100, 3_600, 15, 5)
+        assertEquals(55_000, allFreeUsedSlow)
+        assertEquals(1_330, GlobalChallengeEngine.coinsRewardForScore(allFreeUsedSlow))
+
+        // Ad-earned assists apply the exact same per-assist penalty (no separate ad penalty)
+        assertEquals(54_000, GlobalChallengeEngine.calculateScore(100, 3_600, 16, 5))
+        assertEquals(52_000, GlobalChallengeEngine.calculateScore(100, 3_600, 15, 6))
+
+        // Half score maps exactly to midpoint reward (1,250 Coins)
+        assertEquals(1_250, GlobalChallengeEngine.coinsRewardForScore(50_000))
+
+        val floored = GlobalChallengeEngine.calculateScore(0, 3_600, 20, 10)
+        assertEquals(0, floored)
+        assertEquals(500, GlobalChallengeEngine.coinsRewardForScore(floored))
 
         assertEquals("Novice", RankBadgeEngine.resolveBadge(0, 0, 0, 0).tierName)
         assertEquals("Reader", RankBadgeEngine.resolveBadge(40, 2, 0, 0).tierName)

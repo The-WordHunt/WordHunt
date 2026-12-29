@@ -11,19 +11,30 @@ import java.util.TimeZone
  */
 object GlobalChallengeSpec {
     const val TARGET_WORDS = 20_000
-    const val CLUE_DIFFICULTY_LEVEL = 4
+    const val CLUE_DIFFICULTY_LEVEL = 0
     const val CLUE_COUNT = 30
+    const val FREE_HINTS = 15
+    const val FREE_CLUE_HELPERS = 0
+    const val FREE_REVEALERS = 5
     const val ASSIST_DIFFICULTY_LEVEL = 10
-    const val AD_BONUS_ASSISTS = 5
+    const val AD_BONUS_ASSISTS = 1
     const val MAX_ATTEMPTS_PER_DAY = 3
     const val RETRY_2_DIAMOND_COST = 5
     const val RETRY_3_DIAMOND_COST = 10
-    const val COMPLETION_COINS_REWARD = 350
+    const val MIN_COINS_REWARD = 500
+    const val MAX_COINS_REWARD = 2_000
+    const val COMPLETION_COINS_REWARD = MIN_COINS_REWARD
     const val COMPLETION_ONLINE_POINTS = 100
     const val LEADERBOARD_DEFAULT_LIMIT = 20
     const val LEADERBOARD_TOP_LIMIT = 50
     const val LEADERBOARD_CACHE_TTL_MS = 20L * 60L * 1_000L
     const val MAX_SCORE = 100_000
+    const val ACCURACY_MAX_PTS = 55_000
+    const val ACCURACY_PTS_PER_PCT = 550
+    const val ASSIST_MAX_PTS = 30_000
+    const val HINT_PENALTY_PTS = 1_000
+    const val REVEALER_PENALTY_PTS = 3_000
+    const val TIME_MAX_PTS = 15_000
     const val PAR_SECONDS = 3_600
 
     private val ATTEMPT_COSTS = intArrayOf(0, RETRY_2_DIAMOND_COST, RETRY_3_DIAMOND_COST)
@@ -123,7 +134,11 @@ object GlobalChallengeSpec {
     }
 
     fun freeAssistQuota(): HuntAssistQuota =
-        HuntDifficultyCatalog.freeAssistQuotaFor(ASSIST_DIFFICULTY_LEVEL)
+        HuntAssistQuota(
+            hints = FREE_HINTS,
+            clueHelpers = FREE_CLUE_HELPERS,
+            revealers = FREE_REVEALERS
+        )
 }
 
 data class GlobalAttemptAccess(
@@ -193,27 +208,47 @@ object GlobalChallengeEngine {
     }
 
     /**
-     * Deterministic Global Challenge score clamped to `0..100_000` (matches `firestore.rules`).
-     * Rewards accuracy (up to 60k), speed (up to 25k), and fewer assists (up to 15k).
+     * Option B Daily Challenge score clamped to `0..100_000` (matches `firestore.rules`):
+     * - Accuracy: up to 55,000 pts (550 pts per %)
+     * - Assists: starts at 30,000 pts (-1,000 per Hint, -3,000 per Revealer; same rule for ad-earned assists, no separate ad penalty)
+     * - Time: up to 15,000 pts (linear decay over 60 min / 3,600s)
      */
     fun calculateScore(
         accuracyPct: Int,
         elapsedSeconds: Int,
         hintsUsed: Int,
-        adAssistsUsed: Int = 0
+        revealersUsed: Int = 0
     ): Int {
         val safeAcc = accuracyPct.coerceIn(0, 100)
         val safeElapsed = elapsedSeconds.coerceIn(0, 86_400)
         val safeHints = hintsUsed.coerceIn(0, 500)
-        val safeAds = adAssistsUsed.coerceAtLeast(0)
+        val safeRevealers = revealersUsed.coerceIn(0, 500)
 
-        val accuracyPts = safeAcc * 600
+        val accuracyPts = safeAcc * GlobalChallengeSpec.ACCURACY_PTS_PER_PCT
         val speedPts = (((GlobalChallengeSpec.PAR_SECONDS - safeElapsed)
-            .coerceIn(0, GlobalChallengeSpec.PAR_SECONDS) * 25_000L) / GlobalChallengeSpec.PAR_SECONDS).toInt()
-        val assistPts = ((16 - safeHints.coerceAtMost(16)) * 15_000) / 16
-        val adPenalty = safeAds * 2_000
-        return (accuracyPts + speedPts + assistPts - adPenalty)
+            .coerceIn(0, GlobalChallengeSpec.PAR_SECONDS) * GlobalChallengeSpec.TIME_MAX_PTS.toLong()) /
+            GlobalChallengeSpec.PAR_SECONDS).toInt()
+        val assistPts = GlobalChallengeSpec.ASSIST_MAX_PTS -
+            (safeHints * GlobalChallengeSpec.HINT_PENALTY_PTS) -
+            (safeRevealers * GlobalChallengeSpec.REVEALER_PENALTY_PTS)
+        return (accuracyPts + speedPts + assistPts)
             .coerceIn(0, GlobalChallengeSpec.MAX_SCORE)
+    }
+
+    /**
+     * Smooth linear Daily Challenge reward: 500 Coins (0 pts) -> 2,000 Coins (100,000 pts),
+     * rounded to the nearest 10 Coins. Zero Diamonds awarded.
+     */
+    fun coinsRewardForScore(score: Int): Int {
+        val clamped = score.coerceIn(0, GlobalChallengeSpec.MAX_SCORE)
+        val span = (GlobalChallengeSpec.MAX_COINS_REWARD - GlobalChallengeSpec.MIN_COINS_REWARD).toLong()
+        val raw = GlobalChallengeSpec.MIN_COINS_REWARD.toLong() +
+            (clamped.toLong() * span) / GlobalChallengeSpec.MAX_SCORE.toLong()
+        val rounded = ((raw + 5L) / 10L) * 10L
+        return rounded.toInt().coerceIn(
+            GlobalChallengeSpec.MIN_COINS_REWARD,
+            GlobalChallengeSpec.MAX_COINS_REWARD
+        )
     }
 
     fun allFreeAssistsExhausted(
