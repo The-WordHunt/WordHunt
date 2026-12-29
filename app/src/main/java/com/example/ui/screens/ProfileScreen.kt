@@ -176,7 +176,7 @@ fun ProfileScreen(
                             .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        if (authUser == null) {
+                        if (authUser == null || cloudSyncState is CloudSyncUiState.NeedsUsernameSetup) {
                             OnlineSignInCard(
                                 cloudSyncState = cloudSyncState,
                                 onSignInClick = onSignInClick

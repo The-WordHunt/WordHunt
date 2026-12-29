@@ -437,8 +437,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             authRepository.currentUser.collect { user ->
-                multiplayerCoordinator?.onAuthChanged(user)
                 if (user == null) {
+                    multiplayerCoordinator?.onAuthChanged(null)
                     lastSyncedUid = null
                     sessionVerifiedCloudUid = null
                     lastLeaderboardDateKey = null
@@ -456,11 +456,21 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     } else {
                         val cachedName = runCatching { prefsRepository.getCachedUsername() }.getOrDefault("")
                         val lastMs = runCatching { prefsRepository.getLastCloudSyncedMs() }.getOrDefault(0L)
-                        _cloudSyncState.value = CloudSyncUiState.Synced(
-                            username = cachedName,
-                            lastSyncedMs = lastMs,
-                            needsUsernameSetup = false
-                        )
+                        if (cachedName.isNotBlank()) {
+                            _cloudSyncState.value = CloudSyncUiState.Synced(
+                                username = cachedName,
+                                lastSyncedMs = lastMs,
+                                needsUsernameSetup = false
+                            )
+                            multiplayerCoordinator?.onAuthChanged(user)
+                        } else {
+                            _cloudSyncState.value = CloudSyncUiState.NeedsUsernameSetup(
+                                email = user.email,
+                                displayName = user.displayName,
+                                isNewCloudAccount = false,
+                                pendingMergedSnapshot = null
+                            )
+                        }
                     }
                 }
             }
@@ -471,7 +481,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             prefsRepository.cloudDirtyVersion.collectLatest { version ->
                 if (version <= 0L) return@collectLatest
                 delay(15_000L)
-                if (!_isDeletingAccount.value && authRepository.currentUser.value != null && isOnline()) {
+                val state = _cloudSyncState.value
+                if (!_isDeletingAccount.value &&
+                    authRepository.currentUser.value != null &&
+                    state !is CloudSyncUiState.NeedsUsernameSetup &&
+                    isOnline()
+                ) {
                     syncCloudNow(force = false, silentIfOffline = true)
                 }
             }
@@ -711,8 +726,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         authRepository.signInWithGoogle(
             context = context,
             scope = viewModelScope,
-            onAuthSuccess = {
-                syncCloudNow(force = true)
+            onAuthSuccess = { user ->
+                if (lastSyncedUid != user.uid) {
+                    lastSyncedUid = user.uid
+                    sessionVerifiedCloudUid = null
+                    syncCloudNow(force = true)
+                }
                 onComplete(true)
             },
             onAuthError = { msg ->
@@ -727,6 +746,45 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 onComplete(false)
             }
         )
+    }
+
+    /**
+     * Cancels an incomplete sign-in before the user claims a username.
+     * Deletes the brand-new Auth account if no Firestore `users/{uid}` doc existed yet,
+     * clears Credential Manager state so all Google accounts appear again, and optionally
+     * reopens the Google account chooser right away.
+     */
+    fun abandonPendingUsernameSetup(
+        context: Context,
+        reopenPicker: Boolean,
+        onComplete: () -> Unit = {},
+        onPickerComplete: (Boolean) -> Unit = {}
+    ) {
+        val pending = _cloudSyncState.value as? CloudSyncUiState.NeedsUsernameSetup
+        val deleteAuthUser = pending?.isNewCloudAccount == true
+        cloudSyncJob?.cancel()
+        friendSearchJob?.cancel()
+        multiplayerCoordinator?.onAuthChanged(null)
+        viewModelScope.launch {
+            authRepository.abandonPendingAccount(
+                context = context,
+                deleteAuthUser = deleteAuthUser
+            )
+            lastSyncedUid = null
+            sessionVerifiedCloudUid = null
+            _friendSearchResults.value = emptyList()
+            _friendSearchError.value = null
+            _isSearchingFriends.value = false
+            runCatching { prefsRepository.setCachedUsername("") }
+            _cloudSyncState.value = CloudSyncUiState.SignedOut
+            onComplete()
+            if (reopenPicker) {
+                signInWithGoogle(
+                    context = context,
+                    onComplete = onPickerComplete
+                )
+            }
+        }
     }
 
     fun signOutGoogle(context: Context) {
@@ -780,7 +838,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun flushPendingCloudSync() {
-        if (authRepository.currentUser.value == null || !isOnline()) return
+        if (authRepository.currentUser.value == null ||
+            _cloudSyncState.value is CloudSyncUiState.NeedsUsernameSetup ||
+            !isOnline()
+        ) {
+            return
+        }
         syncCloudNow(force = false, silentIfOffline = true)
     }
 
@@ -929,6 +992,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
                 val canFastPush = !forceThisPass &&
                     local.isDirty &&
+                    local.cachedUsername.isNotBlank() &&
                     sessionVerifiedCloudUid == user.uid &&
                     local.lastSyncedUid == user.uid &&
                     local.lastSyncedMs > 0L &&
@@ -997,6 +1061,20 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     continue
                 }
 
+                // Do NOT create a Firestore users/{uid} document until the user sets a username.
+                if (cloud == null) {
+                    val localSnapshot = CloudSyncMerger.fromLocal(user.uid, local, user.displayName)
+                    sessionVerifiedCloudUid = null
+                    multiplayerCoordinator?.onAuthChanged(null)
+                    _cloudSyncState.value = CloudSyncUiState.NeedsUsernameSetup(
+                        email = user.email,
+                        displayName = localSnapshot.displayName,
+                        isNewCloudAccount = true,
+                        pendingMergedSnapshot = localSnapshot
+                    )
+                    return@launch
+                }
+
                 val mergeOutcome = CloudSyncMerger.merge(
                     uid = user.uid,
                     local = local,
@@ -1004,7 +1082,31 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     displayName = user.displayName
                 )
 
-                if (mergeOutcome.hasSubstantialConflict && cloud != null) {
+                // Existing doc without a username yet: keep restoring/merging locally,
+                // wait for username setup before pushing updates or starting multiplayer.
+                if (mergeOutcome.merged.username.isBlank()) {
+                    val nowMs = System.currentTimeMillis()
+                    if (mergeOutcome.action == MergeAction.RESTORE_CLOUD ||
+                        mergeOutcome.action == MergeAction.MERGED
+                    ) {
+                        prefsRepository.applyCloudSnapshot(
+                            snapshot = mergeOutcome.merged,
+                            syncedAtMs = nowMs,
+                            preserveDirty = true
+                        )
+                    }
+                    sessionVerifiedCloudUid = null
+                    multiplayerCoordinator?.onAuthChanged(null)
+                    _cloudSyncState.value = CloudSyncUiState.NeedsUsernameSetup(
+                        email = user.email,
+                        displayName = mergeOutcome.merged.displayName,
+                        isNewCloudAccount = false,
+                        pendingMergedSnapshot = mergeOutcome.merged
+                    )
+                    return@launch
+                }
+
+                if (mergeOutcome.hasSubstantialConflict) {
                     sessionVerifiedCloudUid = null
                     _cloudSyncState.value = CloudSyncUiState.Conflict(
                         summary = mergeOutcome.conflictSummary.orEmpty(),
@@ -1038,7 +1140,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                         uid = user.uid,
                         email = user.email,
                         snapshot = mergeOutcome.merged,
-                        isNewDoc = cloud == null
+                        isNewDoc = false
                     )
                     if (pushResult.isFailure) {
                         sessionVerifiedCloudUid = null
@@ -1064,8 +1166,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     displayName = mergeOutcome.merged.displayName,
                     avatarId = mergeOutcome.merged.avatarId,
                     rankTier = mergeOutcome.merged.rankTier,
-                    needsUsernameSetup = mergeOutcome.merged.username.isBlank()
+                    needsUsernameSetup = false
                 )
+                multiplayerCoordinator?.onAuthChanged(user)
 
                 val postSync = runCatching { prefsRepository.getLocalSyncState() }.getOrNull()
                 if (postSync?.isDirty != true || authRepository.currentUser.value?.uid != user.uid || !isOnline()) {
@@ -1116,15 +1219,25 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     uid = user.uid,
                     expectedLocalUpdatedAtMs = expectedUpdatedAt
                 )
-                _cloudSyncState.value = CloudSyncUiState.Synced(
-                    username = chosen.username,
-                    lastSyncedMs = nowMs,
-                    restoredFromCloud = useCloud,
-                    displayName = chosen.displayName,
-                    avatarId = chosen.avatarId,
-                    rankTier = chosen.rankTier,
-                    needsUsernameSetup = chosen.username.isBlank()
-                )
+                if (chosen.username.isBlank()) {
+                    _cloudSyncState.value = CloudSyncUiState.NeedsUsernameSetup(
+                        email = user.email,
+                        displayName = chosen.displayName,
+                        isNewCloudAccount = false,
+                        pendingMergedSnapshot = chosen
+                    )
+                } else {
+                    _cloudSyncState.value = CloudSyncUiState.Synced(
+                        username = chosen.username,
+                        lastSyncedMs = nowMs,
+                        restoredFromCloud = useCloud,
+                        displayName = chosen.displayName,
+                        avatarId = chosen.avatarId,
+                        rankTier = chosen.rankTier,
+                        needsUsernameSetup = false
+                    )
+                    multiplayerCoordinator?.onAuthChanged(user)
+                }
             } else {
                 _cloudSyncState.value = CloudSyncUiState.Error(
                     message = pushResult.exceptionOrNull()?.localizedMessage ?: "Failed to save conflict choice.",
@@ -1150,28 +1263,49 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             onResult(Result.failure(IllegalStateException("Cloud sync unavailable: Firebase isn't configured in this build.")))
             return
         }
+        val pendingSetup = _cloudSyncState.value as? CloudSyncUiState.NeedsUsernameSetup
         viewModelScope.launch {
-            val prefs = readingPreferences.value
+            val localBefore = runCatching { prefsRepository.getLocalSyncState() }.getOrNull()
+            val prefs = localBefore?.preferences ?: readingPreferences.value
             val resolvedDisplayName = prefs.displayName.ifBlank { user.displayName }
+            val initialSnapshot = if (pendingSetup != null) {
+                pendingSetup.pendingMergedSnapshot
+                    ?: localBefore?.let { CloudSyncMerger.fromLocal(user.uid, it, user.displayName) }
+            } else {
+                null
+            }
             val result = repo.claimUsername(
                 uid = user.uid,
                 rawUsername = rawUsername,
                 displayName = resolvedDisplayName,
                 email = user.email,
                 avatarId = prefs.avatarId,
-                rankTier = prefs.rankTier
+                rankTier = prefs.rankTier,
+                initialSnapshot = initialSnapshot
             )
             result.onSuccess { claimed ->
-                prefsRepository.setCachedUsername(claimed)
+                val nowMs = System.currentTimeMillis()
+                sessionVerifiedCloudUid = user.uid
+                if (pendingSetup != null) {
+                    prefsRepository.markCloudSynced(
+                        syncedAtMs = nowMs,
+                        username = claimed,
+                        uid = user.uid,
+                        expectedLocalUpdatedAtMs = localBefore?.localUpdatedAtMs
+                    )
+                } else {
+                    prefsRepository.setCachedUsername(claimed)
+                }
                 val lastMs = prefsRepository.getLastCloudSyncedMs()
                 _cloudSyncState.value = CloudSyncUiState.Synced(
                     username = claimed,
-                    lastSyncedMs = maxOf(lastMs, System.currentTimeMillis()),
+                    lastSyncedMs = maxOf(lastMs, nowMs),
                     displayName = resolvedDisplayName,
                     avatarId = prefs.avatarId,
                     rankTier = prefs.rankTier,
                     needsUsernameSetup = false
                 )
+                multiplayerCoordinator?.onAuthChanged(user)
             }
             onResult(result)
         }

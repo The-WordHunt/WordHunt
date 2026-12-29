@@ -387,6 +387,48 @@ class CloudSyncAndBitsetTest {
     }
 
     @Test
+    fun suggestUsernames_returnsValidUniqueAndShuffledHandles() {
+        val fromName = CloudSyncMerger.suggestUsernames(
+            displayName = "Rahul Sharma",
+            email = "rahul.sharma@gmail.com",
+            seed = 0,
+            count = 6
+        )
+        assertEquals(6, fromName.size)
+        assertEquals(6, fromName.distinct().size)
+        assertTrue(fromName.all { CloudSyncMerger.isValidUsername(it) })
+        assertTrue(fromName.any { it.contains("rahul") })
+
+        val shuffled = CloudSyncMerger.suggestUsernames(
+            displayName = "Rahul Sharma",
+            email = "rahul.sharma@gmail.com",
+            seed = 1,
+            count = 6
+        )
+        assertEquals(6, shuffled.size)
+        assertTrue(shuffled.all { CloudSyncMerger.isValidUsername(it) })
+        assertTrue(shuffled != fromName)
+
+        val fromBlank = CloudSyncMerger.suggestUsernames(
+            displayName = "",
+            email = "",
+            seed = 0,
+            count = 6
+        )
+        assertEquals(6, fromBlank.size)
+        assertTrue(fromBlank.all { CloudSyncMerger.isValidUsername(it) })
+
+        val fromLongEmail = CloudSyncMerger.suggestUsernames(
+            displayName = "",
+            email = "supercalifragilistic.longname@example.com",
+            seed = 2,
+            count = 6
+        )
+        assertEquals(6, fromLongEmail.size)
+        assertTrue(fromLongEmail.all { CloudSyncMerger.isValidUsername(it) })
+    }
+
+    @Test
     fun cloudSyncMerger_freshInstallRestoresCosmeticsAndMonthlyCalendar() {
         val freshLocal = LocalSyncState(
             preferences = ReadingPreferences(

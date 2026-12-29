@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <clipPath id="clip07">
+      <circle cx="120" cy="120" r="112"/>
+    </clipPath>
+  </defs>
+  <!-- Background -->
+  <circle cx="120" cy="120" r="112" fill="#FFE7E2"/>
+  <circle cx="120" cy="134" r="96" fill="#FFD2C9"/>
+
+  <g clip-path="url(#clip07)">
+    <!-- Victory confetti & motion arcs -->
+    <rect x="44" y="54" width="12" height="6" rx="3" fill="#2B6EDF" transform="rotate(-24 50 57)"/>
+    <rect x="190" y="50" width="10" height="6" rx="3" fill="#F6BB26" transform="rotate(28 195 53)"/>
+    <circle cx="38" cy="108" r="5" fill="#3AA554"/>
+    <path d="M196 92 L199 100 L207 103 L199 106 L196 114 L193 106 L185 103 L193 100 Z" fill="#F6BB26"/>
+
+    <!-- Tail perky left -->
+    <path d="M72 192 C36 186 28 152 44 134 C51 126 63 132 58 143 C52 155 56 170 76 174 Z" fill="#F8FAFC"/>
+    <path d="M44 134 C51 126 63 132 58 143 C56 147 54 150 53 153 C45 149 39 140 44 134 Z" fill="#CBD5E1"/>
+
+    <!-- Sport Tee Body -->
+    <path d="M64 238 C64 178 86 158 120 158 C154 158 176 178 176 238 Z" fill="#FFFFFF"/>
+    <path d="M124 158 C156 162 176 182 176 238 L142 238 C142 200 136 174 124 158 Z" fill="#E2E8F0"/>
+    <!-- Coral raglan sleeves & chest stripe -->
+    <path d="M64 238 C64 184 82 164 102 160 L96 238 Z" fill="#EC5341"/>
+    <path d="M176 238 C176 184 158 164 138 160 L144 238 Z" fill="#D93F2E"/>
+    <rect x="92" y="196" width="56" height="10" rx="5" fill="#2B6EDF"/>
+    <path d="M92 162 Q120 184 148 162" fill="none" stroke="#2B6EDF" stroke-width="6" stroke-linecap="round"/>
+
+    <!-- Raised Victory Fist-Pump Arm (right side) -->
+    <path d="M158 176 C178 158 188 124 188 86 L160 88 C160 118 152 146 142 162 Z" fill="#EC5341"/>
+    <rect x="159" y="102" width="30" height="12" rx="6" fill="#2B6EDF"/>
+    <rect x="159" y="107" width="30" height="3.5" fill="#FFFFFF"/>
+    <!-- Raised Fist -->
+    <circle cx="175" cy="76" r="18" fill="#F8FAFC"/>
+    <path d="M161 73 C161 68 169 68 169 73 L169 80 C169 83 161 83 161 80 Z" fill="#E2E8F0"/>
+    <path d="M169 71 C169 66 177 66 177 71 L177 80 C177 83 169 83 169 80 Z" fill="#E2E8F0"/>
+    <path d="M177 72 C177 67 185 67 185 72 L185 80 C185 83 177 83 177 80 Z" fill="#E2E8F0"/>
+    <ellipse cx="164" cy="83" rx="8" ry="5.5" fill="#FFFFFF" transform="rotate(-18 164 83)"/>
+
+    <!-- Left Resting Arm on hip -->
+    <path d="M74 182 C54 196 54 220 74 228 L88 214 C78 206 78 196 86 188 Z" fill="#EC5341"/>
+    <ellipse cx="82" cy="220" rx="13" ry="11" fill="#F8FAFC"/>
+
+    <!-- Ears -->
+    <g transform="rotate(4 120 116)">
+      <path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#F8FAFC"/>
+      <path d="M71 86 L66 47 C66 42 70 40 74 43 L94 58 Z" fill="#FFADAD"/>
+      <path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#F8FAFC"/>
+      <path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#E2E8F0"/>
+      <path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#FFADAD" opacity="0.82"/>
+
+      <!-- Head -->
+      <path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#F8FAFC"/>
+      <!-- Flat 2-tone shadow crescent -->
+      <path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#DCE4EE"/>
+
+      <!-- Cheek fluff -->
+      <path d="M56 118 L44 114 L52 128 L46 134 L60 135 Z" fill="#F8FAFC"/>
+      <path d="M184 118 L196 114 L188 128 L194 134 L180 135 Z" fill="#DCE4EE"/>
+
+      <!-- Royal Blue Sport Headband -->
+      <path d="M57 96 Q120 74 183 96 L181 80 Q120 58 59 80 Z" fill="#2B6EDF"/>
+      <path d="M58 88 Q120 67 182 88" fill="none" stroke="#FFFFFF" stroke-width="3.5"/>
+      <!-- Flying headband tails -->
+      <path d="M60 88 L36 80 L40 94 L58 94 Z" fill="#1F59BE"/>
+
+      <!-- Starry Happy ^ ^ Eyes -->
+      <path d="M80 116 Q93 99 106 116" fill="none" stroke="#1E293B" stroke-width="6" stroke-linecap="round"/>
+      <path d="M134 116 Q147 99 160 116" fill="none" stroke="#1E293B" stroke-width="6" stroke-linecap="round"/>
+
+      <!-- Rosy blush -->
+      <ellipse cx="78" cy="130" rx="10" ry="6" fill="#FF8F8F" opacity="0.58"/>
+      <ellipse cx="162" cy="130" rx="10" ry="6" fill="#FF8F8F" opacity="0.58"/>
+
+      <!-- Nose & Big Joyful Laugh -->
+      <path d="M113 125 C113 122 127 122 127 125 C127 129 122 132 120 132 C118 132 113 129 113 125 Z" fill="#EC5341"/>
+      <path d="M104 136 Q120 158 136 136 Z" fill="#D9483B"/>
+      <path d="M110 144 Q120 152 130 144 Q120 139 110 144 Z" fill="#FF9C94"/>
+      <path d="M104 136 Q120 142 136 136" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </g>
+  <!-- Crisp crown star outside clip -->
+  <path d="M40 42 L43 50 L51 53 L43 56 L40 64 L37 56 L29 53 L37 50 Z" fill="#F6BB26"/>
+</svg>

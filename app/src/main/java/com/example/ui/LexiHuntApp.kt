@@ -48,6 +48,7 @@ import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.local.SavedLevelSummary
@@ -58,7 +59,6 @@ import com.example.ui.components.ClayDialogPill
 import com.example.ui.screens.BatchLevelsScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.MandatoryUsernameSetupDialog
 import com.example.ui.screens.MultiplayerLobbyScreen
 import com.example.ui.screens.MultiplayerResultScreen
 import com.example.ui.screens.PasteTextScreen
@@ -66,6 +66,7 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.TopicsScreen
+import com.example.ui.screens.UsernameSetupScreen
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueLip
 import com.example.ui.theme.ClayBlueTop
@@ -85,6 +86,7 @@ const val ROUTE_TOPICS = "topics"
 const val ROUTE_SHOP = "shop"
 const val ROUTE_SETTINGS = "settings"
 const val ROUTE_PROFILE = "profile"
+const val ROUTE_USERNAME_SETUP = "username_setup"
 const val ROUTE_BATCH_LEVELS = "batch_levels"
 const val ROUTE_MP_LOBBY = "mp_lobby"
 const val ROUTE_MP_RESULT = "mp_result"
@@ -107,6 +109,40 @@ fun LexiHuntApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     var offlineGateState by remember { mutableStateOf<OfflineGateDialogState?>(null) }
     var pendingResumeLevel by remember { mutableStateOf<SavedLevelSummary?>(null) }
+    var isSwitchingSetupAccount by remember { mutableStateOf(false) }
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = currentBackStackEntry?.destination?.route
+
+    LaunchedEffect(cloudSyncState, currentRoute, isDeletingAccount, isSwitchingSetupAccount) {
+        if (isDeletingAccount) return@LaunchedEffect
+        when (cloudSyncState) {
+            is CloudSyncUiState.NeedsUsernameSetup -> {
+                isSwitchingSetupAccount = false
+                if (currentRoute != ROUTE_USERNAME_SETUP) {
+                    navController.safeNavigateSingleTop(ROUTE_USERNAME_SETUP)
+                }
+            }
+            is CloudSyncUiState.Synced,
+            is CloudSyncUiState.Conflict -> {
+                isSwitchingSetupAccount = false
+                if (currentRoute == ROUTE_USERNAME_SETUP) {
+                    navController.popBackStack(ROUTE_USERNAME_SETUP, inclusive = true)
+                }
+            }
+            CloudSyncUiState.SignedOut -> {
+                if (currentRoute == ROUTE_USERNAME_SETUP && !isSwitchingSetupAccount) {
+                    navController.popBackStack(ROUTE_USERNAME_SETUP, inclusive = true)
+                }
+            }
+            is CloudSyncUiState.Error -> {
+                isSwitchingSetupAccount = false
+                if (currentRoute == ROUTE_USERNAME_SETUP) {
+                    navController.popBackStack(ROUTE_USERNAME_SETUP, inclusive = true)
+                }
+            }
+            is CloudSyncUiState.Syncing -> Unit
+        }
+    }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -549,6 +585,39 @@ fun LexiHuntApp(
                 onBack = { navController.safePopBack(profileEntry) }
             )
         }
+
+        composable(ROUTE_USERNAME_SETUP) { setupEntry ->
+            val pending = cloudSyncState as? CloudSyncUiState.NeedsUsernameSetup
+            UsernameSetupScreen(
+                selectedEmail = pending?.email.orEmpty().ifBlank { authUser?.email.orEmpty() },
+                selectedDisplayName = pending?.displayName.orEmpty().ifBlank { authUser?.displayName.orEmpty() },
+                isSwitchingAccount = isSwitchingSetupAccount,
+                onConfirmUsername = viewModel::claimUsername,
+                onChangeAccount = {
+                    isSwitchingSetupAccount = true
+                    viewModel.abandonPendingUsernameSetup(
+                        context = context,
+                        reopenPicker = true,
+                        onPickerComplete = { success ->
+                            if (!success) {
+                                isSwitchingSetupAccount = false
+                                navController.safePopBack(setupEntry)
+                            }
+                        }
+                    )
+                },
+                onBack = {
+                    isSwitchingSetupAccount = false
+                    viewModel.abandonPendingUsernameSetup(
+                        context = context,
+                        reopenPicker = false,
+                        onComplete = {
+                            navController.safePopBack(setupEntry)
+                        }
+                    )
+                }
+            )
+        }
     }
 
     offlineGateState?.let { gateState ->
@@ -682,20 +751,6 @@ fun LexiHuntApp(
                 }
             }
         }
-    }
-
-    val syncedState = cloudSyncState as? CloudSyncUiState.Synced
-    val requiresUsernameSetup = authUser != null &&
-        !isDeletingAccount &&
-        syncedState != null &&
-        syncedState.needsUsernameSetup &&
-        syncedState.username.isBlank()
-
-    if (requiresUsernameSetup) {
-        MandatoryUsernameSetupDialog(
-            onConfirmUsername = viewModel::claimUsername,
-            onSignOutClick = { viewModel.signOutGoogle(context) }
-        )
     }
 }
 

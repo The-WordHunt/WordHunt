@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>The WordHunt — 12 Cat Mascot & Avatar Designs</title>
+  <style>
+    :root {
+      --bg: #F3F7FF;
+      --surface: #FFFFFF;
+      --surface-soft: #EAF1FF;
+      --ink: #1E293B;
+      --muted: #5B6B85;
+      --border: #D9E4F5;
+      --accent: #2B6EDF;
+      --accent-soft: #DCEBFF;
+      --shadow: 0 12px 30px rgba(30, 41, 59, 0.08);
+      --pill-bg: #EEF3FB;
+    }
+    body.dark {
+      --bg: #0E1420;
+      --surface: #172032;
+      --surface-soft: #1F2B42;
+      --ink: #F1F5FF;
+      --muted: #9AB0D1;
+      --border: #263550;
+      --accent: #5B9BFF;
+      --accent-soft: #1F355E;
+      --shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+      --pill-bg: #22304A;
+    }
+    body.launcher {
+      --bg: #2B6EDF;
+      --surface: #FFFFFF;
+      --surface-soft: #EEF4FF;
+      --ink: #1E293B;
+      --muted: #5B6B85;
+      --border: rgba(255, 255, 255, 0.32);
+      --accent: #1F59BE;
+      --accent-soft: #DCEBFF;
+      --shadow: 0 14px 30px rgba(10, 32, 82, 0.28);
+      --pill-bg: #EEF3FB;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+    .wrap {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 28px;
+      letter-spacing: -0.02em;
+    }
+    .sub {
+      margin: 0;
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+    body.launcher header h1,
+    body.launcher header .sub,
+    body.launcher .section-label {
+      color: #FFFFFF;
+    }
+    body.launcher header .sub {
+      opacity: 0.9;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      background: var(--surface);
+      padding: 12px 14px;
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      margin-bottom: 26px;
+    }
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .group-label {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+    .divider {
+      width: 1px;
+      height: 24px;
+      background: var(--border);
+      margin: 0 4px;
+    }
+    button.pill {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--pill-bg);
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.18s ease, border-color 0.18s ease;
+    }
+    button.pill:hover { transform: translateY(-1px); }
+    button.pill.active {
+      background: var(--accent);
+      color: #FFFFFF;
+      border-color: var(--accent);
+    }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin: 0 0 10px;
+    }
+
+    /* Quick 48px Icon + 64px Avatar Strip */
+    .strip {
+      display: flex;
+      gap: 12px;
+      overflow-x: auto;
+      padding: 14px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 28px;
+    }
+    .strip-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      color: var(--ink);
+      min-width: 64px;
+      cursor: pointer;
+    }
+    .strip-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      background: var(--surface-soft);
+      border: 2px solid transparent;
+      transition: transform 0.16s ease, border-color 0.16s ease;
+    }
+    .strip-item:hover .strip-icon {
+      transform: translateY(-2px) scale(1.06);
+      border-color: var(--accent);
+    }
+    .strip-icon svg {
+      width: 48px;
+      height: 48px;
+      display: block;
+    }
+    .strip-name {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    /* Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: transform 0.18s ease, border-color 0.18s ease;
+    }
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: var(--accent);
+    }
+    .card.picked {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow);
+    }
+    .stage {
+      background: var(--surface-soft);
+      border-radius: 18px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      min-height: 236px;
+      position: relative;
+      cursor: pointer;
+    }
+    .badge-num {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px 9px;
+    }
+    .pick-btn {
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .card.picked .pick-btn {
+      background: var(--accent);
+      color: #FFFFFF;
+      border-color: var(--accent);
+    }
+    .hero-wrap {
+      display: grid;
+      place-items: center;
+      transition: transform 0.2s ease, width 0.2s ease, height 0.2s ease;
+    }
+    .hero-wrap svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    body.size-hero .hero-wrap { width: 196px; height: 196px; }
+    body.size-avatar .hero-wrap {
+      width: 84px;
+      height: 84px;
+      border-radius: 999px;
+      box-shadow: 0 0 0 4px var(--surface), 0 6px 16px rgba(30,41,59,0.16);
+      overflow: hidden;
+    }
+    body.size-launcher .hero-wrap {
+      width: 56px;
+      height: 56px;
+      border-radius: 15px;
+      box-shadow: 0 6px 14px rgba(30,41,59,0.2);
+      overflow: hidden;
+    }
+    .mini-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .mini-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .mini-avatar, .mini-launch {
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      background: var(--surface);
+      box-shadow: 0 2px 6px rgba(30,41,59,0.14);
+    }
+    .mini-avatar { width: 40px; height: 40px; border-radius: 999px; }
+    .mini-launch { width: 34px; height: 34px; border-radius: 10px; }
+    .mini-avatar svg, .mini-launch svg { width: 100%; height: 100%; display: block; }
+
+    .title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .title-row h2 {
+      margin: 0;
+      font-size: 19px;
+      letter-spacing: -0.01em;
+    }
+    .file-tag {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--muted);
+    }
+    .meta {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    .swatches {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--pill-bg);
+      padding: 3px 8px 3px 5px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(0,0,0,0.14);
+    }
+
+    @keyframes mascotPop {
+      0%   { transform: scale(1) rotate(0deg) translateY(0); }
+      25%  { transform: scale(1.08) rotate(-5deg) translateY(-8px); }
+      55%  { transform: scale(1.05) rotate(5deg) translateY(-4px); }
+      80%  { transform: scale(1.02) rotate(-2deg) translateY(-1px); }
+      100% { transform: scale(1) rotate(0deg) translateY(0); }
+    }
+    .stage.bounce .hero-wrap {
+      animation: mascotPop 0.65s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    body.animate-all .hero-wrap {
+      animation: mascotPop 2.4s ease-in-out infinite;
+    }
+
+    .footer-note {
+      margin-top: 32px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    body.launcher .footer-note { color: rgba(255,255,255,0.88); }
+
+    @media (max-width: 640px) {
+      .divider { display: none; }
+      h1 { font-size: 22px; }
+    }
+  </style>
+</head>
+<body class="size-hero">
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>The WordHunt — 12 Cat Mascot Designs</h1>
+        <p class="sub">Flat 2-tone rounded vectors · No magnifying glass · Zero blur filters (60/120fps Android-ready) · Click any cat to test bounce!</p>
+      </div>
+      <div id="pickedSummary" class="sub" style="font-weight:700;"></div>
+    </header>
+
+    <div class="controls">
+      <div class="control-group" role="group" aria-label="Backdrop">
+        <span class="group-label">Backdrop</span>
+        <button class="pill active" data-bg="light">Light (#F3F7FF)</button>
+        <button class="pill" data-bg="dark">Dark (#0E1420)</button>
+        <button class="pill" data-bg="launcher">Launcher (#2B6EDF)</button>
+      </div>
+      <div class="divider"></div>
+      <div class="control-group" role="group" aria-label="Preview size">
+        <span class="group-label">Size</span>
+        <button class="pill active" data-size="hero">Hero (196px)</button>
+        <button class="pill" data-size="avatar">Avatar (84px)</button>
+        <button class="pill" data-size="launcher">Icon (56px)</button>
+      </div>
+      <div class="divider"></div>
+      <div class="control-group">
+        <button class="pill" id="toggleAnim">Loop Bounce</button>
+      </div>
+    </div>
+
+    <p class="section-label">Quick 48px Launcher Strip (Click to jump)</p>
+    <div class="strip" id="quickStrip"></div>
+
+    <p class="section-label">Full Comparison Gallery</p>
+    <div class="grid" id="gallery"></div>
+
+    <p class="footer-note">All 12 standalone SVGs live in <code>cat_designs/</code> — preview files only, production app icon and avatars are unchanged.</p>
+  </div>
+
+  <script>
+    const CATS = [
+      {
+        id: "01",
+        name: "Sunny",
+        file: "01_ginger_wave.svg",
+        pose: "Raised paw wave + cheerful wink",
+        outfit: "Cobalt hoodie with gold aglets",
+        coat: "Apricot ginger tabby",
+        colors: ["#F59B42", "#FFF4DF", "#2B6EDF", "#F6BB26"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip01"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#DCEBFF"/><circle cx="120" cy="134" r="96" fill="#C7E0FF"/><g clip-path="url(#clip01)"><path d="M168 188 C206 184 214 148 198 130 C190 121 177 128 183 139 C190 151 186 168 164 170 Z" fill="#F59B42"/><path d="M198 130 C190 121 177 128 183 139 C185 142 187 145 188 148 C197 144 203 136 198 130 Z" fill="#C96A1B"/><path d="M64 236 C64 180 86 160 120 160 C154 160 176 180 176 236 Z" fill="#2B6EDF"/><path d="M120 160 C154 160 176 180 176 236 L140 236 C142 200 135 174 120 160 Z" fill="#1F59BE"/><path d="M84 164 Q120 188 156 164 L152 152 Q120 172 88 152 Z" fill="#3F84F5"/><path d="M108 176 L106 206" stroke="#FFF8E7" stroke-width="4.5" stroke-linecap="round"/><path d="M132 176 L134 206" stroke="#FFF8E7" stroke-width="4.5" stroke-linecap="round"/><circle cx="106" cy="208" r="4" fill="#F6BB26"/><circle cx="134" cy="208" r="4" fill="#F6BB26"/><path d="M72 184 C54 196 52 222 68 232 L86 226 C80 212 80 198 88 188 Z" fill="#2B6EDF"/><ellipse cx="76" cy="222" rx="14" ry="12" fill="#FFF4DF"/><g transform="rotate(-5 120 116)"><path d="M66 96 L58 38 C57 29 66 24 74 29 L104 52 Z" fill="#F59B42"/><path d="M71 85 L66 46 C66 41 70 39 74 42 L95 57 Z" fill="#FFBE98"/><path d="M174 96 L182 38 C183 29 174 24 166 29 L136 52 Z" fill="#F59B42"/><path d="M169 85 L174 46 C174 41 170 39 166 42 L145 57 Z" fill="#E38229"/><path d="M169 85 L174 46 C174 41 170 39 166 42 L145 57 Z" fill="#FFBE98" opacity="0.82"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#F59B42"/><path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#DE832B"/><path d="M111 55 C111 66 114 75 117 77 C120 79 124 77 125 74 C126 71 124 62 123 54 Z" fill="#C96A1B"/><path d="M97 59 C96 68 98 74 101 75 C104 76 107 73 107 69 L106 56 Z" fill="#C96A1B"/><path d="M133 56 L133 69 C133 73 136 76 139 75 C142 74 144 68 143 59 Z" fill="#C96A1B"/><path d="M56 118 L43 114 L52 128 L46 134 L60 135 Z" fill="#F59B42"/><path d="M184 118 L197 114 L188 128 L194 134 L180 135 Z" fill="#DE832B"/><ellipse cx="120" cy="136" rx="34" ry="24" fill="#FFF4DF"/><ellipse cx="80" cy="130" rx="10" ry="6" fill="#FF8F7A" opacity="0.55"/><ellipse cx="160" cy="130" rx="10" ry="6" fill="#FF8F7A" opacity="0.55"/><ellipse cx="94" cy="109" rx="9" ry="11" fill="#1E293B"/><circle cx="91" cy="104" r="3.6" fill="#FFFFFF"/><circle cx="97" cy="113" r="1.7" fill="#FFFFFF"/><path d="M136 112 Q146 99 156 112" fill="none" stroke="#1E293B" stroke-width="5.5" stroke-linecap="round"/><path d="M113 125 C113 122 127 122 127 125 C127 129 122 132 120 132 C118 132 113 129 113 125 Z" fill="#EC5341"/><path d="M120 132 L120 137" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/><path d="M107 137 Q120 152 133 137 Z" fill="#E05D53"/><path d="M112 142 Q120 148 128 142 Q120 139 112 142 Z" fill="#FF9C94"/><path d="M105 136 Q113 141 120 136 Q127 141 135 136" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M160 180 C180 166 196 142 198 112 L172 110 C170 130 160 150 148 164 Z" fill="#2B6EDF"/><ellipse cx="185" cy="100" rx="18" ry="17" fill="#FFF4DF" transform="rotate(14 185 100)"/><ellipse cx="185" cy="105" rx="7.5" ry="5.5" fill="#FFAB9B"/><circle cx="176" cy="95" r="3.4" fill="#FFAB9B"/><circle cx="184" cy="91" r="3.4" fill="#FFAB9B"/><circle cx="193" cy="94" r="3.4" fill="#FFAB9B"/><path d="M206 82 Q216 94 210 108" fill="none" stroke="#F6BB26" stroke-width="4" stroke-linecap="round"/><path d="M216 74 Q228 92 220 112" fill="none" stroke="#F6BB26" stroke-width="3.2" stroke-linecap="round" opacity="0.7"/></g><path d="M40 70 L43 79 L52 82 L43 85 L40 94 L37 85 L28 82 L37 79 Z" fill="#F6BB26"/></svg>`
+      },
+      {
+        id: "02",
+        name: "Pip",
+        file: "02_cream_reader.svg",
+        pose: "Hugging a coral hardcover book",
+        outfit: "Mint knit scarf + dog-ear caramel fold",
+        coat: "Warm cream & caramel patch",
+        colors: ["#FFF3D6", "#E69F58", "#3AA554", "#EC5341"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip02"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#E3F5E8"/><circle cx="120" cy="136" r="96" fill="#C9ECD4"/><g clip-path="url(#clip02)"><path d="M62 238 C64 176 86 156 120 156 C154 156 176 176 178 238 Z" fill="#FFF3D6"/><path d="M128 158 C158 162 176 184 178 238 L142 238 C144 202 140 176 128 158 Z" fill="#F0DFBC"/><path d="M74 158 Q120 184 166 158 L170 178 Q120 202 70 178 Z" fill="#3AA554"/><path d="M138 176 L146 218 L128 222 L122 182 Z" fill="#2B8A42"/><path d="M128 222 L146 218 L148 226 L130 230 Z" fill="#F6BB26"/><path d="M66 98 L60 36 C60 27 69 22 76 28 L106 52 Z" fill="#FFF3D6"/><path d="M72 86 L68 45 C68 40 72 38 76 41 L97 57 Z" fill="#FFBE98"/><path d="M174 96 L180 42 C180 34 172 30 164 35 L136 52 Z" fill="#E69F58"/><path d="M150 42 L182 40 C189 40 192 48 188 55 L171 76 Z" fill="#CC823B"/><path d="M154 46 L179 46 C183 46 184 51 182 54 L170 68 Z" fill="#FFD1B3"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#FFF3D6"/><ellipse cx="148" cy="100" rx="30" ry="30" fill="#E69F58"/><path d="M152 63 C174 75 184 93 184 116 C184 148 158 166 126 168 C156 158 168 138 168 112 C168 88 162 72 152 63 Z" fill="#D9C59E" opacity="0.55"/><ellipse cx="79" cy="130" rx="10" ry="6" fill="#FF9E8A" opacity="0.6"/><ellipse cx="161" cy="130" rx="10" ry="6" fill="#FF846E" opacity="0.55"/><ellipse cx="94" cy="109" rx="9" ry="10.5" fill="#1E293B"/><circle cx="91" cy="104.5" r="3.5" fill="#FFFFFF"/><circle cx="96.5" cy="112.5" r="1.6" fill="#FFFFFF"/><ellipse cx="146" cy="109" rx="9" ry="10.5" fill="#1E293B"/><circle cx="143" cy="104.5" r="3.5" fill="#FFFFFF"/><circle cx="148.5" cy="112.5" r="1.6" fill="#FFFFFF"/><path d="M113 125 C113 122 127 122 127 125 C127 129 122 132 120 132 C118 132 113 129 113 125 Z" fill="#EC5341"/><path d="M108 136 Q114 144 120 136 Q126 144 132 136" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M62 122 L42 118 M62 131 L41 133 M178 122 L198 118 M178 131 L199 133" stroke="#8C7355" stroke-width="2.6" stroke-linecap="round"/><g transform="rotate(-6 120 208)"><rect x="70" y="182" width="100" height="58" rx="10" fill="#EC5341"/><rect x="70" y="182" width="16" height="58" rx="6" fill="#C23A2B"/><rect x="96" y="196" width="58" height="10" rx="5" fill="#FFF8E7"/><rect x="96" y="212" width="38" height="7" rx="3.5" fill="#FFD1C7"/><path d="M150 182 L150 204 L156 198 L162 204 L162 182 Z" fill="#F6BB26"/></g><ellipse cx="70" cy="212" rx="14" ry="11" fill="#FFF3D6" transform="rotate(-14 70 212)"/><path d="M64 210 L64 218 M71 209 L71 218" stroke="#D9C29A" stroke-width="2.2" stroke-linecap="round"/><ellipse cx="168" cy="204" rx="14" ry="11" fill="#E69F58" transform="rotate(14 168 204)"/><path d="M164 201 L164 209 M171 201 L171 209" stroke="#B8702C" stroke-width="2.2" stroke-linecap="round"/></g></svg>`
+      },
+      {
+        id: "03",
+        name: "Baron",
+        file: "03_tuxedo_ace.svg",
+        pose: "Confident arms-crossed smirk",
+        outfit: "Tuxedo jacket + coral bowtie",
+        coat: "Midnight navy & cream",
+        colors: ["#263248", "#FFF8EB", "#EC5341", "#F6BB26"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip03"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#FFE7D6"/><circle cx="120" cy="134" r="96" fill="#FFD3B8"/><g clip-path="url(#clip03)"><path d="M62 238 C64 176 86 158 120 158 C154 158 176 176 178 238 Z" fill="#263248"/><path d="M92 162 L120 228 L148 162 Z" fill="#FFF8EB"/><path d="M92 162 L116 196 L100 198 L82 170 Z" fill="#1A2333"/><path d="M148 162 L124 196 L140 198 L158 170 Z" fill="#1A2333"/><path d="M120 168 L96 156 C92 154 92 180 96 178 Z" fill="#EC5341"/><path d="M120 168 L144 156 C148 154 148 180 144 178 Z" fill="#EC5341"/><circle cx="120" cy="167" r="7" fill="#C23A2B"/><path d="M66 96 L60 36 C60 27 68 22 76 28 L106 52 Z" fill="#263248"/><path d="M72 86 L68 45 C68 40 72 38 76 41 L97 57 Z" fill="#FFBEAD"/><path d="M174 96 L180 36 C180 27 172 22 164 28 L134 52 Z" fill="#263248"/><path d="M168 86 L172 45 C172 40 168 38 164 41 L143 57 Z" fill="#FFBEAD"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#263248"/><path d="M88 60 C72 70 64 88 64 112 C64 116 64 119 65 122 C69 94 79 74 98 63 Z" fill="#3B4B69"/><path d="M111 102 Q120 90 129 102 Q156 116 154 138 C152 156 138 166 120 166 C102 166 88 156 86 138 C84 116 111 102 111 102 Z" fill="#FFF8EB"/><path d="M56 118 L42 114 L52 128 L46 134 L62 135 Z" fill="#263248"/><path d="M184 118 L198 114 L188 128 L194 134 L178 135 Z" fill="#263248"/><ellipse cx="93" cy="108" rx="9.5" ry="10.5" fill="#F6BB26"/><ellipse cx="94" cy="109" rx="5.5" ry="7.2" fill="#1E293B"/><circle cx="91" cy="104" r="2.8" fill="#FFFFFF"/><ellipse cx="147" cy="108" rx="9.5" ry="10.5" fill="#F6BB26"/><ellipse cx="148" cy="109" rx="5.5" ry="7.2" fill="#1E293B"/><circle cx="145" cy="104" r="2.8" fill="#FFFFFF"/><path d="M82 93 Q93 90 103 95" fill="none" stroke="#FFF8EB" stroke-width="3.5" stroke-linecap="round"/><path d="M137 92 Q147 83 158 90" fill="none" stroke="#FFF8EB" stroke-width="3.5" stroke-linecap="round"/><path d="M113 125 C113 122 127 122 127 125 C127 129 122 132 120 132 C118 132 113 129 113 125 Z" fill="#EC5341"/><path d="M108 140 Q122 146 135 134" fill="none" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/><path d="M62 124 L42 120 M62 133 L42 136 M178 124 L198 120 M178 133 L198 136" stroke="#1E293B" stroke-width="2.5" stroke-linecap="round" opacity="0.65"/><path d="M66 196 L158 190 C168 189 172 208 160 212 L68 220 C56 221 54 197 66 196 Z" fill="#1A2333"/><path d="M174 196 L82 190 C72 189 68 208 80 212 L172 220 C184 221 186 197 174 196 Z" fill="#2F3E58"/><ellipse cx="78" cy="202" rx="13" ry="10" fill="#FFF8EB"/><ellipse cx="162" cy="202" rx="13" ry="10" fill="#FFF8EB"/></g></svg>`
+      },
+      {
+        id: "04",
+        name: "Miso",
+        file: "04_calico_thinker.svg",
+        pose: "Curious chin-tap thinking pose",
+        outfit: "Golden artist beret + round glasses",
+        coat: "Calico pearl, ginger & slate",
+        colors: ["#FFF8EE", "#F0933D", "#3B4861", "#F6BB26"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip04"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#FFF3C7"/><circle cx="120" cy="134" r="96" fill="#FFE699"/><g clip-path="url(#clip04)"><path d="M64 238 C64 178 86 158 120 158 C154 158 176 178 176 238 Z" fill="#3B4861"/><path d="M124 158 C156 162 176 182 176 238 L142 238 C142 200 136 174 124 158 Z" fill="#2B364A"/><path d="M88 164 Q120 184 152 164" fill="none" stroke="#F6BB26" stroke-width="6" stroke-linecap="round"/><path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#F0933D"/><path d="M71 86 L66 47 C66 42 70 40 74 43 L94 58 Z" fill="#FFC0AE"/><path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#3B4861"/><path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#FFC0AE"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#FFF8EE"/><path d="M56 116 C56 78 80 56 112 54 C112 78 100 100 72 104 C62 105 56 110 56 116 Z" fill="#F0933D"/><path d="M142 57 C168 66 184 87 184 116 C184 124 182 132 178 138 C158 132 146 112 142 84 Z" fill="#3B4861"/><ellipse cx="114" cy="54" rx="46" ry="18" fill="#F6BB26" transform="rotate(-10 114 54)"/><path d="M108 38 L112 28" stroke="#D49600" stroke-width="6" stroke-linecap="round"/><circle cx="93" cy="112" r="20" fill="#FFFFFF" fill-opacity="0.32" stroke="#1E293B" stroke-width="4.5"/><circle cx="147" cy="112" r="20" fill="#FFFFFF" fill-opacity="0.32" stroke="#1E293B" stroke-width="4.5"/><path d="M113 111 Q120 106 127 111" fill="none" stroke="#1E293B" stroke-width="4.2" stroke-linecap="round"/><ellipse cx="95" cy="109" rx="7.5" ry="9" fill="#1E293B"/><circle cx="92.5" cy="104.5" r="2.8" fill="#FFFFFF"/><ellipse cx="149" cy="109" rx="7.5" ry="9" fill="#1E293B"/><circle cx="146.5" cy="104.5" r="2.8" fill="#FFFFFF"/><ellipse cx="78" cy="134" rx="9" ry="5.5" fill="#FF9E8A" opacity="0.58"/><ellipse cx="162" cy="134" rx="9" ry="5.5" fill="#FF9E8A" opacity="0.58"/><path d="M114 128 C114 125 126 125 126 128 C126 131 122 134 120 134 C118 134 114 131 114 128 Z" fill="#EC5341"/><path d="M112 142 Q120 140 128 143" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/><path d="M136 226 C140 198 138 176 128 160 L108 166 C114 184 116 206 112 228 Z" fill="#3B4861"/><ellipse cx="117" cy="158" rx="15" ry="12" fill="#FFF8EE" transform="rotate(-18 117 158)"/><path d="M111 153 L111 160 M118 152 L118 160" stroke="#D1C2AD" stroke-width="2.2" stroke-linecap="round"/><path d="M192 52 L195 62 L205 65 L195 68 L192 78 L189 68 L179 65 L189 62 Z" fill="#EC5341"/><circle cx="206" cy="90" r="4.5" fill="#2B6EDF"/></g></svg>`
+      },
+      {
+        id: "05",
+        name: "Aero",
+        file: "05_russian_blue_peace.svg",
+        pose: "Playful peace-sign paw",
+        outfit: "Gold & blue varsity jacket",
+        coat: "Russian blue-gray & silver",
+        colors: ["#6E84A3", "#DDE6F2", "#F6BB26", "#2B6EDF"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip05"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#E6E1FF"/><circle cx="120" cy="134" r="96" fill="#D4CBFF"/><g clip-path="url(#clip05)"><path d="M62 238 C64 176 86 158 120 158 C154 158 176 176 178 238 Z" fill="#F6BB26"/><path d="M62 238 C64 184 78 164 98 160 L92 238 Z" fill="#2B6EDF"/><path d="M178 238 C176 184 162 164 142 160 L148 238 Z" fill="#2B6EDF"/><path d="M92 162 Q120 182 148 162 L144 154 Q120 172 96 154 Z" fill="#1E293B"/><circle cx="120" cy="194" r="4.5" fill="#FFF8E7"/><circle cx="120" cy="216" r="4.5" fill="#FFF8E7"/><g transform="rotate(4 120 116)"><path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#6E84A3"/><path d="M72 86 L68 47 C68 42 72 40 76 43 L95 58 Z" fill="#A9BBD4"/><path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#4D607D"/><path d="M168 86 L172 47 C172 42 168 40 164 43 L145 58 Z" fill="#A9BBD4"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#6E84A3"/><path d="M148 60 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 70 148 60 Z" fill="#526785"/><path d="M56 118 L43 115 L53 128 L47 135 L62 135 Z" fill="#6E84A3"/><path d="M184 118 L197 115 L187 128 L193 135 L178 135 Z" fill="#526785"/><ellipse cx="120" cy="136" rx="34" ry="23" fill="#DDE6F2"/><ellipse cx="80" cy="129" rx="10" ry="6" fill="#FF98A0" opacity="0.55"/><ellipse cx="160" cy="129" rx="10" ry="6" fill="#FF98A0" opacity="0.55"/><ellipse cx="94" cy="108" rx="9" ry="11" fill="#1E293B"/><circle cx="91" cy="103" r="3.6" fill="#FFFFFF"/><circle cx="97" cy="112" r="1.6" fill="#FFFFFF"/><ellipse cx="146" cy="108" rx="9" ry="11" fill="#1E293B"/><circle cx="143" cy="103" r="3.6" fill="#FFFFFF"/><circle cx="149" cy="112" r="1.6" fill="#FFFFFF"/><path d="M113 125 C113 122 127 122 127 125 C127 129 122 132 120 132 C118 132 113 129 113 125 Z" fill="#3B4861"/><path d="M107 138 Q120 150 133 138" fill="none" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/><path d="M104 136 Q112 141 120 135 Q128 141 136 136" fill="none" stroke="#1E293B" stroke-width="2.6" stroke-linecap="round"/></g><g transform="rotate(-12 62 128)"><path d="M74 188 L50 144 L72 138 L92 182 Z" fill="#2B6EDF"/><rect x="46" y="106" width="11" height="28" rx="5.5" fill="#DDE6F2" transform="rotate(-16 51 120)"/><rect x="61" y="104" width="11" height="30" rx="5.5" fill="#DDE6F2" transform="rotate(14 66 119)"/><ellipse cx="59" cy="134" rx="15" ry="13" fill="#DDE6F2"/><path d="M51 134 C54 128 64 128 67 134" fill="none" stroke="#9AAEC7" stroke-width="2.2" stroke-linecap="round"/></g></g></svg>`
+      },
+      {
+        id: "06",
+        name: "Chai",
+        file: "06_cinnamon_thumbs.svg",
+        pose: "Encouraging thumbs-up + joyful eyes",
+        outfit: "Teal crewneck sweater",
+        coat: "Warm cinnamon brown & oat",
+        colors: ["#9C6644", "#F3E1CE", "#2A9D8F", "#6B4229"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip06"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#D6F3EE"/><circle cx="120" cy="134" r="96" fill="#B8EAE1"/><g clip-path="url(#clip06)"><path d="M62 238 C64 176 86 158 120 158 C154 158 176 176 178 238 Z" fill="#2A9D8F"/><path d="M126 159 C158 164 176 184 178 238 L142 238 C144 202 138 174 126 159 Z" fill="#207D72"/><path d="M90 162 Q120 182 150 162" fill="none" stroke="#FFF8E7" stroke-width="7" stroke-linecap="round"/><path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#6B4229"/><path d="M72 86 L68 47 C68 42 72 40 76 43 L95 58 Z" fill="#E3B398"/><path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#6B4229"/><path d="M168 86 L172 47 C172 42 168 40 164 43 L145 58 Z" fill="#E3B398"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#9C6644"/><path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#805032"/><ellipse cx="120" cy="70" rx="10" ry="12" fill="#F3E1CE" opacity="0.85"/><ellipse cx="120" cy="136" rx="35" ry="24" fill="#F3E1CE"/><ellipse cx="80" cy="130" rx="10" ry="6" fill="#F48A7B" opacity="0.5"/><ellipse cx="160" cy="130" rx="10" ry="6" fill="#F48A7B" opacity="0.5"/><path d="M82 114 Q94 96 106 114" fill="none" stroke="#1E293B" stroke-width="6" stroke-linecap="round"/><path d="M134 114 Q146 96 158 114" fill="none" stroke="#1E293B" stroke-width="6" stroke-linecap="round"/><path d="M113 125 C113 122 127 122 127 125 C127 129 122 132 120 132 C118 132 113 129 113 125 Z" fill="#522F1B"/><path d="M106 138 Q120 154 134 138 Z" fill="#EC5341"/><path d="M104 137 Q112 142 120 135 Q128 142 136 137" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/><path d="M164 196 L186 156 L166 146 L146 186 Z" fill="#2A9D8F"/><rect x="172" y="122" width="13" height="24" rx="6.5" fill="#F3E1CE" transform="rotate(-10 178 134)"/><ellipse cx="182" cy="150" rx="16" ry="14" fill="#F3E1CE"/><path d="M174 146 H190 M174 152 H188" stroke="#C7A98B" stroke-width="2.4" stroke-linecap="round"/><path d="M198 110 L201 118 L209 121 L201 124 L198 132 L195 124 L187 121 L195 118 Z" fill="#F6BB26"/><circle cx="46" cy="108" r="5" fill="#F6BB26"/></g></svg>`
+      },
+      {
+        id: "07",
+        name: "Nova",
+        file: "07_white_champ.svg",
+        pose: "Victory fist-pump + starry ^ ^ grin",
+        outfit: "Blue headband + coral raglan tee",
+        coat: "Snow cream & cool slate shadow",
+        colors: ["#F8FAFC", "#CBD5E1", "#2B6EDF", "#EC5341"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip07"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#FFE7E2"/><circle cx="120" cy="134" r="96" fill="#FFD2C9"/><g clip-path="url(#clip07)"><rect x="44" y="54" width="12" height="6" rx="3" fill="#2B6EDF" transform="rotate(-24 50 57)"/><rect x="190" y="50" width="10" height="6" rx="3" fill="#F6BB26" transform="rotate(28 195 53)"/><circle cx="38" cy="108" r="5" fill="#3AA554"/><path d="M196 92 L199 100 L207 103 L199 106 L196 114 L193 106 L185 103 L193 100 Z" fill="#F6BB26"/><path d="M72 192 C36 186 28 152 44 134 C51 126 63 132 58 143 C52 155 56 170 76 174 Z" fill="#F8FAFC"/><path d="M44 134 C51 126 63 132 58 143 C56 147 54 150 53 153 C45 149 39 140 44 134 Z" fill="#CBD5E1"/><path d="M64 238 C64 178 86 158 120 158 C154 158 176 178 176 238 Z" fill="#FFFFFF"/><path d="M124 158 C156 162 176 182 176 238 L142 238 C142 200 136 174 124 158 Z" fill="#E2E8F0"/><path d="M64 238 C64 184 82 164 102 160 L96 238 Z" fill="#EC5341"/><path d="M176 238 C176 184 158 164 138 160 L144 238 Z" fill="#D93F2E"/><rect x="92" y="196" width="56" height="10" rx="5" fill="#2B6EDF"/><path d="M92 162 Q120 184 148 162" fill="none" stroke="#2B6EDF" stroke-width="6" stroke-linecap="round"/><path d="M158 176 C178 158 188 124 188 86 L160 88 C160 118 152 146 142 162 Z" fill="#EC5341"/><rect x="159" y="102" width="30" height="12" rx="6" fill="#2B6EDF"/><rect x="159" y="107" width="30" height="3.5" fill="#FFFFFF"/><circle cx="175" cy="76" r="18" fill="#F8FAFC"/><path d="M161 73 C161 68 169 68 169 73 L169 80 C169 83 161 83 161 80 Z" fill="#E2E8F0"/><path d="M169 71 C169 66 177 66 177 71 L177 80 C177 83 169 83 169 80 Z" fill="#E2E8F0"/><path d="M177 72 C177 67 185 67 185 72 L185 80 C185 83 177 83 177 80 Z" fill="#E2E8F0"/><ellipse cx="164" cy="83" rx="8" ry="5.5" fill="#FFFFFF" transform="rotate(-18 164 83)"/><path d="M74 182 C54 196 54 220 74 228 L88 214 C78 206 78 196 86 188 Z" fill="#EC5341"/><ellipse cx="82" cy="220" rx="13" ry="11" fill="#F8FAFC"/><g transform="rotate(4 120 116)"><path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#F8FAFC"/><path d="M71 86 L66 47 C66 42 70 40 74 43 L94 58 Z" fill="#FFADAD"/><path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#F8FAFC"/><path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#E2E8F0"/><path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#FFADAD" opacity="0.82"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#F8FAFC"/><path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#DCE4EE"/><path d="M56 118 L44 114 L52 128 L46 134 L60 135 Z" fill="#F8FAFC"/><path d="M184 118 L196 114 L188 128 L194 134 L180 135 Z" fill="#DCE4EE"/><path d="M57 96 Q120 74 183 96 L181 80 Q120 58 59 80 Z" fill="#2B6EDF"/><path d="M58 88 Q120 67 182 88" fill="none" stroke="#FFFFFF" stroke-width="3.5"/><path d="M60 88 L36 80 L40 94 L58 94 Z" fill="#1F59BE"/><path d="M80 116 Q93 99 106 116" fill="none" stroke="#1E293B" stroke-width="6" stroke-linecap="round"/><path d="M134 116 Q147 99 160 116" fill="none" stroke="#1E293B" stroke-width="6" stroke-linecap="round"/><ellipse cx="78" cy="130" rx="10" ry="6" fill="#FF8F8F" opacity="0.58"/><ellipse cx="162" cy="130" rx="10" ry="6" fill="#FF8F8F" opacity="0.58"/><path d="M113 125 C113 122 127 122 127 125 C127 129 122 132 120 132 C118 132 113 129 113 125 Z" fill="#EC5341"/><path d="M104 136 Q120 158 136 136 Z" fill="#D9483B"/><path d="M110 144 Q120 152 130 144 Q120 139 110 144 Z" fill="#FF9C94"/><path d="M104 136 Q120 142 136 136" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/></g></g><path d="M40 42 L43 50 L51 53 L43 56 L40 64 L37 56 L29 53 L37 50 Z" fill="#F6BB26"/></svg>`
+      },
+      {
+        id: "08",
+        name: "Latte",
+        file: "08_orange_coffee.svg",
+        pose: "Holding steaming mint mug",
+        outfit: "Indigo cardigan over cream tee",
+        coat: "Golden marmalade & rust stripes",
+        colors: ["#F2A83B", "#C87518", "#4F46E5", "#3AA554"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip08"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#E8E4FF"/><circle cx="120" cy="134" r="96" fill="#D6CFFF"/><g clip-path="url(#clip08)"><path d="M62 238 C62 176 86 156 120 156 C154 156 178 176 178 238 Z" fill="#4F46E5"/><path d="M124 156 C156 160 178 180 178 238 L142 238 C142 198 136 172 124 156 Z" fill="#3E36C2"/><path d="M98 160 L120 202 L142 160 Z" fill="#FFF6E5"/><path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#F2A83B"/><path d="M71 86 L66 47 C66 42 70 40 74 43 L94 58 Z" fill="#FFC59E"/><path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#F2A83B"/><path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#DC8F22"/><path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#FFC59E" opacity="0.82"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#F2A83B"/><path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#DC8F22"/><path d="M113 55 C113 66 116 74 120 75 C124 74 127 66 127 55 Z" fill="#C87518"/><path d="M98 59 C98 67 100 72 103 73 C106 73 108 69 107 57 Z" fill="#C87518"/><path d="M133 57 C132 69 134 73 137 73 C140 72 142 67 142 59 Z" fill="#C87518"/><path d="M58 106 L74 108 C77 109 77 114 73 114 L56 112 Z" fill="#C87518"/><path d="M60 119 L72 120 C75 120 75 125 71 125 L59 124 Z" fill="#C87518"/><path d="M182 106 L166 108 C163 109 163 114 167 114 L184 112 Z" fill="#A95F10"/><path d="M180 119 L168 120 C165 120 165 125 169 125 L181 124 Z" fill="#A95F10"/><ellipse cx="120" cy="136" rx="35" ry="24" fill="#FFF6E5"/><ellipse cx="80" cy="131" rx="9" ry="5.5" fill="#FF9273" opacity="0.52"/><ellipse cx="160" cy="131" rx="9" ry="5.5" fill="#FF9273" opacity="0.52"/><ellipse cx="94" cy="109" rx="8.5" ry="10" fill="#1E293B"/><circle cx="91.5" cy="104.5" r="3.2" fill="#FFFFFF"/><ellipse cx="146" cy="109" rx="8.5" ry="10" fill="#1E293B"/><circle cx="143.5" cy="104.5" r="3.2" fill="#FFFFFF"/><path d="M84 114 Q94 121 104 114 L104 122 L84 122 Z" fill="#F2A83B"/><path d="M136 114 Q146 121 156 114 L156 122 L136 122 Z" fill="#F2A83B"/><path d="M114 125 C114 122 126 122 126 125 C126 129 122 132 120 132 C118 132 114 129 114 125 Z" fill="#D4573B"/><path d="M107 136 Q113 143 120 136 Q127 143 133 136" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M112 162 C106 154 116 149 111 142" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" opacity="0.9"/><path d="M128 160 C122 152 132 147 127 140" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" opacity="0.85"/><path d="M148 186 C164 186 164 210 148 210" fill="none" stroke="#3AA554" stroke-width="7" stroke-linecap="round"/><rect x="88" y="176" width="64" height="48" rx="12" fill="#3AA554"/><path d="M126 176 L140 176 C146.6 176 152 181.4 152 188 L152 212 C152 218.6 146.6 224 140 224 L126 224 Z" fill="#2D8B44"/><ellipse cx="120" cy="178" rx="28" ry="5" fill="#7D4E2D"/><path d="M120 207 C110 199 109 191 115 191 C118 191 120 194 120 194 C120 194 122 191 125 191 C131 191 130 199 120 207 Z" fill="#FFF6E5"/><ellipse cx="86" cy="200" rx="14" ry="11" fill="#FFF6E5" transform="rotate(-8 86 200)"/><path d="M84 194 L84 205 M90 195 L90 205" stroke="#DECBB0" stroke-width="2.2" stroke-linecap="round"/><ellipse cx="154" cy="200" rx="14" ry="11" fill="#FFF6E5" transform="rotate(8 154 200)"/><path d="M150 195 L150 205 M156 194 L156 205" stroke="#DECBB0" stroke-width="2.2" stroke-linecap="round"/></g></svg>`
+      },
+      {
+        id: "09",
+        name: "Kiko",
+        file: "09_siamese_cool.svg",
+        pose: "Paw resting on headphones",
+        outfit: "Coral over-ear headphones + cream hoodie",
+        coat: "Siamese almond & chocolate",
+        colors: ["#EDE0CE", "#5C4033", "#38BDF8", "#EC5341"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip09"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#D5F3F7"/><circle cx="120" cy="134" r="96" fill="#B5E8F0"/><g clip-path="url(#clip09)"><path d="M62 238 C62 178 86 158 120 158 C154 158 178 178 178 238 Z" fill="#FFF7EB"/><path d="M124 158 C156 162 178 182 178 238 L142 238 C142 200 136 174 124 158 Z" fill="#ECDFCC"/><path d="M84 162 Q120 186 156 162 L152 150 Q120 170 88 150 Z" fill="#EC5341"/><path d="M108 178 L107 210" stroke="#EC5341" stroke-width="4.5" stroke-linecap="round"/><path d="M132 178 L133 210" stroke="#EC5341" stroke-width="4.5" stroke-linecap="round"/><circle cx="107" cy="212" r="4" fill="#5C4033"/><circle cx="133" cy="212" r="4" fill="#5C4033"/><g transform="rotate(-4 120 116)"><path d="M66 96 L58 36 C58 27 66 23 74 28 L104 52 Z" fill="#5C4033"/><path d="M71 86 L66 46 C66 41 70 39 74 42 L94 57 Z" fill="#9E7B6B"/><path d="M174 96 L182 36 C182 27 174 23 166 28 L136 52 Z" fill="#462F24"/><path d="M169 86 L174 46 C174 41 170 39 166 42 L146 57 Z" fill="#8A6758"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#EDE0CE"/><path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#DAC7AF"/><ellipse cx="120" cy="122" rx="46" ry="30" fill="#5C4033"/><path d="M138 94 C155 100 166 110 166 122 C166 138 148 150 122 152 C142 146 152 135 152 121 C152 108 146 99 138 94 Z" fill="#462F24"/><ellipse cx="97" cy="111" rx="10" ry="11.5" fill="#38BDF8"/><ellipse cx="97" cy="111" rx="6" ry="7.5" fill="#1E293B"/><circle cx="93.5" cy="105.5" r="3.2" fill="#FFFFFF"/><ellipse cx="143" cy="111" rx="10" ry="11.5" fill="#38BDF8"/><ellipse cx="143" cy="111" rx="6" ry="7.5" fill="#1E293B"/><circle cx="139.5" cy="105.5" r="3.2" fill="#FFFFFF"/><path d="M114 126 C114 123 126 123 126 126 C126 129 122 132 120 132 C118 132 114 129 114 126 Z" fill="#F29E95"/><path d="M108 139 Q122 145 135 136" fill="none" stroke="#FFF7EB" stroke-width="3.2" stroke-linecap="round"/><path d="M52 112 C48 56 80 42 120 42 C160 42 192 56 188 112" fill="none" stroke="#EC5341" stroke-width="11" stroke-linecap="round"/><path d="M84 48 Q120 39 156 48" fill="none" stroke="#F6BB26" stroke-width="4" stroke-linecap="round"/><rect x="42" y="96" width="22" height="44" rx="11" fill="#EC5341"/><rect x="54" y="102" width="10" height="32" rx="5" fill="#1E293B"/><circle cx="50" cy="118" r="5" fill="#F6BB26"/><rect x="176" y="96" width="22" height="44" rx="11" fill="#D93F2E"/><rect x="176" y="102" width="10" height="32" rx="5" fill="#1E293B"/><circle cx="190" cy="118" r="5" fill="#F6BB26"/></g><path d="M158 186 C182 178 202 154 202 132 L180 134 C178 150 166 164 150 170 Z" fill="#FFF7EB"/><ellipse cx="191" cy="128" rx="14" ry="12" fill="#5C4033" transform="rotate(-18 191 128)"/><path d="M185 123 L185 131 M192 122 L192 130" stroke="#9E7B6B" stroke-width="2.2" stroke-linecap="round"/><path d="M202 68 L202 44 L216 40 L216 62" fill="none" stroke="#EC5341" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="197" cy="69" r="5.5" fill="#EC5341"/><circle cx="211" cy="63" r="5.5" fill="#EC5341"/></g></svg>`
+      },
+      {
+        id: "10",
+        name: "Onyx",
+        file: "10_void_wizard.svg",
+        pose: "Hand on hip + sparkling raised paw",
+        outfit: "Royal purple capelet + gold star clasp",
+        coat: "Void charcoal & amber gold eyes",
+        colors: ["#1E2536", "#33415E", "#7C3AED", "#FBBF24"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip10"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#EFE7FF"/><circle cx="120" cy="134" r="96" fill="#DDD0FF"/><g clip-path="url(#clip10)"><path d="M74 188 C38 182 30 144 48 124 C56 115 69 124 62 135 C55 147 59 166 78 170 Z" fill="#1E2536"/><path d="M58 238 C58 174 84 156 120 156 C156 156 182 174 182 238 Z" fill="#7C3AED"/><path d="M124 156 C158 160 182 178 182 238 L142 238 C142 198 136 172 124 156 Z" fill="#6325CC"/><path d="M74 186 Q120 206 166 186" fill="none" stroke="#FBBF24" stroke-width="5" stroke-linecap="round"/><circle cx="120" cy="196" r="12" fill="#FBBF24"/><path d="M120 188 L122.3 193.2 L128 193.8 L123.6 197.5 L125 203 L120 200 L115 203 L116.4 197.5 L112 193.8 L117.7 193.2 Z" fill="#5B21B6"/><g transform="rotate(3 120 116)"><path d="M66 96 L58 34 C58 25 67 21 75 27 L105 52 Z" fill="#1E2536"/><path d="M71 85 L66 44 C66 39 71 37 75 41 L95 57 Z" fill="#7C3AED" opacity="0.68"/><path d="M174 96 L182 34 C182 25 173 21 165 27 L135 52 Z" fill="#1E2536"/><path d="M169 85 L174 44 C174 39 169 37 165 41 L145 57 Z" fill="#6325CC" opacity="0.68"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#1E2536"/><path d="M90 62 C72 72 64 90 64 112 C64 118 65 123 67 128 C70 96 86 74 116 64 C106 60 98 60 90 62 Z" fill="#33415E"/><path d="M123 68 A9 9 0 1 0 123 82 A7 7 0 1 1 123 68 Z" fill="#FBBF24"/><ellipse cx="94" cy="110" rx="11.5" ry="12" fill="#FBBF24"/><ellipse cx="95" cy="110" rx="5.5" ry="8.5" fill="#1E2936"/><circle cx="91" cy="105" r="3.2" fill="#FFFFFF"/><ellipse cx="146" cy="110" rx="11.5" ry="12" fill="#FBBF24"/><ellipse cx="145" cy="110" rx="5.5" ry="8.5" fill="#1E2936"/><circle cx="141" cy="105" r="3.2" fill="#FFFFFF"/><path d="M114 128 C114 125 126 125 126 128 C126 131 122 134 120 134 C118 134 114 131 114 128 Z" fill="#EC8A96"/><path d="M107 141 Q120 148 134 139" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/><path d="M56 118 L43 114 L52 128 L46 134 L60 135 Z" fill="#1E2536"/><path d="M184 118 L197 114 L188 128 L194 134 L180 135 Z" fill="#1E2536"/></g><path d="M74 186 C54 198 54 222 76 230 L86 216 C76 208 76 198 84 190 Z" fill="#1E2536"/><path d="M162 184 C182 170 194 146 194 118 L170 120 C168 140 160 158 148 172 Z" fill="#1E2536"/><ellipse cx="183" cy="112" rx="15" ry="14" fill="#33415E" transform="rotate(14 183 112)"/><ellipse cx="183" cy="116" rx="6.5" ry="5" fill="#FBBF24"/><circle cx="176" cy="108" r="2.8" fill="#FBBF24"/><circle cx="183" cy="105" r="2.8" fill="#FBBF24"/><circle cx="190" cy="108" r="2.8" fill="#FBBF24"/><path d="M198 72 L201 81 L210 84 L201 87 L198 96 L195 87 L186 84 L195 81 Z" fill="#FBBF24"/><path d="M40 62 L42 68 L48 70 L42 72 L40 78 L38 72 L32 70 L38 68 Z" fill="#7C3AED"/><circle cx="178" cy="64" r="4" fill="#38BDF8"/></g></svg>`
+      },
+      {
+        id: "11",
+        name: "Nib",
+        file: "11_lilac_writer.svg",
+        pose: "Excited raised fountain pen idea pose",
+        outfit: "Butter-yellow vest + white collar",
+        coat: "Lilac-gray, cloud cream & plum",
+        colors: ["#9B8EC4", "#6D5D9E", "#FCD34D", "#EC5341"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip11"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#FEF4CC"/><circle cx="120" cy="134" r="96" fill="#FCE8A4"/><g clip-path="url(#clip11)"><path d="M62 238 C62 178 86 158 120 158 C154 158 178 178 178 238 Z" fill="#FCD34D"/><path d="M124 158 C156 162 178 182 178 238 L142 238 C142 200 136 174 124 158 Z" fill="#EBB821"/><path d="M98 158 L120 194 L142 158 Z" fill="#FFFFFF"/><path d="M96 158 L114 176 L104 184 L88 164 Z" fill="#F1F5F9"/><path d="M144 158 L126 176 L136 184 L152 164 Z" fill="#E2E8F0"/><path d="M94 164 L120 202 L146 164" fill="none" stroke="#6D5D9E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><g transform="rotate(-3 120 116)"><path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#9B8EC4"/><path d="M58 38 C58 29 66 24 74 29 L82 35 L63 60 Z" fill="#6D5D9E"/><path d="M71 86 L66 47 C66 42 70 40 74 43 L94 58 Z" fill="#F5D0FE"/><path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#9B8EC4"/><path d="M182 38 C182 29 174 24 166 29 L158 35 L177 60 Z" fill="#5B4C8A"/><path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#F5D0FE" opacity="0.88"/><path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#9B8EC4"/><path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#8273B0"/><path d="M112 55 C112 68 115 78 120 80 C125 78 128 68 128 55 Z" fill="#F5F3FF"/><ellipse cx="120" cy="136" rx="34" ry="23" fill="#F5F3FF"/><ellipse cx="80" cy="131" rx="9" ry="5.5" fill="#FF9EB8" opacity="0.6"/><ellipse cx="160" cy="131" rx="9" ry="5.5" fill="#FF9EB8" opacity="0.6"/><ellipse cx="94" cy="109" rx="9.5" ry="11" fill="#1E293B"/><circle cx="91" cy="104" r="3.6" fill="#FFFFFF"/><circle cx="97" cy="113" r="1.8" fill="#FFFFFF"/><ellipse cx="146" cy="109" rx="9.5" ry="11" fill="#1E293B"/><circle cx="143" cy="104" r="3.6" fill="#FFFFFF"/><circle cx="149" cy="113" r="1.8" fill="#FFFFFF"/><path d="M84 92 Q94 87 104 92" fill="none" stroke="#5B4C8A" stroke-width="3.5" stroke-linecap="round"/><path d="M136 92 Q146 87 156 92" fill="none" stroke="#5B4C8A" stroke-width="3.5" stroke-linecap="round"/><path d="M114 126 C114 123 126 123 126 126 C126 129 122 132 120 132 C118 132 114 129 114 126 Z" fill="#EC5341"/><path d="M107 137 Q120 152 133 137 Z" fill="#D94858"/><path d="M112 143 Q120 148 128 143 Q120 140 112 143 Z" fill="#FF9EAF"/><path d="M105 136 Q113 141 120 136 Q127 141 135 136" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g><g transform="rotate(28 184 148)"><path d="M177 104 L184 82 L191 104 Z" fill="#F6BB26"/><path d="M184 84 L184 99" stroke="#5B4C8A" stroke-width="2" stroke-linecap="round"/><circle cx="184" cy="99" r="2.2" fill="#5B4C8A"/><rect x="176" y="104" width="16" height="84" rx="6" fill="#EC5341"/><rect x="176" y="122" width="16" height="6" fill="#F6BB26"/><rect x="184" y="104" width="8" height="84" rx="3" fill="#D93F2E"/></g><path d="M160 184 C178 176 190 162 192 144 L172 142 C168 156 158 168 148 174 Z" fill="#FFFFFF"/><ellipse cx="181" cy="146" rx="14" ry="12" fill="#F5F3FF" transform="rotate(-12 181 146)"/><path d="M176 141 L176 150 M183 140 L183 149" stroke="#C5B9E0" stroke-width="2.2" stroke-linecap="round"/><path d="M206 66 L209 75 L218 78 L209 81 L206 90 L203 81 L194 78 L203 75 Z" fill="#EC5341"/><circle cx="192" cy="60" r="4" fill="#6D5D9E"/></g></svg>`
+      },
+      {
+        id: "12",
+        name: "Mochi",
+        file: "12_peach_salute.svg",
+        pose: "Crisp two-finger salute + wink",
+        outfit: "Navy scout cap + gold neckerchief",
+        coat: "Strawberry-peach & coral tips",
+        colors: ["#F7A48C", "#D9684B", "#1E3A8A", "#F6BB26"],
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240"><defs><clipPath id="clip12"><circle cx="120" cy="120" r="112"/></clipPath></defs><circle cx="120" cy="120" r="112" fill="#DAF2DF"/><circle cx="120" cy="134" r="96" fill="#BFE7C7"/><g clip-path="url(#clip12)"><path d="M62 238 C62 178 86 158 120 158 C154 158 178 178 178 238 Z" fill="#FFF5EF"/><path d="M124 158 C156 162 178 182 178 238 L142 238 C142 200 136 174 124 158 Z" fill="#F2E2D8"/><path d="M84 162 L120 206 L156 162 Z" fill="#F6BB26"/><path d="M120 162 L156 162 L120 206 Z" fill="#E3A30B"/><circle cx="120" cy="176" r="8" fill="#1E3A8A"/><circle cx="120" cy="176" r="4" fill="#FFF5EF"/><rect x="84" y="206" width="20" height="18" rx="4" fill="#F2E2D8"/><circle cx="94" cy="215" r="4.5" fill="#EC5341"/><g transform="rotate(4 120 118)"><path d="M66 98 L58 40 C58 31 66 26 74 31 L104 54 Z" fill="#F7A48C"/><path d="M58 40 C58 31 66 26 74 31 L82 37 L63 62 Z" fill="#D9684B"/><path d="M71 88 L66 49 C66 44 70 42 74 45 L94 60 Z" fill="#FFD3C7"/><path d="M174 98 L182 40 C182 31 174 26 166 31 L136 54 Z" fill="#F7A48C"/><path d="M182 40 C182 31 174 26 166 31 L158 37 L177 62 Z" fill="#C4573B"/><path d="M169 88 L174 49 C174 44 170 42 166 45 L146 60 Z" fill="#FFD3C7" opacity="0.86"/><path d="M56 118 C56 78 82 56 120 56 C158 56 184 78 184 118 C184 152 156 170 120 170 C84 170 56 152 56 118 Z" fill="#F7A48C"/><path d="M150 63 C172 74 184 93 184 118 C184 150 158 168 126 170 C156 160 169 140 169 114 C169 90 162 73 150 63 Z" fill="#E38A70"/><g transform="rotate(-11 114 60)"><path d="M68 68 C68 42 90 34 118 34 C146 34 166 44 166 68 Z" fill="#1E3A8A"/><path d="M126 35 C150 38 166 48 166 68 L138 68 C138 52 134 41 126 35 Z" fill="#152B69"/><path d="M76 66 Q126 56 176 74 Q124 84 76 66 Z" fill="#152B69"/><circle cx="116" cy="51" r="7" fill="#F6BB26"/><circle cx="116" cy="51" r="3" fill="#1E3A8A"/></g><ellipse cx="120" cy="138" rx="34" ry="23" fill="#FFF5EF"/><ellipse cx="80" cy="133" rx="9" ry="5.5" fill="#FF8570" opacity="0.58"/><ellipse cx="160" cy="133" rx="9" ry="5.5" fill="#FF8570" opacity="0.58"/><path d="M84 114 Q94 102 104 114" fill="none" stroke="#1E293B" stroke-width="5.5" stroke-linecap="round"/><ellipse cx="146" cy="112" rx="9" ry="10.5" fill="#1E293B"/><circle cx="143" cy="107" r="3.4" fill="#FFFFFF"/><circle cx="149" cy="116" r="1.6" fill="#FFFFFF"/><path d="M114 127 C114 124 126 124 126 127 C126 130 122 133 120 133 C118 133 114 130 114 127 Z" fill="#D95338"/><path d="M107 139 Q120 153 133 139 Z" fill="#DC5848"/><path d="M112 144 Q120 149 128 144 Q120 141 112 144 Z" fill="#FFA499"/><path d="M105 138 Q113 143 120 138 Q127 143 135 138" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M72 184 C52 168 46 138 56 106 L80 112 C74 134 76 154 88 170 Z" fill="#FFF5EF"/><g transform="rotate(24 72 102)"><ellipse cx="72" cy="106" rx="14" ry="12" fill="#FFF5EF"/><rect x="64" y="84" width="8" height="22" rx="4" fill="#FFF5EF"/><rect x="73" y="82" width="8" height="24" rx="4" fill="#FFF5EF"/><path d="M72 86 L72 102" stroke="#E0C9BC" stroke-width="2" stroke-linecap="round"/></g><path d="M40 72 L43 80 L51 83 L43 86 L40 94 L37 86 L29 83 L37 80 Z" fill="#F6BB26"/><circle cx="198" cy="84" r="4.5" fill="#EC5341"/></g></svg>`
+      }
+    ];
+
+    const scopeSvg = (svg, prefix) =>
+      svg.replace(/id="clip(\d+)"/g, `id="${prefix}clip$1"`)
+         .replace(/url\(#clip(\d+)\)/g, `url(#${prefix}clip$1)`);
+
+    const stripEl = document.getElementById("quickStrip");
+    const galleryEl = document.getElementById("gallery");
+    const picked = new Set();
+    const updatePicked = () => {
+      const el = document.getElementById("pickedSummary");
+      el.textContent = picked.size ? `Shortlisted: ${[...picked].sort().join(", ")}` : "Tap ★ Pick to shortlist favorites";
+    };
+    updatePicked();
+
+    CATS.forEach((cat) => {
+      // Quick strip item
+      const a = document.createElement("a");
+      a.className = "strip-item";
+      a.href = `#cat-${cat.id}`;
+      a.innerHTML = `<div class="strip-icon">${scopeSvg(cat.svg, "strip_")}</div><span class="strip-name">${cat.id} ${cat.name}</span>`;
+      stripEl.appendChild(a);
+
+      // Gallery card
+      const card = document.createElement("article");
+      card.className = "card";
+      card.id = `cat-${cat.id}`;
+      const swatches = cat.colors.map(c => `<span class="swatch"><span class="dot" style="background:${c}"></span>${c}</span>`).join("");
+      card.innerHTML = `
+        <div class="stage" title="Click to bounce">
+          <span class="badge-num">#${cat.id}</span>
+          <button type="button" class="pick-btn">☆ Pick</button>
+          <div class="hero-wrap">${scopeSvg(cat.svg, "hero_")}</div>
+          <div class="mini-row">
+            <div class="mini-box"><div class="mini-avatar">${scopeSvg(cat.svg, "av_")}</div>64px</div>
+            <div class="mini-box"><div class="mini-launch">${scopeSvg(cat.svg, "ic_")}</div>48px</div>
+          </div>
+        </div>
+        <div class="title-row">
+          <h2>${cat.name}</h2>
+          <span class="file-tag">${cat.file}</span>
+        </div>
+        <p class="meta"><strong>Pose:</strong> ${cat.pose}<br><strong>Outfit:</strong> ${cat.outfit}<br><strong>Coat:</strong> ${cat.coat}</p>
+        <div class="swatches">${swatches}</div>
+      `;
+
+      const stage = card.querySelector(".stage");
+      stage.addEventListener("click", (e) => {
+        if (e.target.closest(".pick-btn")) return;
+        stage.classList.remove("bounce");
+        void stage.offsetWidth;
+        stage.classList.add("bounce");
+      });
+
+      const pickBtn = card.querySelector(".pick-btn");
+      pickBtn.addEventListener("click", () => {
+        if (picked.has(cat.name)) {
+          picked.delete(cat.name);
+          card.classList.remove("picked");
+          pickBtn.textContent = "☆ Pick";
+        } else {
+          picked.add(cat.name);
+          card.classList.add("picked");
+          pickBtn.textContent = "★ Picked";
+        }
+        updatePicked();
+      });
+
+      galleryEl.appendChild(card);
+    });
+
+    // Backdrop switcher
+    document.querySelectorAll("[data-bg]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-bg]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        document.body.classList.remove("dark", "launcher");
+        if (btn.dataset.bg === "dark") document.body.classList.add("dark");
+        if (btn.dataset.bg === "launcher") document.body.classList.add("launcher");
+      });
+    });
+
+    // Size switcher
+    document.querySelectorAll("[data-size]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-size]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        document.body.classList.remove("size-hero", "size-avatar", "size-launcher");
+        document.body.classList.add(`size-${btn.dataset.size}`);
+      });
+    });
+
+    // Loop bounce toggle
+    const toggleAnim = document.getElementById("toggleAnim");
+    toggleAnim.addEventListener("click", () => {
+      document.body.classList.toggle("animate-all");
+      toggleAnim.classList.toggle("active");
+    });
+  </script>
+</body>
+</html>

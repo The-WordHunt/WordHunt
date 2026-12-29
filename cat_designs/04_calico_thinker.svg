@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <clipPath id="clip04">
+      <circle cx="120" cy="120" r="112"/>
+    </clipPath>
+  </defs>
+  <!-- Background -->
+  <circle cx="120" cy="120" r="112" fill="#FFF3C7"/>
+  <circle cx="120" cy="134" r="96" fill="#FFE699"/>
+
+  <g clip-path="url(#clip04)">
+    <!-- Sweater Body -->
+    <path d="M64 238 C64 178 86 158 120 158 C154 158 176 178 176 238 Z" fill="#3B4861"/>
+    <path d="M124 158 C156 162 176 182 176 238 L142 238 C142 200 136 174 124 158 Z" fill="#2B364A"/>
+    <path d="M88 164 Q120 184 152 164" fill="none" stroke="#F6BB26" stroke-width="6" stroke-linecap="round"/>
+
+    <!-- Ears -->
+    <path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#F0933D"/>
+    <path d="M71 86 L66 47 C66 42 70 40 74 43 L94 58 Z" fill="#FFC0AE"/>
+    <path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#3B4861"/>
+    <path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#FFC0AE"/>
+
+    <!-- Head (Calico Pearl + Ginger & Slate patches) -->
+    <path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#FFF8EE"/>
+    <path d="M56 116 C56 78 80 56 112 54 C112 78 100 100 72 104 C62 105 56 110 56 116 Z" fill="#F0933D"/>
+    <path d="M142 57 C168 66 184 87 184 116 C184 124 182 132 178 138 C158 132 146 112 142 84 Z" fill="#3B4861"/>
+
+    <!-- Golden Artist Beret -->
+    <ellipse cx="114" cy="54" rx="46" ry="18" fill="#F6BB26" transform="rotate(-10 114 54)"/>
+    <path d="M108 38 L112 28" stroke="#D49600" stroke-width="6" stroke-linecap="round"/>
+
+    <!-- Round Glasses -->
+    <circle cx="93" cy="112" r="20" fill="#FFFFFF" fill-opacity="0.32" stroke="#1E293B" stroke-width="4.5"/>
+    <circle cx="147" cy="112" r="20" fill="#FFFFFF" fill-opacity="0.32" stroke="#1E293B" stroke-width="4.5"/>
+    <path d="M113 111 Q120 106 127 111" fill="none" stroke="#1E293B" stroke-width="4.2" stroke-linecap="round"/>
+
+    <!-- Curious upward-looking eyes -->
+    <ellipse cx="95" cy="109" rx="7.5" ry="9" fill="#1E293B"/>
+    <circle cx="92.5" cy="104.5" r="2.8" fill="#FFFFFF"/>
+    <ellipse cx="149" cy="109" rx="7.5" ry="9" fill="#1E293B"/>
+    <circle cx="146.5" cy="104.5" r="2.8" fill="#FFFFFF"/>
+
+    <!-- Rosy cheeks -->
+    <ellipse cx="78" cy="134" rx="9" ry="5.5" fill="#FF9E8A" opacity="0.58"/>
+    <ellipse cx="162" cy="134" rx="9" ry="5.5" fill="#FF9E8A" opacity="0.58"/>
+
+    <!-- Nose & curious "ooh" smile -->
+    <path d="M114 128 C114 125 126 125 126 128 C126 131 122 134 120 134 C118 134 114 131 114 128 Z" fill="#EC5341"/>
+    <path d="M112 142 Q120 140 128 143" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+
+    <!-- Thoughtful Chin-Tap Paw -->
+    <path d="M136 226 C140 198 138 176 128 160 L108 166 C114 184 116 206 112 228 Z" fill="#3B4861"/>
+    <ellipse cx="117" cy="158" rx="15" ry="12" fill="#FFF8EE" transform="rotate(-18 117 158)"/>
+    <path d="M111 153 L111 160 M118 152 L118 160" stroke="#D1C2AD" stroke-width="2.2" stroke-linecap="round"/>
+
+    <!-- Idea sparkles floating upper right -->
+    <path d="M192 52 L195 62 L205 65 L195 68 L192 78 L189 68 L179 65 L189 62 Z" fill="#EC5341"/>
+    <circle cx="206" cy="90" r="4.5" fill="#2B6EDF"/>
+  </g>
+</svg>

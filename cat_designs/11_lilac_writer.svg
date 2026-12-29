@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <clipPath id="clip11">
+      <circle cx="120" cy="120" r="112"/>
+    </clipPath>
+  </defs>
+  <!-- Background -->
+  <circle cx="120" cy="120" r="112" fill="#FEF4CC"/>
+  <circle cx="120" cy="134" r="96" fill="#FCE8A4"/>
+
+  <g clip-path="url(#clip11)">
+    <!-- Butter Yellow Sweater Vest Body -->
+    <path d="M62 238 C62 178 86 158 120 158 C154 158 178 178 178 238 Z" fill="#FCD34D"/>
+    <path d="M124 158 C156 162 178 182 178 238 L142 238 C142 200 136 174 124 158 Z" fill="#EBB821"/>
+    <!-- White collared shirt underneath -->
+    <path d="M98 158 L120 194 L142 158 Z" fill="#FFFFFF"/>
+    <path d="M96 158 L114 176 L104 184 L88 164 Z" fill="#F1F5F9"/>
+    <path d="M144 158 L126 176 L136 184 L152 164 Z" fill="#E2E8F0"/>
+    <!-- Vest V-rib trim -->
+    <path d="M94 164 L120 202 L146 164" fill="none" stroke="#6D5D9E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Ears (Lilac with Plum tips) -->
+    <g transform="rotate(-3 120 116)">
+      <path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#9B8EC4"/>
+      <path d="M58 38 C58 29 66 24 74 29 L82 35 L63 60 Z" fill="#6D5D9E"/>
+      <path d="M71 86 L66 47 C66 42 70 40 74 43 L94 58 Z" fill="#F5D0FE"/>
+
+      <path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#9B8EC4"/>
+      <path d="M182 38 C182 29 174 24 166 29 L158 35 L177 60 Z" fill="#5B4C8A"/>
+      <path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#F5D0FE" opacity="0.88"/>
+
+      <!-- Head (Soft Lilac-Gray) -->
+      <path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#9B8EC4"/>
+      <!-- Flat 2-tone shadow crescent -->
+      <path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#8273B0"/>
+
+      <!-- Cloud Cream Forehead blaze & muzzle -->
+      <path d="M112 55 C112 68 115 78 120 80 C125 78 128 68 128 55 Z" fill="#F5F3FF"/>
+      <ellipse cx="120" cy="136" rx="34" ry="23" fill="#F5F3FF"/>
+
+      <!-- Rosy blush -->
+      <ellipse cx="80" cy="131" rx="9" ry="5.5" fill="#FF9EB8" opacity="0.6"/>
+      <ellipse cx="160" cy="131" rx="9" ry="5.5" fill="#FF9EB8" opacity="0.6"/>
+
+      <!-- Bright Idea Eyes -->
+      <ellipse cx="94" cy="109" rx="9.5" ry="11" fill="#1E293B"/>
+      <circle cx="91" cy="104" r="3.6" fill="#FFFFFF"/>
+      <circle cx="97" cy="113" r="1.8" fill="#FFFFFF"/>
+
+      <ellipse cx="146" cy="109" rx="9.5" ry="11" fill="#1E293B"/>
+      <circle cx="143" cy="104" r="3.6" fill="#FFFFFF"/>
+      <circle cx="149" cy="113" r="1.8" fill="#FFFFFF"/>
+
+      <!-- Excited Eyebrows -->
+      <path d="M84 92 Q94 87 104 92" fill="none" stroke="#5B4C8A" stroke-width="3.5" stroke-linecap="round"/>
+      <path d="M136 92 Q146 87 156 92" fill="none" stroke="#5B4C8A" stroke-width="3.5" stroke-linecap="round"/>
+
+      <!-- Nose & delighted smile -->
+      <path d="M114 126 C114 123 126 123 126 126 C126 129 122 132 120 132 C118 132 114 129 114 126 Z" fill="#EC5341"/>
+      <path d="M107 137 Q120 152 133 137 Z" fill="#D94858"/>
+      <path d="M112 143 Q120 148 128 143 Q120 140 112 143 Z" fill="#FF9EAF"/>
+      <path d="M105 136 Q113 141 120 136 Q127 141 135 136" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Sleek Coral Fountain Pen held tilted upward -->
+    <g transform="rotate(28 184 148)">
+      <!-- Gold Nib tip -->
+      <path d="M177 104 L184 82 L191 104 Z" fill="#F6BB26"/>
+      <path d="M184 84 L184 99" stroke="#5B4C8A" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="184" cy="99" r="2.2" fill="#5B4C8A"/>
+      <!-- Coral Pen barrel -->
+      <rect x="176" y="104" width="16" height="84" rx="6" fill="#EC5341"/>
+      <rect x="176" y="122" width="16" height="6" fill="#F6BB26"/>
+      <rect x="184" y="104" width="8" height="84" rx="3" fill="#D93F2E"/>
+    </g>
+
+    <!-- Right Arm holding pen up excitedly -->
+    <path d="M160 184 C178 176 190 162 192 144 L172 142 C168 156 158 168 148 174 Z" fill="#FFFFFF"/>
+    <ellipse cx="181" cy="146" rx="14" ry="12" fill="#F5F3FF" transform="rotate(-12 181 146)"/>
+    <path d="M176 141 L176 150 M183 140 L183 149" stroke="#C5B9E0" stroke-width="2.2" stroke-linecap="round"/>
+
+    <!-- Idea sparkle near pen nib -->
+    <path d="M206 66 L209 75 L218 78 L209 81 L206 90 L203 81 L194 78 L203 75 Z" fill="#EC5341"/>
+    <circle cx="192" cy="60" r="4" fill="#6D5D9E"/>
+  </g>
+</svg>

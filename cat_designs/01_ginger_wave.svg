@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <clipPath id="clip01">
+      <circle cx="120" cy="120" r="112"/>
+    </clipPath>
+  </defs>
+  <!-- Background -->
+  <circle cx="120" cy="120" r="112" fill="#DCEBFF"/>
+  <circle cx="120" cy="134" r="96" fill="#C7E0FF"/>
+
+  <g clip-path="url(#clip01)">
+    <!-- Tail curling right -->
+    <path d="M168 188 C206 184 214 148 198 130 C190 121 177 128 183 139 C190 151 186 168 164 170 Z" fill="#F59B42"/>
+    <path d="M198 130 C190 121 177 128 183 139 C185 142 187 145 188 148 C197 144 203 136 198 130 Z" fill="#C96A1B"/>
+
+    <!-- Hoodie Body -->
+    <path d="M64 236 C64 180 86 160 120 160 C154 160 176 180 176 236 Z" fill="#2B6EDF"/>
+    <path d="M120 160 C154 160 176 180 176 236 L140 236 C142 200 135 174 120 160 Z" fill="#1F59BE"/>
+    <!-- Hoodie collar & strings -->
+    <path d="M84 164 Q120 188 156 164 L152 152 Q120 172 88 152 Z" fill="#3F84F5"/>
+    <path d="M108 176 L106 206" stroke="#FFF8E7" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M132 176 L134 206" stroke="#FFF8E7" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="106" cy="208" r="4" fill="#F6BB26"/>
+    <circle cx="134" cy="208" r="4" fill="#F6BB26"/>
+
+    <!-- Left Resting Arm -->
+    <path d="M72 184 C54 196 52 222 68 232 L86 226 C80 212 80 198 88 188 Z" fill="#2B6EDF"/>
+    <ellipse cx="76" cy="222" rx="14" ry="12" fill="#FFF4DF"/>
+
+    <!-- Ears (head tilted slightly left) -->
+    <g transform="rotate(-5 120 116)">
+      <!-- Left Ear -->
+      <path d="M66 96 L58 38 C57 29 66 24 74 29 L104 52 Z" fill="#F59B42"/>
+      <path d="M71 85 L66 46 C66 41 70 39 74 42 L95 57 Z" fill="#FFBE98"/>
+      <!-- Right Ear -->
+      <path d="M174 96 L182 38 C183 29 174 24 166 29 L136 52 Z" fill="#F59B42"/>
+      <path d="M169 85 L174 46 C174 41 170 39 166 42 L145 57 Z" fill="#E38229"/>
+      <path d="M169 85 L174 46 C174 41 170 39 166 42 L145 57 Z" fill="#FFBE98" opacity="0.82"/>
+
+      <!-- Head -->
+      <path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#F59B42"/>
+      <!-- Flat 2-tone right shadow crescent -->
+      <path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#DE832B"/>
+
+      <!-- Forehead stripes -->
+      <path d="M111 55 C111 66 114 75 117 77 C120 79 124 77 125 74 C126 71 124 62 123 54 Z" fill="#C96A1B"/>
+      <path d="M97 59 C96 68 98 74 101 75 C104 76 107 73 107 69 L106 56 Z" fill="#C96A1B"/>
+      <path d="M133 56 L133 69 C133 73 136 76 139 75 C142 74 144 68 143 59 Z" fill="#C96A1B"/>
+
+      <!-- Cheek tufts -->
+      <path d="M56 118 L43 114 L52 128 L46 134 L60 135 Z" fill="#F59B42"/>
+      <path d="M184 118 L197 114 L188 128 L194 134 L180 135 Z" fill="#DE832B"/>
+
+      <!-- Cream muzzle -->
+      <ellipse cx="120" cy="136" rx="34" ry="24" fill="#FFF4DF"/>
+
+      <!-- Rosy blush -->
+      <ellipse cx="80" cy="130" rx="10" ry="6" fill="#FF8F7A" opacity="0.55"/>
+      <ellipse cx="160" cy="130" rx="10" ry="6" fill="#FF8F7A" opacity="0.55"/>
+
+      <!-- Eyes: Left open sparkling, Right cheerful wink -->
+      <ellipse cx="94" cy="109" rx="9" ry="11" fill="#1E293B"/>
+      <circle cx="91" cy="104" r="3.6" fill="#FFFFFF"/>
+      <circle cx="97" cy="113" r="1.7" fill="#FFFFFF"/>
+      <path d="M136 112 Q146 99 156 112" fill="none" stroke="#1E293B" stroke-width="5.5" stroke-linecap="round"/>
+
+      <!-- Nose & happy open smile -->
+      <path d="M113 125 C113 122 127 122 127 125 C127 129 122 132 120 132 C118 132 113 129 113 125 Z" fill="#EC5341"/>
+      <path d="M120 132 L120 137" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/>
+      <path d="M107 137 Q120 152 133 137 Z" fill="#E05D53"/>
+      <path d="M112 142 Q120 148 128 142 Q120 139 112 142 Z" fill="#FF9C94"/>
+      <path d="M105 136 Q113 141 120 136 Q127 141 135 136" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Raised Waving Right Arm & Paw -->
+    <path d="M160 180 C180 166 196 142 198 112 L172 110 C170 130 160 150 148 164 Z" fill="#2B6EDF"/>
+    <ellipse cx="185" cy="100" rx="18" ry="17" fill="#FFF4DF" transform="rotate(14 185 100)"/>
+    <!-- Cute pink toe beans -->
+    <ellipse cx="185" cy="105" rx="7.5" ry="5.5" fill="#FFAB9B"/>
+    <circle cx="176" cy="95" r="3.4" fill="#FFAB9B"/>
+    <circle cx="184" cy="91" r="3.4" fill="#FFAB9B"/>
+    <circle cx="193" cy="94" r="3.4" fill="#FFAB9B"/>
+    <!-- Wave motion lines -->
+    <path d="M206 82 Q216 94 210 108" fill="none" stroke="#F6BB26" stroke-width="4" stroke-linecap="round"/>
+    <path d="M216 74 Q228 92 220 112" fill="none" stroke="#F6BB26" stroke-width="3.2" stroke-linecap="round" opacity="0.7"/>
+  </g>
+
+  <!-- Crisp badge sparkle -->
+  <path d="M40 70 L43 79 L52 82 L43 85 L40 94 L37 85 L28 82 L37 79 Z" fill="#F6BB26"/>
+</svg>

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <clipPath id="clip08">
+      <circle cx="120" cy="120" r="112"/>
+    </clipPath>
+  </defs>
+  <!-- Background -->
+  <circle cx="120" cy="120" r="112" fill="#E8E4FF"/>
+  <circle cx="120" cy="134" r="96" fill="#D6CFFF"/>
+
+  <g clip-path="url(#clip08)">
+    <!-- Soft Indigo Cardigan Body -->
+    <path d="M62 238 C62 176 86 156 120 156 C154 156 178 176 178 238 Z" fill="#4F46E5"/>
+    <path d="M124 156 C156 160 178 180 178 238 L142 238 C142 198 136 172 124 156 Z" fill="#3E36C2"/>
+    <!-- Inner cream shirt V -->
+    <path d="M98 160 L120 202 L142 160 Z" fill="#FFF6E5"/>
+
+    <!-- Ears -->
+    <path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#F2A83B"/>
+    <path d="M71 86 L66 47 C66 42 70 40 74 43 L94 58 Z" fill="#FFC59E"/>
+    <path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#F2A83B"/>
+    <path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#DC8F22"/>
+    <path d="M169 86 L174 47 C174 42 170 40 166 43 L146 58 Z" fill="#FFC59E" opacity="0.82"/>
+
+    <!-- Head (Golden Marmalade) -->
+    <path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#F2A83B"/>
+    <!-- Flat 2-tone shadow crescent -->
+    <path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#DC8F22"/>
+
+    <!-- Rust Marmalade Stripes -->
+    <path d="M113 55 C113 66 116 74 120 75 C124 74 127 66 127 55 Z" fill="#C87518"/>
+    <path d="M98 59 C98 67 100 72 103 73 C106 73 108 69 107 57 Z" fill="#C87518"/>
+    <path d="M133 57 C132 69 134 73 137 73 C140 72 142 67 142 59 Z" fill="#C87518"/>
+    <!-- Side cheek stripes -->
+    <path d="M58 106 L74 108 C77 109 77 114 73 114 L56 112 Z" fill="#C87518"/>
+    <path d="M60 119 L72 120 C75 120 75 125 71 125 L59 124 Z" fill="#C87518"/>
+    <path d="M182 106 L166 108 C163 109 163 114 167 114 L184 112 Z" fill="#A95F10"/>
+    <path d="M180 119 L168 120 C165 120 165 125 169 125 L181 124 Z" fill="#A95F10"/>
+
+    <!-- Vanilla Muzzle -->
+    <ellipse cx="120" cy="136" rx="35" ry="24" fill="#FFF6E5"/>
+
+    <!-- Rosy cheeks -->
+    <ellipse cx="80" cy="131" rx="9" ry="5.5" fill="#FF9273" opacity="0.52"/>
+    <ellipse cx="160" cy="131" rx="9" ry="5.5" fill="#FF9273" opacity="0.52"/>
+
+    <!-- Cozy smiling half-eyes -->
+    <ellipse cx="94" cy="109" rx="8.5" ry="10" fill="#1E293B"/>
+    <circle cx="91.5" cy="104.5" r="3.2" fill="#FFFFFF"/>
+    <ellipse cx="146" cy="109" rx="8.5" ry="10" fill="#1E293B"/>
+    <circle cx="143.5" cy="104.5" r="3.2" fill="#FFFFFF"/>
+    <!-- Gentle relaxed lower cheek lids -->
+    <path d="M84 114 Q94 121 104 114 L104 122 L84 122 Z" fill="#F2A83B"/>
+    <path d="M136 114 Q146 121 156 114 L156 122 L136 122 Z" fill="#F2A83B"/>
+
+    <!-- Nose & warm cozy smile -->
+    <path d="M114 125 C114 122 126 122 126 125 C126 129 122 132 120 132 C118 132 114 129 114 125 Z" fill="#D4573B"/>
+    <path d="M107 136 Q113 143 120 136 Q127 143 133 136" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Cozy Steam Curl above mug -->
+    <path d="M112 162 C106 154 116 149 111 142" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" opacity="0.9"/>
+    <path d="M128 160 C122 152 132 147 127 140" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" opacity="0.85"/>
+
+    <!-- Mint-green Mug held in both paws -->
+    <path d="M148 186 C164 186 164 210 148 210" fill="none" stroke="#3AA554" stroke-width="7" stroke-linecap="round"/>
+    <rect x="88" y="176" width="64" height="48" rx="12" fill="#3AA554"/>
+    <path d="M126 176 L140 176 C146.6 176 152 181.4 152 188 L152 212 C152 218.6 146.6 224 140 224 L126 224 Z" fill="#2D8B44"/>
+    <ellipse cx="120" cy="178" rx="28" ry="5" fill="#7D4E2D"/>
+    <!-- Mug tiny cream heart -->
+    <path d="M120 207 C110 199 109 191 115 191 C118 191 120 194 120 194 C120 194 122 191 125 191 C131 191 130 199 120 207 Z" fill="#FFF6E5"/>
+
+    <!-- Both Paws hugging mug sides -->
+    <ellipse cx="86" cy="200" rx="14" ry="11" fill="#FFF6E5" transform="rotate(-8 86 200)"/>
+    <path d="M84 194 L84 205 M90 195 L90 205" stroke="#DECBB0" stroke-width="2.2" stroke-linecap="round"/>
+    <ellipse cx="154" cy="200" rx="14" ry="11" fill="#FFF6E5" transform="rotate(8 154 200)"/>
+    <path d="M150 195 L150 205 M156 194 L156 205" stroke="#DECBB0" stroke-width="2.2" stroke-linecap="round"/>
+  </g>
+</svg>

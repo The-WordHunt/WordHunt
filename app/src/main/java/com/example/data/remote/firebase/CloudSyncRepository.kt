@@ -105,7 +105,8 @@ class CloudSyncRepository(
         displayName: String,
         email: String? = null,
         avatarId: String = AvatarCatalog.DEFAULT_ID,
-        rankTier: String = AvatarCatalog.DEFAULT_RANK_TIER
+        rankTier: String = AvatarCatalog.DEFAULT_RANK_TIER,
+        initialSnapshot: CloudUserSnapshot? = null
     ): Result<String> {
         val normalized = CloudSyncMerger.normalizeUsername(rawUsername)
         if (!CloudSyncMerger.isValidUsername(normalized)) {
@@ -172,25 +173,42 @@ class CloudSyncRepository(
                         )
                     )
                 } else {
-                    val initialUserDoc = mutableMapOf<String, Any>(
-                        "uid" to uid,
-                        "username" to normalized,
-                        "displayName" to safeDisplayName,
-                        "avatarId" to safeAvatarId,
-                        "rankTier" to safeRankTier,
-                        "onlinePoints" to 0,
-                        "wins" to 0,
-                        "losses" to 0,
-                        "draws" to 0,
-                        "schemaVersion" to CloudSyncMerger.CURRENT_SCHEMA_VERSION,
-                        "journeyLevel" to 1,
-                        "coins" to HuntCoinEconomy.WELCOME_BONUS_COINS,
-                        "diamonds" to 0,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                    if (!email.isNullOrBlank()) {
-                        initialUserDoc["email"] = email.trim().take(254)
+                    val initialUserDoc = if (initialSnapshot != null) {
+                        buildUserProfilePayload(
+                            uid = uid,
+                            email = email,
+                            snapshot = initialSnapshot.copy(
+                                uid = uid,
+                                username = normalized,
+                                displayName = safeDisplayName,
+                                avatarId = safeAvatarId,
+                                rankTier = safeRankTier
+                            ),
+                            includeCreatedAt = true,
+                            deviceId = null
+                        )
+                    } else {
+                        mutableMapOf<String, Any>(
+                            "uid" to uid,
+                            "username" to normalized,
+                            "displayName" to safeDisplayName,
+                            "avatarId" to safeAvatarId,
+                            "rankTier" to safeRankTier,
+                            "onlinePoints" to 0,
+                            "wins" to 0,
+                            "losses" to 0,
+                            "draws" to 0,
+                            "schemaVersion" to CloudSyncMerger.CURRENT_SCHEMA_VERSION,
+                            "journeyLevel" to 1,
+                            "coins" to HuntCoinEconomy.WELCOME_BONUS_COINS,
+                            "diamonds" to 0,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ).also { map ->
+                            if (!email.isNullOrBlank()) {
+                                map["email"] = email.trim().take(254)
+                            }
+                        }
                     }
                     transaction.set(userRef, initialUserDoc)
                 }

@@ -252,7 +252,13 @@ fun HomeScreen(
             }
         }
     }
-    val selectedTab by remember { androidx.compose.runtime.derivedStateOf { pagerState.targetPage } }
+    val selectedTab by remember(pagerState) {
+        androidx.compose.runtime.derivedStateOf {
+            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                .coerceIn(0f, 2f)
+                .roundToInt()
+        }
+    }
     LaunchedEffect(pagerState.isScrollInProgress) {
         if (!pagerState.isScrollInProgress) {
             directSkipTarget = null

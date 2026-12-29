@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <clipPath id="clip02">
+      <circle cx="120" cy="120" r="112"/>
+    </clipPath>
+  </defs>
+  <!-- Background -->
+  <circle cx="120" cy="120" r="112" fill="#E3F5E8"/>
+  <circle cx="120" cy="136" r="96" fill="#C9ECD4"/>
+
+  <g clip-path="url(#clip02)">
+    <!-- Cozy Cream Body -->
+    <path d="M62 238 C64 176 86 156 120 156 C154 156 176 176 178 238 Z" fill="#FFF3D6"/>
+    <path d="M128 158 C158 162 176 184 178 238 L142 238 C144 202 140 176 128 158 Z" fill="#F0DFBC"/>
+
+    <!-- Mint Knit Scarf -->
+    <path d="M74 158 Q120 184 166 158 L170 178 Q120 202 70 178 Z" fill="#3AA554"/>
+    <path d="M138 176 L146 218 L128 222 L122 182 Z" fill="#2B8A42"/>
+    <path d="M128 222 L146 218 L148 226 L130 230 Z" fill="#F6BB26"/>
+
+    <!-- Ears: Left upright, Right folded like a dog-eared book page! -->
+    <!-- Left Ear -->
+    <path d="M66 98 L60 36 C60 27 69 22 76 28 L106 52 Z" fill="#FFF3D6"/>
+    <path d="M72 86 L68 45 C68 40 72 38 76 41 L97 57 Z" fill="#FFBE98"/>
+    <!-- Right Ear (caramel folded dog-ear) -->
+    <path d="M174 96 L180 42 C180 34 172 30 164 35 L136 52 Z" fill="#E69F58"/>
+    <path d="M150 42 L182 40 C189 40 192 48 188 55 L171 76 Z" fill="#CC823B"/>
+    <path d="M154 46 L179 46 C183 46 184 51 182 54 L170 68 Z" fill="#FFD1B3"/>
+
+    <!-- Head -->
+    <path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#FFF3D6"/>
+    <!-- Caramel Patch around right eye -->
+    <ellipse cx="148" cy="100" rx="30" ry="30" fill="#E69F58"/>
+    <!-- Flat shadow crescent -->
+    <path d="M152 63 C174 75 184 93 184 116 C184 148 158 166 126 168 C156 158 168 138 168 112 C168 88 162 72 152 63 Z" fill="#D9C59E" opacity="0.55"/>
+
+    <!-- Rosy cheeks -->
+    <ellipse cx="79" cy="130" rx="10" ry="6" fill="#FF9E8A" opacity="0.6"/>
+    <ellipse cx="161" cy="130" rx="10" ry="6" fill="#FF846E" opacity="0.55"/>
+
+    <!-- Gentle expressive eyes -->
+    <ellipse cx="94" cy="109" rx="9" ry="10.5" fill="#1E293B"/>
+    <circle cx="91" cy="104.5" r="3.5" fill="#FFFFFF"/>
+    <circle cx="96.5" cy="112.5" r="1.6" fill="#FFFFFF"/>
+    <ellipse cx="146" cy="109" rx="9" ry="10.5" fill="#1E293B"/>
+    <circle cx="143" cy="104.5" r="3.5" fill="#FFFFFF"/>
+    <circle cx="148.5" cy="112.5" r="1.6" fill="#FFFFFF"/>
+
+    <!-- Nose & soft smile -->
+    <path d="M113 125 C113 122 127 122 127 125 C127 129 122 132 120 132 C118 132 113 129 113 125 Z" fill="#EC5341"/>
+    <path d="M108 136 Q114 144 120 136 Q126 144 132 136" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Whiskers -->
+    <path d="M62 122 L42 118 M62 131 L41 133 M178 122 L198 118 M178 131 L199 133" stroke="#8C7355" stroke-width="2.6" stroke-linecap="round"/>
+
+    <!-- Hugged Hardcover Book -->
+    <g transform="rotate(-6 120 208)">
+      <rect x="70" y="182" width="100" height="58" rx="10" fill="#EC5341"/>
+      <rect x="70" y="182" width="16" height="58" rx="6" fill="#C23A2B"/>
+      <rect x="96" y="196" width="58" height="10" rx="5" fill="#FFF8E7"/>
+      <rect x="96" y="212" width="38" height="7" rx="3.5" fill="#FFD1C7"/>
+      <!-- Golden ribbon bookmark -->
+      <path d="M150 182 L150 204 L156 198 L162 204 L162 182 Z" fill="#F6BB26"/>
+    </g>
+
+    <!-- Cute Paws hugging book edges -->
+    <ellipse cx="70" cy="212" rx="14" ry="11" fill="#FFF3D6" transform="rotate(-14 70 212)"/>
+    <path d="M64 210 L64 218 M71 209 L71 218" stroke="#D9C29A" stroke-width="2.2" stroke-linecap="round"/>
+    <ellipse cx="168" cy="204" rx="14" ry="11" fill="#E69F58" transform="rotate(14 168 204)"/>
+    <path d="M164 201 L164 209 M171 201 L171 209" stroke="#B8702C" stroke-width="2.2" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -97,6 +97,113 @@ object CloudSyncMerger {
     fun isValidUsername(raw: String): Boolean =
         USERNAME_REGEX.matches(normalizeUsername(raw))
 
+    /**
+     * Generates valid, distinct @username suggestions locally from the selected Google account's
+     * display name and/or email prefix (zero Firestore reads). Incrementing [seed] shuffles sets.
+     */
+    fun suggestUsernames(
+        displayName: String,
+        email: String = "",
+        seed: Int = 0,
+        count: Int = 6
+    ): List<String> {
+        val targetCount = count.coerceIn(1, 12)
+        val cleanNameTokens = displayName.lowercase(Locale.US)
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.isNotEmpty() }
+        val emailLocal = email.substringBefore("@").lowercase(Locale.US)
+        val cleanEmailTokens = emailLocal
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.isNotEmpty() }
+
+        val first = cleanNameTokens.firstOrNull()
+            ?: cleanEmailTokens.firstOrNull()
+            ?: ""
+        val last = cleanNameTokens.drop(1).firstOrNull()
+            ?: cleanEmailTokens.drop(1).firstOrNull()
+            ?: ""
+
+        val safeFirst = first.filter { it in 'a'..'z' || it in '0'..'9' }.take(12)
+        val safeLast = last.filter { it in 'a'..'z' || it in '0'..'9' }.take(10)
+        val hashBase = kotlin.math.abs((safeFirst + safeLast + emailLocal).hashCode())
+        val n1 = 10 + ((hashBase + seed * 17) % 89)
+        val n2 = 10 + ((hashBase + seed * 31 + 23) % 89)
+        val n3 = 100 + ((hashBase + seed * 43 + 7) % 899)
+
+        val primaryPool = buildList {
+            if (safeFirst.isNotEmpty() && safeLast.isNotEmpty()) {
+                add("${safeFirst}_${safeLast}".take(20))
+                add("${safeFirst}${safeLast}".take(20))
+                add("${safeFirst}_${safeLast.first()}".take(20))
+                add("${safeLast}_${safeFirst}".take(20))
+            }
+            if (safeFirst.length >= 3) {
+                add(safeFirst)
+            }
+            if (safeFirst.isNotEmpty()) {
+                add("${safeFirst}_hunter".take(20))
+                add("${safeFirst}_reads".take(20))
+                add("${safeFirst}_words".take(20))
+                add("word_${safeFirst}".take(20))
+                add("${safeFirst}_quest".take(20))
+                add("${safeFirst}_plays".take(20))
+                add("sleuth_${safeFirst}".take(20))
+                add("${safeFirst}_lexi".take(20))
+                add("${safeFirst}_$n1".take(20))
+                add("${safeFirst}$n2".take(20))
+                add("${safeFirst}_$n3".take(20))
+            }
+            if (safeLast.length >= 3) {
+                add("${safeLast}_reads".take(20))
+                add("${safeLast}_hunter".take(20))
+                add("${safeLast}_$n1".take(20))
+            }
+        }
+
+        val fallbackPool = listOf(
+            "word_hunter",
+            "keen_reader",
+            "ink_sleuth",
+            "clue_seeker",
+            "page_finder",
+            "lexi_player",
+            "story_scout",
+            "quiet_scholar",
+            "swift_reader",
+            "word_explorer",
+            "paper_detective",
+            "clever_hunter"
+        ).mapIndexed { idx, base ->
+            if (seed == 0 && idx < 4) base else "${base}_$n1".take(20)
+        }
+
+        val validPrimary = primaryPool
+            .map { normalizeUsername(it).trim('_').take(20) }
+            .filter { isValidUsername(it) }
+            .distinct()
+
+        val orderedPrimary = if (validPrimary.isEmpty()) {
+            emptyList()
+        } else if (seed == 0) {
+            validPrimary
+        } else {
+            val shift = (seed * 3).mod(validPrimary.size)
+            validPrimary.drop(shift) + validPrimary.take(shift)
+        }
+
+        val result = LinkedHashSet<String>()
+        orderedPrimary.forEach { if (result.size < targetCount) result.add(it) }
+        if (result.size < targetCount) {
+            val shift = if (seed == 0) 0 else (seed * 2).mod(fallbackPool.size)
+            val rotatedFallback = fallbackPool.drop(shift) + fallbackPool.take(shift)
+            rotatedFallback
+                .map { normalizeUsername(it).trim('_').take(20) }
+                .filter { isValidUsername(it) }
+                .forEach { if (result.size < targetCount) result.add(it) }
+        }
+        return result.toList()
+    }
+
     fun isFreshInstall(local: LocalSyncState): Boolean {
         val prefs = local.preferences
         return prefs.totalSolved == 0 &&

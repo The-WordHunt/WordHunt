@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <clipPath id="clip12">
+      <circle cx="120" cy="120" r="112"/>
+    </clipPath>
+  </defs>
+  <!-- Background -->
+  <circle cx="120" cy="120" r="112" fill="#DAF2DF"/>
+  <circle cx="120" cy="134" r="96" fill="#BFE7C7"/>
+
+  <g clip-path="url(#clip12)">
+    <!-- Cream Scout Shirt Body -->
+    <path d="M62 238 C62 178 86 158 120 158 C154 158 178 178 178 238 Z" fill="#FFF5EF"/>
+    <path d="M124 158 C156 162 178 182 178 238 L142 238 C142 200 136 174 124 158 Z" fill="#F2E2D8"/>
+    <!-- Scout Navy Trim + Gold Neckerchief -->
+    <path d="M84 162 L120 206 L156 162 Z" fill="#F6BB26"/>
+    <path d="M120 162 L156 162 L120 206 Z" fill="#E3A30B"/>
+    <circle cx="120" cy="176" r="8" fill="#1E3A8A"/>
+    <circle cx="120" cy="176" r="4" fill="#FFF5EF"/>
+    <!-- Cute badge pocket -->
+    <rect x="84" y="206" width="20" height="18" rx="4" fill="#F2E2D8"/>
+    <circle cx="94" cy="215" r="4.5" fill="#EC5341"/>
+
+    <!-- Ears (Strawberry-Peach with Coral tips) -->
+    <g transform="rotate(4 120 118)">
+      <path d="M66 98 L58 40 C58 31 66 26 74 31 L104 54 Z" fill="#F7A48C"/>
+      <path d="M58 40 C58 31 66 26 74 31 L82 37 L63 62 Z" fill="#D9684B"/>
+      <path d="M71 88 L66 49 C66 44 70 42 74 45 L94 60 Z" fill="#FFD3C7"/>
+
+      <path d="M174 98 L182 40 C182 31 174 26 166 31 L136 54 Z" fill="#F7A48C"/>
+      <path d="M182 40 C182 31 174 26 166 31 L158 37 L177 62 Z" fill="#C4573B"/>
+      <path d="M169 88 L174 49 C174 44 170 42 166 45 L146 60 Z" fill="#FFD3C7" opacity="0.86"/>
+
+      <!-- Head (Soft Strawberry-Peach) -->
+      <path d="M56 118 C56 78 82 56 120 56 C158 56 184 78 184 118 C184 152 156 170 120 170 C84 170 56 152 56 118 Z" fill="#F7A48C"/>
+      <!-- Flat 2-tone shadow crescent -->
+      <path d="M150 63 C172 74 184 93 184 118 C184 150 158 168 126 170 C156 160 169 140 169 114 C169 90 162 73 150 63 Z" fill="#E38A70"/>
+
+      <!-- Tilted Deep Navy Scout Cap -->
+      <g transform="rotate(-11 114 60)">
+        <path d="M68 68 C68 42 90 34 118 34 C146 34 166 44 166 68 Z" fill="#1E3A8A"/>
+        <path d="M126 35 C150 38 166 48 166 68 L138 68 C138 52 134 41 126 35 Z" fill="#152B69"/>
+        <!-- Cap brim -->
+        <path d="M76 66 Q126 56 176 74 Q124 84 76 66 Z" fill="#152B69"/>
+        <!-- Gold scout badge -->
+        <circle cx="116" cy="51" r="7" fill="#F6BB26"/>
+        <circle cx="116" cy="51" r="3" fill="#1E3A8A"/>
+      </g>
+
+      <!-- Cream Muzzle -->
+      <ellipse cx="120" cy="138" rx="34" ry="23" fill="#FFF5EF"/>
+
+      <!-- Rosy cheeks -->
+      <ellipse cx="80" cy="133" rx="9" ry="5.5" fill="#FF8570" opacity="0.58"/>
+      <ellipse cx="160" cy="133" rx="9" ry="5.5" fill="#FF8570" opacity="0.58"/>
+
+      <!-- Eyes: Left cheerful wink, Right bright sparkling -->
+      <path d="M84 114 Q94 102 104 114" fill="none" stroke="#1E293B" stroke-width="5.5" stroke-linecap="round"/>
+      <ellipse cx="146" cy="112" rx="9" ry="10.5" fill="#1E293B"/>
+      <circle cx="143" cy="107" r="3.4" fill="#FFFFFF"/>
+      <circle cx="149" cy="116" r="1.6" fill="#FFFFFF"/>
+
+      <!-- Nose & happy grin -->
+      <path d="M114 127 C114 124 126 124 126 127 C126 130 122 133 120 133 C118 133 114 130 114 127 Z" fill="#D95338"/>
+      <path d="M107 139 Q120 153 133 139 Z" fill="#DC5848"/>
+      <path d="M112 144 Q120 149 128 144 Q120 141 112 144 Z" fill="#FFA499"/>
+      <path d="M105 138 Q113 143 120 138 Q127 143 135 138" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Crisp Playful Salute Arm (left side raised to cap brim) -->
+    <path d="M72 184 C52 168 46 138 56 106 L80 112 C74 134 76 154 88 170 Z" fill="#FFF5EF"/>
+    <!-- Two-finger salute paw near brow/cap brim -->
+    <g transform="rotate(24 72 102)">
+      <ellipse cx="72" cy="106" rx="14" ry="12" fill="#FFF5EF"/>
+      <!-- Raised salute fingers -->
+      <rect x="64" y="84" width="8" height="22" rx="4" fill="#FFF5EF"/>
+      <rect x="73" y="82" width="8" height="24" rx="4" fill="#FFF5EF"/>
+      <path d="M72 86 L72 102" stroke="#E0C9BC" stroke-width="2" stroke-linecap="round"/>
+    </g>
+
+    <!-- Crisp sparkles -->
+    <path d="M40 72 L43 80 L51 83 L43 86 L40 94 L37 86 L29 83 L37 80 Z" fill="#F6BB26"/>
+    <circle cx="198" cy="84" r="4.5" fill="#EC5341"/>
+  </g>
+</svg>

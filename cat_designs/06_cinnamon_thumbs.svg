@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <clipPath id="clip06">
+      <circle cx="120" cy="120" r="112"/>
+    </clipPath>
+  </defs>
+  <!-- Background -->
+  <circle cx="120" cy="120" r="112" fill="#D6F3EE"/>
+  <circle cx="120" cy="134" r="96" fill="#B8EAE1"/>
+
+  <g clip-path="url(#clip06)">
+    <!-- Teal Crewneck Sweater -->
+    <path d="M62 238 C64 176 86 158 120 158 C154 158 176 176 178 238 Z" fill="#2A9D8F"/>
+    <path d="M126 159 C158 164 176 184 178 238 L142 238 C144 202 138 174 126 159 Z" fill="#207D72"/>
+    <path d="M90 162 Q120 182 150 162" fill="none" stroke="#FFF8E7" stroke-width="7" stroke-linecap="round"/>
+
+    <!-- Ears -->
+    <path d="M66 96 L58 38 C58 29 66 24 74 29 L104 52 Z" fill="#6B4229"/>
+    <path d="M72 86 L68 47 C68 42 72 40 76 43 L95 58 Z" fill="#E3B398"/>
+    <path d="M174 96 L182 38 C182 29 174 24 166 29 L136 52 Z" fill="#6B4229"/>
+    <path d="M168 86 L172 47 C172 42 168 40 164 43 L145 58 Z" fill="#E3B398"/>
+
+    <!-- Head (Cinnamon Brown) -->
+    <path d="M56 116 C56 76 82 54 120 54 C158 54 184 76 184 116 C184 150 156 168 120 168 C84 168 56 150 56 116 Z" fill="#9C6644"/>
+    <path d="M150 61 C172 72 184 91 184 116 C184 148 158 166 126 168 C156 158 169 138 169 112 C169 88 162 71 150 61 Z" fill="#805032"/>
+
+    <!-- Cream forehead blaze -->
+    <ellipse cx="120" cy="70" rx="10" ry="12" fill="#F3E1CE" opacity="0.85"/>
+    <!-- Oat muzzle -->
+    <ellipse cx="120" cy="136" rx="35" ry="24" fill="#F3E1CE"/>
+
+    <!-- Rosy blush -->
+    <ellipse cx="80" cy="130" rx="10" ry="6" fill="#F48A7B" opacity="0.5"/>
+    <ellipse cx="160" cy="130" rx="10" ry="6" fill="#F48A7B" opacity="0.5"/>
+
+    <!-- Happy arched joyful eyes -->
+    <path d="M82 114 Q94 96 106 114" fill="none" stroke="#1E293B" stroke-width="6" stroke-linecap="round"/>
+    <path d="M134 114 Q146 96 158 114" fill="none" stroke="#1E293B" stroke-width="6" stroke-linecap="round"/>
+
+    <!-- Nose & big warm smile -->
+    <path d="M113 125 C113 122 127 122 127 125 C127 129 122 132 120 132 C118 132 113 129 113 125 Z" fill="#522F1B"/>
+    <path d="M106 138 Q120 154 134 138 Z" fill="#EC5341"/>
+    <path d="M104 137 Q112 142 120 135 Q128 142 136 137" fill="none" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/>
+
+    <!-- Thumbs-Up Right Paw -->
+    <path d="M164 196 L186 156 L166 146 L146 186 Z" fill="#2A9D8F"/>
+    <!-- Thumb sticking up -->
+    <rect x="172" y="122" width="13" height="24" rx="6.5" fill="#F3E1CE" transform="rotate(-10 178 134)"/>
+    <!-- Fist -->
+    <ellipse cx="182" cy="150" rx="16" ry="14" fill="#F3E1CE"/>
+    <path d="M174 146 H190 M174 152 H188" stroke="#C7A98B" stroke-width="2.4" stroke-linecap="round"/>
+
+    <!-- Encouraging golden stars -->
+    <path d="M198 110 L201 118 L209 121 L201 124 L198 132 L195 124 L187 121 L195 118 Z" fill="#F6BB26"/>
+    <circle cx="46" cy="108" r="5" fill="#F6BB26"/>
+  </g>
+</svg>

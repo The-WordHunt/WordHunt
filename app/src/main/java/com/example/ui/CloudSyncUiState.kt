@@ -6,6 +6,12 @@ import com.example.domain.model.AvatarCatalog
 sealed interface CloudSyncUiState {
     data object SignedOut : CloudSyncUiState
     data class Syncing(val message: String = "Syncing progress...") : CloudSyncUiState
+    data class NeedsUsernameSetup(
+        val email: String = "",
+        val displayName: String = "",
+        val isNewCloudAccount: Boolean = true,
+        val pendingMergedSnapshot: CloudUserSnapshot? = null
+    ) : CloudSyncUiState
     data class Synced(
         val username: String = "",
         val lastSyncedMs: Long = 0L,

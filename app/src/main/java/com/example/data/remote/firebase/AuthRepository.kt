@@ -203,6 +203,31 @@ class AuthRepository(
         }
     }
 
+    /**
+     * Cancels an incomplete sign-in session before username setup finishes.
+     * When [deleteAuthUser] is true (no Firestore `/users/{uid}` doc existed yet),
+     * deletes the just-created Firebase Auth account so no orphan record stays on the server.
+     */
+    suspend fun abandonPendingAccount(
+        context: Context,
+        deleteAuthUser: Boolean
+    ) {
+        val credentialManager = CredentialManager.create(context.applicationContext)
+        withContext(NonCancellable) {
+            if (deleteAuthUser) {
+                runCatching { auth?.currentUser?.delete()?.await() }
+                    .onFailure { Log.w("Auth", "Could not delete pending Auth user: ${it.message}") }
+            }
+            runCatching {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            }.onFailure {
+                Log.w("Auth", "Failed to clear credential state: ${it.message}")
+            }
+            runCatching { auth?.signOut() }
+            _currentUser.value = null
+        }
+    }
+
     fun needsRecentLogin(maxAgeMs: Long = 5 * 60_000L): Boolean {
         val lastSignInMs = auth?.currentUser?.metadata?.lastSignInTimestamp ?: return false
         return lastSignInMs > 0L && (System.currentTimeMillis() - lastSignInMs) > maxAgeMs
