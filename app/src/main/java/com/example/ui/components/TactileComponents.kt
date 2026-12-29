@@ -765,25 +765,15 @@ fun NewspaperMasthead(
                             modifier = Modifier.size(30.dp)
                         ) {
                             if (isProfile) {
-                                if (!profileAvatarId.isNullOrBlank()) {
-                                    Image(
-                                        painter = painterResource(
-                                            id = com.example.ui.theme.avatarDrawableRes(profileAvatarId)
-                                        ),
-                                        contentDescription = stringResource(R.string.profile_open_content_description),
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Person,
-                                        contentDescription = stringResource(R.string.profile_open_content_description),
-                                        tint = ClayInk,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
+                                com.example.ui.theme.AvatarArtwork(
+                                    avatarId = profileAvatarId?.takeIf { it.isNotBlank() }
+                                        ?: com.example.domain.model.AvatarCatalog.DEFAULT_ID,
+                                    contentDescription = stringResource(R.string.profile_open_content_description),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                )
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.Settings,

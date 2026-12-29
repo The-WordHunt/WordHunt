@@ -464,7 +464,7 @@ data class AvatarOption(
 )
 
 object AvatarCatalog {
-    const val DEFAULT_ID: String = "avatar_owl"
+    const val DEFAULT_ID: String = "avatar_cat_neutral"
     const val DEFAULT_RANK_TIER: String = "Novice"
     const val MAX_DISPLAY_NAME_LENGTH: Int = 24
     const val MAX_RANK_TIER_LENGTH: Int = 32
@@ -474,6 +474,31 @@ object AvatarCatalog {
     private val VALID_ID_REGEX = Regex("^[a-z0-9_]{1,40}$")
 
     val ALL: List<AvatarOption> = listOf(
+        AvatarOption(id = "avatar_cat_neutral", label = "Classic Cat", accentHex = 0xFF1E293BL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_doctor", label = "Doctor", accentHex = 0xFF0F766EL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_chef", label = "Chef", accentHex = 0xFFDC2626L, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_astronaut", label = "Astronaut", accentHex = 0xFF2563EBL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_pilot", label = "Pilot", accentHex = 0xFF1E3A8AL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_scientist", label = "Scientist", accentHex = 0xFF0D9488L, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_teacher", label = "Teacher", accentHex = 0xFF78350FL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_artist", label = "Artist", accentHex = 0xFFEA580CL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_musician", label = "Musician", accentHex = 0xFFE11D48L, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_firefighter", label = "Firefighter", accentHex = 0xFFB91C1CL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_police", label = "Officer", accentHex = 0xFF1D4ED8L, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_explorer", label = "Explorer", accentHex = 0xFF854D0EL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_engineer", label = "Engineer", accentHex = 0xFFC2410CL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_baker", label = "Baker", accentHex = 0xFF92400EL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_gardener", label = "Gardener", accentHex = 0xFF15803DL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_programmer", label = "Coder", accentHex = 0xFF0E7490L, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_athlete", label = "Athlete", accentHex = 0xFF2563EBL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_magician", label = "Magician", accentHex = 0xFF7C3AEDL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_photographer", label = "Photo", accentHex = 0xFF4D7C0FL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_sailor", label = "Sailor", accentHex = 0xFF1E40AFL, bgTintHex = 0xFFFFC41EL),
+        AvatarOption(id = "avatar_detective", label = "Sleuth", accentHex = 0xFF713F12L, bgTintHex = 0xFFFFC41EL)
+    )
+
+    // Backward-compatible legacy animal IDs retained for pre-existing Firestore profiles & tests.
+    private val LEGACY: List<AvatarOption> = listOf(
         AvatarOption(id = "avatar_owl", label = "Wise Owl", accentHex = 0xFFD97706L, bgTintHex = 0xFFFFF1D6L),
         AvatarOption(id = "avatar_fox", label = "Swift Fox", accentHex = 0xFFEA580CL, bgTintHex = 0xFFFFE8DBL),
         AvatarOption(id = "avatar_cat", label = "Cozy Cat", accentHex = 0xFF475569L, bgTintHex = 0xFFE6EAFAL),
@@ -485,13 +510,14 @@ object AvatarCatalog {
     )
 
     private val BY_ID: Map<String, AvatarOption> = ALL.associateBy { it.id }
+    private val ALL_KNOWN_BY_ID: Map<String, AvatarOption> = (ALL + LEGACY).associateBy { it.id }
 
     fun sanitizeId(raw: String?): String {
         val candidate = raw?.trim()?.lowercase().orEmpty()
-        return if (candidate in BY_ID && VALID_ID_REGEX.matches(candidate)) candidate else DEFAULT_ID
+        return if (candidate in ALL_KNOWN_BY_ID && VALID_ID_REGEX.matches(candidate)) candidate else DEFAULT_ID
     }
 
-    fun fromId(raw: String?): AvatarOption = BY_ID[sanitizeId(raw)] ?: ALL.first()
+    fun fromId(raw: String?): AvatarOption = ALL_KNOWN_BY_ID[sanitizeId(raw)] ?: BY_ID[DEFAULT_ID] ?: ALL.first()
 
     fun sanitizeDisplayName(raw: String?): String =
         raw?.trim()?.replace(Regex("\\s+"), " ")?.take(MAX_DISPLAY_NAME_LENGTH).orEmpty()

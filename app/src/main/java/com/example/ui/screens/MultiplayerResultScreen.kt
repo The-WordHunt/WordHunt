@@ -81,7 +81,7 @@ import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
-import com.example.ui.theme.avatarDrawableRes
+import com.example.ui.theme.AvatarArtwork
 import java.util.Locale
 
 @Composable
@@ -767,8 +767,8 @@ private fun ResultAvatarBadge(
             .border(1.5.dp, Color(option.accentHex).copy(alpha = 0.45f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(id = avatarDrawableRes(option.id)),
+        AvatarArtwork(
+            avatarId = option.id,
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = Modifier

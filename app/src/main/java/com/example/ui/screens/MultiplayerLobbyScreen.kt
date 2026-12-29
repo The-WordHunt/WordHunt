@@ -109,7 +109,7 @@ import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
-import com.example.ui.theme.avatarDrawableRes
+import com.example.ui.theme.AvatarArtwork
 
 @Composable
 fun MultiplayerLobbyScreen(
@@ -677,8 +677,8 @@ fun MultiplayerLobbyScreen(
                                                                     ),
                                                                 contentAlignment = Alignment.Center
                                                             ) {
-                                                                Image(
-                                                                    painter = painterResource(id = avatarDrawableRes(avatarOption.id)),
+                                                                AvatarArtwork(
+                                                                    avatarId = avatarOption.id,
                                                                     contentDescription = "${friend.displayName} avatar",
                                                                     contentScale = ContentScale.Crop,
                                                                     modifier = Modifier
@@ -1164,8 +1164,8 @@ private fun LobbyPlayerRow(
                         .border(1.5.dp, teamAccent.copy(alpha = 0.65f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Image(
-                        painter = painterResource(id = avatarDrawableRes(avatarOption.id)),
+                    AvatarArtwork(
+                        avatarId = avatarOption.id,
                         contentDescription = "$label avatar",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

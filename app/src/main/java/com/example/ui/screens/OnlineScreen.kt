@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -132,8 +136,8 @@ import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
+import com.example.ui.theme.AvatarArtwork
 import com.example.ui.theme.OnClayYellowContainer
-import com.example.ui.theme.avatarDrawableRes
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1165,8 +1169,8 @@ internal fun OnlineAvatarBadge(
             .border(1.8.dp, effectiveRing, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(id = avatarDrawableRes(option.id)),
+        AvatarArtwork(
+            avatarId = option.id,
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = Modifier
@@ -1245,34 +1249,52 @@ internal fun OnlineProfileEditorDialog(
                 )
 
                 Text(
-                    text = "Choose Avatar",
+                    text = "Choose Avatar (${AvatarCatalog.ALL.size})",
                     style = MaterialTheme.typography.labelLarge,
                     color = ClayInk
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AvatarCatalog.ALL.chunked(4).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(264.dp)
+                ) {
+                    items(
+                        items = AvatarCatalog.ALL,
+                        key = { it.id }
+                    ) { option ->
+                        val selected = option.id == selectedAvatarId
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { selectedAvatarId = option.id }
+                                .padding(vertical = 4.dp)
+                                .testTag("online_avatar_option_${option.id}")
                         ) {
-                            rowItems.forEach { option ->
-                                val selected = option.id == selectedAvatarId
-                                Box(
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(CircleShape)
-                                        .clickable { selectedAvatarId = option.id }
-                                        .testTag("online_avatar_option_${option.id}"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    OnlineAvatarBadge(
-                                        avatarId = option.id,
-                                        contentDescription = option.label,
-                                        size = 50.dp,
-                                        ringColor = if (selected) ClayBlue else Color(option.accentHex).copy(alpha = 0.25f)
-                                    )
-                                }
+                            Box(
+                                modifier = Modifier.size(52.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                OnlineAvatarBadge(
+                                    avatarId = option.id,
+                                    contentDescription = option.label,
+                                    size = if (selected) 52.dp else 46.dp,
+                                    ringColor = if (selected) ClayBlue else Color(option.accentHex).copy(alpha = 0.25f)
+                                )
                             }
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                color = if (selected) ClayBlue else ClayMutedInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }
