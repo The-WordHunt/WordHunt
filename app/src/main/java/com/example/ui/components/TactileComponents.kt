@@ -56,9 +56,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1206,6 +1208,8 @@ fun FloatingNewspaperDock(
     )
     val latestPagerProgress by rememberUpdatedState(pagerProgress)
     val latestPagerProgressProvider by rememberUpdatedState(pagerProgressProvider)
+    val dockScope = rememberCoroutineScope()
+    var releaseHandoffJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // Read only inside draw/graphicsLayer phases so pager swiping causes ZERO dock recompositions.
     val fractionProvider: () -> Float = remember(items.size) {
@@ -1269,10 +1273,12 @@ fun FloatingNewspaperDock(
                     .onSizeChanged { rowWidthPx = it.width }
                     .pointerInput(items.size) {
                         if (items.isEmpty()) return@pointerInput
-                        val dragSlopPx = 4.dp.toPx()
-                        val flickPx = 20.dp.toPx()
+                        val activeDragSlopPx = viewConfiguration.touchSlop.coerceAtLeast(10.dp.toPx())
+                        val inactiveDragSlopPx = 22.dp.toPx()
+                        val flickPx = 24.dp.toPx()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            releaseHandoffJob?.cancel()
                             val startX = down.position.x
                             val startY = down.position.y
                             val widthPx = rowWidthPx.toFloat().coerceAtLeast(1f)
@@ -1282,7 +1288,9 @@ fun FloatingNewspaperDock(
                             val touchedIdx = ((startX / widthPx) * items.size)
                                 .toInt()
                                 .coerceIn(0, items.lastIndex)
-                            val anchorFraction = if (touchedIdx == startSelected) {
+                            val isOnActiveTab = touchedIdx == startSelected
+                            val dragSlopPx = if (isOnActiveTab) activeDragSlopPx else inactiveDragSlopPx
+                            val anchorFraction = if (isOnActiveTab) {
                                 startSelected.toFloat()
                             } else {
                                 ((startX - segW / 2f) / step).coerceIn(0f, items.lastIndex.toFloat())
@@ -1326,8 +1334,13 @@ fun FloatingNewspaperDock(
                                         (startSelected - 1).coerceAtLeast(0)
                                     }
                                 }
-                                isDragging = false
+                                latestOnScrub?.invoke(dragFraction)
                                 latestOnSelect(targetIdx)
+                                releaseHandoffJob?.cancel()
+                                releaseHandoffJob = dockScope.launch {
+                                    androidx.compose.runtime.withFrameNanos { }
+                                    isDragging = false
+                                }
                             } else {
                                 isDragging = false
                                 latestOnSelect(touchedIdx)

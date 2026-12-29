@@ -238,11 +238,14 @@ fun HomeScreen(
         )
     }
     var pagerScrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var lastScrubbedFraction by remember { mutableStateOf<Float?>(null) }
+    var directSkipTarget by remember { mutableStateOf<Int?>(null) }
     val dockScrubFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<Float?>(null) }
     LaunchedEffect(pagerState) {
         dockScrubFlow.collectLatest { fraction ->
             if (fraction != null) {
                 pagerScrollJob?.cancel()
+                directSkipTarget = null
                 val targetPage = fraction.roundToInt().coerceIn(0, 2)
                 val offsetFraction = (fraction - targetPage).coerceIn(-0.5f, 0.5f)
                 pagerState.scrollToPage(targetPage, offsetFraction)
@@ -250,6 +253,11 @@ fun HomeScreen(
         }
     }
     val selectedTab by remember { androidx.compose.runtime.derivedStateOf { pagerState.targetPage } }
+    LaunchedEffect(pagerState.isScrollInProgress) {
+        if (!pagerState.isScrollInProgress) {
+            directSkipTarget = null
+        }
+    }
     var lockedBatchDialogStatus by remember { mutableStateOf<BatchUnlockStatus?>(null) }
 
     val tabSpringSpec = remember {
@@ -262,13 +270,23 @@ fun HomeScreen(
     val smoothAnimateToTab: (Int) -> Unit = remember(pagerState, coroutineScope, tabSpringSpec) {
         { target ->
             val clamped = target.coerceIn(0, 2)
+            val startFraction = lastScrubbedFraction
+            lastScrubbedFraction = null
             dockScrubFlow.value = null
             pagerScrollJob?.cancel()
-            pagerScrollJob = coroutineScope.launch {
+            val startPage = startFraction?.roundToInt()?.coerceIn(0, 2) ?: pagerState.currentPage
+            directSkipTarget = if (startFraction == null && abs(startPage - clamped) >= 2) clamped else null
+            pagerScrollJob = coroutineScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                if (startFraction != null) {
+                    val sPage = startFraction.roundToInt().coerceIn(0, 2)
+                    val sOff = (startFraction - sPage).coerceIn(-0.5f, 0.5f)
+                    pagerState.scrollToPage(sPage, sOff)
+                }
                 pagerState.animateScrollToPage(
                     page = clamped,
                     animationSpec = tabSpringSpec
                 )
+                directSkipTarget = null
             }
         }
     }
@@ -318,7 +336,7 @@ fun HomeScreen(
             CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 0,
+                    beyondViewportPageCount = 2,
                     flingBehavior = pagerFlingBehavior,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -411,10 +429,12 @@ fun HomeScreen(
         val floatingPlayLevel = preferences.nextRecommendedCampaignLevel
         val showFloatingPlayPill by remember {
             androidx.compose.runtime.derivedStateOf {
-                pagerState.currentPage == 1 ||
-                    pagerState.targetPage == 1 ||
-                    (pagerState.currentPage == 0 && pagerState.currentPageOffsetFraction > 0.04f) ||
-                    (pagerState.currentPage == 2 && pagerState.currentPageOffsetFraction < -0.04f)
+                directSkipTarget == null && (
+                    pagerState.currentPage == 1 ||
+                        pagerState.targetPage == 1 ||
+                        (pagerState.currentPage == 0 && pagerState.currentPageOffsetFraction > 0.04f) ||
+                        (pagerState.currentPage == 2 && pagerState.currentPageOffsetFraction < -0.04f)
+                    )
             }
         }
 
@@ -486,6 +506,8 @@ fun HomeScreen(
                 (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)
             },
             onScrub = { fraction ->
+                directSkipTarget = null
+                lastScrubbedFraction = fraction
                 dockScrubFlow.value = fraction
             },
             onSelect = smoothAnimateToTab,
