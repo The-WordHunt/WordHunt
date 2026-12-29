@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <!-- Outer Amber-Marigold Background -->
+  <rect width="240" height="240" fill="#E8A62E"/>
+
+  <!-- Minimal Rounded Ears peeking at top -->
+  <path d="M36 86 L24 22 C23 13 33 8 41 14 L92 50 Z" fill="#F4C04B"/>
+  <path d="M44 74 L36 33 C36 28 40 26 44 29 L74 51 Z" fill="#E89D7A"/>
+  <path d="M204 86 L216 22 C217 13 207 8 199 14 L148 50 Z" fill="#F4C04B"/>
+  <path d="M196 74 L204 33 C204 28 200 26 196 29 L166 51 Z" fill="#E89D7A"/>
+
+  <!-- Wide Rounded Face Filling Frame -->
+  <path d="M8 148 C8 76 52 46 120 46 C188 46 232 76 232 148 C232 212 192 246 120 246 C48 246 8 212 8 148 Z" fill="#F4C04B"/>
+
+  <!-- Asymmetric Hunter Eyes: Left lazily drooped, Right slightly raised alert! -->
+  <!-- Left Eye (lower lid droop) -->
+  <g>
+    <path d="M42 120 C48 99 79 95 97 114 C101 119 101 127 96 132 C79 147 48 143 42 120 Z" fill="#9BB053"/>
+    <ellipse cx="73" cy="122" rx="18.5" ry="17.5" fill="#B6C86D"/>
+    <ellipse cx="76" cy="121" rx="8.5" ry="12.5" fill="#2E2014"/>
+    <circle cx="71.5" cy="116" r="3.6" fill="#FFFDF5"/>
+    <!-- Sleepy low eyelid -->
+    <path d="M36 90 H106 V121 C88 111 58 111 36 118 Z" fill="#F4C04B"/>
+    <path d="M41 117 C58 109 85 109 100 120" fill="none" stroke="#3B2818" stroke-width="5.6" stroke-linecap="round"/>
+    <path d="M44 127 C56 140 85 140 97 130" fill="none" stroke="#3B2818" stroke-width="3.2" stroke-linecap="round" opacity="0.82"/>
+  </g>
+
+  <!-- Right Eye (slightly raised — "wait, spotted a word!") -->
+  <g>
+    <path d="M198 119 C192 94 160 90 143 111 C139 117 139 127 144 132 C161 149 192 145 198 119 Z" fill="#9BB053"/>
+    <ellipse cx="171" cy="120" rx="19.5" ry="19" fill="#B6C86D"/>
+    <ellipse cx="174" cy="118" rx="9" ry="13.5" fill="#2E2014"/>
+    <circle cx="169.5" cy="112.5" r="4" fill="#FFFDF5"/>
+    <!-- Higher alert lid -->
+    <path d="M134 86 H204 V108 C182 99 152 100 134 112 Z" fill="#F4C04B"/>
+    <path d="M140 112 C156 99 184 99 200 109" fill="none" stroke="#3B2818" stroke-width="5.6" stroke-linecap="round"/>
+    <path d="M144 131 C157 142 186 141 197 126" fill="none" stroke="#3B2818" stroke-width="3.2" stroke-linecap="round" opacity="0.82"/>
+  </g>
+
+  <!-- Subtle eyebrow peek on alert right side -->
+  <path d="M154 90 C166 81 182 82 192 90" fill="none" stroke="#9B6514" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- Subtle whisker dots (minimal signature detail) -->
+  <circle cx="64" cy="164" r="3" fill="#B87A1E"/>
+  <circle cx="52" cy="172" r="3" fill="#B87A1E"/>
+  <circle cx="176" cy="164" r="3" fill="#B87A1E"/>
+  <circle cx="188" cy="172" r="3" fill="#B87A1E"/>
+
+  <!-- Soft Coral-Terracotta Nose -->
+  <g>
+    <path d="M104 152 C104 145 136 145 136 152 C136 160 126 168 120 168 C114 168 104 160 104 152 Z" fill="#E87E73"/>
+    <path d="M109 153 C112 150 122 149 127 151" fill="none" stroke="#F8B4AC" stroke-width="3" stroke-linecap="round"/>
+    <path d="M104 152 C104 145 136 145 136 152 C136 160 126 168 120 168 C114 168 104 160 104 152 Z" fill="none" stroke="#3B2818" stroke-width="3.5" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Knowing Subtle w-Smirk -->
+  <path d="M120 168 V177" stroke="#3B2818" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M93 178 C100 186 112 186 120 177 C129 187 143 184 150 174" fill="none" stroke="#3B2818" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

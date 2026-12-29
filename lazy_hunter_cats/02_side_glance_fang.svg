@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <!-- Full-bleed Honey-Marigold Background -->
+  <rect width="240" height="240" fill="#F3B941"/>
+  <!-- Soft center lift shape (flat, zero blur) -->
+  <circle cx="120" cy="116" r="98" fill="#F7C558"/>
+
+  <!-- Left Eye: Unbothered side-glance right -->
+  <g>
+    <path d="M40 108 C46 86 78 82 96 102 C100 107 100 115 95 120 C78 135 46 131 40 108 Z" fill="#9BB053"/>
+    <ellipse cx="72" cy="110" rx="19" ry="18" fill="#B6C86D"/>
+    <path d="M53 113 C59 125 85 125 91 113 C86 120 58 120 53 113 Z" fill="#7C903A"/>
+    <!-- Pupil shifted right: scanning words lazily -->
+    <ellipse cx="79" cy="110" rx="8.5" ry="13" fill="#2E2014"/>
+    <circle cx="74.5" cy="105" r="3.8" fill="#FFFDF5"/>
+    <!-- Extra sleepy heavy upper eyelid -->
+    <path d="M34 78 H106 V108 C88 99 56 99 34 106 Z" fill="#F7C558"/>
+    <path d="M39 105 C56 97 84 97 99 107" fill="none" stroke="#3B2818" stroke-width="5.8" stroke-linecap="round"/>
+    <path d="M42 114 C55 128 84 128 96 118" fill="none" stroke="#3B2818" stroke-width="3.2" stroke-linecap="round" opacity="0.82"/>
+  </g>
+
+  <!-- Right Eye: Unbothered side-glance right -->
+  <g>
+    <path d="M200 108 C194 86 162 82 144 102 C140 107 140 115 145 120 C162 135 194 131 200 108 Z" fill="#9BB053"/>
+    <ellipse cx="172" cy="110" rx="19" ry="18" fill="#B6C86D"/>
+    <path d="M153 113 C159 125 185 125 191 113 C186 120 158 120 153 113 Z" fill="#7C903A"/>
+    <ellipse cx="179" cy="110" rx="8.5" ry="13" fill="#2E2014"/>
+    <circle cx="174.5" cy="105" r="3.8" fill="#FFFDF5"/>
+    <path d="M134 78 H206 V106 C184 99 152 99 134 108 Z" fill="#F7C558"/>
+    <path d="M141 107 C156 97 184 97 201 105" fill="none" stroke="#3B2818" stroke-width="5.8" stroke-linecap="round"/>
+    <path d="M144 118 C156 128 185 128 198 114" fill="none" stroke="#3B2818" stroke-width="3.2" stroke-linecap="round" opacity="0.82"/>
+  </g>
+
+  <!-- Soft Coral-Pink Nose -->
+  <g>
+    <path d="M104 143 C104 136 136 136 136 143 C136 151 126 159 120 159 C114 159 104 151 104 143 Z" fill="#EA8278"/>
+    <path d="M109 144 C112 141 122 140 127 142" fill="none" stroke="#FAC0BA" stroke-width="3" stroke-linecap="round"/>
+    <path d="M104 143 C104 136 136 136 136 143 C136 151 126 159 120 159 C114 159 104 151 104 143 Z" fill="none" stroke="#3B2818" stroke-width="3.5" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Tiny Ivory Hunter Fang peeking from smirk corner -->
+  <path d="M135 169 L140 181 L145 167 Z" fill="#FFFDF5" stroke="#3B2818" stroke-width="3" stroke-linejoin="round"/>
+
+  <!-- Asymmetric Smirk (right corner raised confidently) -->
+  <path d="M120 159 V168" stroke="#3B2818" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M93 171 C101 177 113 176 120 168 C129 178 144 175 151 162" fill="none" stroke="#3B2818" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <!-- Full-bleed Honey-Marigold Background -->
+  <rect width="240" height="240" fill="#F3B941"/>
+
+  <!-- Subtle warm cheek glow (flat vector, zero blur) -->
+  <ellipse cx="64" cy="134" rx="22" ry="12" fill="#ECAA31" opacity="0.55"/>
+  <ellipse cx="176" cy="134" rx="22" ry="12" fill="#ECAA31" opacity="0.55"/>
+
+  <!-- Left Eye: Flat 2-tone olive-green almond -->
+  <g>
+    <path d="M40 107 C46 86 78 82 96 101 C100 106 100 114 95 119 C78 134 46 130 40 107 Z" fill="#9BB053"/>
+    <!-- Inner iris highlight ring -->
+    <ellipse cx="70" cy="109" rx="19" ry="18" fill="#B5C76C"/>
+    <!-- Soft bottom iris shadow -->
+    <path d="M51 112 C57 125 83 125 89 112 C84 120 56 120 51 112 Z" fill="#7D913B"/>
+    <!-- Chunky hunter oval pupil -->
+    <ellipse cx="71" cy="109" rx="8.5" ry="13.5" fill="#2E2014"/>
+    <!-- Crisp white shine dot -->
+    <circle cx="66" cy="104" r="4" fill="#FFFDF5"/>
+    <!-- Heavy drooping lazy upper eyelid -->
+    <path d="M34 80 H106 V105 C88 94 56 94 34 103 Z" fill="#F3B941"/>
+    <!-- Bold espresso-brown upper lid line -->
+    <path d="M39 102 C56 93 84 93 99 104" fill="none" stroke="#3B2818" stroke-width="5.5" stroke-linecap="round"/>
+    <!-- Clean lower lid contour -->
+    <path d="M42 112 C53 127 83 128 96 117" fill="none" stroke="#3B2818" stroke-width="3.2" stroke-linecap="round" opacity="0.82"/>
+  </g>
+
+  <!-- Right Eye: Flat 2-tone olive-green almond -->
+  <g>
+    <path d="M200 107 C194 86 162 82 144 101 C140 106 140 114 145 119 C162 134 194 130 200 107 Z" fill="#9BB053"/>
+    <ellipse cx="170" cy="109" rx="19" ry="18" fill="#B5C76C"/>
+    <path d="M151 112 C157 125 183 125 189 112 C184 120 156 120 151 112 Z" fill="#7D913B"/>
+    <ellipse cx="169" cy="109" rx="8.5" ry="13.5" fill="#2E2014"/>
+    <circle cx="164" cy="104" r="4" fill="#FFFDF5"/>
+    <path d="M134 80 H206 V103 C184 94 152 94 134 105 Z" fill="#F3B941"/>
+    <path d="M141 104 C156 93 184 93 201 102" fill="none" stroke="#3B2818" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M144 117 C157 128 187 127 198 112" fill="none" stroke="#3B2818" stroke-width="3.2" stroke-linecap="round" opacity="0.82"/>
+  </g>
+
+  <!-- Soft Rounded Terracotta-Coral Nose -->
+  <g>
+    <path d="M104 143 C104 136 136 136 136 143 C136 151 126 159 120 159 C114 159 104 151 104 143 Z" fill="#E87E73"/>
+    <path d="M109 144 C112 141 122 140 127 142" fill="none" stroke="#F8B4AC" stroke-width="3" stroke-linecap="round"/>
+    <path d="M104 143 C104 136 136 136 136 143 C136 151 126 159 120 159 C114 159 104 151 104 143 Z" fill="none" stroke="#3B2818" stroke-width="3.5" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Bold Minimal Calm w-Mouth -->
+  <path d="M120 159 V168" stroke="#3B2818" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M92 169 C99 178 112 178 120 168 C128 178 141 178 148 169" fill="none" stroke="#3B2818" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

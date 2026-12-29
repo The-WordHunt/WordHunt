@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <!-- Full-bleed Honey-Marigold Background (Active "Word Spotted!" State) -->
+  <rect width="240" height="240" fill="#F3B941"/>
+
+  <!-- Subtle crisp action sparkle marks near upper corners -->
+  <path d="M36 46 L39.5 55 L48.5 58.5 L39.5 62 L36 71 L32.5 62 L23.5 58.5 L32.5 55 Z" fill="#FFFDF5"/>
+  <circle cx="204" cy="54" r="5.5" fill="#FFFDF5"/>
+
+  <!-- Subtle warm cheek glow -->
+  <ellipse cx="62" cy="138" rx="22" ry="12" fill="#EC8A5E" opacity="0.34"/>
+  <ellipse cx="178" cy="138" rx="22" ry="12" fill="#EC8A5E" opacity="0.34"/>
+
+  <!-- Left Eye: Wide, dilated, locked-on hunter focus! -->
+  <g>
+    <path d="M36 108 C42 74 82 70 98 96 C103 105 102 120 94 128 C76 144 42 138 36 108 Z" fill="#9BB053"/>
+    <ellipse cx="69" cy="109" rx="24" ry="25" fill="#BFD173"/>
+    <!-- Big dilated excited hunter pupil -->
+    <ellipse cx="70" cy="109" rx="16" ry="18" fill="#2E2014"/>
+    <circle cx="62.5" cy="100.5" r="6" fill="#FFFDF5"/>
+    <circle cx="77" cy="117" r="2.8" fill="#FFFDF5"/>
+    <!-- Crisp open upper outline -->
+    <path d="M36 107 C44 76 82 72 99 98" fill="none" stroke="#3B2818" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M40 118 C52 136 83 137 96 123" fill="none" stroke="#3B2818" stroke-width="3.2" stroke-linecap="round" opacity="0.82"/>
+  </g>
+
+  <!-- Right Eye: Wide, dilated, locked-on hunter focus! -->
+  <g>
+    <path d="M204 108 C198 74 158 70 142 96 C137 105 138 120 146 128 C164 144 198 138 204 108 Z" fill="#9BB053"/>
+    <ellipse cx="171" cy="109" rx="24" ry="25" fill="#BFD173"/>
+    <ellipse cx="170" cy="109" rx="16" ry="18" fill="#2E2014"/>
+    <circle cx="162.5" cy="100.5" r="6" fill="#FFFDF5"/>
+    <circle cx="177" cy="117" r="2.8" fill="#FFFDF5"/>
+    <path d="M141 98 C158 72 196 76 204 107" fill="none" stroke="#3B2818" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M144 123 C157 137 188 136 200 118" fill="none" stroke="#3B2818" stroke-width="3.2" stroke-linecap="round" opacity="0.82"/>
+  </g>
+
+  <!-- Soft Rounded Terracotta-Coral Nose -->
+  <g>
+    <path d="M104 146 C104 139 136 139 136 146 C136 154 126 162 120 162 C114 162 104 154 104 146 Z" fill="#E87E73"/>
+    <path d="M109 147 C112 144 122 143 127 145" fill="none" stroke="#F8B4AC" stroke-width="3" stroke-linecap="round"/>
+    <path d="M104 146 C104 139 136 139 136 146 C136 154 126 162 120 162 C114 162 104 154 104 146 Z" fill="none" stroke="#3B2818" stroke-width="3.5" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Delighted Tiny Open "Got It!" Smile -->
+  <path d="M120 162 V170" stroke="#3B2818" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M104 174 Q120 192 136 174 Z" fill="#D9655A"/>
+  <path d="M111 180 Q120 187 129 180 Q120 176 111 180 Z" fill="#FFA89E"/>
+  <path d="M92 170 C100 180 112 180 120 170 C128 180 140 180 148 170" fill="none" stroke="#3B2818" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
