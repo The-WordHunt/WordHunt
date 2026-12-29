@@ -581,6 +581,8 @@ object MonthlyCheckInSpec {
     const val DAY_21_BONUS_COINS = 200
     const val DAY_30_BONUS_COINS = 500
     const val DAY_30_BONUS_DIAMONDS = 3
+    const val MAX_AD_RECOVERIES_PER_DAY = 3
+    const val MAX_AD_RECOVERIES_PER_CYCLE = 15
 
     val ALL_DAY_REWARDS: List<MonthlyDayReward> = (1..CYCLE_LENGTH_DAYS).map { rewardForDay(it) }
 
@@ -664,7 +666,51 @@ object MonthlyCheckInSpec {
             lastClaimEpochDay = safeLastClaim
         )
     }
+
+    fun evaluateAdRecoveryEligibility(
+        storedDateKey: String,
+        currentLocalDateKey: String,
+        storedTodayCount: Int,
+        storedCycleCount: Int,
+        cycleRolledOver: Boolean = false
+    ): MonthlyAdRecoveryStatus {
+        val safeCycleUsed = if (cycleRolledOver) 0 else storedCycleCount.coerceIn(0, MAX_AD_RECOVERIES_PER_CYCLE)
+        val safeTodayUsed = if (storedDateKey == currentLocalDateKey) {
+            storedTodayCount.coerceIn(0, MAX_AD_RECOVERIES_PER_DAY)
+        } else {
+            0
+        }
+        val cycleRemaining = (MAX_AD_RECOVERIES_PER_CYCLE - safeCycleUsed).coerceAtLeast(0)
+        val todayRemaining = (MAX_AD_RECOVERIES_PER_DAY - safeTodayUsed).coerceAtLeast(0)
+        val canRecover = cycleRemaining > 0 && todayRemaining > 0
+        val blockReason = when {
+            cycleRemaining <= 0 -> "Cycle cap reached (${MAX_AD_RECOVERIES_PER_CYCLE}/${MAX_AD_RECOVERIES_PER_CYCLE} ad recoveries used)."
+            todayRemaining <= 0 -> "Daily cap reached (${MAX_AD_RECOVERIES_PER_DAY}/${MAX_AD_RECOVERIES_PER_DAY} ads used today). Come back tomorrow!"
+            else -> null
+        }
+        return MonthlyAdRecoveryStatus(
+            todayUsed = safeTodayUsed,
+            todayRemaining = todayRemaining,
+            dailyCap = MAX_AD_RECOVERIES_PER_DAY,
+            cycleUsed = safeCycleUsed,
+            cycleRemaining = cycleRemaining,
+            cycleCap = MAX_AD_RECOVERIES_PER_CYCLE,
+            canRecover = canRecover,
+            blockReason = blockReason
+        )
+    }
 }
+
+data class MonthlyAdRecoveryStatus(
+    val todayUsed: Int = 0,
+    val todayRemaining: Int = MonthlyCheckInSpec.MAX_AD_RECOVERIES_PER_DAY,
+    val dailyCap: Int = MonthlyCheckInSpec.MAX_AD_RECOVERIES_PER_DAY,
+    val cycleUsed: Int = 0,
+    val cycleRemaining: Int = MonthlyCheckInSpec.MAX_AD_RECOVERIES_PER_CYCLE,
+    val cycleCap: Int = MonthlyCheckInSpec.MAX_AD_RECOVERIES_PER_CYCLE,
+    val canRecover: Boolean = true,
+    val blockReason: String? = null
+)
 
 object HuntCoinEconomy {
     const val WELCOME_BONUS_COINS = 100
@@ -847,6 +893,9 @@ data class ReadingPreferences(
     val monthlyCycleStartEpochDay: Long = -1L,
     val monthlyClaimedDays: Set<Int> = emptySet(),
     val monthlyLastClaimEpochDay: Long = -1L,
+    val monthlyAdRecoveryDate: String = "",
+    val monthlyAdRecoveryTodayCount: Int = 0,
+    val monthlyAdRecoveryCycleCount: Int = 0,
     val ownedReadingThemes: Set<String> = setOf(ReadingPaperTheme.DEFAULT.id),
     val activeReadingThemeId: String = ReadingPaperTheme.DEFAULT.id,
     val ownedReadingFonts: Set<String> = setOf(ReadingFontOption.DEFAULT.id),
@@ -884,6 +933,20 @@ data class ReadingPreferences(
             lastClaimEpochDay = monthlyLastClaimEpochDay,
             todayEpochDay = MonthlyCheckInSpec.epochDayFromMs(nowMs)
         )
+
+    fun monthlyAdRecoveryStatus(
+        nowMs: Long = System.currentTimeMillis(),
+        currentLocalDateKey: String = com.example.domain.engine.GlobalChallengeSpec.localDateKey(nowMs)
+    ): MonthlyAdRecoveryStatus {
+        val resolved = monthlyCalendarState(nowMs)
+        return MonthlyCheckInSpec.evaluateAdRecoveryEligibility(
+            storedDateKey = monthlyAdRecoveryDate,
+            currentLocalDateKey = currentLocalDateKey,
+            storedTodayCount = monthlyAdRecoveryTodayCount,
+            storedCycleCount = monthlyAdRecoveryCycleCount,
+            cycleRolledOver = resolved.cycleNumber > monthlyCycleNumber
+        )
+    }
     val visibleCampaignLevelEnd: Int
         get() = (unlockedCampaignBatches.coerceIn(1, LevelSpec.MAX_CAMPAIGN_BATCHES) * LevelSpec.BATCH_SIZE)
             .coerceAtMost(LevelSpec.MAX_CAMPAIGN_LEVEL)

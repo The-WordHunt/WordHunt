@@ -1,5 +1,8 @@
 package com.example.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -363,11 +366,20 @@ fun LexiHuntApp(
                 onWordLongPressed = viewModel::onWordLongPressed,
                 onDismissWordMeaning = viewModel::dismissWordMeaning,
                 onUseHint = { onResult -> viewModel.onUseHint(onResult) },
+                onWatchAdForHint = { onResult ->
+                    viewModel.onWatchAdForHint(context.findActivity(), onResult)
+                },
                 onUseClueHelper = { onResult -> viewModel.onUseClueHelper(onResult) },
                 onUseClueHelperForTarget = { targetId, onResult ->
                     viewModel.onUseClueHelperForTarget(targetId, onResult)
                 },
+                onWatchAdForClueHelper = { targetId, onResult ->
+                    viewModel.onWatchAdForClueHelper(context.findActivity(), targetId, onResult)
+                },
                 onExactReveal = { onResult -> viewModel.onExactReveal(onResult) },
+                onWatchAdForExactReveal = { onResult ->
+                    viewModel.onWatchAdForExactReveal(context.findActivity(), onResult)
+                },
                 onNextPassage = viewModel::loadNextPassage,
                 onReplayPassage = viewModel::replayCurrentPassage,
                 onDismissBanner = viewModel::dismissBanner,
@@ -468,7 +480,9 @@ fun LexiHuntApp(
                 onClaimMonthlyDay = { onClaimed ->
                     viewModel.claimMonthlyCalendarDay(onClaimed = onClaimed)
                 },
-                onMissedDayAdRecovery = viewModel::onMissedDayAdRecovery,
+                onMissedDayAdRecovery = { day ->
+                    viewModel.onMissedDayAdRecovery(day = day, activity = context.findActivity())
+                },
                 onUnlockNextBatch = viewModel::purchaseEarlyBatchUnlock,
                 onPurchaseDiamondBundle = { bundle, onPurchased ->
                     viewModel.purchaseDiamondBundle(bundle = bundle, onPurchased = onPurchased)
@@ -790,4 +804,10 @@ private fun NavHostController.safePopToHome(sourceEntry: NavBackStackEntry? = nu
     if (currentDestination?.route == ROUTE_HOME) return
     if (previousBackStackEntry == null) return
     popBackStack(ROUTE_HOME, inclusive = false)
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

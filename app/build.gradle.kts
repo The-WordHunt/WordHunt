@@ -36,6 +36,13 @@ android {
       ).trim().trim('"')
     val escapedCdnBaseUrl = rawCdnBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
     buildConfigField("String", "CDN_BASE_URL", "\"$escapedCdnBaseUrl\"")
+
+    // Official Google AdMob test IDs strictly for development/testing (real Play Store IDs deferred).
+    val testAdMobAppId = "ca-app-pub-3940256099942544~3347511713"
+    val testRewardedAdUnitId = "ca-app-pub-3940256099942544/5224354917"
+    manifestPlaceholders["admobAppId"] = testAdMobAppId
+    buildConfigField("String", "ADMOB_REWARDED_AD_UNIT_ID", "\"$testRewardedAdUnitId\"")
+    buildConfigField("boolean", "ADMOB_TEST_MODE", "true")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -143,6 +150,7 @@ dependencies {
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)
+  implementation(libs.play.services.ads)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

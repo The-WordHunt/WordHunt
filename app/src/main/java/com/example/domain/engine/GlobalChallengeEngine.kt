@@ -18,6 +18,7 @@ object GlobalChallengeSpec {
     const val FREE_REVEALERS = 5
     const val ASSIST_DIFFICULTY_LEVEL = 10
     const val AD_BONUS_ASSISTS = 1
+    const val MAX_AD_ASSISTS_PER_DAY = 8
     const val MAX_ATTEMPTS_PER_DAY = 3
     const val RETRY_2_DIAMOND_COST = 5
     const val RETRY_3_DIAMOND_COST = 10
@@ -38,6 +39,14 @@ object GlobalChallengeSpec {
     const val PAR_SECONDS = 3_600
 
     private val ATTEMPT_COSTS = intArrayOf(0, RETRY_2_DIAMOND_COST, RETRY_3_DIAMOND_COST)
+
+    fun canWatchAdAssist(isDailyChallenge: Boolean, adAssistsUsed: Int): Boolean {
+        if (!isDailyChallenge) return true
+        return adAssistsUsed.coerceAtLeast(0) < MAX_AD_ASSISTS_PER_DAY
+    }
+
+    fun remainingDailyAdAssists(adAssistsUsed: Int): Int =
+        (MAX_AD_ASSISTS_PER_DAY - adAssistsUsed.coerceAtLeast(0)).coerceAtLeast(0)
 
     fun diamondCostForAttemptIndex(attemptsUsedToday: Int): Int {
         val safe = attemptsUsedToday.coerceAtLeast(0)

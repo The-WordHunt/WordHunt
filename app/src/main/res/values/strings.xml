@@ -31,10 +31,12 @@
     <string name="shop_daily_progress_label">Day 30 Grand Prize</string>
     <string name="shop_daily_progress_reward">+600c · 3 💎</string>
     <string name="shop_daily_progress_count">%1$d / %2$d days claimed</string>
-    <string name="shop_daily_missed_hint">%1$d missed day(s) · Tap any missed tile for Ad recovery (Soon)</string>
+    <string name="shop_daily_missed_hint">%1$d missed · Tap to watch ad (Today %2$d/%3$d · Cycle %4$d/%5$d)</string>
+    <string name="shop_daily_missed_daily_cap">Daily ad limit used (%1$d/%2$d) · Cycle %3$d/%4$d · Come back tomorrow</string>
+    <string name="shop_daily_missed_cycle_cap">Cycle ad cap reached (%1$d/%2$d) · No more ad recovery this cycle</string>
     <string name="shop_daily_legend_claimed">Claimed</string>
     <string name="shop_daily_legend_today">Today</string>
-    <string name="shop_daily_legend_missed">Ad Soon</string>
+    <string name="shop_daily_legend_missed">Watch Ad</string>
     <string name="shop_daily_legend_bonus">Bonus</string>
     <string name="shop_daily_claim_button">Claim +%1$s Coins</string>
     <string name="shop_daily_claimed_button">Next reward in %1$dh %2$dm</string>

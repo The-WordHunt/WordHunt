@@ -100,7 +100,8 @@ data class MonthlyDayClaimOutcome(
     val totalDiamonds: Int,
     val isRecovery: Boolean = false,
     val alreadyClaimed: Boolean = false,
-    val adRequired: Boolean = false
+    val adRequired: Boolean = false,
+    val limitReachedReason: String? = null
 )
 
 data class DiamondBundlePurchaseOutcome(
@@ -177,6 +178,9 @@ class PreferencesRepository(private val context: Context) {
         val MONTHLY_CYCLE_START_EPOCH_DAY = longPreferencesKey("monthly_cycle_start_epoch_day")
         val MONTHLY_CLAIMED_DAYS = stringSetPreferencesKey("monthly_claimed_days")
         val MONTHLY_LAST_CLAIM_EPOCH_DAY = longPreferencesKey("monthly_last_claim_epoch_day")
+        val MONTHLY_AD_RECOVERY_DATE = stringPreferencesKey("monthly_ad_recovery_date")
+        val MONTHLY_AD_RECOVERY_TODAY_COUNT = intPreferencesKey("monthly_ad_recovery_today_count")
+        val MONTHLY_AD_RECOVERY_CYCLE_COUNT = intPreferencesKey("monthly_ad_recovery_cycle_count")
         val OWNED_READING_THEMES = stringSetPreferencesKey("owned_reading_themes")
         val ACTIVE_READING_THEME = stringPreferencesKey("active_reading_theme")
         val OWNED_READING_FONTS = stringSetPreferencesKey("owned_reading_fonts")
@@ -261,6 +265,11 @@ class PreferencesRepository(private val context: Context) {
             ?.toSet()
             ?: emptySet()
         val monthlyLastClaimEpochDay = prefs[Keys.MONTHLY_LAST_CLAIM_EPOCH_DAY] ?: -1L
+        val monthlyAdRecoveryDate = prefs[Keys.MONTHLY_AD_RECOVERY_DATE].orEmpty().take(16)
+        val monthlyAdRecoveryTodayCount = (prefs[Keys.MONTHLY_AD_RECOVERY_TODAY_COUNT] ?: 0)
+            .coerceIn(0, MonthlyCheckInSpec.MAX_AD_RECOVERIES_PER_DAY)
+        val monthlyAdRecoveryCycleCount = (prefs[Keys.MONTHLY_AD_RECOVERY_CYCLE_COUNT] ?: 0)
+            .coerceIn(0, MonthlyCheckInSpec.MAX_AD_RECOVERIES_PER_CYCLE)
         val ownedThemes = (prefs[Keys.OWNED_READING_THEMES] ?: emptySet()) + ReadingPaperTheme.DEFAULT.id
         val activeThemeId = ReadingPaperTheme.fromId(prefs[Keys.ACTIVE_READING_THEME]).id
         val ownedFonts = (prefs[Keys.OWNED_READING_FONTS] ?: emptySet()) + ReadingFontOption.DEFAULT.id
@@ -315,6 +324,9 @@ class PreferencesRepository(private val context: Context) {
             monthlyCycleStartEpochDay = monthlyCycleStartEpochDay,
             monthlyClaimedDays = monthlyClaimedDays,
             monthlyLastClaimEpochDay = monthlyLastClaimEpochDay,
+            monthlyAdRecoveryDate = monthlyAdRecoveryDate,
+            monthlyAdRecoveryTodayCount = monthlyAdRecoveryTodayCount,
+            monthlyAdRecoveryCycleCount = monthlyAdRecoveryCycleCount,
             ownedReadingThemes = ownedThemes,
             activeReadingThemeId = activeThemeId,
             ownedReadingFonts = ownedFonts,
@@ -732,14 +744,18 @@ class PreferencesRepository(private val context: Context) {
         context.readingPrefsDataStore.edit { prefs ->
             val currentCoins = currentCoinsOf(prefs)
             val currentDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+            val storedCycleNumber = prefs[Keys.MONTHLY_CYCLE_NUMBER] ?: 1
             val storedClaimed = parseMonthlyClaimedDays(prefs[Keys.MONTHLY_CLAIMED_DAYS])
             val resolved = MonthlyCheckInSpec.resolveState(
-                storedCycleNumber = prefs[Keys.MONTHLY_CYCLE_NUMBER] ?: 1,
+                storedCycleNumber = storedCycleNumber,
                 storedCycleStartEpochDay = prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] ?: today,
                 storedClaimedDays = storedClaimed,
                 lastClaimEpochDay = prefs[Keys.MONTHLY_LAST_CLAIM_EPOCH_DAY] ?: -1L,
                 todayEpochDay = today
             )
+            if (resolved.cycleNumber > storedCycleNumber) {
+                prefs[Keys.MONTHLY_AD_RECOVERY_CYCLE_COUNT] = 0
+            }
             prefs[Keys.MONTHLY_CYCLE_NUMBER] = resolved.cycleNumber
             prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] = resolved.cycleStartEpochDay
 
@@ -788,13 +804,15 @@ class PreferencesRepository(private val context: Context) {
     }
 
     /**
-     * Uncapped player-choice missed-day recovery slot.
-     * Real payout is strictly gated behind [adVerified] = true (for future AdMob SDK hook).
+     * Missed-day recovery gated behind verified rewarded ads with caps:
+     * - Max 3 recoveries per local calendar day
+     * - Max 15 ad recoveries per 30-day cycle
      */
     suspend fun claimMissedCalendarDay(
         day: Int,
         adVerified: Boolean = false,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        localDateKey: String = com.example.domain.engine.GlobalChallengeSpec.localDateKey(nowMs)
     ): MonthlyDayClaimOutcome {
         val today = MonthlyCheckInSpec.epochDayFromMs(nowMs)
         var outcome = MonthlyDayClaimOutcome(
@@ -811,14 +829,42 @@ class PreferencesRepository(private val context: Context) {
         context.readingPrefsDataStore.edit { prefs ->
             val currentCoins = currentCoinsOf(prefs)
             val currentDiamonds = (prefs[Keys.DIAMONDS] ?: 0).coerceAtLeast(0)
+            val storedCycleNumber = prefs[Keys.MONTHLY_CYCLE_NUMBER] ?: 1
             val storedClaimed = parseMonthlyClaimedDays(prefs[Keys.MONTHLY_CLAIMED_DAYS])
             val resolved = MonthlyCheckInSpec.resolveState(
-                storedCycleNumber = prefs[Keys.MONTHLY_CYCLE_NUMBER] ?: 1,
+                storedCycleNumber = storedCycleNumber,
                 storedCycleStartEpochDay = prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] ?: today,
                 storedClaimedDays = storedClaimed,
                 lastClaimEpochDay = prefs[Keys.MONTHLY_LAST_CLAIM_EPOCH_DAY] ?: -1L,
                 todayEpochDay = today
             )
+            val cycleRolledOver = resolved.cycleNumber > storedCycleNumber
+            if (cycleRolledOver) {
+                prefs[Keys.MONTHLY_AD_RECOVERY_CYCLE_COUNT] = 0
+                prefs[Keys.MONTHLY_CYCLE_NUMBER] = resolved.cycleNumber
+                prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] = resolved.cycleStartEpochDay
+            }
+            val eligibility = MonthlyCheckInSpec.evaluateAdRecoveryEligibility(
+                storedDateKey = prefs[Keys.MONTHLY_AD_RECOVERY_DATE].orEmpty(),
+                currentLocalDateKey = localDateKey,
+                storedTodayCount = prefs[Keys.MONTHLY_AD_RECOVERY_TODAY_COUNT] ?: 0,
+                storedCycleCount = prefs[Keys.MONTHLY_AD_RECOVERY_CYCLE_COUNT] ?: 0,
+                cycleRolledOver = cycleRolledOver
+            )
+            if (!eligibility.canRecover) {
+                outcome = MonthlyDayClaimOutcome(
+                    success = false,
+                    day = day,
+                    cycleNumber = resolved.cycleNumber,
+                    coinsAwarded = 0,
+                    diamondsAwarded = 0,
+                    totalCoins = currentCoins,
+                    totalDiamonds = currentDiamonds,
+                    isRecovery = true,
+                    limitReachedReason = eligibility.blockReason
+                )
+                return@edit
+            }
             if (!adVerified) {
                 outcome = MonthlyDayClaimOutcome(
                     success = false,
@@ -864,6 +910,9 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.MONTHLY_CYCLE_START_EPOCH_DAY] = resolved.cycleStartEpochDay
             prefs[Keys.MONTHLY_CLAIMED_DAYS] = updatedClaimed.map { it.toString() }.toSet()
             prefs[Keys.MONTHLY_LAST_CLAIM_EPOCH_DAY] = resolved.effectiveEpochDay
+            prefs[Keys.MONTHLY_AD_RECOVERY_DATE] = localDateKey
+            prefs[Keys.MONTHLY_AD_RECOVERY_TODAY_COUNT] = eligibility.todayUsed + 1
+            prefs[Keys.MONTHLY_AD_RECOVERY_CYCLE_COUNT] = eligibility.cycleUsed + 1
             markCloudDirty(prefs, nowMs)
 
             outcome = MonthlyDayClaimOutcome(

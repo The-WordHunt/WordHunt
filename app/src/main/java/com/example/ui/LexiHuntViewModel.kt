@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -7,6 +8,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ads.RewardedAdManager
+import com.example.data.ads.RewardedAdState
 import com.example.data.local.CdnStateStore
 import com.example.data.local.LexiHuntDatabase
 import com.example.data.local.PreferencesRepository
@@ -217,6 +220,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
     } else {
         null
     }
+
+    private val rewardedAdManager = RewardedAdManager(
+        context = application,
+        isOnline = { isOnline() }
+    )
+    val rewardedAdState: StateFlow<RewardedAdState> = rewardedAdManager.adState
 
     private val multiplayerCoordinator: MultiplayerCoordinator? = multiplayerRepository?.let { repo ->
         MultiplayerCoordinator(
@@ -435,6 +444,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             runCatching { prefsRepository.ensureMonthlyCycleInitialized() }
             refreshSavedHunts()
         }
+        runCatching { rewardedAdManager.initializeAndPreload() }
         viewModelScope.launch {
             authRepository.currentUser.collect { user ->
                 if (user == null) {
@@ -1425,18 +1435,76 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun onMissedDayAdRecovery(day: Int) {
+    fun onMissedDayAdRecovery(
+        day: Int,
+        activity: Activity? = null,
+        onRecovered: (coinsAwarded: Int, diamondsAwarded: Int) -> Unit = { _, _ -> }
+    ) {
         viewModelScope.launch {
             val safeDay = day.coerceIn(1, MonthlyCheckInSpec.CYCLE_LENGTH_DAYS)
-            val outcome = prefsRepository.claimMissedCalendarDay(day = safeDay, adVerified = false)
-            if (outcome.adRequired) {
-                val reward = MonthlyCheckInSpec.rewardForDay(safeDay)
-                _shopFeedbackMessage.value =
-                    "Watch Ad (Soon) to claim missed Day $safeDay (${reward.label})."
-            } else if (outcome.alreadyClaimed) {
-                _shopFeedbackMessage.value =
+            val nowMs = System.currentTimeMillis()
+            val localDate = todayDateKey()
+            val prefs = latestLoadedPreferences ?: prefsRepository.preferences.first()
+            val calendarState = prefs.monthlyCalendarState(nowMs)
+            if (safeDay !in calendarState.missedDays) {
+                _shopFeedbackMessage.value = if (safeDay in calendarState.claimedDays) {
                     "Day $safeDay is already claimed."
+                } else {
+                    "Day $safeDay is not eligible for recovery."
+                }
+                return@launch
             }
+            val recoveryStatus = prefs.monthlyAdRecoveryStatus(
+                nowMs = nowMs,
+                currentLocalDateKey = localDate
+            )
+            if (!recoveryStatus.canRecover) {
+                _shopFeedbackMessage.value = recoveryStatus.blockReason
+                    ?: "Ad recovery limit reached."
+                return@launch
+            }
+            if (activity == null) {
+                _shopFeedbackMessage.value = "Unable to open test ad right now."
+                return@launch
+            }
+            rewardedAdManager.show(
+                activity = activity,
+                onRewardEarned = {
+                    viewModelScope.launch {
+                        val outcome = prefsRepository.claimMissedCalendarDay(
+                            day = safeDay,
+                            adVerified = true,
+                            nowMs = System.currentTimeMillis(),
+                            localDateKey = todayDateKey()
+                        )
+                        if (outcome.success) {
+                            onRecovered(outcome.coinsAwarded, outcome.diamondsAwarded)
+                            val diamondSuffix = if (outcome.diamondsAwarded > 0) {
+                                " +${outcome.diamondsAwarded} 💎"
+                            } else {
+                                ""
+                            }
+                            val nextTodayUsed = recoveryStatus.todayUsed + 1
+                            val nextCycleUsed = recoveryStatus.cycleUsed + 1
+                            _shopFeedbackMessage.value =
+                                "Day $safeDay recovered: +${outcome.coinsAwarded} Coins$diamondSuffix! " +
+                                    "(Today $nextTodayUsed/${MonthlyCheckInSpec.MAX_AD_RECOVERIES_PER_DAY} · " +
+                                    "Cycle $nextCycleUsed/${MonthlyCheckInSpec.MAX_AD_RECOVERIES_PER_CYCLE})"
+                            scheduleBackgroundCloudPush()
+                        } else {
+                            _shopFeedbackMessage.value = outcome.limitReachedReason
+                                ?: if (outcome.alreadyClaimed) "Day $safeDay is already claimed."
+                                else "Unable to recover Day $safeDay."
+                        }
+                    }
+                },
+                onClosedWithoutReward = {
+                    _shopFeedbackMessage.value = "Watch the full test ad to recover Day $safeDay."
+                },
+                onUnavailable = { reason ->
+                    _shopFeedbackMessage.value = reason
+                }
+            )
         }
     }
 
@@ -2639,10 +2707,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         if (isHuntStyleAssists && currentState.remainingFreeHints <= 0) {
             _gameState.update {
                 it.copy(
-                    statusBanner = if (session.gameMode == GameMode.DAILY) {
-                        "All free Hints used! Watch Ad for +1 Hint (Soon)."
+                    statusBanner = if (session.gameMode == GameMode.DAILY &&
+                        !GlobalChallengeSpec.canWatchAdAssist(true, currentState.adAssistsUsed)
+                    ) {
+                        "Daily ad cap reached (${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY}/${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY})."
                     } else {
-                        "No free Hints left for this Hunt. Watch Ad option coming soon."
+                        "No free Hints left. Tap Ad +1 Hint to earn one."
                     }
                 )
             }
@@ -2826,11 +2896,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         if (isHuntStyleAssists && currentState.remainingFreeClueHelpers <= 0) {
             _gameState.update {
                 it.copy(
-                    statusBanner = if (session.gameMode == GameMode.DAILY) {
-                        "All free Clue Helpers used! Watch Ad (+5 Assists · Soon)."
-                    } else {
-                        "No free Clue Helpers left for this Hunt. Watch Ad option coming soon."
-                    }
+                    statusBanner = "No free Clue Helpers left. Tap Ad +1 Clue to earn one."
                 )
             }
             onResult(false)
@@ -2963,10 +3029,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             if (currentState.remainingFreeRevealers <= 0) {
                 _gameState.update {
                     it.copy(
-                        statusBanner = if (session.gameMode == GameMode.DAILY) {
-                            "All free Revealers used! Watch Ad for +1 Revealer (Soon)."
+                        statusBanner = if (session.gameMode == GameMode.DAILY &&
+                            !GlobalChallengeSpec.canWatchAdAssist(true, currentState.adAssistsUsed)
+                        ) {
+                            "Daily ad cap reached (${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY}/${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY})."
                         } else {
-                            "No free Revealers left for this Hunt. Watch Ad option coming soon."
+                            "No free Revealers left. Tap Ad +1 Reveal to earn one."
                         }
                     )
                 }
@@ -3079,6 +3147,232 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 isProcessingPaidAction = false
             }
         }
+    }
+
+    fun onWatchAdForHint(activity: Activity?, onResult: (Boolean) -> Unit = {}) {
+        val currentState = _gameState.value
+        val session = currentState.session ?: run {
+            onResult(false)
+            return
+        }
+        val isHuntStyle = session.gameMode == GameMode.HUNT || session.gameMode == GameMode.DAILY
+        if (!isHuntStyle || currentState.isCompleted || multiplayerCoordinator?.isInActiveMatch == true) {
+            onResult(false)
+            return
+        }
+        if (currentState.remainingFreeHints > 0) {
+            onUseHint(onResult)
+            return
+        }
+        if (currentState.activeHintZones.isNotEmpty()) {
+            _gameState.update { it.copy(statusBanner = "Find the highlighted word first.") }
+            onResult(false)
+            return
+        }
+        val isDaily = session.gameMode == GameMode.DAILY
+        if (!GlobalChallengeSpec.canWatchAdAssist(isDaily, currentState.adAssistsUsed)) {
+            _gameState.update {
+                it.copy(
+                    statusBanner = "Daily ad cap reached (${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY}/${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY})."
+                )
+            }
+            onResult(false)
+            return
+        }
+        val nextTarget = session.targetWords.firstOrNull { !it.found } ?: run {
+            onResult(false)
+            return
+        }
+        val seedKey = "${session.document.id}_${session.levelSpec.levelNumber}_${nextTarget.id}_${currentState.hintsUsed}"
+        rewardedAdManager.show(
+            activity = activity,
+            onRewardEarned = {
+                val latest = _gameState.value
+                val latestSession = latest.session
+                if (latestSession != null && !latest.isCompleted && latest.activeHintZones.isEmpty()) {
+                    val targetToHint = latestSession.targetWords.firstOrNull { it.id == nextTarget.id && !it.found }
+                        ?: latestSession.targetWords.firstOrNull { !it.found }
+                    if (targetToHint != null) {
+                        val hintWindowWords = SmartShrinkEngine.hintWindowWordsForPassage(latestSession.fullWordCount)
+                        val zoneTokenIds = SmartShrinkEngine.buildHintWindowTokenIds(
+                            visibleSentences = latestSession.visibleSentences,
+                            targetNormalizedWord = targetToHint.normalizedWord,
+                            windowWordCount = hintWindowWords,
+                            seedKey = seedKey
+                        )
+                        _gameState.update {
+                            it.copy(
+                                activeHintZones = mapOf(targetToHint.id to zoneTokenIds),
+                                hintsUsed = it.hintsUsed + 1,
+                                adAssistsUsed = it.adAssistsUsed + 1,
+                                score = (it.score - 20).coerceAtLeast(0),
+                                statusBanner = "Ad reward: +1 Hint applied! Find your word."
+                            )
+                        }
+                        saveActiveUnfinishedLevelIfNeeded()
+                        onResult(true)
+                        return@show
+                    }
+                }
+                onResult(false)
+            },
+            onClosedWithoutReward = {
+                _gameState.update { it.copy(statusBanner = "Watch the full test ad to earn +1 Hint.") }
+                onResult(false)
+            },
+            onUnavailable = { reason ->
+                _gameState.update { it.copy(statusBanner = reason) }
+                onResult(false)
+            }
+        )
+    }
+
+    fun onWatchAdForClueHelper(
+        activity: Activity?,
+        targetId: String?,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        val currentState = _gameState.value
+        val session = currentState.session ?: run {
+            onResult(false)
+            return
+        }
+        if (session.gameMode != GameMode.HUNT || currentState.isCompleted || multiplayerCoordinator?.isInActiveMatch == true) {
+            onResult(false)
+            return
+        }
+        if (currentState.huntAssistQuota.clueHelpers <= 0) {
+            _gameState.update { it.copy(statusBanner = "Clue Helper unlocks at Hunt LV 1+.") }
+            onResult(false)
+            return
+        }
+        if (currentState.remainingFreeClueHelpers > 0) {
+            onUseClueHelperForTarget(targetId, onResult)
+            return
+        }
+        val target = if (targetId != null) {
+            session.targetWords.firstOrNull { it.id == targetId }
+        } else {
+            session.targetWords.firstOrNull {
+                ClueHelperEngine.isEligibleTarget(it, currentState.clueHelperRevealedIds)
+            }
+        }
+        if (target == null || !ClueHelperEngine.isEligibleTarget(target, currentState.clueHelperRevealedIds)) {
+            _gameState.update {
+                it.copy(statusBanner = "Tap an unsolved non-direct clue to earn +1 Clue Helper.")
+            }
+            onResult(false)
+            return
+        }
+        rewardedAdManager.show(
+            activity = activity,
+            onRewardEarned = {
+                val latest = _gameState.value
+                if (latest.session != null && !latest.isCompleted && target.id !in latest.clueHelperRevealedIds) {
+                    val solvedText = ClueHelperEngine.buildSolvedClueText(target)
+                    _gameState.update {
+                        it.copy(
+                            hintsUsed = it.hintsUsed + 1,
+                            clueHelperCount = it.clueHelperCount + 1,
+                            adAssistsUsed = it.adAssistsUsed + 1,
+                            clueHelperRevealedIds = it.clueHelperRevealedIds + target.id,
+                            score = (it.score - 25).coerceAtLeast(0),
+                            statusBanner = "Ad reward: $solvedText"
+                        )
+                    }
+                    saveActiveUnfinishedLevelIfNeeded()
+                    onResult(true)
+                } else {
+                    onResult(false)
+                }
+            },
+            onClosedWithoutReward = {
+                _gameState.update { it.copy(statusBanner = "Watch the full test ad to earn +1 Clue Helper.") }
+                onResult(false)
+            },
+            onUnavailable = { reason ->
+                _gameState.update { it.copy(statusBanner = reason) }
+                onResult(false)
+            }
+        )
+    }
+
+    fun onWatchAdForExactReveal(activity: Activity?, onResult: (Boolean) -> Unit = {}) {
+        val currentState = _gameState.value
+        val session = currentState.session ?: run {
+            onResult(false)
+            return
+        }
+        val isHuntStyle = session.gameMode == GameMode.HUNT || session.gameMode == GameMode.DAILY
+        if (!isHuntStyle || currentState.isCompleted || multiplayerCoordinator?.isInActiveMatch == true) {
+            onResult(false)
+            return
+        }
+        if (currentState.huntAssistQuota.revealers <= 0) {
+            _gameState.update { it.copy(statusBanner = "Free Revealer unlocks at LV 5+.") }
+            onResult(false)
+            return
+        }
+        if (currentState.remainingFreeRevealers > 0) {
+            onExactReveal(onResult)
+            return
+        }
+        if (currentState.activeHintZones.isNotEmpty()) {
+            _gameState.update { it.copy(statusBanner = "Find the highlighted word first.") }
+            onResult(false)
+            return
+        }
+        val isDaily = session.gameMode == GameMode.DAILY
+        if (!GlobalChallengeSpec.canWatchAdAssist(isDaily, currentState.adAssistsUsed)) {
+            _gameState.update {
+                it.copy(
+                    statusBanner = "Daily ad cap reached (${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY}/${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY})."
+                )
+            }
+            onResult(false)
+            return
+        }
+        val targetToReveal = session.targetWords.firstOrNull { !it.found } ?: run {
+            onResult(false)
+            return
+        }
+        val exactToken = session.visibleSentences
+            .asSequence()
+            .flatMap { it.tokens.asSequence() }
+            .firstOrNull { it.isWord && PuzzleGenerator.matchesTarget(targetToReveal.normalizedWord, it.normalizedWord) }
+            ?: run {
+                onResult(false)
+                return
+            }
+        rewardedAdManager.show(
+            activity = activity,
+            onRewardEarned = {
+                val latest = _gameState.value
+                if (latest.session != null && !latest.isCompleted) {
+                    _gameState.update {
+                        it.copy(
+                            activeHintZones = mapOf(targetToReveal.id to setOf(exactToken.id)),
+                            hintsUsed = it.hintsUsed + 1,
+                            revealerCount = it.revealerCount + 1,
+                            adAssistsUsed = it.adAssistsUsed + 1,
+                            statusBanner = "Ad reward: +1 Reveal applied! Tap the word."
+                        )
+                    }
+                    saveActiveUnfinishedLevelIfNeeded()
+                    onResult(true)
+                } else {
+                    onResult(false)
+                }
+            },
+            onClosedWithoutReward = {
+                _gameState.update { it.copy(statusBanner = "Watch the full test ad to earn +1 Reveal.") }
+                onResult(false)
+            },
+            onUnavailable = { reason ->
+                _gameState.update { it.copy(statusBanner = reason) }
+                onResult(false)
+            }
+        )
     }
 
     fun dismissBanner() {
@@ -3274,6 +3568,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         friendSearchJob?.cancel()
         offlineDictJob?.cancel()
         multiplayerCoordinator?.release()
+        rewardedAdManager.release()
         authRepository.release()
         passageRepository.clearMemoryCaches()
     }

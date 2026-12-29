@@ -240,9 +240,12 @@ fun GameScreen(
     onWordLongPressed: (PassageToken) -> Unit,
     onDismissWordMeaning: () -> Unit,
     onUseHint: ((Boolean) -> Unit) -> Unit,
+    onWatchAdForHint: ((Boolean) -> Unit) -> Unit = { it(false) },
     onUseClueHelper: ((Boolean) -> Unit) -> Unit = { it(false) },
     onUseClueHelperForTarget: (String?, (Boolean) -> Unit) -> Unit = { _, cb -> cb(false) },
+    onWatchAdForClueHelper: (String?, (Boolean) -> Unit) -> Unit = { _, cb -> cb(false) },
     onExactReveal: ((Boolean) -> Unit) -> Unit,
+    onWatchAdForExactReveal: ((Boolean) -> Unit) -> Unit = { it(false) },
     onNextPassage: () -> Unit,
     onReplayPassage: () -> Unit,
     onDismissBanner: () -> Unit,
@@ -616,6 +619,11 @@ fun GameScreen(
                     }
                 }
             },
+            onWatchAdForHint = {
+                onWatchAdForHint { succeeded ->
+                    if (succeeded) showSettingsPopup = false
+                }
+            },
             onUseClueHelper = {
                 onUseClueHelper { succeeded ->
                     if (succeeded && session.gameMode == GameMode.LEVELS) {
@@ -635,6 +643,11 @@ fun GameScreen(
                     onApplied(succeeded)
                 }
             },
+            onWatchAdForClueHelper = { targetId, onApplied ->
+                onWatchAdForClueHelper(targetId) { succeeded ->
+                    onApplied(succeeded)
+                }
+            },
             onExactReveal = {
                 onExactReveal { succeeded ->
                     if (succeeded) {
@@ -645,6 +658,11 @@ fun GameScreen(
                         }
                         showSettingsPopup = false
                     }
+                }
+            },
+            onWatchAdForExactReveal = {
+                onWatchAdForExactReveal { succeeded ->
+                    if (succeeded) showSettingsPopup = false
                 }
             },
             onNextPassage = {
@@ -1233,9 +1251,12 @@ private fun GameSettingsGearDialog(
     vsClueQuote: VsAssistCostQuote? = null,
     onDismiss: () -> Unit,
     onUseHint: () -> Unit,
+    onWatchAdForHint: () -> Unit = {},
     onUseClueHelper: () -> Unit,
     onUseClueHelperForTarget: (String?, (Boolean) -> Unit) -> Unit = { _, cb -> cb(false) },
+    onWatchAdForClueHelper: (String?, (Boolean) -> Unit) -> Unit = { _, cb -> cb(false) },
     onExactReveal: () -> Unit,
+    onWatchAdForExactReveal: () -> Unit = {},
     onNextPassage: () -> Unit,
     onFontSizeChange: (Float) -> Unit
 ) {
@@ -1387,7 +1408,11 @@ private fun GameSettingsGearDialog(
                                     clueHelperSelectMode && isEligibleForClue -> {
                                         {
                                             clueHelperSelectMode = false
-                                            onUseClueHelperForTarget(target.id) { _ -> }
+                                            if (session.gameMode == GameMode.HUNT && gameState.remainingFreeClueHelpers <= 0) {
+                                                onWatchAdForClueHelper(target.id) { _ -> }
+                                            } else {
+                                                onUseClueHelperForTarget(target.id) { _ -> }
+                                            }
                                         }
                                     }
                                     clueHelperSelectMode && !target.found && target.clueKind == WordClueKind.DIRECT -> {
@@ -1536,18 +1561,24 @@ private fun GameSettingsGearDialog(
                     }
                     val clueLockedByLevel = quota.clueHelpers <= 0
                     val revealLockedByLevel = quota.revealers <= 0
-                    val isHintAdMode = isGlobalDailyMode && !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && hintsLeft == 0
-                    val isRevealAdMode = isGlobalDailyMode && !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && !revealLockedByLevel && revealsLeft == 0
-                    val canHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && (hintsLeft > 0 || isHintAdMode)
+                    val dailyAdCapReached = isGlobalDailyMode &&
+                        !GlobalChallengeSpec.canWatchAdAssist(true, gameState.adAssistsUsed)
+                    val isHintAdMode = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && hintsLeft == 0
+                    val isClueAdMode = !isGlobalDailyMode && !gameState.isCompleted && hasEligibleClueTarget && !clueLockedByLevel && cluesLeft == 0
+                    val isRevealAdMode = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && !revealLockedByLevel && revealsLeft == 0
+                    val canHint = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint &&
+                        (hintsLeft > 0 || (isHintAdMode && !dailyAdCapReached))
                     val canClue = !gameState.isCompleted && (
                         clueHelperSelectMode ||
-                            (hasEligibleClueTarget && !clueLockedByLevel && cluesLeft > 0)
+                            (hasEligibleClueTarget && !clueLockedByLevel && (cluesLeft > 0 || isClueAdMode))
                         )
-                    val canReveal = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && !revealLockedByLevel && (revealsLeft > 0 || isRevealAdMode)
+                    val canReveal = !gameState.isCompleted && hasUnfoundTarget && !gameState.hasActiveHint && !revealLockedByLevel &&
+                        (revealsLeft > 0 || (isRevealAdMode && !dailyAdCapReached))
 
                     val hintLabel = when {
                         !hasUnfoundTarget -> "Done"
                         gameState.hasActiveHint -> "Find!"
+                        isHintAdMode && dailyAdCapReached -> "Cap ${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY}/${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY}"
                         isHintAdMode -> "Ad +1 Hint"
                         else -> "Hint ($hintsLeft)"
                     }
@@ -1556,12 +1587,14 @@ private fun GameSettingsGearDialog(
                         clueLockedByLevel -> "LV 1+"
                         clueHelperSelectMode -> "Cancel"
                         !hasEligibleClueTarget -> "No Clues"
+                        isClueAdMode -> "Ad +1 Clue"
                         else -> "Clue ($cluesLeft)"
                     }
                     val revealLabel = when {
                         !hasUnfoundTarget -> "Done"
                         revealLockedByLevel -> "LV 5+"
                         gameState.hasActiveHint -> "Find!"
+                        isRevealAdMode && dailyAdCapReached -> "Cap ${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY}/${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY}"
                         isRevealAdMode -> "Ad +1 Reveal"
                         else -> "Reveal ($revealsLeft)"
                     }
@@ -1569,7 +1602,7 @@ private fun GameSettingsGearDialog(
                     Text(
                         text = when {
                             isGlobalDailyMode ->
-                                "Daily Challenge · Direct clues · ${GlobalChallengeSpec.FREE_HINTS} Hints · ${GlobalChallengeSpec.FREE_REVEALERS} Revealers · 500–2,000 Coins."
+                                "Daily Challenge · Direct clues · ${GlobalChallengeSpec.FREE_HINTS} Hints · ${GlobalChallengeSpec.FREE_REVEALERS} Revealers · Ads ${gameState.adAssistsUsed}/${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY}."
                             session.document.source == PassageSource.CUSTOM ->
                                 "Hunt LV $huntLevel · Free assists (0 c) · Playground mode (0 c reward)."
                             else ->
@@ -1586,22 +1619,26 @@ private fun GameSettingsGearDialog(
                         PopupClayActionTile(
                             icon = if (isHintAdMode) Icons.Rounded.OndemandVideo else Icons.Rounded.Lightbulb,
                             label = hintLabel,
-                            topColor = if (isHintAdMode) ClaySoftTray else ClayYellowContainer,
-                            bottomColor = if (isHintAdMode) ClaySoftTray else ClayYellowTileBottom,
-                            lipColor = if (isHintAdMode) ClayBorder else ClayYellowTileLip,
-                            contentTint = if (isHintAdMode) ClayInk else OnClayYellowContainer,
+                            topColor = if (isHintAdMode && dailyAdCapReached) ClaySoftTray else ClayYellowContainer,
+                            bottomColor = if (isHintAdMode && dailyAdCapReached) ClaySoftTray else ClayYellowTileBottom,
+                            lipColor = if (isHintAdMode && dailyAdCapReached) ClayBorder else ClayYellowTileLip,
+                            contentTint = if (isHintAdMode && dailyAdCapReached) ClayMutedInk else OnClayYellowContainer,
                             enabled = canHint,
                             onClick = {
                                 clueHelperSelectMode = false
-                                onUseHint()
+                                if (isHintAdMode) onWatchAdForHint() else onUseHint()
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag(if (isHintAdMode) "watch_ad_hint_soon_button" else "hint_button")
+                                .testTag(if (isHintAdMode) "watch_ad_hint_button" else "hint_button")
                         )
                         if (!isGlobalDailyMode) {
                             PopupClayActionTile(
-                                icon = if (clueHelperSelectMode) Icons.Rounded.Close else Icons.Rounded.Psychology,
+                                icon = when {
+                                    clueHelperSelectMode -> Icons.Rounded.Close
+                                    isClueAdMode -> Icons.Rounded.OndemandVideo
+                                    else -> Icons.Rounded.Psychology
+                                },
                                 label = clueLabel,
                                 topColor = ClayGreenContainer,
                                 bottomColor = ClayGreenTileBottom,
@@ -1613,69 +1650,38 @@ private fun GameSettingsGearDialog(
                                 },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .testTag("clue_helper_button")
+                                    .testTag(if (isClueAdMode) "watch_ad_clue_button" else "clue_helper_button")
                             )
                         }
                         PopupClayActionTile(
                             icon = if (isRevealAdMode) Icons.Rounded.OndemandVideo else Icons.Rounded.Visibility,
                             label = revealLabel,
-                            topColor = if (isRevealAdMode) ClaySoftTray else ClayBlueContainer,
-                            bottomColor = if (isRevealAdMode) ClaySoftTray else ClayBlueTileBottom,
-                            lipColor = if (isRevealAdMode) ClayBorder else ClayBlueTileLip,
-                            contentTint = if (isRevealAdMode) ClayInk else OnClayBlueContainer,
+                            topColor = if (isRevealAdMode && dailyAdCapReached) ClaySoftTray else ClayBlueContainer,
+                            bottomColor = if (isRevealAdMode && dailyAdCapReached) ClaySoftTray else ClayBlueTileBottom,
+                            lipColor = if (isRevealAdMode && dailyAdCapReached) ClayBorder else ClayBlueTileLip,
+                            contentTint = if (isRevealAdMode && dailyAdCapReached) ClayMutedInk else OnClayBlueContainer,
                             enabled = canReveal,
                             onClick = {
                                 clueHelperSelectMode = false
-                                onExactReveal()
+                                if (isRevealAdMode) onWatchAdForExactReveal() else onExactReveal()
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag(if (isRevealAdMode) "watch_ad_revealer_soon_button" else "exact_reveal_button")
+                                .testTag(if (isRevealAdMode) "watch_ad_revealer_button" else "exact_reveal_button")
                         )
-                    }
-
-                    val showWatchAdSlot = !isGlobalDailyMode && hasUnfoundTarget && (
-                        hintsLeft == 0 ||
-                            (!clueLockedByLevel && cluesLeft == 0) ||
-                            (!revealLockedByLevel && revealsLeft == 0)
-                        )
-                    if (showWatchAdSlot) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = ClaySoftTray,
-                            border = BorderStroke(1.dp, ClayBorder),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("watch_ad_soon_slot")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.OndemandVideo,
-                                    contentDescription = "Watch Ad coming soon",
-                                    tint = ClayMutedInk,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Watch Ad (Soon) · Extra assists coming in update",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ClayMutedInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
                     }
 
                     val huntHelperNote = when {
-                        clueHelperSelectMode -> "Tap any highlighted clue above to reveal its exact word."
-                        gameState.hasActiveHint -> "Find the highlighted word to unlock the next Hint or Reveal."
+                        clueHelperSelectMode && isClueAdMode ->
+                            "Tap a highlighted clue above to watch a test ad and reveal its word."
+                        clueHelperSelectMode ->
+                            "Tap any highlighted clue above to reveal its exact word."
+                        gameState.hasActiveHint ->
+                            "Find the highlighted word to unlock the next Hint or Reveal."
+                        isGlobalDailyMode && dailyAdCapReached ->
+                            "Daily ad cap reached (${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY}/${GlobalChallengeSpec.MAX_AD_ASSISTS_PER_DAY})."
+                        isHintAdMode || isClueAdMode || isRevealAdMode ->
+                            "Test Ads active · Watch full ad to earn +1 of that assist."
                         else -> null
                     }
                     if (huntHelperNote != null) {

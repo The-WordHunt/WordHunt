@@ -89,6 +89,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ShopMonthlyCalendarCard(
     calendarState: MonthlyCalendarState,
+    adRecoveryStatus: com.example.domain.model.MonthlyAdRecoveryStatus = com.example.domain.model.MonthlyAdRecoveryStatus(),
     onClaimToday: (originInWindow: Offset?) -> Unit,
     onMissedDayAdRecovery: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -217,10 +218,15 @@ internal fun ShopMonthlyCalendarCard(
                                         { onClaimToday(centerInWindowOf(todayTileCoords)) }
                                     }
                                     CalendarDayState.MISSED_RECOVERABLE -> {
-                                        { onMissedDayAdRecovery(dayReward.day) }
+                                        if (adRecoveryStatus.cycleRemaining > 0) {
+                                            { onMissedDayAdRecovery(dayReward.day) }
+                                        } else {
+                                            null
+                                        }
                                     }
                                     else -> null
                                 },
+                                cycleAdCapReached = adRecoveryStatus.cycleRemaining <= 0,
                                 modifier = Modifier
                                     .weight(1f)
                                     .then(
@@ -237,11 +243,33 @@ internal fun ShopMonthlyCalendarCard(
             }
 
             if (calendarState.missedDays.isNotEmpty()) {
+                val hintText = when {
+                    adRecoveryStatus.cycleRemaining <= 0 ->
+                        stringResource(
+                            R.string.shop_daily_missed_cycle_cap,
+                            adRecoveryStatus.cycleUsed,
+                            adRecoveryStatus.cycleCap
+                        )
+                    adRecoveryStatus.todayRemaining <= 0 ->
+                        stringResource(
+                            R.string.shop_daily_missed_daily_cap,
+                            adRecoveryStatus.todayUsed,
+                            adRecoveryStatus.dailyCap,
+                            adRecoveryStatus.cycleUsed,
+                            adRecoveryStatus.cycleCap
+                        )
+                    else ->
+                        stringResource(
+                            R.string.shop_daily_missed_hint,
+                            calendarState.missedDays.size,
+                            adRecoveryStatus.todayUsed,
+                            adRecoveryStatus.dailyCap,
+                            adRecoveryStatus.cycleUsed,
+                            adRecoveryStatus.cycleCap
+                        )
+                }
                 Text(
-                    text = stringResource(
-                        R.string.shop_daily_missed_hint,
-                        calendarState.missedDays.size
-                    ),
+                    text = hintText,
                     style = MaterialTheme.typography.labelSmall,
                     color = OnClayRedContainer,
                     textAlign = TextAlign.Center,
@@ -313,6 +341,7 @@ private fun MonthlyCalendarDayTile(
     reward: MonthlyDayReward,
     state: CalendarDayState,
     onClick: (() -> Unit)?,
+    cycleAdCapReached: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val containerColor = when (state) {
@@ -341,7 +370,7 @@ private fun MonthlyCalendarDayTile(
     val statusDesc = when (state) {
         CalendarDayState.CLAIMED -> "claimed"
         CalendarDayState.TODAY -> "today, tap to claim"
-        CalendarDayState.MISSED_RECOVERABLE -> "missed, tap for ad recovery soon"
+        CalendarDayState.MISSED_RECOVERABLE -> if (cycleAdCapReached) "missed, ad recovery cap reached" else "missed, tap to watch ad and recover"
         CalendarDayState.UPCOMING -> "upcoming"
     }
 
@@ -401,17 +430,19 @@ private fun MonthlyCalendarDayTile(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = OnClayRedContainer,
-                            modifier = Modifier.size(10.dp)
-                        )
+                        if (!cycleAdCapReached) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = OnClayRedContainer,
+                                modifier = Modifier.size(10.dp)
+                            )
+                        }
                         Text(
-                            text = stringResource(R.string.shop_daily_ad_soon_tag),
+                            text = if (cycleAdCapReached) "CAP" else stringResource(R.string.shop_daily_ad_soon_tag),
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = OnClayRedContainer,
+                            color = if (cycleAdCapReached) ClayMutedInk else OnClayRedContainer,
                             maxLines = 1
                         )
                     }

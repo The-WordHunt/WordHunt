@@ -311,8 +311,24 @@ fun ShopScreen(
                                 )
                             )
                         }
+                        val recoveryStatus = remember(
+                            preferences.monthlyAdRecoveryDate,
+                            preferences.monthlyAdRecoveryTodayCount,
+                            preferences.monthlyAdRecoveryCycleCount,
+                            preferences.monthlyCycleNumber,
+                            preferences.monthlyCycleStartEpochDay,
+                            calendarEpochDay
+                        ) {
+                            preferences.monthlyAdRecoveryStatus(
+                                nowMs = maxOf(
+                                    System.currentTimeMillis(),
+                                    calendarEpochDay * MonthlyCheckInSpec.MS_PER_DAY
+                                )
+                            )
+                        }
                         ShopMonthlyCalendarCard(
                             calendarState = monthlyState,
+                            adRecoveryStatus = recoveryStatus,
                             onClaimToday = { origin ->
                                 onClaimMonthlyDay { coinsReward, diamondsReward ->
                                     if (coinsReward > 0) {
