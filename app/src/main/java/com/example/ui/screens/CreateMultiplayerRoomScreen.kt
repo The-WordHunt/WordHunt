@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -207,6 +208,7 @@ fun CreateMultiplayerRoomScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(ClayCanvas)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -269,15 +271,25 @@ fun CreateMultiplayerRoomScreen(
                 }
             }
 
-            NoOverscroll {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalSpringBounce(),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+            ) {
+                NoOverscroll {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalSpringBounce(),
+                        contentPadding = PaddingValues(
+                            start = 18.dp,
+                            end = 18.dp,
+                            top = 8.dp,
+                            bottom = 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                     if (errorMessage != null) {
                         item(key = "create_error_banner") {
                             Surface(
@@ -596,64 +608,51 @@ fun CreateMultiplayerRoomScreen(
                         }
                     }
 
-                    item(key = "create_bottom_spacer") {
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
-                }
-            }
-
-            // Bottom Create button
-            Surface(
-                color = ClayWhite,
-                shadowElevation = 8.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp)
-                ) {
-                    ClayButton(
-                        onClick = {
-                            onCreateRoom(
-                                selectedWordCount,
-                                selectedClueCount,
-                                selectedClueTypes,
-                                selectedTopicId
-                            )
-                        },
-                        enabled = !isBusy,
-                        topColor = accentTop,
-                        baseColor = accent,
-                        lipColor = accentLip,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("mp_create_submit_button")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            if (isBusy) {
-                                CircularProgressIndicator(
-                                    color = Color.White,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Creating Room…",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 16.sp,
-                                    color = Color.White
-                                )
-                            } else {
-                                Text(
-                                    text = if (isTvT) "Create 2v2 Room" else "Create 1v1 Room",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 16.sp,
-                                    color = Color.White
-                                )
+                        item(key = "create_submit_button") {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            ClayButton(
+                                onClick = {
+                                    onCreateRoom(
+                                        selectedWordCount,
+                                        selectedClueCount,
+                                        selectedClueTypes,
+                                        selectedTopicId
+                                    )
+                                },
+                                enabled = !isBusy,
+                                topColor = accentTop,
+                                baseColor = accent,
+                                lipColor = accentLip,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mp_create_submit_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    if (isBusy) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Creating Room…",
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 16.sp,
+                                            color = Color.White
+                                        )
+                                    } else {
+                                        Text(
+                                            text = if (isTvT) "Create 2v2 Room" else "Create 1v1 Room",
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 16.sp,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
