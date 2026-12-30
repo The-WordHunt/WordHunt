@@ -208,6 +208,9 @@
     <string name="delete_account_deleting">Deleting cloud account…</string>
     <string name="delete_account_a11y_action">Delete cloud account permanently</string>
     <string name="delete_account_fallback_error">Failed to delete cloud account. Please check your internet and try again.</string>
+    <string name="delete_account_reauth_title">Verify Account Before Deleting</string>
+    <string name="delete_account_reauth_body">After holding for 5s, Google will open an account chooser. Select %1$s to confirm deletion.</string>
+    <string name="delete_account_reauth_mismatch">Please select %1$s in the Google chooser to delete this account.</string>
     <string name="hunt_dial_title">Pick your Hunt level</string>
     <string name="hunt_dial_info_content_description">Level earnings and difficulty info</string>
     <string name="hunt_dial_subtitle">%1$s</string>

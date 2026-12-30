@@ -11,6 +11,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -248,7 +249,19 @@ class AuthRepository(
         return try {
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+                val expectedEmail = firebaseUser.email?.trim().orEmpty()
+                val chosenEmail = googleCred.id.trim()
+                if (expectedEmail.isNotBlank() && chosenEmail.isNotBlank() &&
+                    !expectedEmail.equals(chosenEmail, ignoreCase = true)
+                ) {
+                    return Result.failure(
+                        IllegalStateException(
+                            context.getString(R.string.delete_account_reauth_mismatch, expectedEmail)
+                        )
+                    )
+                }
+                val token = googleCred.idToken
                 firebaseUser.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
                 Result.success(Unit)
             } else {

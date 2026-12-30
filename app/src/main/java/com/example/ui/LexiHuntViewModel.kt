@@ -911,6 +911,8 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         syncCloudNow(force = false, silentIfOffline = true)
     }
 
+    fun needsRecentLoginForAccountDelete(): Boolean = authRepository.needsRecentLogin()
+
     fun deleteAccountAndCloudData(
         context: Context,
         onResult: (Result<Unit>) -> Unit

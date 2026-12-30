@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -209,6 +210,7 @@ fun DeleteAccountScreen(
     dailyStreak: Int,
     totalSolved: Int,
     isDeletingAccount: Boolean,
+    needsRecentLogin: Boolean = false,
     onDeleteCloudAccount: (onResult: (Result<Unit>) -> Unit) -> Unit,
     onDissolveComplete: () -> Unit,
     onBack: () -> Unit
@@ -392,6 +394,48 @@ fun DeleteAccountScreen(
                                     }
 
                                     Spacer(modifier = Modifier.height(2.dp))
+
+                                    if (needsRecentLogin) {
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = ClayYellowContainer,
+                                            border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.65f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("delete_account_reauth_notice")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.VerifiedUser,
+                                                    contentDescription = null,
+                                                    tint = OnClayYellowContainer,
+                                                    modifier = Modifier
+                                                        .padding(top = 1.dp)
+                                                        .size(20.dp)
+                                                )
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(
+                                                        text = stringResource(R.string.delete_account_reauth_title),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = OnClayYellowContainer
+                                                    )
+                                                    Text(
+                                                        text = stringResource(
+                                                            R.string.delete_account_reauth_body,
+                                                            snapshot.email
+                                                        ),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = OnClayYellowContainer
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
 
                                     Text(
                                         text = stringResource(R.string.delete_account_hold_instruction),

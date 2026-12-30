@@ -667,6 +667,7 @@ fun LexiHuntApp(
                 dailyStreak = preferences.dailyStreak,
                 totalSolved = preferences.totalSolved,
                 isDeletingAccount = isDeletingAccount,
+                needsRecentLogin = viewModel.needsRecentLoginForAccountDelete(),
                 onDeleteCloudAccount = { onResult ->
                     viewModel.deleteAccountAndCloudData(context, onResult)
                 },
