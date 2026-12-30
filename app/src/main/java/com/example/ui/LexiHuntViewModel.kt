@@ -508,18 +508,25 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 } else if (lastSyncedUid != user.uid) {
                     lastSyncedUid = user.uid
                     sessionVerifiedCloudUid = null
+                    val local = runCatching { prefsRepository.getLocalSyncState() }.getOrNull()
+                    val hasCachedAccount = local != null && canReuseCachedProfileDuringSync(
+                        currentUid = user.uid,
+                        lastSyncedUid = local.lastSyncedUid,
+                        cachedUsername = local.cachedUsername,
+                        isSessionVerified = false
+                    )
                     if (isOnline()) {
                         _cloudSyncState.value = CloudSyncUiState.Syncing(
-                            message = "Loading account...",
-                            isAccountVerified = false
+                            message = if (hasCachedAccount) "Syncing progress..." else "Checking account...",
+                            isAccountVerified = hasCachedAccount,
+                            username = if (hasCachedAccount) local!!.cachedUsername else ""
                         )
                         syncCloudNow(force = true)
                     } else {
-                        val cachedName = runCatching { prefsRepository.getCachedUsername() }.getOrDefault("")
-                        val lastMs = runCatching { prefsRepository.getLastCloudSyncedMs() }.getOrDefault(0L)
-                        if (cachedName.isNotBlank()) {
+                        if (hasCachedAccount) {
+                            val lastMs = runCatching { prefsRepository.getLastCloudSyncedMs() }.getOrDefault(0L)
                             _cloudSyncState.value = CloudSyncUiState.Synced(
-                                username = cachedName,
+                                username = local!!.cachedUsername,
                                 lastSyncedMs = lastMs,
                                 needsUsernameSetup = false
                             )
@@ -1017,7 +1024,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
         if (!isOnline()) {
             if (!silentIfOffline) {
-                val currentName = (_cloudSyncState.value as? CloudSyncUiState.Synced)?.username.orEmpty()
+                val currentName = when (val cs = _cloudSyncState.value) {
+                    is CloudSyncUiState.Synced -> cs.username
+                    is CloudSyncUiState.Syncing -> if (cs.isAccountVerified) cs.username else ""
+                    else -> ""
+                }
                 _cloudSyncState.value = CloudSyncUiState.Error("Offline — changes saved locally.", currentName)
             }
             return
@@ -1050,19 +1061,28 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 val wasConflicted = _cloudSyncState.value is CloudSyncUiState.Conflict
-                val alreadyVerified = sessionVerifiedCloudUid == user.uid &&
+                val isSessionVerified = sessionVerifiedCloudUid == user.uid &&
                     local.cachedUsername.isNotBlank() &&
                     (
                         _cloudSyncState.value is CloudSyncUiState.Synced ||
                             (_cloudSyncState.value as? CloudSyncUiState.Syncing)?.isAccountVerified == true
                     )
+                val showCachedProfileWhileSyncing = canReuseCachedProfileDuringSync(
+                    currentUid = user.uid,
+                    lastSyncedUid = local.lastSyncedUid,
+                    cachedUsername = local.cachedUsername,
+                    isSessionVerified = isSessionVerified
+                )
                 _cloudSyncState.value = CloudSyncUiState.Syncing(
-                    message = if (alreadyVerified) "Syncing progress..." else "Checking account...",
-                    isAccountVerified = alreadyVerified,
-                    username = if (alreadyVerified) local.cachedUsername else ""
+                    message = if (showCachedProfileWhileSyncing) "Syncing progress..." else "Checking account...",
+                    isAccountVerified = showCachedProfileWhileSyncing,
+                    username = if (showCachedProfileWhileSyncing) local.cachedUsername else ""
                 )
                 val repo = cloudSyncRepository ?: run {
-                    _cloudSyncState.value = CloudSyncUiState.Error("Cloud sync unavailable: Firebase isn't configured in this build.", local.cachedUsername)
+                    _cloudSyncState.value = CloudSyncUiState.Error(
+                        "Cloud sync unavailable: Firebase isn't configured in this build.",
+                        if (showCachedProfileWhileSyncing) local.cachedUsername else ""
+                    )
                     return@launch
                 }
 
@@ -1123,7 +1143,7 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 val cloud = fetchResult.getOrElse { err ->
                     _cloudSyncState.value = CloudSyncUiState.Error(
                         message = err.localizedMessage ?: "Cloud sync failed.",
-                        username = local.cachedUsername
+                        username = if (showCachedProfileWhileSyncing) local.cachedUsername else ""
                     )
                     return@launch
                 }

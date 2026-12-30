@@ -58,3 +58,19 @@ fun shouldShowSignedInProfile(
         CloudSyncUiState.SignedOut -> false
     }
 }
+
+/**
+ * Allows an already-linked account on this device to keep showing its cached profile card
+ * while the cold-start cloud check runs in the background, without ever flashing a profile
+ * card for a brand-new or different Google account before username setup.
+ */
+fun canReuseCachedProfileDuringSync(
+    currentUid: String,
+    lastSyncedUid: String,
+    cachedUsername: String,
+    isSessionVerified: Boolean
+): Boolean {
+    if (currentUid.isBlank() || cachedUsername.isBlank()) return false
+    return lastSyncedUid == currentUid || isSessionVerified
+}
+

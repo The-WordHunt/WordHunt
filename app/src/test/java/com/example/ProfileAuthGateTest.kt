@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.ui.CloudSyncUiState
+import com.example.ui.canReuseCachedProfileDuringSync
 import com.example.ui.shouldShowSignedInProfile
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -90,6 +91,54 @@ class ProfileAuthGateTest {
                     isAccountVerified = true,
                     username = ""
                 )
+            )
+        )
+    }
+
+    @Test
+    fun reusesCachedProfileOnlyForMatchingUidWithUsername() {
+        // Cold start for the same returning user: keep profile visible while verifying in background.
+        assertTrue(
+            canReuseCachedProfileDuringSync(
+                currentUid = "uid_alpha",
+                lastSyncedUid = "uid_alpha",
+                cachedUsername = "wordhunter",
+                isSessionVerified = false
+            )
+        )
+        // Switching to a different Google account: never flash the previous user's profile card.
+        assertFalse(
+            canReuseCachedProfileDuringSync(
+                currentUid = "uid_beta",
+                lastSyncedUid = "uid_alpha",
+                cachedUsername = "wordhunter",
+                isSessionVerified = false
+            )
+        )
+        // Fresh/unlinked account or blank cached handle: stay gated.
+        assertFalse(
+            canReuseCachedProfileDuringSync(
+                currentUid = "uid_alpha",
+                lastSyncedUid = "",
+                cachedUsername = "wordhunter",
+                isSessionVerified = false
+            )
+        )
+        assertFalse(
+            canReuseCachedProfileDuringSync(
+                currentUid = "uid_alpha",
+                lastSyncedUid = "uid_alpha",
+                cachedUsername = "",
+                isSessionVerified = true
+            )
+        )
+        // Verified session stays visible even if lastSyncedUid isn't populated yet in memory.
+        assertTrue(
+            canReuseCachedProfileDuringSync(
+                currentUid = "uid_alpha",
+                lastSyncedUid = "",
+                cachedUsername = "wordhunter",
+                isSessionVerified = true
             )
         )
     }
