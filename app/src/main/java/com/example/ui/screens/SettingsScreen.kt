@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,6 +10,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -1102,7 +1107,13 @@ private fun OfflineDictionaryCard(
                 }
             }
 
-            AnimatedVisibility(visible = showExpandedBody) {
+            AnimatedVisibility(
+                visible = showExpandedBody,
+                enter = expandVertically(tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+                    fadeIn(tween(durationMillis = 140)),
+                exit = shrinkVertically(tween(durationMillis = 140, easing = FastOutSlowInEasing)) +
+                    fadeOut(tween(durationMillis = 100))
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (showProgress) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

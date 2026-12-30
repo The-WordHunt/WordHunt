@@ -5,10 +5,12 @@ import android.graphics.Typeface
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,14 +50,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -99,9 +105,9 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.PI
-import kotlin.math.atan2
+import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -131,9 +137,13 @@ private val HuntLevelDialPalette = listOf(
 private fun dialColorsFor(level: Int): DialLevelColors =
     HuntLevelDialPalette[level.coerceIn(0, HuntDifficultyCatalog.MAX_HUNT_LEVEL)]
 
-private const val WEDGE_SWEEP_DEG = 36f
+private const val DRUM_SLOT_ANGLE_DEG = 30f
 private val CardSurfaceColor: Color get() = ClayDialCardSurface
 private val PointerBodyColor: Color get() = ClayDialPointerBody
+private val OdometerSnapSpring = spring<Float>(
+    dampingRatio = 0.86f,
+    stiffness = Spring.StiffnessMedium
+)
 
 @Composable
 fun HuntLevelArcDialCard(
@@ -155,10 +165,7 @@ fun HuntLevelArcDialCard(
         if (!isDragging && animPosition.value.roundToInt() != safeLevel) {
             animPosition.animateTo(
                 targetValue = safeLevel.toFloat(),
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
+                animationSpec = OdometerSnapSpring
             )
             lastHapticLevel = safeLevel
         }
@@ -172,21 +179,21 @@ fun HuntLevelArcDialCard(
     val activeColors = dialColorsFor(activeLv)
     val animatedBadgeColor by animateColorAsState(
         targetValue = activeColors.wedge,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "dial_badge_color"
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "odometer_badge_color"
     )
     val animatedGlyphColor by animateColorAsState(
         targetValue = activeColors.glyph,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "dial_glyph_color"
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "odometer_glyph_color"
     )
-    val badgePopScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.06f else 1f,
+    val framePopScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.045f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessHigh
         ),
-        label = "dial_badge_pop"
+        label = "odometer_frame_pop"
     )
 
     val activeLabel = HuntDifficultyCatalog.labelFor(activeLv)
@@ -199,10 +206,7 @@ fun HuntLevelArcDialCard(
         scope.launch {
             animPosition.animateTo(
                 targetValue = clamped.toFloat(),
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
+                animationSpec = OdometerSnapSpring
             )
         }
         if (clamped != safeLevel) {
@@ -241,10 +245,12 @@ fun HuntLevelArcDialCard(
             }
 
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
                     text = stringResource(R.string.hunt_dial_title),
@@ -256,229 +262,223 @@ fun HuntLevelArcDialCard(
                     modifier = Modifier.padding(horizontal = 52.dp)
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                Text(
-                    text = stringResource(R.string.hunt_dial_subtitle, activeLabel),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ClayMutedInk,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 48.dp)
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Centered circular level badge matching the reference image focal icon
+                // Compact color-synced status pill above the printing-press drum
                 Surface(
                     shape = CircleShape,
                     color = animatedBadgeColor,
+                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.65f)),
                     modifier = Modifier
-                        .size(78.dp)
                         .graphicsLayer {
-                            scaleX = badgePopScale
-                            scaleY = badgePopScale
+                            scaleX = framePopScale
+                            scaleY = framePopScale
                         }
                         .testTag("hunt_selected_level_badge")
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = lvPrefix,
+                            text = "$lvPrefix $activeLv",
                             fontFamily = FredokaFontFamily,
-                            fontSize = 11.sp,
-                            lineHeight = 12.sp,
-                            letterSpacing = 0.8.sp,
-                            color = animatedGlyphColor.copy(alpha = 0.8f)
+                            fontSize = 13.5.sp,
+                            letterSpacing = 0.5.sp,
+                            color = animatedGlyphColor.copy(alpha = 0.85f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(animatedGlyphColor.copy(alpha = 0.55f))
                         )
                         Text(
-                            text = "$activeLv",
+                            text = activeLabel,
                             fontFamily = FredokaFontFamily,
-                            fontSize = 31.sp,
-                            lineHeight = 32.sp,
-                            color = animatedGlyphColor
+                            fontSize = 13.5.sp,
+                            color = animatedGlyphColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                // Delicate double downward chevron guide
-                DoubleDownChevron(
-                    color = ClayMutedInk.copy(alpha = 0.55f),
-                    modifier = Modifier.size(width = 28.dp, height = 22.dp)
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Interactive rotating semicircular color-blocked arc wheel
-                BoxWithConstraints(
+                // Machined 3D Printing-Press Cylindrical Odometer Drum
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(152.dp)
-                        .clipToBounds()
-                        .testTag("hunt_level_slider")
-                        .semantics {
-                            contentDescription = dialA11yDesc
-                            stateDescription = "$activeLabel, LV $activeLv"
-                            progressBarRangeInfo = ProgressBarRangeInfo(
-                                current = activeLv.toFloat(),
-                                range = 0f..10f,
-                                steps = 9
-                            )
-                            setProgress { target ->
-                                val next = target.roundToInt().coerceIn(0, 10)
-                                commitLevel(next)
-                                true
-                            }
-                        }
+                        .padding(horizontal = 16.dp)
+                        .height(112.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(ClaySoftTray.copy(alpha = 0.72f))
                 ) {
-                    val widthPx = with(density) { maxWidth.toPx() }
-                    val heightPx = with(density) { maxHeight.toPx() }
-                    val outerRadius = (widthPx * 0.62f).coerceAtLeast(heightPx * 1.15f)
-                    val bandThickness = (outerRadius * 0.44f).coerceIn(
-                        with(density) { 80.dp.toPx() },
-                        with(density) { 108.dp.toPx() }
-                    )
-                    val innerRadius = (outerRadius - bandThickness).coerceAtLeast(with(density) { 40.dp.toPx() })
-                    val arcCenter = Offset(widthPx / 2f, outerRadius + with(density) { 6.dp.toPx() })
-                    val pxPerLevel = with(density) { 88.dp.toPx() }
-                    val arcTopLeft = remember(arcCenter, outerRadius) {
-                        Offset(arcCenter.x - outerRadius, arcCenter.y - outerRadius)
-                    }
-                    val arcSize = remember(outerRadius) {
-                        Size(outerRadius * 2f, outerRadius * 2f)
-                    }
-                    val textRadius = innerRadius + bandThickness * 0.64f
-                    val captionOffsetPx = with(density) { 14.dp.toPx() }
-                    val numberOffsetPx = with(density) { 6.dp.toPx() }
-                    val captionTextSizePx = with(density) { 10.sp.toPx() }
-                    val numberTextSizePx = with(density) { 27.sp.toPx() }
-                    val pinCenterY = arcCenter.y - innerRadius - with(density) { 3.dp.toPx() }
-                    val pinDotRadiusPx = with(density) { 3.8.dp.toPx() }
-
-                    val pinPath = remember(arcCenter.x, pinCenterY, density) {
-                        val pinBottomRadius = with(density) { 10.dp.toPx() }
-                        val pinTipY = pinCenterY - with(density) { 24.dp.toPx() }
-                        Path().apply {
-                            moveTo(arcCenter.x, pinTipY)
-                            cubicTo(
-                                arcCenter.x + with(density) { 5.dp.toPx() },
-                                pinTipY + with(density) { 8.dp.toPx() },
-                                arcCenter.x + pinBottomRadius,
-                                pinCenterY - with(density) { 5.dp.toPx() },
-                                arcCenter.x + pinBottomRadius,
-                                pinCenterY
-                            )
-                            arcTo(
-                                rect = androidx.compose.ui.geometry.Rect(
-                                    left = arcCenter.x - pinBottomRadius,
-                                    top = pinCenterY - pinBottomRadius,
-                                    right = arcCenter.x + pinBottomRadius,
-                                    bottom = pinCenterY + pinBottomRadius
-                                ),
-                                startAngleDegrees = 0f,
-                                sweepAngleDegrees = 180f,
-                                forceMoveTo = false
-                            )
-                            cubicTo(
-                                arcCenter.x - pinBottomRadius,
-                                pinCenterY - with(density) { 5.dp.toPx() },
-                                arcCenter.x - with(density) { 5.dp.toPx() },
-                                pinTipY + with(density) { 8.dp.toPx() },
-                                arcCenter.x,
-                                pinTipY
-                            )
-                            close()
-                        }
-                    }
-                    val pinHaloStroke = remember(density) {
-                        Stroke(width = with(density) { 3.dp.toPx() }, cap = StrokeCap.Round)
-                    }
-                    val cardSurface = CardSurfaceColor
-                    val pointerBody = PointerBodyColor
-                    val leftCapColor = remember(cardSurface) {
-                        androidx.compose.ui.graphics.lerp(
-                            dialColorsFor(0).wedge,
-                            cardSurface,
-                            0.42f
-                        )
-                    }
-                    val rightCapColor = remember(cardSurface) {
-                        androidx.compose.ui.graphics.lerp(
-                            dialColorsFor(10).wedge,
-                            cardSurface,
-                            0.42f
-                        )
-                    }
-
-                    val numberPaint = remember(density, numberTextSizePx) {
-                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            textAlign = Paint.Align.CENTER
-                            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                            textSize = numberTextSizePx
-                        }
-                    }
-                    val captionPaint = remember(density, captionTextSizePx) {
-                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            textAlign = Paint.Align.CENTER
-                            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                            textSize = captionTextSizePx
-                        }
-                    }
-                    val numberBaselineOffset = remember(numberPaint) {
-                        (numberPaint.descent() + numberPaint.ascent()) / 2f
-                    }
-                    val levelStrings = remember { Array(11) { it.toString() } }
-
-                    Canvas(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer {}
-                            .pointerInput(pxPerLevel) {
-                                detectHorizontalDragGestures(
-                                    onDragStart = {
-                                        isDragging = true
-                                    },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        val deltaLevels = -dragAmount / pxPerLevel
-                                        val nextRaw = (animPosition.value + deltaLevels).coerceIn(-0.28f, 10.28f)
-                                        scope.launch {
-                                            animPosition.snapTo(nextRaw)
-                                        }
-                                        val rounded = nextRaw.roundToInt().coerceIn(0, 10)
-                                        if (rounded != lastHapticLevel) {
-                                            lastHapticLevel = rounded
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                    },
-                                    onDragEnd = {
-                                        isDragging = false
-                                        val snapped = animPosition.value.roundToInt().coerceIn(0, 10)
-                                        commitLevel(snapped)
-                                    },
-                                    onDragCancel = {
-                                        isDragging = false
-                                        val snapped = animPosition.value.roundToInt().coerceIn(0, 10)
-                                        commitLevel(snapped)
-                                    }
+                            .clipToBounds()
+                            .testTag("hunt_level_slider")
+                            .semantics {
+                                contentDescription = dialA11yDesc
+                                stateDescription = "$activeLabel, LV $activeLv"
+                                progressBarRangeInfo = ProgressBarRangeInfo(
+                                    current = activeLv.toFloat(),
+                                    range = 0f..10f,
+                                    steps = 9
                                 )
+                                setProgress { target ->
+                                    val next = target.roundToInt().coerceIn(0, 10)
+                                    commitLevel(next)
+                                    true
+                                }
                             }
-                            .pointerInput(arcCenter, innerRadius, outerRadius) {
-                                detectTapGestures { offset ->
-                                    val dx = offset.x - arcCenter.x
-                                    val dy = offset.y - arcCenter.y
-                                    val dist = hypot(dx, dy)
-                                    if (dist >= innerRadius * 0.72f && dist <= outerRadius * 1.1f) {
-                                        val angleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
-                                        // Top of wheel is -90°
-                                        val offsetFromTop = angleDeg - (-90f)
-                                        val target = (animPosition.value + offsetFromTop / WEDGE_SWEEP_DEG)
+                    ) {
+                        val widthPx = with(density) { maxWidth.toPx() }
+                        val heightPx = with(density) { maxHeight.toPx() }
+                        val centerX = widthPx / 2f
+                        val centerY = heightPx / 2f
+                        val slotAngleRad = (DRUM_SLOT_ANGLE_DEG * PI / 180.0).toFloat()
+                        val cylinderRadius = (widthPx * 0.48f).coerceAtLeast(with(density) { 120.dp.toPx() })
+                        val pxPerLevel = (cylinderRadius * slotAngleRad).coerceAtLeast(with(density) { 54.dp.toPx() })
+                        val tileBaseWidth = cylinderRadius * slotAngleRad * 0.94f
+                        val verticalPadPx = with(density) { 10.dp.toPx() }
+                        val tileCornerPx = with(density) { 14.dp.toPx() }
+                        val captionTextSizePx = with(density) { 10.sp.toPx() }
+                        val numberTextSizePx = with(density) { 30.sp.toPx() }
+                        val captionGapPx = with(density) { 17.dp.toPx() }
+                        val numberOffsetPx = with(density) { 7.dp.toPx() }
+                        val seamStroke = remember(density) {
+                            Stroke(width = with(density) { 1.4.dp.toPx() })
+                        }
+                        val frameStrokeWidthPx = with(density) { 2.4.dp.toPx() }
+                        val notchWidthHalfPx = with(density) { 7.dp.toPx() }
+                        val notchHeightPx = with(density) { 8.dp.toPx() }
+                        val framePadPx = with(density) { 4.dp.toPx() }
+                        val frameCornerPx = with(density) { 16.dp.toPx() }
+                        val housingInset = with(density) { 1.2.dp.toPx() }
+                        val housingCornerPx = with(density) { 22.dp.toPx() }
+                        val housingBorderStroke = remember(density) {
+                            Stroke(width = with(density) { 1.5.dp.toPx() })
+                        }
+
+                        val cardTrayBg = ClaySoftTray
+                        val pointerBody = PointerBodyColor
+                        val leftCapColor = remember(cardTrayBg) {
+                            lerp(dialColorsFor(0).wedge, cardTrayBg, 0.56f)
+                        }
+                        val rightCapColor = remember(cardTrayBg) {
+                            lerp(dialColorsFor(10).wedge, cardTrayBg, 0.56f)
+                        }
+
+                        val fadeWidthPx = (widthPx * 0.16f).coerceAtLeast(with(density) { 28.dp.toPx() })
+                        val leftFadeBrush = remember(fadeWidthPx, cardTrayBg) {
+                            Brush.horizontalGradient(
+                                0.0f to cardTrayBg.copy(alpha = 0.96f),
+                                0.55f to cardTrayBg.copy(alpha = 0.48f),
+                                1.0f to Color.Transparent,
+                                startX = 0f,
+                                endX = fadeWidthPx
+                            )
+                        }
+                        val rightFadeBrush = remember(widthPx, fadeWidthPx, cardTrayBg) {
+                            Brush.horizontalGradient(
+                                0.0f to Color.Transparent,
+                                0.45f to cardTrayBg.copy(alpha = 0.48f),
+                                1.0f to cardTrayBg.copy(alpha = 0.96f),
+                                startX = widthPx - fadeWidthPx,
+                                endX = widthPx
+                            )
+                        }
+                        val topLipShadowBrush = remember(heightPx) {
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.14f),
+                                0.18f to Color.Black.copy(alpha = 0.03f),
+                                0.50f to Color.Transparent,
+                                0.82f to Color.Black.copy(alpha = 0.04f),
+                                1.0f to Color.Black.copy(alpha = 0.16f),
+                                startY = 0f,
+                                endY = heightPx
+                            )
+                        }
+                        val topNotchPath = remember(centerX, notchWidthHalfPx, notchHeightPx) {
+                            Path().apply {
+                                moveTo(centerX - notchWidthHalfPx, 0f)
+                                lineTo(centerX + notchWidthHalfPx, 0f)
+                                lineTo(centerX, notchHeightPx)
+                                close()
+                            }
+                        }
+                        val bottomNotchPath = remember(centerX, heightPx, notchWidthHalfPx, notchHeightPx) {
+                            Path().apply {
+                                moveTo(centerX - notchWidthHalfPx, heightPx)
+                                lineTo(centerX + notchWidthHalfPx, heightPx)
+                                lineTo(centerX, heightPx - notchHeightPx)
+                                close()
+                            }
+                        }
+
+                        val numberPaint = remember(numberTextSizePx) {
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                textAlign = Paint.Align.CENTER
+                                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                                textSize = numberTextSizePx
+                            }
+                        }
+                        val captionPaint = remember(captionTextSizePx) {
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                textAlign = Paint.Align.CENTER
+                                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                                textSize = captionTextSizePx
+                            }
+                        }
+                        val numberBaselineOffset = remember(numberPaint) {
+                            (numberPaint.descent() + numberPaint.ascent()) / 2f
+                        }
+                        val levelStrings = remember { Array(11) { it.toString() } }
+
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {}
+                                .pointerInput(pxPerLevel) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = {
+                                            isDragging = true
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            val deltaLevels = -dragAmount / pxPerLevel
+                                            val nextRaw = (animPosition.value + deltaLevels).coerceIn(-0.3f, 10.3f)
+                                            scope.launch {
+                                                animPosition.snapTo(nextRaw)
+                                            }
+                                            val rounded = nextRaw.roundToInt().coerceIn(0, 10)
+                                            if (rounded != lastHapticLevel) {
+                                                lastHapticLevel = rounded
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            isDragging = false
+                                            val snapped = animPosition.value.roundToInt().coerceIn(0, 10)
+                                            commitLevel(snapped)
+                                        },
+                                        onDragCancel = {
+                                            isDragging = false
+                                            val snapped = animPosition.value.roundToInt().coerceIn(0, 10)
+                                            commitLevel(snapped)
+                                        }
+                                    )
+                                }
+                                .pointerInput(centerX, cylinderRadius, slotAngleRad) {
+                                    detectTapGestures { offset ->
+                                        val normX = ((offset.x - centerX) / cylinderRadius).coerceIn(-0.98f, 0.98f)
+                                        val angleDelta = asin(normX)
+                                        val levelDelta = angleDelta / slotAngleRad
+                                        val target = (animPosition.value + levelDelta)
                                             .roundToInt()
                                             .coerceIn(0, 10)
                                         if (target != lastHapticLevel) {
@@ -488,71 +488,183 @@ fun HuntLevelArcDialCard(
                                         commitLevel(target)
                                     }
                                 }
-                            }
-                    ) {
-                        for (lv in -3..13) {
-                            val wedgeCenterAngle = 270f + (lv - visualPosition) * WEDGE_SWEEP_DEG
-                            if (wedgeCenterAngle < 155f || wedgeCenterAngle > 385f) continue
+                        ) {
+                            // Subtle cylindrical shadow behind drum tiles
+                            drawRect(brush = topLipShadowBrush)
 
-                            val isExtension = lv < 0 || lv > 10
-                            val startAngle = wedgeCenterAngle - (WEDGE_SWEEP_DEG / 2f) - 0.35f
-                            val sweepAngle = WEDGE_SWEEP_DEG + 0.7f
-                            val wedgeColor = when {
-                                lv < 0 -> leftCapColor
-                                lv > 10 -> rightCapColor
-                                else -> dialColorsFor(lv).wedge
-                            }
+                            // Draw tiles from outer edges toward center so the focal drum tile overlaps crisply
+                            val drawOrder = (-3..13).sortedByDescending { abs(it - visualPosition) }
+                            for (lv in drawOrder) {
+                                val deltaLv = lv - visualPosition
+                                val theta = deltaLv * slotAngleRad
+                                if (abs(theta) > (PI.toFloat() * 0.52f)) continue
 
-                            drawArc(
-                                color = wedgeColor,
-                                startAngle = startAngle,
-                                sweepAngle = sweepAngle,
-                                useCenter = true,
-                                topLeft = arcTopLeft,
-                                size = arcSize
-                            )
+                                val sinT = sin(theta)
+                                val cosT = cos(theta).coerceAtLeast(0f)
+                                val tileCenterX = centerX + sinT * cylinderRadius
+                                val projectedWidth = (tileBaseWidth * cosT).coerceAtLeast(1f)
+                                val heightScale = 0.78f + 0.22f * cosT
+                                val tileHeight = (heightPx - verticalPadPx * 2f) * heightScale
+                                val tileTop = centerY - tileHeight / 2f
+                                val tileLeft = tileCenterX - projectedWidth / 2f
 
-                            if (!isExtension) {
-                                val colors = dialColorsFor(lv)
-                                val rad = Math.toRadians(wedgeCenterAngle.toDouble())
-                                val tx = arcCenter.x + (cos(rad) * textRadius).toFloat()
-                                val ty = arcCenter.y + (sin(rad) * textRadius).toFloat()
-                                val rotDeg = wedgeCenterAngle - 270f
+                                val isExtension = lv < 0 || lv > 10
+                                val rawColor = when {
+                                    lv < 0 -> leftCapColor
+                                    lv > 10 -> rightCapColor
+                                    else -> dialColorsFor(lv).wedge
+                                }
+                                // Darken tiles smoothly as they roll away toward the left/right edges
+                                val depthShade = (1f - cosT) * 0.42f
+                                val shadedColor = lerp(rawColor, Color(0xFF1F1C18), depthShade)
+                                val cornerR = CornerRadius(tileCornerPx * cosT.coerceAtLeast(0.4f))
 
-                                rotate(degrees = rotDeg, pivot = Offset(tx, ty)) {
-                                    drawContext.canvas.nativeCanvas.apply {
-                                        captionPaint.color = colors.glyph.copy(alpha = 0.72f).toArgb()
-                                        drawText(lvPrefix, tx, ty - captionOffsetPx, captionPaint)
+                                drawRoundRect(
+                                    color = shadedColor,
+                                    topLeft = Offset(tileLeft, tileTop),
+                                    size = Size(projectedWidth, tileHeight),
+                                    cornerRadius = cornerR
+                                )
 
-                                        numberPaint.color = colors.glyph.toArgb()
-                                        drawText(levelStrings[lv], tx, ty + numberOffsetPx - numberBaselineOffset, numberPaint)
+                                // Curved cylinder top gloss highlight on visible front tiles
+                                if (cosT > 0.25f) {
+                                    val glossAlpha = ((cosT - 0.25f) / 0.75f) * 0.26f
+                                    drawRoundRect(
+                                        color = Color.White.copy(alpha = glossAlpha),
+                                        topLeft = Offset(tileLeft + projectedWidth * 0.08f, tileTop + 2f),
+                                        size = Size(projectedWidth * 0.84f, tileHeight * 0.30f),
+                                        cornerRadius = cornerR
+                                    )
+                                }
+
+                                // Subtle engraved vertical seam outline between drum faces
+                                drawRoundRect(
+                                    color = Color.White.copy(alpha = 0.28f * cosT),
+                                    topLeft = Offset(tileLeft, tileTop),
+                                    size = Size(projectedWidth, tileHeight),
+                                    cornerRadius = cornerR,
+                                    style = seamStroke
+                                )
+
+                                if (!isExtension && cosT > 0.24f) {
+                                    val glyphBase = dialColorsFor(lv).glyph
+                                    val textAlpha = ((cosT - 0.18f) / 0.82f).coerceIn(0f, 1f)
+                                    val textScaleX = cosT.coerceAtLeast(0.28f)
+                                    val textScaleY = (0.80f + 0.20f * cosT)
+
+                                    scale(
+                                        scaleX = textScaleX,
+                                        scaleY = textScaleY,
+                                        pivot = Offset(tileCenterX, centerY)
+                                    ) {
+                                        drawContext.canvas.nativeCanvas.apply {
+                                            captionPaint.color = glyphBase.copy(alpha = textAlpha * 0.78f).toArgb()
+                                            drawText(
+                                                lvPrefix,
+                                                tileCenterX,
+                                                centerY - captionGapPx,
+                                                captionPaint
+                                            )
+                                            numberPaint.color = glyphBase.copy(alpha = textAlpha).toArgb()
+                                            drawText(
+                                                levelStrings[lv],
+                                                tileCenterX,
+                                                centerY + numberOffsetPx - numberBaselineOffset,
+                                                numberPaint
+                                            )
+                                        }
                                     }
                                 }
                             }
+
+                            // Soft left & right housing edge vignettes
+                            drawRect(
+                                brush = leftFadeBrush,
+                                topLeft = Offset.Zero,
+                                size = Size(fadeWidthPx, heightPx)
+                            )
+                            drawRect(
+                                brush = rightFadeBrush,
+                                topLeft = Offset(widthPx - fadeWidthPx, 0f),
+                                size = Size(fadeWidthPx, heightPx)
+                            )
+
+                            // Top & bottom curved housing bevel shadow
+                            drawRect(brush = topLipShadowBrush)
+
+                            // Stationary center viewfinder window frame locking the active drum tile
+                            val frameW = tileBaseWidth + framePadPx * 2f
+                            val frameH = (heightPx - verticalPadPx * 2f) + framePadPx * 1.4f
+                            val frameLeft = centerX - frameW / 2f
+                            val frameTop = centerY - frameH / 2f
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.88f),
+                                topLeft = Offset(frameLeft, frameTop),
+                                size = Size(frameW, frameH),
+                                cornerRadius = CornerRadius(frameCornerPx),
+                                style = Stroke(width = frameStrokeWidthPx)
+                            )
+
+                            // Top & bottom mechanical pointer notches
+                            drawPath(path = topNotchPath, color = pointerBody)
+                            drawPath(path = bottomNotchPath, color = pointerBody)
+
+                            // Outer machined window rim
+                            drawRoundRect(
+                                color = ClayBorder.copy(alpha = 0.8f),
+                                topLeft = Offset(housingInset, housingInset),
+                                size = Size(widthPx - housingInset * 2f, heightPx - housingInset * 2f),
+                                cornerRadius = CornerRadius(housingCornerPx),
+                                style = housingBorderStroke
+                            )
                         }
+                    }
+                }
 
-                        // Soft inner cutout matching card surface so wedges read as a bold thick arc
-                        drawCircle(
-                            color = cardSurface,
-                            radius = innerRadius,
-                            center = arcCenter
-                        )
+                Spacer(modifier = Modifier.height(2.dp))
 
-                        // Subtle ring halo so the pin pops against every wedge color
-                        drawPath(
-                            path = pinPath,
-                            color = Color.White.copy(alpha = 0.85f),
-                            style = pinHaloStroke
+                // Compact 11-step color detent rail (clickable quick-jump across LV 0..10)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (lv in 0..10) {
+                        val isSelected = lv == activeLv
+                        val tickColor = dialColorsFor(lv).wedge
+                        val dotHeight by animateDpAsState(
+                            targetValue = if (isSelected) 9.dp else 6.dp,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessHigh
+                            ),
+                            label = "odometer_tick_h_$lv"
                         )
-                        drawPath(
-                            path = pinPath,
-                            color = pointerBody
-                        )
-                        drawCircle(
-                            color = Color.White,
-                            radius = pinDotRadiusPx,
-                            center = Offset(arcCenter.x, pinCenterY)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(if (isSelected) 2.2f else 1f)
+                                .height(48.dp)
+                                .pointerInput(lv) {
+                                    detectTapGestures {
+                                        if (lv != lastHapticLevel) {
+                                            lastHapticLevel = lv
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        commitLevel(lv)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(dotHeight)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) tickColor else tickColor.copy(alpha = 0.45f))
+                            )
+                        }
                     }
                 }
             }
@@ -564,27 +676,6 @@ fun HuntLevelArcDialCard(
             level = activeLv,
             onDismiss = { showInfoDialog = false }
         )
-    }
-}
-
-@Composable
-private fun DoubleDownChevron(
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-        val w = size.width
-        val topPath = Path().apply {
-            moveTo(w * 0.14f, size.height * 0.12f)
-            quadraticTo(w * 0.5f, size.height * 0.58f, w * 0.86f, size.height * 0.12f)
-        }
-        val bottomPath = Path().apply {
-            moveTo(w * 0.14f, size.height * 0.48f)
-            quadraticTo(w * 0.5f, size.height * 0.94f, w * 0.86f, size.height * 0.48f)
-        }
-        drawPath(topPath, color = color, style = stroke)
-        drawPath(bottomPath, color = color, style = stroke)
     }
 }
 

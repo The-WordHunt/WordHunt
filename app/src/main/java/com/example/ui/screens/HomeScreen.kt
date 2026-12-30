@@ -5,7 +5,13 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -1016,7 +1022,13 @@ private fun HuntCustomParagraphCard(
                     )
                 }
 
-                AnimatedVisibility(visible = pasteExpanded) {
+                AnimatedVisibility(
+                    visible = pasteExpanded,
+                    enter = expandVertically(tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+                        fadeIn(tween(durationMillis = 140)),
+                    exit = shrinkVertically(tween(durationMillis = 140, easing = FastOutSlowInEasing)) +
+                        fadeOut(tween(durationMillis = 100))
+                ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)

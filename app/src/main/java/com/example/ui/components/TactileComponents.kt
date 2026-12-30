@@ -5,6 +5,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -153,6 +154,18 @@ import java.text.NumberFormat
 import java.util.Locale
 
 private val DefaultClaySkyTint: Color get() = ClayDefaultShadowTint
+
+private val ClayPressDownSpec: FiniteAnimationSpec<Float> = tween(
+    durationMillis = 60,
+    easing = FastOutSlowInEasing
+)
+private val ClayPressReleaseSpec: FiniteAnimationSpec<Float> = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessHigh
+)
+
+private fun clayPressSpec(isPressed: Boolean): FiniteAnimationSpec<Float> =
+    if (isPressed) ClayPressDownSpec else ClayPressReleaseSpec
 
 /**
  * Draws soft tinted outer bloom drop-shadow using 2 hardware-accelerated layered round-rects
@@ -375,9 +388,10 @@ fun ClayCard(
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         val isPressed by interactionSource.collectIsPressedAsState()
+        val pressActive = isPressed && enabled
         val pressProgress by animateFloatAsState(
-            targetValue = if (isPressed && enabled) 1f else 0f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            targetValue = if (pressActive) 1f else 0f,
+            animationSpec = clayPressSpec(pressActive),
             label = "clay_card_press"
         )
         Column(
@@ -452,9 +466,10 @@ fun ClayButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val pressActive = isPressed && enabled
     val pressProgress by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressActive) 1f else 0f,
+        animationSpec = clayPressSpec(pressActive),
         label = "clay_btn_press"
     )
 
@@ -1800,18 +1815,20 @@ fun HeaderBackButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "back_btn_scale"
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = clayPressSpec(isPressed),
+        label = "back_btn_press"
     )
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
             .graphicsLayer {
+                val scale = 1f - 0.08f * pressProgress
                 scaleX = scale
                 scaleY = scale
+                translationY = (2.dp * pressProgress).toPx()
             }
             .claySurface(
                 cornerRadius = 18.dp,
@@ -1819,8 +1836,8 @@ fun HeaderBackButton(
                 bottomColor = ClayCardBottom,
                 shadowColor = DefaultClaySkyTint,
                 borderColor = ClayCardBorder,
-                shadowBlurRadius = if (isPressed) 6.dp else 10.dp,
-                shadowOffsetY = if (isPressed) 2.dp else 4.dp,
+                shadowBlurRadius = 10.dp,
+                shadowOffsetY = 4.dp,
                 shadowAlpha = 0.34f,
                 bottomShadeAlpha = 0.38f,
                 topHighlightAlpha = 0.90f,
@@ -1838,7 +1855,7 @@ fun HeaderBackButton(
 
 /**
  * Tactile pill-shaped button for confirmation dialogs (secondary/keep-playing/destructive actions).
- * Uses theme tokens, minimum 48.dp touch target, and subtle spring press scaling.
+ * Uses theme tokens, minimum 48.dp touch target, and crisp press-release scaling.
  */
 @Composable
 fun ClayDialogPill(
@@ -1852,11 +1869,12 @@ fun ClayDialogPill(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "dialog_pill_scale"
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = clayPressSpec(isPressed),
+        label = "dialog_pill_press"
     )
+    val scale = 1f - 0.04f * pressProgress
 
     Surface(
         onClick = onClick,

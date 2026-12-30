@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -178,7 +184,13 @@ internal fun GlobalLeaderboardCard(
             }
         }
 
-        AnimatedVisibility(visible = isExpanded) {
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = expandVertically(tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+                fadeIn(tween(durationMillis = 140)),
+            exit = shrinkVertically(tween(durationMillis = 140, easing = FastOutSlowInEasing)) +
+                fadeOut(tween(durationMillis = 100))
+        ) {
             ClayCard(
                 topColor = ClayWhite,
                 bottomColor = ClaySoftTray.copy(alpha = 0.85f),
