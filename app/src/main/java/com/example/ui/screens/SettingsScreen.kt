@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -848,10 +849,25 @@ private fun FullWidthHighlighterStyleButton(
     val palette = remember(activeTheme, isDarkTheme) {
         activeTheme.resolvePalette(appDarkTheme = isDarkTheme)
     }
-    val hintSwatch = safePrefs.hintColor.swatchColor(palette.isDarkSurface)
-    val revealSwatch = safePrefs.revealerColor.swatchColor(palette.isDarkSurface)
+    val hintSwatch = remember(safePrefs) {
+        com.example.ui.theme.resolveCustomHighlighterColor(
+            hue = safePrefs.hintHue,
+            tint = safePrefs.hintTint,
+            tone = safePrefs.hintTone,
+            shade = safePrefs.hintShade
+        )
+    }
+    val revealSwatch = remember(safePrefs) {
+        com.example.ui.theme.resolveCustomHighlighterColor(
+            hue = safePrefs.revealerHue,
+            tint = safePrefs.revealerTint,
+            tone = safePrefs.revealerTone,
+            shade = safePrefs.revealerShade
+        )
+    }
     val hintPct = (safePrefs.hintIntensity * 100f).roundToInt()
     val revealPct = (safePrefs.revealerIntensity * 100f).roundToInt()
+    val iconTint = if (revealSwatch.luminance() > 0.44f) Color(0xFF10141C) else Color.White
 
     ClayCard(
         topColor = ClayWhite,
@@ -872,7 +888,7 @@ private fun FullWidthHighlighterStyleButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Dual overlapping color swatch badge showing Hint & Revealer colors
+            // Dual overlapping color swatch badge showing Hint & Revealer custom colors
             Box(
                 modifier = Modifier.size(46.dp),
                 contentAlignment = Alignment.Center
@@ -898,7 +914,7 @@ private fun FullWidthHighlighterStyleButton(
                         Icon(
                             imageVector = Icons.Rounded.AutoFixHigh,
                             contentDescription = null,
-                            tint = Color(0xFF10141C),
+                            tint = iconTint,
                             modifier = Modifier.size(14.dp)
                         )
                     }
@@ -918,7 +934,7 @@ private fun FullWidthHighlighterStyleButton(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Hint: ${safePrefs.hintColor.label} $hintPct% · Reveal: ${safePrefs.revealerColor.label} $revealPct% · Device only",
+                    text = "Hint $hintPct% · Reveal $revealPct% · Device only",
                     style = MaterialTheme.typography.bodySmall,
                     color = ClayMutedInk,
                     maxLines = 1,

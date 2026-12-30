@@ -500,31 +500,79 @@ fun HighlighterColorPreset.swatchColor(isDarkSurface: Boolean): Color =
 fun HighlighterColorPreset.borderBaseColor(isDarkSurface: Boolean): Color =
     Color(if (isDarkSurface) darkBorderHex else lightBorderHex)
 
+/** Pure Compose HSV (full value) -> RGB conversion for color wheel & sliders. */
+fun pureHueColor(hue: Float): Color {
+    val h = HighlighterPreferences.normalizeHue(hue)
+    val c = 1f
+    val x = 1f - kotlin.math.abs(((h / 60f) % 2f) - 1f)
+    val (r, g, b) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    return Color(r, g, b, 1f)
+}
+
 /**
- * Resolves visible fill, border outline, and high-contrast ink colors for Hint (paragraph zone)
- * or Revealer (exact word) over the player's current reading paper theme.
+ * Applies classical color theory transforms to a pure hue:
+ * 1. Tint (mix toward white)
+ * 2. Tone (mix toward neutral gray #808080)
+ * 3. Shade (mix toward black)
+ */
+fun resolveCustomHighlighterColor(
+    hue: Float,
+    tint: Float,
+    tone: Float,
+    shade: Float
+): Color {
+    val safeTint = tint.coerceIn(0f, 1f)
+    val safeTone = tone.coerceIn(0f, 1f)
+    val safeShade = shade.coerceIn(0f, 1f)
+    var mixed = pureHueColor(hue)
+    if (safeTint > 0f) mixed = lerp(mixed, Color.White, safeTint)
+    if (safeTone > 0f) mixed = lerp(mixed, Color(0xFF808080), safeTone)
+    if (safeShade > 0f) mixed = lerp(mixed, Color.Black, safeShade)
+    return mixed.copy(alpha = 1f)
+}
+
+fun formatColorHex(color: Color): String {
+    val r = (color.red.coerceIn(0f, 1f) * 255f).toInt()
+    val g = (color.green.coerceIn(0f, 1f) * 255f).toInt()
+    val b = (color.blue.coerceIn(0f, 1f) * 255f).toInt()
+    return String.format(java.util.Locale.US, "#%02X%02X%02X", r, g, b)
+}
+
+/**
+ * Resolves a borderless highlighter fill and automatic high-contrast ink color from custom
+ * Hue / Tint / Tone / Shade / Intensity sliders over the active reading paper theme.
  */
 fun resolveHighlighterStyle(
-    preset: HighlighterColorPreset,
+    hue: Float,
+    tint: Float,
+    tone: Float,
+    shade: Float,
     intensity: Float,
-    contrast: Float,
     paperPalette: ReadingPaperPalette,
     isRevealer: Boolean
 ): ResolvedHighlighterStyle {
-    val safeIntensity = intensity.coerceIn(
-        if (isRevealer) HighlighterPreferences.MIN_REVEALER_INTENSITY else HighlighterPreferences.MIN_HINT_INTENSITY,
-        1.0f
-    )
-    val safeContrast = contrast.coerceIn(0.0f, 1.0f)
-
-    val baseFill = preset.swatchColor(paperPalette.isDarkSurface)
-    val baseBorder = preset.borderBaseColor(paperPalette.isDarkSurface)
-    // Keep fill visibly vivid on both light paper and dark OLED themes.
-    val fillAlpha = if (isRevealer) {
-        (0.45f + safeIntensity * 0.55f).coerceIn(0.45f, 1.0f)
+    val minIntensity = if (isRevealer) {
+        HighlighterPreferences.MIN_REVEALER_INTENSITY
     } else {
-        val floor = if (paperPalette.isDarkSurface) 0.36f else 0.30f
-        val ceil = if (paperPalette.isDarkSurface) 0.88f else 0.92f
+        HighlighterPreferences.MIN_HINT_INTENSITY
+    }
+    val safeIntensity = intensity.coerceIn(minIntensity, 1.0f)
+    val baseFill = resolveCustomHighlighterColor(hue, tint, tone, shade)
+
+    val fillAlpha = if (isRevealer) {
+        (0.45f + (safeIntensity - HighlighterPreferences.MIN_REVEALER_INTENSITY) /
+            (1.0f - HighlighterPreferences.MIN_REVEALER_INTENSITY) * 0.55f)
+            .coerceIn(0.45f, 1.0f)
+    } else {
+        val floor = if (paperPalette.isDarkSurface) 0.28f else 0.24f
+        val ceil = if (paperPalette.isDarkSurface) 0.90f else 0.94f
         (floor + (safeIntensity - HighlighterPreferences.MIN_HINT_INTENSITY) /
             (1.0f - HighlighterPreferences.MIN_HINT_INTENSITY) * (ceil - floor))
             .coerceIn(floor, ceil)
@@ -532,38 +580,36 @@ fun resolveHighlighterStyle(
 
     val fillColor = baseFill.copy(alpha = fillAlpha)
     val composited = fillColor.compositeOver(paperPalette.paperBg)
-
-    val borderWidthDp = if (safeContrast <= 0.08f) {
-        0f
-    } else if (isRevealer) {
-        1.0f + safeContrast * 1.4f
-    } else {
-        0.5f + safeContrast * 1.15f
-    }
-    val borderAlpha = if (isRevealer) {
-        (0.45f + safeContrast * 0.55f).coerceIn(0.45f, 1.0f)
-    } else {
-        (0.20f + safeContrast * 0.72f).coerceIn(0.20f, 0.95f)
-    }
-    val borderColor = baseBorder.copy(alpha = borderAlpha)
-
-    val bgLum = composited.luminance()
-    val maxContrastInk = if (bgLum > 0.42f) Color(0xFF10141C) else Color(0xFFFFFFFF)
-    // Blend from paper ink toward max-contrast ink according to the player's contrast slider.
-    val inkBlend = if (isRevealer) {
-        (0.45f + safeContrast * 0.55f).coerceIn(0.45f, 1.0f)
-    } else {
-        (0.25f + safeContrast * 0.75f).coerceIn(0.25f, 1.0f)
-    }
-    val textColor = lerp(paperPalette.ink, maxContrastInk, inkBlend)
-    val isBoldText = isRevealer || safeContrast >= 0.65f
+    val textColor = if (composited.luminance() > 0.44f) Color(0xFF10141C) else Color(0xFFFFFFFF)
 
     return ResolvedHighlighterStyle(
         fillColor = fillColor,
         compositedBackground = composited,
-        borderColor = borderColor,
-        borderWidthDp = borderWidthDp,
+        borderColor = Color.Transparent,
+        borderWidthDp = 0f,
         textColor = textColor,
-        isBoldText = isBoldText
+        isBoldText = isRevealer
+    )
+}
+
+/**
+ * Legacy preset overload kept borderless so any remaining callers stay consistent.
+ */
+fun resolveHighlighterStyle(
+    preset: HighlighterColorPreset,
+    intensity: Float,
+    @Suppress("UNUSED_PARAMETER") contrast: Float = 0f,
+    paperPalette: ReadingPaperPalette,
+    isRevealer: Boolean
+): ResolvedHighlighterStyle {
+    val (hue, tint) = HighlighterPreferences.legacyPresetToHueTint(preset)
+    return resolveHighlighterStyle(
+        hue = hue,
+        tint = tint,
+        tone = 0f,
+        shade = 0f,
+        intensity = intensity,
+        paperPalette = paperPalette,
+        isRevealer = isRevealer
     )
 }

@@ -188,9 +188,17 @@ class PreferencesRepository(private val context: Context) {
         val OWNED_READING_FONTS = stringSetPreferencesKey("owned_reading_fonts")
         val ACTIVE_READING_FONT = stringPreferencesKey("active_reading_font")
         val HIGHLIGHTER_HINT_COLOR = stringPreferencesKey("highlighter_hint_color")
+        val HIGHLIGHTER_HINT_HUE = floatPreferencesKey("highlighter_hint_hue")
+        val HIGHLIGHTER_HINT_TINT = floatPreferencesKey("highlighter_hint_tint")
+        val HIGHLIGHTER_HINT_TONE = floatPreferencesKey("highlighter_hint_tone")
+        val HIGHLIGHTER_HINT_SHADE = floatPreferencesKey("highlighter_hint_shade")
         val HIGHLIGHTER_HINT_INTENSITY = floatPreferencesKey("highlighter_hint_intensity")
         val HIGHLIGHTER_HINT_CONTRAST = floatPreferencesKey("highlighter_hint_contrast")
         val HIGHLIGHTER_REVEALER_COLOR = stringPreferencesKey("highlighter_revealer_color")
+        val HIGHLIGHTER_REVEALER_HUE = floatPreferencesKey("highlighter_revealer_hue")
+        val HIGHLIGHTER_REVEALER_TINT = floatPreferencesKey("highlighter_revealer_tint")
+        val HIGHLIGHTER_REVEALER_TONE = floatPreferencesKey("highlighter_revealer_tone")
+        val HIGHLIGHTER_REVEALER_SHADE = floatPreferencesKey("highlighter_revealer_shade")
         val HIGHLIGHTER_REVEALER_INTENSITY = floatPreferencesKey("highlighter_revealer_intensity")
         val HIGHLIGHTER_REVEALER_CONTRAST = floatPreferencesKey("highlighter_revealer_contrast")
         val PROFILE_DISPLAY_NAME = stringPreferencesKey("profile_display_name")
@@ -282,11 +290,27 @@ class PreferencesRepository(private val context: Context) {
         val activeThemeId = ReadingPaperTheme.fromId(prefs[Keys.ACTIVE_READING_THEME]).id
         val ownedFonts = (prefs[Keys.OWNED_READING_FONTS] ?: emptySet()) + ReadingFontOption.DEFAULT.id
         val activeFontId = ReadingFontOption.fromId(prefs[Keys.ACTIVE_READING_FONT]).id
+        val hintColorId = prefs[Keys.HIGHLIGHTER_HINT_COLOR] ?: HighlighterColorPreset.DEFAULT_HINT.id
+        val revealerColorId = prefs[Keys.HIGHLIGHTER_REVEALER_COLOR] ?: HighlighterColorPreset.DEFAULT_REVEALER.id
+        val (fallbackHintHue, fallbackHintTint) = HighlighterPreferences.legacyPresetToHueTint(
+            HighlighterColorPreset.fromId(hintColorId, HighlighterColorPreset.DEFAULT_HINT)
+        )
+        val (fallbackRevealHue, fallbackRevealTint) = HighlighterPreferences.legacyPresetToHueTint(
+            HighlighterColorPreset.fromId(revealerColorId, HighlighterColorPreset.DEFAULT_REVEALER)
+        )
         val highlighterPrefs = HighlighterPreferences(
-            hintColorId = prefs[Keys.HIGHLIGHTER_HINT_COLOR] ?: HighlighterColorPreset.DEFAULT_HINT.id,
+            hintColorId = hintColorId,
+            hintHue = prefs[Keys.HIGHLIGHTER_HINT_HUE] ?: fallbackHintHue,
+            hintTint = prefs[Keys.HIGHLIGHTER_HINT_TINT] ?: fallbackHintTint,
+            hintTone = prefs[Keys.HIGHLIGHTER_HINT_TONE] ?: 0.0f,
+            hintShade = prefs[Keys.HIGHLIGHTER_HINT_SHADE] ?: 0.0f,
             hintIntensity = prefs[Keys.HIGHLIGHTER_HINT_INTENSITY] ?: HighlighterPreferences.DEFAULT_HINT_INTENSITY,
             hintContrast = prefs[Keys.HIGHLIGHTER_HINT_CONTRAST] ?: HighlighterPreferences.DEFAULT_HINT_CONTRAST,
-            revealerColorId = prefs[Keys.HIGHLIGHTER_REVEALER_COLOR] ?: HighlighterColorPreset.DEFAULT_REVEALER.id,
+            revealerColorId = revealerColorId,
+            revealerHue = prefs[Keys.HIGHLIGHTER_REVEALER_HUE] ?: fallbackRevealHue,
+            revealerTint = prefs[Keys.HIGHLIGHTER_REVEALER_TINT] ?: fallbackRevealTint,
+            revealerTone = prefs[Keys.HIGHLIGHTER_REVEALER_TONE] ?: 0.0f,
+            revealerShade = prefs[Keys.HIGHLIGHTER_REVEALER_SHADE] ?: 0.0f,
             revealerIntensity = prefs[Keys.HIGHLIGHTER_REVEALER_INTENSITY] ?: HighlighterPreferences.DEFAULT_REVEALER_INTENSITY,
             revealerContrast = prefs[Keys.HIGHLIGHTER_REVEALER_CONTRAST] ?: HighlighterPreferences.DEFAULT_REVEALER_CONTRAST
         ).sanitized()
@@ -455,9 +479,17 @@ class PreferencesRepository(private val context: Context) {
         val safe = next.sanitized()
         context.readingPrefsDataStore.edit { prefs ->
             prefs[Keys.HIGHLIGHTER_HINT_COLOR] = safe.hintColorId
+            prefs[Keys.HIGHLIGHTER_HINT_HUE] = safe.hintHue
+            prefs[Keys.HIGHLIGHTER_HINT_TINT] = safe.hintTint
+            prefs[Keys.HIGHLIGHTER_HINT_TONE] = safe.hintTone
+            prefs[Keys.HIGHLIGHTER_HINT_SHADE] = safe.hintShade
             prefs[Keys.HIGHLIGHTER_HINT_INTENSITY] = safe.hintIntensity
             prefs[Keys.HIGHLIGHTER_HINT_CONTRAST] = safe.hintContrast
             prefs[Keys.HIGHLIGHTER_REVEALER_COLOR] = safe.revealerColorId
+            prefs[Keys.HIGHLIGHTER_REVEALER_HUE] = safe.revealerHue
+            prefs[Keys.HIGHLIGHTER_REVEALER_TINT] = safe.revealerTint
+            prefs[Keys.HIGHLIGHTER_REVEALER_TONE] = safe.revealerTone
+            prefs[Keys.HIGHLIGHTER_REVEALER_SHADE] = safe.revealerShade
             prefs[Keys.HIGHLIGHTER_REVEALER_INTENSITY] = safe.revealerIntensity
             prefs[Keys.HIGHLIGHTER_REVEALER_CONTRAST] = safe.revealerContrast
         }

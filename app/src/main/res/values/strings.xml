@@ -153,8 +153,11 @@
     <string name="settings_highlighter_tab_hint">Hint Zone</string>
     <string name="settings_highlighter_tab_revealer">Word Revealer</string>
     <string name="settings_highlighter_color_label">Color</string>
+    <string name="settings_highlighter_hue_label">Hue</string>
+    <string name="settings_highlighter_tint_label">Tint</string>
+    <string name="settings_highlighter_tone_label">Tone</string>
+    <string name="settings_highlighter_shade_label">Shade</string>
     <string name="settings_highlighter_intensity_label">Intensity</string>
-    <string name="settings_highlighter_contrast_label">Contrast &amp; Border</string>
     <string name="settings_offline_dict_title">Offline Dictionary</string>
     <string name="settings_offline_dict_desc_idle">Rich definitions, examples &amp; synonyms offline</string>
     <string name="settings_offline_dict_desc_ready">Ready for offline play</string>

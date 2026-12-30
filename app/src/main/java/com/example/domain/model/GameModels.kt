@@ -561,9 +561,17 @@ enum class HighlighterColorPreset(
  */
 data class HighlighterPreferences(
     val hintColorId: String = HighlighterColorPreset.DEFAULT_HINT.id,
+    val hintHue: Float = DEFAULT_HINT_HUE,
+    val hintTint: Float = DEFAULT_HINT_TINT,
+    val hintTone: Float = 0.0f,
+    val hintShade: Float = 0.0f,
     val hintIntensity: Float = DEFAULT_HINT_INTENSITY,
     val hintContrast: Float = DEFAULT_HINT_CONTRAST,
     val revealerColorId: String = HighlighterColorPreset.DEFAULT_REVEALER.id,
+    val revealerHue: Float = DEFAULT_REVEALER_HUE,
+    val revealerTint: Float = DEFAULT_REVEALER_TINT,
+    val revealerTone: Float = 0.0f,
+    val revealerShade: Float = 0.0f,
     val revealerIntensity: Float = DEFAULT_REVEALER_INTENSITY,
     val revealerContrast: Float = DEFAULT_REVEALER_CONTRAST
 ) {
@@ -575,9 +583,17 @@ data class HighlighterPreferences(
 
     fun sanitized(): HighlighterPreferences = copy(
         hintColorId = hintColor.id,
+        hintHue = normalizeHue(hintHue),
+        hintTint = hintTint.coerceIn(0.0f, 1.0f),
+        hintTone = hintTone.coerceIn(0.0f, 1.0f),
+        hintShade = hintShade.coerceIn(0.0f, 1.0f),
         hintIntensity = hintIntensity.coerceIn(MIN_HINT_INTENSITY, 1.0f),
         hintContrast = hintContrast.coerceIn(0.0f, 1.0f),
         revealerColorId = revealerColor.id,
+        revealerHue = normalizeHue(revealerHue),
+        revealerTint = revealerTint.coerceIn(0.0f, 1.0f),
+        revealerTone = revealerTone.coerceIn(0.0f, 1.0f),
+        revealerShade = revealerShade.coerceIn(0.0f, 1.0f),
         revealerIntensity = revealerIntensity.coerceIn(MIN_REVEALER_INTENSITY, 1.0f),
         revealerContrast = revealerContrast.coerceIn(0.0f, 1.0f)
     )
@@ -585,11 +601,40 @@ data class HighlighterPreferences(
     companion object {
         const val MIN_HINT_INTENSITY = 0.25f
         const val MIN_REVEALER_INTENSITY = 0.35f
+        const val DEFAULT_HINT_HUE = 48f
+        const val DEFAULT_HINT_TINT = 0.10f
         const val DEFAULT_HINT_INTENSITY = 0.72f
         const val DEFAULT_HINT_CONTRAST = 0.75f
+        const val DEFAULT_REVEALER_HUE = 342f
+        const val DEFAULT_REVEALER_TINT = 0.14f
         const val DEFAULT_REVEALER_INTENSITY = 0.90f
         const val DEFAULT_REVEALER_CONTRAST = 0.90f
         val DEFAULT = HighlighterPreferences()
+
+        fun normalizeHue(hue: Float): Float {
+            if (hue.isNaN() || hue.isInfinite()) return 0f
+            val wrapped = hue % 360f
+            return if (wrapped < 0f) wrapped + 360f else wrapped
+        }
+
+        /** Approximate HSV (hue degrees, tint = 1 - saturation) for migrating legacy preset IDs. */
+        fun legacyPresetToHueTint(preset: HighlighterColorPreset): Pair<Float, Float> {
+            val rgb = preset.lightFillHex.toInt()
+            val r = ((rgb shr 16) and 0xFF) / 255f
+            val g = ((rgb shr 8) and 0xFF) / 255f
+            val b = (rgb and 0xFF) / 255f
+            val max = maxOf(r, g, b)
+            val min = minOf(r, g, b)
+            val delta = max - min
+            val hue = when {
+                delta <= 0.0001f -> 0f
+                max == r -> 60f * (((g - b) / delta) % 6f)
+                max == g -> 60f * (((b - r) / delta) + 2f)
+                else -> 60f * (((r - g) / delta) + 4f)
+            }
+            val saturation = if (max <= 0.0001f) 0f else delta / max
+            return normalizeHue(hue) to (1f - saturation).coerceIn(0f, 1f)
+        }
     }
 }
 

@@ -256,18 +256,22 @@ internal fun NativePaperPassageReader(
     }
     val resolvedHint = remember(safeHighlighter, resolvedPalette) {
         com.example.ui.theme.resolveHighlighterStyle(
-            preset = safeHighlighter.hintColor,
+            hue = safeHighlighter.hintHue,
+            tint = safeHighlighter.hintTint,
+            tone = safeHighlighter.hintTone,
+            shade = safeHighlighter.hintShade,
             intensity = safeHighlighter.hintIntensity,
-            contrast = safeHighlighter.hintContrast,
             paperPalette = resolvedPalette,
             isRevealer = false
         )
     }
     val resolvedRevealer = remember(safeHighlighter, resolvedPalette) {
         com.example.ui.theme.resolveHighlighterStyle(
-            preset = safeHighlighter.revealerColor,
+            hue = safeHighlighter.revealerHue,
+            tint = safeHighlighter.revealerTint,
+            tone = safeHighlighter.revealerTone,
+            shade = safeHighlighter.revealerShade,
             intensity = safeHighlighter.revealerIntensity,
-            contrast = safeHighlighter.revealerContrast,
             paperPalette = resolvedPalette,
             isRevealer = true
         )
