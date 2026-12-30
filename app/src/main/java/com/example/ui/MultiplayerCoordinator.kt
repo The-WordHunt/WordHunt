@@ -116,6 +116,7 @@ class MultiplayerCoordinator(
     private var loadingGuestPassage: Boolean = false
     private var launchedMatchRoomId: String? = null
     private var countdownRoomId: String? = null
+    private var autoStartedRoomId: String? = null
     private var matchStartedAtMs: Long = 0L
     private var lastActivityWriteMs: Long = 0L
     private var settledRoomIds = mutableSetOf<String>()
@@ -273,11 +274,18 @@ class MultiplayerCoordinator(
         val cfg = _roomConfig.value
         val safeDiff = VsModeConstants.clampDifficultyLevel(cfg.difficultyLevel)
         val safeTopic = cfg.topicId.ifBlank { VsModeConstants.DEFAULT_TOPIC_ID }
+        val safeWords = VsModeConstants.clampCustomWordCount(cfg.wordCount)
+        val safeClues = VsModeConstants.clampCustomClueCount(cfg.clueCount)
+        val safeTypes = VsModeConstants.sanitizeClueTypes(cfg.clueTypes)
         _roomConfig.update {
             it.copy(
                 mode = MultiplayerConstants.MODE_PVP_1V1,
                 difficultyLevel = safeDiff,
-                topicId = safeTopic
+                topicId = safeTopic,
+                wordCount = safeWords,
+                clueCount = safeClues,
+                clueTypes = safeTypes,
+                displayMode = safeTypes.singleOrNull() ?: "MIXED"
             )
         }
         scope.launch {
@@ -287,7 +295,10 @@ class MultiplayerCoordinator(
                 topicId = safeTopic,
                 hostUsername = hostUsername,
                 hostDisplayName = hostDisplayName,
-                hostAvatarId = hostAvatarId
+                hostAvatarId = hostAvatarId,
+                wordCount = safeWords,
+                clueCount = safeClues,
+                clueTypes = safeTypes
             )
             _isBusy.value = false
             created.onSuccess { room ->
@@ -324,11 +335,18 @@ class MultiplayerCoordinator(
         val cfg = _roomConfig.value
         val safeDiff = VsModeConstants.clampDifficultyLevel(cfg.difficultyLevel)
         val safeTopic = cfg.topicId.ifBlank { VsModeConstants.DEFAULT_TOPIC_ID }
+        val safeWords = VsModeConstants.clampCustomWordCount(cfg.wordCount)
+        val safeClues = VsModeConstants.clampCustomClueCount(cfg.clueCount)
+        val safeTypes = VsModeConstants.sanitizeClueTypes(cfg.clueTypes)
         _roomConfig.update {
             it.copy(
                 mode = MultiplayerConstants.MODE_TVT_2V2,
                 difficultyLevel = safeDiff,
-                topicId = safeTopic
+                topicId = safeTopic,
+                wordCount = safeWords,
+                clueCount = safeClues,
+                clueTypes = safeTypes,
+                displayMode = safeTypes.singleOrNull() ?: "MIXED"
             )
         }
         scope.launch {
@@ -338,7 +356,10 @@ class MultiplayerCoordinator(
                 topicId = safeTopic,
                 hostUsername = hostUsername,
                 hostDisplayName = hostDisplayName,
-                hostAvatarId = hostAvatarId
+                hostAvatarId = hostAvatarId,
+                wordCount = safeWords,
+                clueCount = safeClues,
+                clueTypes = safeTypes
             )
             _isBusy.value = false
             created.onSuccess { room ->
@@ -392,9 +413,12 @@ class MultiplayerCoordinator(
                 target = target,
                 difficultyLevel = room.difficultyLevel,
                 topicId = room.topicId.ifBlank { cfg.topicId },
-                teamSlot = teamSlot
+                teamSlot = teamSlot,
+                wordCount = room.wordCount,
+                clueCount = room.clueCount,
+                clueTypes = room.clueTypes
             ).onSuccess {
-                _inviteFeedback.value = "Invite sent to @${target.username} (LV ${room.difficultyLevel}, Team $teamSlot)."
+                _inviteFeedback.value = "Invite sent to @${target.username} (Team $teamSlot)."
             }.onFailure { err ->
                 _inviteFeedback.value = null
                 _errorMessage.value = err.localizedMessage ?: "Couldn't send invite."
@@ -485,19 +509,25 @@ class MultiplayerCoordinator(
         val diffLevel = VsModeConstants.clampDifficultyLevel(room.difficultyLevel)
         val packOption = MultiplayerPackCatalog.options.firstOrNull { it.packId == room.topicId }
             ?: cfg.selectedPack
-        _loadingMessage.value = "Preparing LV $diffLevel shared passage…"
+        val safeWordCount = VsModeConstants.clampCustomWordCount(room.wordCount)
+        val safeClueCount = VsModeConstants.clampCustomClueCount(room.clueCount)
+        val safeClueTypes = VsModeConstants.sanitizeClueTypes(room.clueTypes)
+        val resolvedDisplayMode = safeClueTypes.singleOrNull() ?: "MIXED"
+        _loadingMessage.value = "Preparing shared passage ($safeWordCount words · $safeClueCount clues)…"
 
         scope.launch {
             val seed = Random.nextLong(1_000L, Long.MAX_VALUE / 2L)
             val builtResult = cdnPackManager.hostPrepareMultiplayerPassage(
                 sourceType = packOption.sourceType,
                 packId = packOption.packId,
-                targetWordCount = cfg.targetWordCount.coerceAtLeast(1_000),
+                targetWordCount = safeWordCount,
                 difficultyLevel = diffLevel,
-                displayMode = cfg.displayMode,
+                displayMode = resolvedDisplayMode,
                 seed = seed,
                 allowNetwork = true,
-                requireFullWordCount = false
+                requireFullWordCount = false,
+                clueCountOverride = safeClueCount,
+                clueTypesOverride = safeClueTypes
             )
             builtResult.onSuccess { built ->
                 builtPassage = built
@@ -842,6 +872,7 @@ class MultiplayerCoordinator(
             MultiplayerRoomStatus.LOBBY -> {
                 _countdownSeconds.value = null
                 _loadingMessage.value = null
+                maybeHostAutoStartWhenFull(room, players)
             }
             MultiplayerRoomStatus.LOADING -> {
                 if (!isHost && room.passage != null) {
@@ -907,7 +938,9 @@ class MultiplayerCoordinator(
                 avatarId = opponent.avatarId
             )
         }
-        if (room.status == MultiplayerRoomStatus.LOADING) {
+        if (room.status == MultiplayerRoomStatus.LOBBY) {
+            maybeHostAutoStartWhenFull(room, players)
+        } else if (room.status == MultiplayerRoomStatus.LOADING) {
             maybeHostStartCountdown(room, players)
         }
         if (room.status == MultiplayerRoomStatus.IN_PROGRESS) {
@@ -944,6 +977,15 @@ class MultiplayerCoordinator(
         if (previous >= 0) {
             onRoundChanged(trackedRoundIndex)
         }
+    }
+
+    private fun maybeHostAutoStartWhenFull(room: MultiplayerRoomDoc, players: List<MultiplayerPlayerDoc>) {
+        val uid = currentUid ?: return
+        if (room.hostUid != uid || room.status != MultiplayerRoomStatus.LOBBY) return
+        if (autoStartedRoomId == room.roomId || _isBusy.value) return
+        if (players.size < room.requiredPlayers || !room.isFullForMode) return
+        autoStartedRoomId = room.roomId
+        hostStartLoadingPassage()
     }
 
     private fun maybeHostStartCountdown(room: MultiplayerRoomDoc, players: List<MultiplayerPlayerDoc>) {
@@ -1455,6 +1497,7 @@ class MultiplayerCoordinator(
         loadingGuestPassage = false
         launchedMatchRoomId = null
         countdownRoomId = null
+        autoStartedRoomId = null
         matchStartedAtMs = 0L
         resetMatchCounters()
         _activeRoom.value = null

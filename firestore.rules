@@ -168,6 +168,7 @@ service cloud.firestore {
              data.keys().hasOnly([
                'roomId', 'fromUid', 'fromUsername', 'fromAvatarId', 'toUid', 'toUsername',
                'mode', 'difficultyLevel', 'topicId', 'teamSlot', 'status', 'expiresAtMs',
+               'wordCount', 'clueCount', 'clueTypes',
                'createdAt', 'updatedAt'
              ]) &&
              isValidId(data.roomId) &&
@@ -183,6 +184,9 @@ service cloud.firestore {
              isValidTeam(data.teamSlot) &&
              isValidInviteStatus(data.status) &&
              data.expiresAtMs is int && data.expiresAtMs >= 1 && data.expiresAtMs <= 9999999999999 &&
+             (data.get('wordCount', 2000) is int && data.get('wordCount', 2000) >= 200 && data.get('wordCount', 2000) <= 30000) &&
+             (data.get('clueCount', 5) is int && data.get('clueCount', 5) >= 1 && data.get('clueCount', 5) <= 60) &&
+             (data.get('clueTypes', ['MIXED']) is list && data.get('clueTypes', ['MIXED']).size() >= 1 && data.get('clueTypes', ['MIXED']).size() <= 8) &&
              isPastOrNowTs(data.createdAt) &&
              isPastOrNowTs(data.updatedAt);
     }
@@ -225,6 +229,7 @@ service cloud.firestore {
              ]) &&
              d.keys().hasOnly([
                'roomCode', 'hostUid', 'mode', 'status', 'difficultyLevel', 'topicId',
+               'wordCount', 'clueCount', 'clueTypes',
                'memberUids', 'invitedUids', 'teamA', 'teamB',
                'passage', 'passageHash', 'totalRounds', 'currentRoundIndex',
                'roundStartedAtMs', 'roundGraceEndsAtMs', 'roundFirstTeam',
@@ -237,6 +242,9 @@ service cloud.firestore {
              d.status in ['LOBBY', 'LOADING', 'COUNTDOWN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] &&
              d.difficultyLevel is int && d.difficultyLevel >= 0 && d.difficultyLevel <= 10 &&
              d.topicId is string && d.topicId.size() >= 1 && d.topicId.size() <= 64 &&
+             (d.get('wordCount', 2000) is int && d.get('wordCount', 2000) >= 200 && d.get('wordCount', 2000) <= 30000) &&
+             (d.get('clueCount', 5) is int && d.get('clueCount', 5) >= 1 && d.get('clueCount', 5) <= 60) &&
+             (d.get('clueTypes', ['MIXED']) is list && d.get('clueTypes', ['MIXED']).size() >= 1 && d.get('clueTypes', ['MIXED']).size() <= 8) &&
              d.memberUids is list && d.memberUids.size() >= 1 && d.memberUids.size() <= (d.mode == 'PVP_1V1' ? 2 : 4) &&
              d.invitedUids is list && d.invitedUids.size() <= 3 &&
              d.teamA is list && d.teamA.size() <= (d.mode == 'PVP_1V1' ? 1 : 2) &&

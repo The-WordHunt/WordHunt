@@ -88,6 +88,15 @@ private data class NativeChunkColors(
     val foundFg: Int,
     val wrongFg: Int,
     val hintBg: Int,
+    val hintBorder: Int,
+    val hintBorderWidthDp: Float,
+    val hintFg: Int,
+    val hintBold: Boolean,
+    val revealerBg: Int,
+    val revealerBorder: Int,
+    val revealerBorderWidthDp: Float,
+    val revealerFg: Int,
+    val revealerBold: Boolean,
     val gapMarkerFg: Int
 )
 
@@ -225,6 +234,7 @@ internal fun NativePaperPassageReader(
     fontSizeSp: Float,
     paperTheme: ReadingPaperTheme = ReadingPaperTheme.DEFAULT,
     fontOption: ReadingFontOption = ReadingFontOption.DEFAULT,
+    highlighterPreferences: com.example.domain.model.HighlighterPreferences = com.example.domain.model.HighlighterPreferences.DEFAULT,
     activeHintTokenIds: Set<String>,
     wrongTokenId: String?,
     onWordTapped: (PassageToken) -> Unit,
@@ -241,17 +251,48 @@ internal fun NativePaperPassageReader(
     val resolvedPalette = remember(paperTheme, isDarkTheme) {
         paperTheme.resolvePalette(appDarkTheme = isDarkTheme)
     }
-    val colors = remember(resolvedPalette) {
+    val safeHighlighter = remember(highlighterPreferences) {
+        highlighterPreferences.sanitized()
+    }
+    val resolvedHint = remember(safeHighlighter, resolvedPalette) {
+        com.example.ui.theme.resolveHighlighterStyle(
+            preset = safeHighlighter.hintColor,
+            intensity = safeHighlighter.hintIntensity,
+            contrast = safeHighlighter.hintContrast,
+            paperPalette = resolvedPalette,
+            isRevealer = false
+        )
+    }
+    val resolvedRevealer = remember(safeHighlighter, resolvedPalette) {
+        com.example.ui.theme.resolveHighlighterStyle(
+            preset = safeHighlighter.revealerColor,
+            intensity = safeHighlighter.revealerIntensity,
+            contrast = safeHighlighter.revealerContrast,
+            paperPalette = resolvedPalette,
+            isRevealer = true
+        )
+    }
+    val colors = remember(resolvedPalette, resolvedHint, resolvedRevealer) {
         NativeChunkColors(
             paperWarm = resolvedPalette.paperBg.toArgb(),
             paperEdge = resolvedPalette.paperEdge.toArgb(),
             charcoalInk = resolvedPalette.ink.toArgb(),
             foundFg = resolvedPalette.foundFg.toArgb(),
             wrongFg = resolvedPalette.wrongFg.toArgb(),
-            hintBg = resolvedPalette.hintBg.toArgb(),
+            hintBg = resolvedHint.fillColor.toArgb(),
+            hintBorder = resolvedHint.borderColor.toArgb(),
+            hintBorderWidthDp = resolvedHint.borderWidthDp,
+            hintFg = resolvedHint.textColor.toArgb(),
+            hintBold = resolvedHint.isBoldText,
+            revealerBg = resolvedRevealer.fillColor.toArgb(),
+            revealerBorder = resolvedRevealer.borderColor.toArgb(),
+            revealerBorderWidthDp = resolvedRevealer.borderWidthDp,
+            revealerFg = resolvedRevealer.textColor.toArgb(),
+            revealerBold = resolvedRevealer.isBoldText,
             gapMarkerFg = resolvedPalette.gapMarkerFg.toArgb()
         )
     }
+    val isExactReveal = activeHintTokenIds.size == 1
 
     val effectiveFontSizeSp = fontSizeSp * fontOption.sizeScale
     val baseTypeface = remember(context, fontOption) {
@@ -384,6 +425,7 @@ internal fun NativePaperPassageReader(
                     tokenLookup = tokenLookup,
                     foundTokenIds = foundTokenIds,
                     hintTokenIds = activeHintTokenIds,
+                    isExactReveal = isExactReveal,
                     wrongTokenId = wrongTokenId,
                     fontSizeSp = effectiveFontSizeSp,
                     allowLongPress = allowLongPress
@@ -421,6 +463,7 @@ private class NativeReaderController(
     private var tokenLookup: Map<String, PassageToken> = emptyMap()
     private var foundTokenIds: Set<String> = emptySet()
     private var hintTokenIds: Set<String> = emptySet()
+    private var isExactReveal: Boolean = false
     private var wrongTokenId: String? = null
     private var fontSizeSp: Float = 18f
     private var allowLongPress: Boolean = true
@@ -501,6 +544,7 @@ private class NativeReaderController(
         tokenLookup: Map<String, PassageToken>,
         foundTokenIds: Set<String>,
         hintTokenIds: Set<String>,
+        isExactReveal: Boolean,
         wrongTokenId: String?,
         fontSizeSp: Float,
         allowLongPress: Boolean
@@ -510,6 +554,7 @@ private class NativeReaderController(
         val highlightsChanged = sessionChanged ||
             foundTokenIds != this.foundTokenIds ||
             hintTokenIds != this.hintTokenIds ||
+            isExactReveal != this.isExactReveal ||
             wrongTokenId != this.wrongTokenId
 
         this.currentSessionKey = sessionKey
@@ -517,6 +562,7 @@ private class NativeReaderController(
         this.tokenLookup = tokenLookup
         this.foundTokenIds = foundTokenIds
         this.hintTokenIds = hintTokenIds
+        this.isExactReveal = isExactReveal
         this.wrongTokenId = wrongTokenId
         this.fontSizeSp = fontSizeSp
         this.allowLongPress = allowLongPress
@@ -587,6 +633,7 @@ private class NativeReaderController(
             nextWrong[i] = w
             var sig = f.hashCode()
             sig = 31 * sig + h.hashCode()
+            sig = 31 * sig + (if (isExactReveal) 1 else 0)
             sig = 31 * sig + (w?.hashCode() ?: 0)
             nextSigs[i] = sig
         }
@@ -624,6 +671,8 @@ private class NativeReaderController(
                 val styled = buildStyledCharSequence(
                     chunk = chunk,
                     found = chunkFound,
+                    hints = chunkHints,
+                    exactRevealMode = isExactReveal,
                     wrong = chunkWrong
                 )
                 val titleLayout = chunk.title?.let {
@@ -648,6 +697,8 @@ private class NativeReaderController(
         val styled = buildStyledCharSequence(
             chunk = chunk,
             found = chunkFound,
+            hints = chunkHints,
+            exactRevealMode = isExactReveal,
             wrong = chunkWrong
         )
         val titleLayout = chunk.title?.let {
@@ -662,12 +713,28 @@ private class NativeReaderController(
     private fun buildStyledCharSequence(
         chunk: NativePreparedChunk,
         found: Set<String>,
+        hints: Set<String>,
+        exactRevealMode: Boolean,
         wrong: String?
     ): CharSequence {
-        if (found.isEmpty() && wrong == null) {
+        if (found.isEmpty() && hints.isEmpty() && wrong == null) {
             return chunk.baseSpanned
         }
         val ssb = SpannableStringBuilder(chunk.baseSpanned)
+        if (hints.isNotEmpty()) {
+            val fg = if (exactRevealMode) colors.revealerFg else colors.hintFg
+            val bold = if (exactRevealMode) colors.revealerBold else colors.hintBold
+            for (hintId in hints) {
+                if (hintId in found) continue
+                val span = chunk.spanByTokenId[hintId] ?: continue
+                ssb.setSpan(
+                    DrawOnlyInkSpan(color = fg, isBold = bold, isUnderline = false),
+                    span.start,
+                    span.end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+        }
         for (foundId in found) {
             val span = chunk.spanByTokenId[foundId] ?: continue
             ssb.setSpan(
@@ -750,8 +817,9 @@ private class NativeReaderController(
         layoutCache.clear()
     }
 
+    fun isExactRevealMode(): Boolean = isExactReveal
     private fun dpToPx(dp: Float): Int = (dp * metrics.density).roundToInt()
-    private fun dpToPxF(dp: Float): Float = dp * metrics.density
+    internal fun dpToPxF(dp: Float): Float = dp * metrics.density
 
     inner class ChunkAdapter : RecyclerView.Adapter<ChunkViewHolder>() {
         override fun getItemCount(): Int = chunks.size
@@ -811,6 +879,9 @@ private class NativeReaderController(
         private val highlightRect = RectF()
         private val highlightFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
+        }
+        private val highlightStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
         }
         private var cornerRadii = FloatArray(8)
 
@@ -952,10 +1023,19 @@ private class NativeReaderController(
             canvas.withTranslation(textLeft, bodyTop) {
                 val bodyLayout = layouts.bodyLayout
                 if (layouts.hintIds.isNotEmpty()) {
-                    highlightFillPaint.color = controller.colors.hintBg
+                    val useRevealerStyle = layouts.hintIds.size == 1 && controller.isExactRevealMode()
+                    highlightFillPaint.color = if (useRevealerStyle) controller.colors.revealerBg else controller.colors.hintBg
+                    val borderWidthDp = if (useRevealerStyle) controller.colors.revealerBorderWidthDp else controller.colors.hintBorderWidthDp
+                    val strokePaint = if (borderWidthDp > 0f) {
+                        highlightStrokePaint.color = if (useRevealerStyle) controller.colors.revealerBorder else controller.colors.hintBorder
+                        highlightStrokePaint.strokeWidth = controller.dpToPxF(borderWidthDp)
+                        highlightStrokePaint
+                    } else {
+                        null
+                    }
                     for (hintId in layouts.hintIds) {
                         chunk.spanByTokenId[hintId]?.let { span ->
-                            drawTokenHighlight(this, bodyLayout, span, highlightFillPaint, strokePaint = null)
+                            drawTokenHighlight(this, bodyLayout, span, highlightFillPaint, strokePaint = strokePaint)
                         }
                     }
                 }

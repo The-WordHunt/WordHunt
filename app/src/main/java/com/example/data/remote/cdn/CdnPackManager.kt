@@ -472,6 +472,43 @@ class CdnPackManager(
     }
 
     /**
+     * Aborts any active download and removes downloaded dictionary packs & SHAs so Cancel returns
+     * the Offline Dictionary card cleanly to its natural 0% state.
+     */
+    suspend fun clearPartialDictionaryPacks(): OfflineDictStatus {
+        cancelActiveDictDownload()
+        dictWordlistMutex.withLock {
+            val manifest = readCachedManifest()
+            val packIds = buildSet {
+                manifest?.dictionaryPacks?.forEach { if (it.id.isNotBlank()) add(it.id) }
+                for (ch in 'a'..'z') add("dict_$ch")
+            }
+            withContext(Dispatchers.IO) {
+                val dictDir = File(cacheRootDir, "dict")
+                if (dictDir.isDirectory) {
+                    dictDir.listFiles()?.forEach { file ->
+                        if (file.isFile) runCatching { file.delete() }
+                    }
+                }
+                val cacheFile = File(cacheRootDir, "word_swarm/cdn_words_cache.txt")
+                if (cacheFile.isFile) runCatching { cacheFile.delete() }
+            }
+            packIds.forEach { id ->
+                runCatching { cdnStateStore.clearInstalledPackSha(id) }
+            }
+            synchronized(cacheLock) {
+                parsedDictCache.clear()
+            }
+        }
+        return getOfflineDictStatus(allowManifestRefresh = false).copy(
+            isDownloading = false,
+            activePackLabel = null,
+            errorMessage = null,
+            isStatusLoaded = true
+        )
+    }
+
+    /**
      * Sequentially downloads and SHA-256 verifies all missing `dict_*.json.gz` packs (most-used
      * starting letters first) so the Settings progress bar stays accurate, memory stays tiny,
      * and canceling resumes cleanly from the remaining packs.
@@ -1312,7 +1349,9 @@ class CdnPackManager(
         displayMode: String = "MIXED",
         seed: Long,
         allowNetwork: Boolean = true,
-        requireFullWordCount: Boolean = true
+        requireFullWordCount: Boolean = true,
+        clueCountOverride: Int? = null,
+        clueTypesOverride: List<String>? = null
     ): Result<BuiltMultiplayerPassage> {
         val segments = loadMultiplayerSegments(
             sourceType = sourceType,
@@ -1342,7 +1381,9 @@ class CdnPackManager(
             displayMode = displayMode,
             seed = seed,
             isNewsPack = sourceType == MultiplayerSourceType.NEWS_PACK,
-            requireFullWordCount = requireFullWordCount
+            requireFullWordCount = requireFullWordCount,
+            clueCountOverride = clueCountOverride,
+            clueTypesOverride = clueTypesOverride
         )
     }
 

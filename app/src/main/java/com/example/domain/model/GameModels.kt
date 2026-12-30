@@ -256,6 +256,58 @@ object VsModeConstants {
     const val MAX_PASSAGE_SEGMENT_IDS = 50
     const val MAX_SHARED_CLUES = 60
     const val DEFAULT_TOPIC_ID = "mixed"
+    const val MIN_CUSTOM_WORDS = 200
+    const val DEFAULT_CUSTOM_WORDS = 2_000
+    const val MIN_CUSTOM_CLUES = 1
+    const val DEFAULT_CUSTOM_CLUES = 5
+    val CUSTOM_WORD_COUNT_PRESETS: List<Int> = listOf(500, 1_000, 2_000, 5_000, 10_000)
+    val CUSTOM_CLUE_COUNT_PRESETS: List<Int> = listOf(3, 5, 8, 10, 15, 20)
+    val INDIVIDUAL_CLUE_TYPES: List<String> = listOf(
+        "DIRECT",
+        "SYNONYM",
+        "ANTONYM",
+        "DEFINITION",
+        "CONTEXT",
+        "BLANKS",
+        "JUMBLED"
+    )
+    val VALID_CLUE_TYPES: Set<String> = (listOf("MIXED") + INDIVIDUAL_CLUE_TYPES).toSet()
+
+    fun clampCustomWordCount(words: Int): Int =
+        words.coerceIn(MIN_CUSTOM_WORDS, MultiplayerSpec.MAX_WORDS)
+
+    fun clampCustomClueCount(clues: Int): Int =
+        clues.coerceIn(MIN_CUSTOM_CLUES, MAX_SHARED_CLUES)
+
+    fun sanitizeClueTypes(raw: List<String>?): List<String> {
+        val cleaned = raw.orEmpty()
+            .map { it.trim().uppercase() }
+            .filter { it in VALID_CLUE_TYPES }
+            .distinct()
+            .take(8)
+        return when {
+            cleaned.isEmpty() -> listOf("MIXED")
+            "MIXED" in cleaned -> listOf("MIXED")
+            else -> cleaned
+        }
+    }
+
+    fun formatClueTypeLabel(code: String): String = when (code.trim().uppercase()) {
+        "MIXED" -> "Mixed"
+        "DIRECT" -> "Direct"
+        "SYNONYM" -> "Synonym"
+        "ANTONYM" -> "Antonym"
+        "DEFINITION" -> "Definition"
+        "CONTEXT" -> "Context"
+        "BLANKS" -> "Blanks"
+        "JUMBLED" -> "Jumbled"
+        else -> code
+    }
+
+    fun formatClueTypesSummary(types: List<String>): String {
+        val safe = sanitizeClueTypes(types)
+        return safe.joinToString(", ") { formatClueTypeLabel(it) }
+    }
 
     fun clampDifficultyLevel(level: Int): Int = level.coerceIn(MIN_DIFFICULTY_LEVEL, MAX_DIFFICULTY_LEVEL)
 
@@ -419,6 +471,125 @@ enum class ReadingPaperTheme(
     companion object {
         val DEFAULT: ReadingPaperTheme = WARM_CREAM
         fun fromId(id: String?): ReadingPaperTheme = entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+enum class HighlighterColorPreset(
+    val id: String,
+    val label: String,
+    val lightFillHex: Long,
+    val darkFillHex: Long,
+    val lightBorderHex: Long,
+    val darkBorderHex: Long
+) {
+    SUN_YELLOW(
+        id = "sun_yellow",
+        label = "Gold",
+        lightFillHex = 0xFFFFD600,
+        darkFillHex = 0xFFFFC400,
+        lightBorderHex = 0xFFC79100,
+        darkBorderHex = 0xFFFFE57F
+    ),
+    TANGERINE(
+        id = "tangerine",
+        label = "Orange",
+        lightFillHex = 0xFFFF8F00,
+        darkFillHex = 0xFFFF9100,
+        lightBorderHex = 0xFFC56000,
+        darkBorderHex = 0xFFFFD180
+    ),
+    CORAL_PINK(
+        id = "coral_pink",
+        label = "Coral",
+        lightFillHex = 0xFFFF4081,
+        darkFillHex = 0xFFFF4081,
+        lightBorderHex = 0xFFC51162,
+        darkBorderHex = 0xFFFF80AB
+    ),
+    CRIMSON_RED(
+        id = "crimson_red",
+        label = "Red",
+        lightFillHex = 0xFFFF5252,
+        darkFillHex = 0xFFFF5252,
+        lightBorderHex = 0xFFC50E29,
+        darkBorderHex = 0xFFFF8A80
+    ),
+    NEON_MINT(
+        id = "neon_mint",
+        label = "Mint",
+        lightFillHex = 0xFF00E676,
+        darkFillHex = 0xFF00E676,
+        lightBorderHex = 0xFF00A152,
+        darkBorderHex = 0xFF69F0AE
+    ),
+    ELECTRIC_CYAN(
+        id = "electric_cyan",
+        label = "Cyan",
+        lightFillHex = 0xFF00B8D4,
+        darkFillHex = 0xFF18FFFF,
+        lightBorderHex = 0xFF007C91,
+        darkBorderHex = 0xFF84FFFF
+    ),
+    ROYAL_BLUE(
+        id = "royal_blue",
+        label = "Blue",
+        lightFillHex = 0xFF448AFF,
+        darkFillHex = 0xFF448AFF,
+        lightBorderHex = 0xFF1565C0,
+        darkBorderHex = 0xFF82B1FF
+    ),
+    VIOLET_GLOW(
+        id = "violet_glow",
+        label = "Violet",
+        lightFillHex = 0xFFB388FF,
+        darkFillHex = 0xFFAA00FF,
+        lightBorderHex = 0xFF651FFF,
+        darkBorderHex = 0xFFEA80FC
+    );
+
+    companion object {
+        val DEFAULT_HINT: HighlighterColorPreset = SUN_YELLOW
+        val DEFAULT_REVEALER: HighlighterColorPreset = CORAL_PINK
+        fun fromId(id: String?, fallback: HighlighterColorPreset = DEFAULT_HINT): HighlighterColorPreset =
+            entries.firstOrNull { it.id == id } ?: fallback
+    }
+}
+
+/**
+ * Device-local highlighter appearance settings for Hint (paragraph zone) and Revealer (exact word).
+ * Intentionally NOT synced to Firebase cloud backup.
+ */
+data class HighlighterPreferences(
+    val hintColorId: String = HighlighterColorPreset.DEFAULT_HINT.id,
+    val hintIntensity: Float = DEFAULT_HINT_INTENSITY,
+    val hintContrast: Float = DEFAULT_HINT_CONTRAST,
+    val revealerColorId: String = HighlighterColorPreset.DEFAULT_REVEALER.id,
+    val revealerIntensity: Float = DEFAULT_REVEALER_INTENSITY,
+    val revealerContrast: Float = DEFAULT_REVEALER_CONTRAST
+) {
+    val hintColor: HighlighterColorPreset
+        get() = HighlighterColorPreset.fromId(hintColorId, HighlighterColorPreset.DEFAULT_HINT)
+
+    val revealerColor: HighlighterColorPreset
+        get() = HighlighterColorPreset.fromId(revealerColorId, HighlighterColorPreset.DEFAULT_REVEALER)
+
+    fun sanitized(): HighlighterPreferences = copy(
+        hintColorId = hintColor.id,
+        hintIntensity = hintIntensity.coerceIn(MIN_HINT_INTENSITY, 1.0f),
+        hintContrast = hintContrast.coerceIn(0.0f, 1.0f),
+        revealerColorId = revealerColor.id,
+        revealerIntensity = revealerIntensity.coerceIn(MIN_REVEALER_INTENSITY, 1.0f),
+        revealerContrast = revealerContrast.coerceIn(0.0f, 1.0f)
+    )
+
+    companion object {
+        const val MIN_HINT_INTENSITY = 0.25f
+        const val MIN_REVEALER_INTENSITY = 0.35f
+        const val DEFAULT_HINT_INTENSITY = 0.72f
+        const val DEFAULT_HINT_CONTRAST = 0.75f
+        const val DEFAULT_REVEALER_INTENSITY = 0.90f
+        const val DEFAULT_REVEALER_CONTRAST = 0.90f
+        val DEFAULT = HighlighterPreferences()
     }
 }
 
@@ -900,6 +1071,7 @@ data class ReadingPreferences(
     val activeReadingThemeId: String = ReadingPaperTheme.DEFAULT.id,
     val ownedReadingFonts: Set<String> = setOf(ReadingFontOption.DEFAULT.id),
     val activeReadingFontId: String = ReadingFontOption.DEFAULT.id,
+    val highlighterPreferences: HighlighterPreferences = HighlighterPreferences.DEFAULT,
     val displayName: String = "",
     val avatarId: String = AvatarCatalog.DEFAULT_ID,
     val rankTier: String = AvatarCatalog.DEFAULT_RANK_TIER,

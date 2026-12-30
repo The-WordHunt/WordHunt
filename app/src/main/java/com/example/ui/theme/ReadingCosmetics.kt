@@ -3,10 +3,15 @@ package com.example.ui.theme
 import androidx.annotation.FontRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.example.R
+import com.example.domain.model.HighlighterColorPreset
+import com.example.domain.model.HighlighterPreferences
 import com.example.domain.model.ReadingFontOption
 import com.example.domain.model.ReadingPaperTheme
 
@@ -477,4 +482,88 @@ fun ReadingFontOption.toFontFamily(): FontFamily = when (this) {
     ReadingFontOption.SPACE_MONO -> SpaceMonoFontFamily
     ReadingFontOption.PATRICK_HAND -> PatrickHandFontFamily
     ReadingFontOption.CAVEAT -> CaveatFontFamily
+}
+
+@Immutable
+data class ResolvedHighlighterStyle(
+    val fillColor: Color,
+    val compositedBackground: Color,
+    val borderColor: Color,
+    val borderWidthDp: Float,
+    val textColor: Color,
+    val isBoldText: Boolean
+)
+
+fun HighlighterColorPreset.swatchColor(isDarkSurface: Boolean): Color =
+    Color(if (isDarkSurface) darkFillHex else lightFillHex)
+
+fun HighlighterColorPreset.borderBaseColor(isDarkSurface: Boolean): Color =
+    Color(if (isDarkSurface) darkBorderHex else lightBorderHex)
+
+/**
+ * Resolves visible fill, border outline, and high-contrast ink colors for Hint (paragraph zone)
+ * or Revealer (exact word) over the player's current reading paper theme.
+ */
+fun resolveHighlighterStyle(
+    preset: HighlighterColorPreset,
+    intensity: Float,
+    contrast: Float,
+    paperPalette: ReadingPaperPalette,
+    isRevealer: Boolean
+): ResolvedHighlighterStyle {
+    val safeIntensity = intensity.coerceIn(
+        if (isRevealer) HighlighterPreferences.MIN_REVEALER_INTENSITY else HighlighterPreferences.MIN_HINT_INTENSITY,
+        1.0f
+    )
+    val safeContrast = contrast.coerceIn(0.0f, 1.0f)
+
+    val baseFill = preset.swatchColor(paperPalette.isDarkSurface)
+    val baseBorder = preset.borderBaseColor(paperPalette.isDarkSurface)
+    // Keep fill visibly vivid on both light paper and dark OLED themes.
+    val fillAlpha = if (isRevealer) {
+        (0.45f + safeIntensity * 0.55f).coerceIn(0.45f, 1.0f)
+    } else {
+        val floor = if (paperPalette.isDarkSurface) 0.36f else 0.30f
+        val ceil = if (paperPalette.isDarkSurface) 0.88f else 0.92f
+        (floor + (safeIntensity - HighlighterPreferences.MIN_HINT_INTENSITY) /
+            (1.0f - HighlighterPreferences.MIN_HINT_INTENSITY) * (ceil - floor))
+            .coerceIn(floor, ceil)
+    }
+
+    val fillColor = baseFill.copy(alpha = fillAlpha)
+    val composited = fillColor.compositeOver(paperPalette.paperBg)
+
+    val borderWidthDp = if (safeContrast <= 0.08f) {
+        0f
+    } else if (isRevealer) {
+        1.0f + safeContrast * 1.4f
+    } else {
+        0.5f + safeContrast * 1.15f
+    }
+    val borderAlpha = if (isRevealer) {
+        (0.45f + safeContrast * 0.55f).coerceIn(0.45f, 1.0f)
+    } else {
+        (0.20f + safeContrast * 0.72f).coerceIn(0.20f, 0.95f)
+    }
+    val borderColor = baseBorder.copy(alpha = borderAlpha)
+
+    val bgLum = composited.luminance()
+    val maxContrastInk = if (bgLum > 0.42f) Color(0xFF10141C) else Color(0xFFFFFFFF)
+    // Blend from paper ink toward max-contrast ink according to the player's contrast slider.
+    val inkBlend = if (isRevealer) {
+        (0.45f + safeContrast * 0.55f).coerceIn(0.45f, 1.0f)
+    } else {
+        (0.25f + safeContrast * 0.75f).coerceIn(0.25f, 1.0f)
+    }
+    val textColor = lerp(paperPalette.ink, maxContrastInk, inkBlend)
+    val isBoldText = isRevealer || safeContrast >= 0.65f
+
+    return ResolvedHighlighterStyle(
+        fillColor = fillColor,
+        compositedBackground = composited,
+        borderColor = borderColor,
+        borderWidthDp = borderWidthDp,
+        textColor = textColor,
+        isBoldText = isBoldText
+    )
 }

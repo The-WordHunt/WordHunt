@@ -108,7 +108,10 @@ class MultiplayerRepository(
         topicId: String,
         hostUsername: String,
         hostDisplayName: String,
-        hostAvatarId: String = AvatarCatalog.DEFAULT_ID
+        hostAvatarId: String = AvatarCatalog.DEFAULT_ID,
+        wordCount: Int = VsModeConstants.DEFAULT_CUSTOM_WORDS,
+        clueCount: Int = VsModeConstants.DEFAULT_CUSTOM_CLUES,
+        clueTypes: List<String> = listOf("MIXED")
     ): Result<MultiplayerRoomDoc> {
         val roomId = "room_${UUID.randomUUID().toString().replace("-", "").take(20)}"
         val path = "$COLLECTION_ROOMS/$roomId"
@@ -117,6 +120,9 @@ class MultiplayerRepository(
             val safeMode = sanitizeMode(mode)
             val safeDiff = VsModeConstants.clampDifficultyLevel(difficultyLevel)
             val safeTopic = sanitizeTopicId(topicId)
+            val safeWordCount = VsModeConstants.clampCustomWordCount(wordCount)
+            val safeClueCount = VsModeConstants.clampCustomClueCount(clueCount)
+            val safeClueTypes = VsModeConstants.sanitizeClueTypes(clueTypes)
             val safeUsername = sanitizeUsername(hostUsername, uid)
             val safeDisplay = sanitizeDisplayName(hostDisplayName, safeUsername)
             val safeAvatar = AvatarCatalog.sanitizeId(hostAvatarId)
@@ -139,6 +145,9 @@ class MultiplayerRepository(
                     "status" to MultiplayerRoomStatus.LOBBY.wireName,
                     "difficultyLevel" to safeDiff,
                     "topicId" to safeTopic,
+                    "wordCount" to safeWordCount,
+                    "clueCount" to safeClueCount,
+                    "clueTypes" to safeClueTypes,
                     "memberUids" to listOf(uid),
                     "invitedUids" to emptyList<String>(),
                     "teamA" to listOf(uid),
@@ -198,6 +207,9 @@ class MultiplayerRepository(
                     status = MultiplayerRoomStatus.LOBBY,
                     difficultyLevel = safeDiff,
                     topicId = safeTopic,
+                    wordCount = safeWordCount,
+                    clueCount = safeClueCount,
+                    clueTypes = safeClueTypes,
                     memberUids = listOf(uid),
                     invitedUids = emptyList(),
                     teamA = listOf(uid),
@@ -219,7 +231,10 @@ class MultiplayerRepository(
         target: UsernameSearchResult,
         difficultyLevel: Int = room.difficultyLevel,
         topicId: String = room.topicId,
-        teamSlot: String = "B"
+        teamSlot: String = "B",
+        wordCount: Int = room.wordCount,
+        clueCount: Int = room.clueCount,
+        clueTypes: List<String> = room.clueTypes
     ): Result<MultiplayerInviteDoc> {
         val inviteId = "inv_${UUID.randomUUID().toString().replace("-", "").take(20)}"
         val path = "$COLLECTION_INVITES/$inviteId"
@@ -236,6 +251,9 @@ class MultiplayerRepository(
             val safeTo = sanitizeUsername(target.username, target.uid)
             val safeDiff = VsModeConstants.clampDifficultyLevel(difficultyLevel)
             val safeTopic = sanitizeTopicId(topicId)
+            val safeWordCount = VsModeConstants.clampCustomWordCount(wordCount)
+            val safeClueCount = VsModeConstants.clampCustomClueCount(clueCount)
+            val safeClueTypes = VsModeConstants.sanitizeClueTypes(clueTypes)
             val safeSlot = if (teamSlot == "A") "A" else "B"
             val expiresAtMs = System.currentTimeMillis() + VsModeConstants.INVITE_EXPIRY_MS
 
@@ -252,6 +270,9 @@ class MultiplayerRepository(
                 "mode" to sanitizeMode(room.mode),
                 "difficultyLevel" to safeDiff,
                 "topicId" to safeTopic,
+                "wordCount" to safeWordCount,
+                "clueCount" to safeClueCount,
+                "clueTypes" to safeClueTypes,
                 "teamSlot" to safeSlot,
                 "status" to "PENDING",
                 "expiresAtMs" to expiresAtMs,
@@ -298,6 +319,9 @@ class MultiplayerRepository(
                     mode = sanitizeMode(room.mode),
                     difficultyLevel = safeDiff,
                     topicId = safeTopic,
+                    wordCount = safeWordCount,
+                    clueCount = safeClueCount,
+                    clueTypes = safeClueTypes,
                     teamSlot = safeSlot,
                     status = "PENDING",
                     expiresAtMs = expiresAtMs
@@ -1500,6 +1524,15 @@ class MultiplayerRepository(
             difficultyLevel = ((data["difficultyLevel"] as? Number)?.toInt() ?: 4)
                 .coerceIn(VsModeConstants.MIN_DIFFICULTY_LEVEL, VsModeConstants.MAX_DIFFICULTY_LEVEL),
             topicId = sanitizeTopicId(data["topicId"] as? String),
+            wordCount = VsModeConstants.clampCustomWordCount(
+                (data["wordCount"] as? Number)?.toInt() ?: VsModeConstants.DEFAULT_CUSTOM_WORDS
+            ),
+            clueCount = VsModeConstants.clampCustomClueCount(
+                (data["clueCount"] as? Number)?.toInt() ?: VsModeConstants.DEFAULT_CUSTOM_CLUES
+            ),
+            clueTypes = VsModeConstants.sanitizeClueTypes(
+                (data["clueTypes"] as? List<*>)?.mapNotNull { it as? String }
+            ),
             memberUids = memberUids,
             invitedUids = stringList("invitedUids"),
             teamA = stringList("teamA"),
@@ -1561,6 +1594,15 @@ class MultiplayerRepository(
             difficultyLevel = ((data["difficultyLevel"] as? Number)?.toInt() ?: 4)
                 .coerceIn(VsModeConstants.MIN_DIFFICULTY_LEVEL, VsModeConstants.MAX_DIFFICULTY_LEVEL),
             topicId = sanitizeTopicId(data["topicId"] as? String),
+            wordCount = VsModeConstants.clampCustomWordCount(
+                (data["wordCount"] as? Number)?.toInt() ?: VsModeConstants.DEFAULT_CUSTOM_WORDS
+            ),
+            clueCount = VsModeConstants.clampCustomClueCount(
+                (data["clueCount"] as? Number)?.toInt() ?: VsModeConstants.DEFAULT_CUSTOM_CLUES
+            ),
+            clueTypes = VsModeConstants.sanitizeClueTypes(
+                (data["clueTypes"] as? List<*>)?.mapNotNull { it as? String }
+            ),
             teamSlot = (data["teamSlot"] as? String) ?: "B",
             status = (data["status"] as? String) ?: "PENDING",
             expiresAtMs = (data["expiresAtMs"] as? Number)?.toLong() ?: 0L

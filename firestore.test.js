@@ -422,9 +422,26 @@ test("invites: participant privacy, lifecycle lock, rejects legacy stakeCoins", 
     carolDb.doc("invites/inv_spoof").set(makeInvite("room_inv_1", CAROL_UID, BOB_UID))
   );
 
-  // Host creates invite with difficultyLevel + topicId + fromAvatarId
+  // Host creates invite with difficultyLevel + topicId + fromAvatarId + custom settings
   await assertSucceeds(
-    aliceDb.doc("invites/inv_1").set(makeInvite("room_inv_1", ALICE_UID, BOB_UID))
+    aliceDb.doc("invites/inv_1").set(
+      makeInvite("room_inv_1", ALICE_UID, BOB_UID, {
+        wordCount: 5000,
+        clueCount: 10,
+        clueTypes: ["SYNONYM", "CONTEXT"],
+      })
+    )
+  );
+
+  // Invalid custom settings rejected on invite
+  await assertFails(
+    aliceDb.doc("invites/inv_bad_wc").set(makeInvite("room_inv_1", ALICE_UID, BOB_UID, { wordCount: 50 }))
+  );
+  await assertFails(
+    aliceDb.doc("invites/inv_bad_cc").set(makeInvite("room_inv_1", ALICE_UID, BOB_UID, { clueCount: 99 }))
+  );
+  await assertFails(
+    aliceDb.doc("invites/inv_bad_ct").set(makeInvite("room_inv_1", ALICE_UID, BOB_UID, { clueTypes: [] }))
   );
 
   // Outsider denied get
@@ -511,17 +528,44 @@ test("rooms & players: atomic join, decline, team swap, member query, outsider d
     aliceDb.doc("rooms/room_bad").set(makeRoom("room_bad", ALICE_UID, { stakeCoins: 50, rakePercent: 5 }))
   );
 
-  // Host creates room + self player doc atomically
+  // Invalid custom settings rejected on room create
+  await assertFails(
+    aliceDb.doc("rooms/room_bad_wc").set(makeRoom("room_bad_wc", ALICE_UID, { wordCount: 50000 }))
+  );
+  await assertFails(
+    aliceDb.doc("rooms/room_bad_cc").set(makeRoom("room_bad_cc", ALICE_UID, { clueCount: 0 }))
+  );
+  await assertFails(
+    aliceDb.doc("rooms/room_bad_ct").set(makeRoom("room_bad_ct", ALICE_UID, { clueTypes: [] }))
+  );
+
+  // Host creates room + self player doc atomically with custom settings
   const hostBatch = aliceDb.batch();
   hostBatch.set(
     aliceDb.doc("rooms/room_pvp_1"),
-    makeRoom("room_pvp_1", ALICE_UID, { invitedUids: [BOB_UID, CAROL_UID] })
+    makeRoom("room_pvp_1", ALICE_UID, {
+      invitedUids: [BOB_UID, CAROL_UID],
+      wordCount: 5000,
+      clueCount: 10,
+      clueTypes: ["SYNONYM", "CONTEXT"],
+    })
   );
   hostBatch.set(
     aliceDb.doc(`rooms/room_pvp_1/players/${ALICE_UID}`),
     makeRoomPlayer(ALICE_UID, [ALICE_UID], "A")
   );
   await assertSucceeds(hostBatch.commit());
+
+  // Custom settings are immutable after room creation
+  await assertFails(
+    aliceDb.doc("rooms/room_pvp_1").update({ wordCount: 10000, updatedAt: nowPast(400) })
+  );
+  await assertFails(
+    aliceDb.doc("rooms/room_pvp_1").update({ clueCount: 20, updatedAt: nowPast(400) })
+  );
+  await assertFails(
+    aliceDb.doc("rooms/room_pvp_1").update({ clueTypes: ["MIXED"], updatedAt: nowPast(400) })
+  );
 
   // Outsider denied get/list
   await assertFails(outsiderDb.doc("rooms/room_pvp_1").get());

@@ -27,6 +27,8 @@ import com.example.domain.model.MonthlyCheckInSpec
 import com.example.domain.model.MultiplayerSpec
 import com.example.domain.model.PassageSource
 import com.example.domain.model.PassageTheme
+import com.example.domain.model.HighlighterColorPreset
+import com.example.domain.model.HighlighterPreferences
 import com.example.domain.model.ReadingFontOption
 import com.example.domain.model.ReadingPaperTheme
 import com.example.domain.model.ReadingPreferences
@@ -185,6 +187,12 @@ class PreferencesRepository(private val context: Context) {
         val ACTIVE_READING_THEME = stringPreferencesKey("active_reading_theme")
         val OWNED_READING_FONTS = stringSetPreferencesKey("owned_reading_fonts")
         val ACTIVE_READING_FONT = stringPreferencesKey("active_reading_font")
+        val HIGHLIGHTER_HINT_COLOR = stringPreferencesKey("highlighter_hint_color")
+        val HIGHLIGHTER_HINT_INTENSITY = floatPreferencesKey("highlighter_hint_intensity")
+        val HIGHLIGHTER_HINT_CONTRAST = floatPreferencesKey("highlighter_hint_contrast")
+        val HIGHLIGHTER_REVEALER_COLOR = stringPreferencesKey("highlighter_revealer_color")
+        val HIGHLIGHTER_REVEALER_INTENSITY = floatPreferencesKey("highlighter_revealer_intensity")
+        val HIGHLIGHTER_REVEALER_CONTRAST = floatPreferencesKey("highlighter_revealer_contrast")
         val PROFILE_DISPLAY_NAME = stringPreferencesKey("profile_display_name")
         val PROFILE_AVATAR_ID = stringPreferencesKey("profile_avatar_id")
         val PROFILE_RANK_TIER = stringPreferencesKey("profile_rank_tier")
@@ -274,6 +282,14 @@ class PreferencesRepository(private val context: Context) {
         val activeThemeId = ReadingPaperTheme.fromId(prefs[Keys.ACTIVE_READING_THEME]).id
         val ownedFonts = (prefs[Keys.OWNED_READING_FONTS] ?: emptySet()) + ReadingFontOption.DEFAULT.id
         val activeFontId = ReadingFontOption.fromId(prefs[Keys.ACTIVE_READING_FONT]).id
+        val highlighterPrefs = HighlighterPreferences(
+            hintColorId = prefs[Keys.HIGHLIGHTER_HINT_COLOR] ?: HighlighterColorPreset.DEFAULT_HINT.id,
+            hintIntensity = prefs[Keys.HIGHLIGHTER_HINT_INTENSITY] ?: HighlighterPreferences.DEFAULT_HINT_INTENSITY,
+            hintContrast = prefs[Keys.HIGHLIGHTER_HINT_CONTRAST] ?: HighlighterPreferences.DEFAULT_HINT_CONTRAST,
+            revealerColorId = prefs[Keys.HIGHLIGHTER_REVEALER_COLOR] ?: HighlighterColorPreset.DEFAULT_REVEALER.id,
+            revealerIntensity = prefs[Keys.HIGHLIGHTER_REVEALER_INTENSITY] ?: HighlighterPreferences.DEFAULT_REVEALER_INTENSITY,
+            revealerContrast = prefs[Keys.HIGHLIGHTER_REVEALER_CONTRAST] ?: HighlighterPreferences.DEFAULT_REVEALER_CONTRAST
+        ).sanitized()
         val profileDisplayName = AvatarCatalog.sanitizeDisplayName(prefs[Keys.PROFILE_DISPLAY_NAME])
         val profileAvatarId = AvatarCatalog.sanitizeId(prefs[Keys.PROFILE_AVATAR_ID])
         val profileRankTier = AvatarCatalog.sanitizeRankTier(prefs[Keys.PROFILE_RANK_TIER])
@@ -331,6 +347,7 @@ class PreferencesRepository(private val context: Context) {
             activeReadingThemeId = activeThemeId,
             ownedReadingFonts = ownedFonts,
             activeReadingFontId = activeFontId,
+            highlighterPreferences = highlighterPrefs,
             displayName = profileDisplayName,
             avatarId = profileAvatarId,
             rankTier = profileRankTier,
@@ -430,6 +447,19 @@ class PreferencesRepository(private val context: Context) {
                 prefs[Keys.ACTIVE_READING_FONT] = font.id
                 markCloudDirty(prefs)
             }
+        }
+    }
+
+    /** Device-local only — intentionally does NOT mark cloud sync dirty. */
+    suspend fun setHighlighterPreferences(next: HighlighterPreferences) {
+        val safe = next.sanitized()
+        context.readingPrefsDataStore.edit { prefs ->
+            prefs[Keys.HIGHLIGHTER_HINT_COLOR] = safe.hintColorId
+            prefs[Keys.HIGHLIGHTER_HINT_INTENSITY] = safe.hintIntensity
+            prefs[Keys.HIGHLIGHTER_HINT_CONTRAST] = safe.hintContrast
+            prefs[Keys.HIGHLIGHTER_REVEALER_COLOR] = safe.revealerColorId
+            prefs[Keys.HIGHLIGHTER_REVEALER_INTENSITY] = safe.revealerIntensity
+            prefs[Keys.HIGHLIGHTER_REVEALER_CONTRAST] = safe.revealerContrast
         }
     }
 

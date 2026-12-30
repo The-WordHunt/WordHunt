@@ -188,3 +188,45 @@
 - **Global Challenge (Daily):** Separate discussion (`1 try/day` vs Diamond retry, zero-assist vs assists allowed, leaderboard size & rewards).
 - **Rank Badge Formula:** Campaign Stars vs Online Wins vs Global Challenge points (or combined).
 - **Final Clean Firestore Schema + `firestore.rules` + `firebase-blueprint.json` + Switch to `(default)`.**
+
+---
+
+## 9. Rewarded Ads Security & Hardening Checklist
+
+> **Current Stage:** Development / Testing using Google official test ad unit (`BuildConfig.ADMOB_TEST_MODE = true`). No `functions/` backend deployed yet.
+
+### Summary of 6 Core Threats & Action Status
+
+1. **Client-Side Callback Spoofing / Hooking (Frida, Xposed, Memory Patching)**
+   - **Risk:** Rooted/modded device attacker can hook `onUserEarnedReward` or force local state to grant free hints/unlocks without watching an ad.
+   - **Status:** ⏳ **Deferred to Play Store Launch**
+   - **Planned Solution:** Add **AdMob Server-Side Verification (SSV)** with a Cloud Function endpoint (ECDSA signature verification) for sensitive/leaderboard rewards (Daily Challenge assists, streak recovery, coins/diamonds/cosmetic unlocks). Keep normal offline Hunt assists lightweight.
+
+2. **APK Repacking / Patching**
+   - **Risk:** Attacker decompiles/patches APK to skip ad-show or force reward grants to `true`.
+   - **Status:** 🟡 **Partially Done**
+   - **Done Now:** `isMinifyEnabled = true` (R8 code shrinking/obfuscation) is enabled for `release` builds in `app/build.gradle.kts`.
+   - **Deferred to Play Store Launch:** Enable/verify `isShrinkResources = true` (after auditing dynamic resource lookups), maintain strict Play App Signing hygiene, and add **Play Integrity API** gating on sensitive economy/leaderboard actions (without blocking offline reading).
+
+3. **Network / DNS / AdGuard Blocking + "Fail = Reward" Bug**
+   - **Risk:** AdGuard, Private DNS, or adblockers block ads; granting a fallback reward in `onAdFailedToLoad` creates infinite free rewards.
+   - **Status:** ✅ **Done**
+   - **Implemented:** `RewardedAdManager.kt` never grants rewards on load/show failure; `AdBlockDiagnostics` + `AdIssueDialog` show a polite Retry popup (plus Private DNS / AdGuard hint and Network Settings shortcut).
+
+4. **Intent / Activity / State Replay (Duplicate Rewards)**
+   - **Risk:** Config changes, lifecycle races, or duplicate callbacks claim multiple rewards from a single ad view.
+   - **Status:** ✅ **Client Done** · ⏳ **Server Idempotency Pending**
+   - **Done Now:** `rewardedAd = null` immediately before `ad.show()`, `isShowing` guard, and atomic one-time `RewardShowCycleGuard` (`AtomicBoolean` ensuring at most one terminal outcome—reward, close, or failure—per ad cycle).
+   - **Deferred to Play Store Launch:** Backend unique `transaction_id` / nonce idempotency check inside SSV Cloud Function.
+
+5. **Fake / Emulator / Modified SDK Traffic**
+   - **Risk:** Unauthorized clients hit backend/Firestore reward endpoints directly to forge claims.
+   - **Status:** ⏳ **Deferred to Play Store Launch**
+   - **Planned Solution:** Enable **Firebase App Check** (debug provider for testing, Play Integrity provider for release; dependencies are currently commented out in `app/build.gradle.kts`), tighten `firestore.rules` to block direct client self-writes on economy/unlock/ad-cap fields, and verify SSV signatures. *(Note: Daily Challenge `8/day` and Monthly Calendar `3/day, 15/cycle` caps are currently local DataStore and should move server-side for tamper resistance.)*
+
+6. **Multi-Account / Claim-Spamming**
+   - **Risk:** Rapid taps or multi-account abuse spam `claimReward` to inflate economy or bypass limits.
+   - **Status:** ✅ **Client Cooldown & Caps Done** · ⏳ **Server Rate Limits Pending**
+   - **Done Now:** Client-side `RewardCooldownTracker` (`3s` cooldown after each claimed reward), plus local caps (`8/day` on Daily Challenge, `3/day` & `15/cycle` on Monthly Calendar recovery).
+   - **Deferred to Play Store Launch:** Server-enforced per-user/per-minute rate limits, server-timestamp cooldowns, and suspicious claim-spike logging/review.
+

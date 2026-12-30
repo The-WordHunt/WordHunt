@@ -155,7 +155,16 @@ data class MultiplayerPassageSpec(
     }
 
     companion object {
-        val VALID_DISPLAY_MODES = setOf("MIXED", "SYNONYM", "DEFINITION", "CONTEXT")
+        val VALID_DISPLAY_MODES = setOf(
+            "MIXED",
+            "DIRECT",
+            "SYNONYM",
+            "ANTONYM",
+            "DEFINITION",
+            "CONTEXT",
+            "BLANKS",
+            "JUMBLED"
+        )
 
         fun fromFirestoreMap(map: Map<*, *>): MultiplayerPassageSpec? {
             val packId = (map["packId"] as? String)?.trim().orEmpty()
@@ -269,13 +278,19 @@ object MultiplayerPassageBuilder {
     fun buildMultiplayerLevelSpec(
         targetWordCount: Int,
         difficultyLevel: Int,
-        displayMode: String
+        displayMode: String,
+        clueCountOverride: Int? = null,
+        clueTypesOverride: List<String>? = null
     ): LevelSpec {
         val safeWords = targetWordCount.coerceIn(1, MultiplayerSpec.MAX_WORDS)
         val safeDifficulty = VsModeConstants.clampDifficultyLevel(difficultyLevel)
         val modeUpper = displayMode.trim().uppercase(Locale.ROOT)
         val targetMode = when (modeUpper) {
+            "DIRECT" -> TargetDisplayMode.DIRECT
+            "JUMBLED" -> TargetDisplayMode.JUMBLED
+            "BLANKS" -> TargetDisplayMode.BLANKS
             "SYNONYM" -> TargetDisplayMode.SYNONYM
+            "ANTONYM" -> TargetDisplayMode.ANTONYM
             "DEFINITION" -> TargetDisplayMode.DEFINITION
             else -> TargetDisplayMode.MIXED
         }
@@ -285,16 +300,38 @@ object MultiplayerPassageBuilder {
             theme = PassageTheme.MIXED,
             isCustomParagraph = false
         )
-        val allowedKinds = if (modeUpper == "CONTEXT") {
-            listOf(WordClueKind.CONTEXT)
-        } else {
-            baseSpec.allowedClueKinds
+        val customKinds = VsModeConstants.sanitizeClueTypes(clueTypesOverride)
+            .takeIf { !clueTypesOverride.isNullOrEmpty() && "MIXED" !in it }
+            ?.mapNotNull { code ->
+                when (code) {
+                    "DIRECT" -> WordClueKind.DIRECT
+                    "SYNONYM" -> WordClueKind.SYNONYM
+                    "ANTONYM" -> WordClueKind.ANTONYM
+                    "DEFINITION" -> WordClueKind.DEFINITION
+                    "CONTEXT" -> WordClueKind.CONTEXT
+                    "BLANKS" -> WordClueKind.BLANKS
+                    "JUMBLED" -> WordClueKind.JUMBLED
+                    else -> null
+                }
+            }
+            ?.takeIf { it.isNotEmpty() }
+        val allowedKinds = when {
+            customKinds != null -> customKinds
+            modeUpper == "CONTEXT" -> listOf(WordClueKind.CONTEXT)
+            else -> baseSpec.allowedClueKinds
         }
+        val resolvedClueCount = clueCountOverride
+            ?.let { VsModeConstants.clampCustomClueCount(it) }
+            ?: baseSpec.targetWordCount
         return baseSpec.copy(
+            targetWordCount = resolvedClueCount,
             maxPassageWords = safeWords,
             allowedClueKinds = allowedKinds,
             tierName = "Duel Lv $safeDifficulty",
-            difficultyProfile = baseSpec.difficultyProfile.copy(allowedClueKinds = allowedKinds)
+            difficultyProfile = baseSpec.difficultyProfile.copy(
+                targetWordCount = resolvedClueCount,
+                allowedClueKinds = allowedKinds
+            )
         )
     }
 
@@ -345,12 +382,14 @@ object MultiplayerPassageBuilder {
         expectedPassageHash: String? = null,
         sharedCluesOverride: List<MultiplayerClueSpec>? = null,
         isNewsPack: Boolean = sourceType == MultiplayerSourceType.NEWS_PACK,
-        requireFullWordCount: Boolean = false
+        requireFullWordCount: Boolean = false,
+        clueCountOverride: Int? = null,
+        clueTypesOverride: List<String>? = null
     ): Result<BuiltMultiplayerPassage> = buildFromOrderedSegmentsInternal(
         sourceType = sourceType,
         packId = packId,
         orderedSegments = orderedSegments,
-        safeTargetWords = MultiplayerSpec.clampWordCount(targetWordCount),
+        safeTargetWords = VsModeConstants.clampCustomWordCount(targetWordCount),
         difficultyLevel = difficultyLevel,
         displayMode = displayMode,
         seed = seed,
@@ -358,7 +397,9 @@ object MultiplayerPassageBuilder {
         sharedCluesOverride = sharedCluesOverride,
         isNewsPack = isNewsPack,
         requireFullWordCount = requireFullWordCount,
-        subtitlePrefix = "Live Duel"
+        subtitlePrefix = "Live Duel",
+        clueCountOverride = clueCountOverride,
+        clueTypesOverride = clueTypesOverride
     )
 
     private fun buildFromOrderedSegmentsInternal(
@@ -373,7 +414,9 @@ object MultiplayerPassageBuilder {
         sharedCluesOverride: List<MultiplayerClueSpec>? = null,
         isNewsPack: Boolean = sourceType == MultiplayerSourceType.NEWS_PACK,
         requireFullWordCount: Boolean = false,
-        subtitlePrefix: String = "Live Duel"
+        subtitlePrefix: String = "Live Duel",
+        clueCountOverride: Int? = null,
+        clueTypesOverride: List<String>? = null
     ): Result<BuiltMultiplayerPassage> = runCatching {
         val safeDifficulty = VsModeConstants.clampDifficultyLevel(difficultyLevel)
         val safeDisplayMode = if (displayMode.trim().uppercase(Locale.ROOT) in MultiplayerPassageSpec.VALID_DISPLAY_MODES) {
@@ -443,7 +486,9 @@ object MultiplayerPassageBuilder {
         val levelSpec = buildMultiplayerLevelSpec(
             targetWordCount = safeTargetWords,
             difficultyLevel = safeDifficulty,
-            displayMode = safeDisplayMode
+            displayMode = safeDisplayMode,
+            clueCountOverride = clueCountOverride,
+            clueTypesOverride = clueTypesOverride
         )
         val deterministicAttempt = ((seed and 0x7FFF_FFFFL) % 1_000L).toInt()
         val generatedSession = PuzzleGenerator.buildSession(

@@ -9,9 +9,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,12 +57,18 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.local.SavedLevelSummary
+import com.example.data.remote.firebase.MultiplayerConstants
+import com.example.data.remote.firebase.MultiplayerPackCatalog
 import com.example.domain.engine.VsAssistType
+import com.example.ui.components.AdIssueDialog
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayDialogPill
 import com.example.ui.screens.BatchLevelsScreen
+import com.example.ui.screens.CreateMultiplayerRoomScreen
+import com.example.ui.screens.DeleteAccountScreen
 import com.example.ui.screens.GameScreen
+import com.example.ui.screens.GlobalMultiplayerInviteOverlay
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MultiplayerLobbyScreen
 import com.example.ui.screens.MultiplayerResultScreen
@@ -88,11 +96,15 @@ const val ROUTE_PASTE = "paste"
 const val ROUTE_TOPICS = "topics"
 const val ROUTE_SHOP = "shop"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_DELETE_ACCOUNT = "delete_account"
 const val ROUTE_PROFILE = "profile"
 const val ROUTE_USERNAME_SETUP = "username_setup"
 const val ROUTE_BATCH_LEVELS = "batch_levels"
+const val ROUTE_MP_CREATE = "mp_create/{mode}"
 const val ROUTE_MP_LOBBY = "mp_lobby"
 const val ROUTE_MP_RESULT = "mp_result"
+
+private fun routeMpCreate(mode: String): String = "mp_create/$mode"
 
 private data class OfflineGateDialogState(
     val featureLabel: String
@@ -108,11 +120,17 @@ fun LexiHuntApp(
     val authUser by viewModel.authUser.collectAsStateWithLifecycle()
     val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
     val isDeletingAccount by viewModel.isDeletingAccount.collectAsStateWithLifecycle()
+    val adIssueDialog by viewModel.adIssueDialog.collectAsStateWithLifecycle()
+    val rewardedAdState by viewModel.rewardedAdState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var offlineGateState by remember { mutableStateOf<OfflineGateDialogState?>(null) }
     var pendingResumeLevel by remember { mutableStateOf<SavedLevelSummary?>(null) }
     var isSwitchingSetupAccount by remember { mutableStateOf(false) }
+    val mpPendingInvites by viewModel.mpPendingInvites.collectAsStateWithLifecycle()
+    val mpActiveRoom by viewModel.mpActiveRoom.collectAsStateWithLifecycle()
+    val mpIsBusy by viewModel.mpIsBusy.collectAsStateWithLifecycle()
+    var dismissedInviteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
 
@@ -165,7 +183,10 @@ fun LexiHuntApp(
         val target = mpNavigationEvent ?: return@LaunchedEffect
         viewModel.consumeMpNavigationEvent()
         when (target) {
-            ROUTE_MP_LOBBY -> navController.navigate(ROUTE_MP_LOBBY) { launchSingleTop = true }
+            ROUTE_MP_LOBBY -> navController.navigate(ROUTE_MP_LOBBY) {
+                popUpTo(ROUTE_HOME)
+                launchSingleTop = true
+            }
             ROUTE_GAME -> navController.navigate(ROUTE_GAME) {
                 popUpTo(ROUTE_HOME)
                 launchSingleTop = true
@@ -177,6 +198,7 @@ fun LexiHuntApp(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
         startDestination = ROUTE_HOME,
@@ -286,8 +308,14 @@ fun LexiHuntApp(
                 mpPendingInvites = mpPendingInvites,
                 mpErrorMessage = mpErrorMessage,
                 mpIsBusy = mpIsBusy,
-                onCreate1v1Duel = { viewModel.create1v1DuelRoom() },
-                onCreate2v2TvT = { stakeCoins -> viewModel.create2v2TvTRoom(stakeCoins) },
+                onCreate1v1Duel = {
+                    viewModel.clearMpError()
+                    navController.safeNavigate(routeMpCreate(MultiplayerConstants.MODE_PVP_1V1), homeEntry)
+                },
+                onCreate2v2TvT = {
+                    viewModel.clearMpError()
+                    navController.safeNavigate(routeMpCreate(MultiplayerConstants.MODE_TVT_2V2), homeEntry)
+                },
                 onInviteFriendToDuel = { friend -> viewModel.send1v1Invite(friend) },
                 onAcceptInvite = viewModel::accept1v1Invite,
                 onDeclineInvite = viewModel::decline1v1Invite,
@@ -393,6 +421,46 @@ fun LexiHuntApp(
                     viewModel.mpQuoteNextAssist(VsAssistType.CLUE_HELPER)
                 },
                 onForfeitMultiplayer = viewModel::forfeitActiveMultiplayerMatch
+            )
+        }
+
+        composable(
+            route = ROUTE_MP_CREATE,
+            arguments = listOf(navArgument("mode") { type = NavType.StringType })
+        ) { createEntry ->
+            val modeArg = createEntry.arguments?.getString("mode")
+                ?.takeIf { it == MultiplayerConstants.MODE_TVT_2V2 }
+                ?: MultiplayerConstants.MODE_PVP_1V1
+            val mpRoomConfig by viewModel.mpRoomConfig.collectAsStateWithLifecycle()
+            val mpErrorMessage by viewModel.mpErrorMessage.collectAsStateWithLifecycle()
+            val mpCreateBusy by viewModel.mpIsBusy.collectAsStateWithLifecycle()
+            CreateMultiplayerRoomScreen(
+                mode = modeArg,
+                initialConfig = mpRoomConfig,
+                isBusy = mpCreateBusy,
+                errorMessage = mpErrorMessage,
+                onClearError = viewModel::clearMpError,
+                onCreateRoom = { words, clues, types, topicId ->
+                    viewModel.updateMpRoomConfig { prev ->
+                        prev.copy(
+                            mode = modeArg,
+                            wordCount = words,
+                            clueCount = clues,
+                            clueTypes = types,
+                            topicId = topicId,
+                            selectedPack = MultiplayerPackCatalog.options
+                                .firstOrNull { p -> p.packId == topicId }
+                                ?: prev.selectedPack,
+                            displayMode = types.singleOrNull() ?: "MIXED"
+                        )
+                    }
+                    if (modeArg == MultiplayerConstants.MODE_TVT_2V2) {
+                        viewModel.create2v2TvTRoom(0)
+                    } else {
+                        viewModel.create1v1DuelRoom()
+                    }
+                },
+                onBack = { navController.safePopBack(createEntry) }
             )
         }
 
@@ -549,24 +617,67 @@ fun LexiHuntApp(
                 isDarkTheme = preferences.darkThemeEnabled,
                 activeReadingTheme = preferences.activeReadingTheme,
                 activeReadingFont = preferences.activeReadingFont,
-                coins = preferences.coins,
-                diamonds = preferences.diamonds,
+                highlighterPreferences = preferences.highlighterPreferences,
                 offlineDictStatus = offlineDictStatus,
                 onDownloadOfflineDict = viewModel::startOfflineDictionaryDownload,
+                onStopOfflineDict = viewModel::stopOfflineDictionaryDownload,
                 onCancelOfflineDict = viewModel::cancelOfflineDictionaryDownload,
                 onToggleDarkTheme = viewModel::setDarkThemeEnabled,
                 onSelectReadingTheme = viewModel::selectReadingTheme,
                 onSelectReadingFont = viewModel::selectReadingFont,
-                onGrantTestCurrency = {
-                    viewModel.grantTestCurrency()
+                onUpdateHighlighterPreferences = viewModel::setHighlighterPreferences,
+                rewardedAdState = rewardedAdState,
+                onWatchTestAd = { onFeedback ->
+                    viewModel.onWatchTestAdFromSettings(context.findActivity(), onFeedback)
+                },
+                onReloadTestAd = {
+                    viewModel.preloadRewardedAd(force = true)
                 },
                 signedInEmail = authUser?.email?.ifBlank { authUser?.displayName.orEmpty() },
+                onOpenDeleteAccount = {
+                    navController.safeNavigate(ROUTE_DELETE_ACCOUNT, settingsEntry)
+                },
+                onBack = {
+                    navController.safePopBack(settingsEntry)
+                }
+            )
+        }
+
+        composable(ROUTE_DELETE_ACCOUNT) { deleteEntry ->
+            val authUserLocal by viewModel.authUser.collectAsStateWithLifecycle()
+            val isDeletingAccount by viewModel.isDeletingAccount.collectAsStateWithLifecycle()
+            val activeUsername = when (val cs = cloudSyncState) {
+                is CloudSyncUiState.Synced -> cs.username
+                is CloudSyncUiState.Syncing -> cs.username
+                is CloudSyncUiState.Error -> cs.username
+                else -> ""
+            }
+            val rankBadgeInfo = remember(preferences.campaignLevelStars, preferences.wins, preferences.onlinePoints, preferences.dailyStreak) {
+                viewModel.currentRankBadge(preferences)
+            }
+            DeleteAccountScreen(
+                signedInEmail = authUserLocal?.email.orEmpty(),
+                username = activeUsername,
+                displayName = preferences.displayName.ifBlank { authUserLocal?.displayName.orEmpty() },
+                avatarId = preferences.avatarId,
+                rankTier = rankBadgeInfo?.tierName ?: preferences.rankTier,
+                coins = preferences.coins,
+                diamonds = preferences.diamonds,
+                clearedLevelsCount = preferences.completedCampaignLevels.size,
+                dailyStreak = preferences.dailyStreak,
+                totalSolved = preferences.totalSolved,
                 isDeletingAccount = isDeletingAccount,
                 onDeleteCloudAccount = { onResult ->
                     viewModel.deleteAccountAndCloudData(context, onResult)
                 },
+                onDissolveComplete = {
+                    navController.navigate(ROUTE_PROFILE) {
+                        popUpTo(ROUTE_HOME) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                },
                 onBack = {
-                    navController.safePopBack(settingsEntry)
+                    navController.safePopBack(deleteEntry)
                 }
             )
         }
@@ -632,6 +743,43 @@ fun LexiHuntApp(
                 }
             )
         }
+    }
+
+    val activeGlobalInvite = remember(mpPendingInvites, dismissedInviteIds, authUser, mpActiveRoom, currentRoute) {
+        if (
+            authUser == null ||
+            mpActiveRoom != null ||
+            currentRoute == ROUTE_USERNAME_SETUP ||
+            currentRoute == ROUTE_DELETE_ACCOUNT
+        ) {
+            null
+        } else {
+            val nowMs = System.currentTimeMillis()
+            mpPendingInvites.firstOrNull { invite ->
+                invite.inviteId !in dismissedInviteIds &&
+                    invite.status == "PENDING" &&
+                    invite.expiresAtMs > nowMs
+            }
+        }
+    }
+    if (activeGlobalInvite != null) {
+        GlobalMultiplayerInviteOverlay(
+            invite = activeGlobalInvite,
+            isInGame = currentRoute == ROUTE_GAME,
+            isBusy = mpIsBusy,
+            onAccept = { invite ->
+                dismissedInviteIds = dismissedInviteIds + invite.inviteId
+                viewModel.accept1v1Invite(invite)
+            },
+            onDecline = { inviteId ->
+                dismissedInviteIds = dismissedInviteIds + inviteId
+                viewModel.decline1v1Invite(inviteId)
+            },
+            onDismissTemporarily = { inviteId ->
+                dismissedInviteIds = dismissedInviteIds + inviteId
+            }
+        )
+    }
     }
 
     offlineGateState?.let { gateState ->
@@ -765,6 +913,14 @@ fun LexiHuntApp(
                 }
             }
         }
+    }
+
+    adIssueDialog?.let { issue ->
+        AdIssueDialog(
+            issue = issue,
+            onRetry = viewModel::retryPendingAdAction,
+            onDismiss = viewModel::dismissAdIssueDialog
+        )
     }
 }
 

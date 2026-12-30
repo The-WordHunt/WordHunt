@@ -633,6 +633,13 @@ class PassageRepository(
         cdnPackManager?.cancelActiveDictDownload()
     }
 
+    suspend fun resetOfflineDictionaryDownload(): OfflineDictStatus {
+        val cdn = cdnPackManager ?: return OfflineDictStatus(isStatusLoaded = true)
+        return runCatching {
+            cdn.clearPartialDictionaryPacks()
+        }.getOrDefault(OfflineDictStatus(isStatusLoaded = true))
+    }
+
     suspend fun reloadCachedSwarmWordlist() {
         val cdn = cdnPackManager ?: return
         val cached = runCatching { cdn.loadCachedWordlistOnly() }.getOrDefault(emptyList())

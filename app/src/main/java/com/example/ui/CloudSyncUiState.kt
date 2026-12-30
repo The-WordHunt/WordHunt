@@ -5,7 +5,11 @@ import com.example.domain.model.AvatarCatalog
 
 sealed interface CloudSyncUiState {
     data object SignedOut : CloudSyncUiState
-    data class Syncing(val message: String = "Syncing progress...") : CloudSyncUiState
+    data class Syncing(
+        val message: String = "Syncing progress...",
+        val isAccountVerified: Boolean = false,
+        val username: String = ""
+    ) : CloudSyncUiState
     data class NeedsUsernameSetup(
         val email: String = "",
         val displayName: String = "",
@@ -31,4 +35,26 @@ sealed interface CloudSyncUiState {
         val message: String,
         val username: String = ""
     ) : CloudSyncUiState
+}
+
+/**
+ * Returns true only when Firebase Auth has a user AND the cloud account check has confirmed
+ * a profile with a username (or a conflict/verified error state). Prevents blinking the
+ * signed-in profile card before redirecting a new Google account to username setup.
+ */
+fun shouldShowSignedInProfile(
+    hasAuthUser: Boolean,
+    cloudSyncState: CloudSyncUiState
+): Boolean {
+    if (!hasAuthUser) return false
+    return when (cloudSyncState) {
+        is CloudSyncUiState.Synced ->
+            !cloudSyncState.needsUsernameSetup && cloudSyncState.username.isNotBlank()
+        is CloudSyncUiState.Syncing ->
+            cloudSyncState.isAccountVerified && cloudSyncState.username.isNotBlank()
+        is CloudSyncUiState.Conflict -> true
+        is CloudSyncUiState.Error -> cloudSyncState.username.isNotBlank()
+        is CloudSyncUiState.NeedsUsernameSetup,
+        CloudSyncUiState.SignedOut -> false
+    }
 }

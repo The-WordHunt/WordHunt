@@ -1,8 +1,12 @@
 package com.example
 
+import com.example.data.ads.AdBlockDiagnostics
+import com.example.data.ads.AdUnavailableReason
+import com.example.data.ads.PrivateDnsSnapshot
 import com.example.domain.engine.GlobalChallengeSpec
 import com.example.domain.model.MonthlyCheckInSpec
 import com.example.domain.model.ReadingPreferences
+import com.google.android.gms.ads.AdRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -159,5 +163,90 @@ class RewardedAdsRulesTest {
         assertTrue(nextCycle.canRecover)
         assertEquals(0, nextCycle.cycleUsed)
         assertEquals(15, nextCycle.cycleRemaining)
+    }
+
+    @Test
+    fun adBlockDiagnostics_detectsKnownAdBlockDnsHosts() {
+        assertTrue(AdBlockDiagnostics.isLikelyAdBlockingDns("dns.adguard-dns.com"))
+        assertTrue(AdBlockDiagnostics.isLikelyAdBlockingDns("abc123.dns.nextdns.io"))
+        assertTrue(AdBlockDiagnostics.isLikelyAdBlockingDns("freedns.controld.com"))
+        assertFalse(AdBlockDiagnostics.isLikelyAdBlockingDns("dns.google"))
+        assertFalse(AdBlockDiagnostics.isLikelyAdBlockingDns(null))
+        assertFalse(AdBlockDiagnostics.isLikelyAdBlockingDns(""))
+    }
+
+    @Test
+    fun adBlockDiagnostics_classifiesOfflineBlockerAndNoFillCleanly() {
+        val offline = AdBlockDiagnostics.classifyLoadFailure(
+            isOnline = false,
+            privateDns = PrivateDnsSnapshot(isActive = true, serverName = "dns.adguard-dns.com"),
+            errorCode = AdRequest.ERROR_CODE_NETWORK_ERROR
+        )
+        assertEquals(AdUnavailableReason.OFFLINE, offline.reason)
+
+        val adguard = AdBlockDiagnostics.classifyLoadFailure(
+            isOnline = true,
+            privateDns = PrivateDnsSnapshot(isActive = true, serverName = "dns.adguard-dns.com"),
+            errorCode = AdRequest.ERROR_CODE_NETWORK_ERROR
+        )
+        assertEquals(AdUnavailableReason.PRIVATE_DNS_OR_BLOCKER, adguard.reason)
+        assertTrue(adguard.message.contains("dns.adguard-dns.com"))
+
+        val genericNetwork = AdBlockDiagnostics.classifyLoadFailure(
+            isOnline = true,
+            privateDns = PrivateDnsSnapshot(isActive = false),
+            errorCode = AdRequest.ERROR_CODE_NETWORK_ERROR
+        )
+        assertEquals(AdUnavailableReason.PRIVATE_DNS_OR_BLOCKER, genericNetwork.reason)
+        assertTrue(genericNetwork.message.contains("AdGuard"))
+
+        val noFill = AdBlockDiagnostics.classifyLoadFailure(
+            isOnline = true,
+            privateDns = PrivateDnsSnapshot(isActive = false),
+            errorCode = AdRequest.ERROR_CODE_NO_FILL
+        )
+        assertEquals(AdUnavailableReason.NO_FILL, noFill.reason)
+
+        val cooldown = AdBlockDiagnostics.cooldownIssue(remainingSeconds = 2)
+        assertEquals(AdUnavailableReason.COOLDOWN, cooldown.reason)
+        assertTrue(cooldown.message.contains("2s"))
+    }
+
+    @Test
+    fun rewardShowCycleGuard_deliversSingleTerminalOutcomeOnlyOnce() {
+        val earnedGuard = com.example.data.ads.RewardShowCycleGuard()
+        earnedGuard.markRewardEarned()
+        assertEquals(com.example.data.ads.RewardCycleOutcome.EARNED, earnedGuard.consumeDismissOutcome())
+        assertEquals(com.example.data.ads.RewardCycleOutcome.ALREADY_HANDLED, earnedGuard.consumeDismissOutcome())
+        assertFalse(earnedGuard.markFailedAndConsumeTerminal())
+
+        val failedGuard = com.example.data.ads.RewardShowCycleGuard()
+        assertTrue(failedGuard.markFailedAndConsumeTerminal())
+        assertFalse(failedGuard.markFailedAndConsumeTerminal())
+        failedGuard.markRewardEarned()
+        assertEquals(com.example.data.ads.RewardCycleOutcome.ALREADY_HANDLED, failedGuard.consumeDismissOutcome())
+
+        val closedGuard = com.example.data.ads.RewardShowCycleGuard()
+        assertEquals(com.example.data.ads.RewardCycleOutcome.CLOSED_WITHOUT_REWARD, closedGuard.consumeDismissOutcome())
+        assertEquals(com.example.data.ads.RewardCycleOutcome.ALREADY_HANDLED, closedGuard.consumeDismissOutcome())
+    }
+
+    @Test
+    fun rewardCooldownTracker_enforcesThreeSecondWindowAndResetsOnExpiry() {
+        val tracker = com.example.data.ads.RewardCooldownTracker(cooldownMs = 3_000L)
+        assertEquals(0L, tracker.remainingMs(10_000L))
+        assertEquals(0, tracker.remainingSecondsCeil(10_000L))
+
+        tracker.recordClaim(10_000L)
+        assertEquals(3_000L, tracker.remainingMs(10_000L))
+        assertEquals(3, tracker.remainingSecondsCeil(10_000L))
+        assertEquals(2_500L, tracker.remainingMs(10_500L))
+        assertEquals(3, tracker.remainingSecondsCeil(10_500L))
+        assertEquals(1_000L, tracker.remainingMs(12_000L))
+        assertEquals(1, tracker.remainingSecondsCeil(12_000L))
+        assertEquals(0L, tracker.remainingMs(13_000L))
+        assertEquals(0, tracker.remainingSecondsCeil(13_000L))
+        // Backward clock jump must not lock the player out.
+        assertEquals(0L, tracker.remainingMs(9_000L))
     }
 }

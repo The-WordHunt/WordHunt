@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,8 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -39,8 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.remote.firebase.GlobalLeaderboardEntry
 import com.example.ui.GlobalLeaderboardUiState
+import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
-import com.example.ui.components.SectionKicker
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
 import com.example.ui.theme.ClayBorder
@@ -139,78 +136,95 @@ internal fun GlobalLeaderboardCard(
         is GlobalLeaderboardUiState.Loading -> state.requestedLimit
         else -> 20
     }
-    ClayCard(
-        topColor = ClayWhite,
-        bottomColor = ClaySoftTray.copy(alpha = 0.85f),
-        lipColor = ClayWhiteLip,
-        cornerRadius = 22.dp,
-        lipHeight = 4.dp,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("global_leaderboard_card")
+            .testTag("global_leaderboard_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
+        ClayButton(
+            onClick = onToggleExpanded,
+            topColor = ClayWhite,
+            baseColor = ClaySoftTray,
+            lipColor = ClayBorder,
+            contentColor = ClayBlue,
+            cornerRadius = 22.dp,
+            lipHeight = 5.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = if (isExpanded) 12.dp else 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .testTag("global_leaderboard_toggle_button")
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable(onClick = onToggleExpanded)
-                    .testTag("global_leaderboard_toggle_button"),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.EmojiEvents,
-                        contentDescription = "Daily Leaderboard trophy",
-                        tint = ClayYellow,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    SectionKicker(
-                        text = if (utcDateKey.isNotBlank()) "DAILY TOP $activeLimit · $utcDateKey" else "DAILY TOP $activeLimit",
-                        accentColor = ClayBlue
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isExpanded && isSignedIn) {
-                        IconButton(
-                            onClick = onRefresh,
-                            modifier = Modifier.testTag("global_leaderboard_refresh_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh daily leaderboard",
-                                tint = ClayBlue,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (isExpanded) "Collapse leaderboard" else "Expand leaderboard",
-                        tint = ClayMutedInk,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.EmojiEvents,
+                    contentDescription = "Daily Leaderboard trophy",
+                    tint = ClayYellow,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (utcDateKey.isNotBlank()) "DAILY TOP $activeLimit · $utcDateKey" else "DAILY TOP $activeLimit",
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 14.sp,
+                    letterSpacing = 0.5.sp,
+                    color = ClayBlue,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+        }
 
-            AnimatedVisibility(visible = isExpanded) {
-                when {
-                    !isSignedIn -> {
+        AnimatedVisibility(visible = isExpanded) {
+            ClayCard(
+                topColor = ClayWhite,
+                bottomColor = ClaySoftTray.copy(alpha = 0.85f),
+                lipColor = ClayWhiteLip,
+                cornerRadius = 22.dp,
+                lipHeight = 4.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isSignedIn) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Text(
+                                text = "Today's Standings",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ClayMutedInk
+                            )
+                            IconButton(
+                                onClick = onRefresh,
+                                modifier = Modifier.testTag("global_leaderboard_refresh_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh daily leaderboard",
+                                    tint = ClayBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    when {
+                        !isSignedIn -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                             Text(
                                 text = "Sign in with Google to view today's Daily Leaderboard and submit your run.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -335,6 +349,7 @@ internal fun GlobalLeaderboardCard(
                     }
                 }
             }
+        }
         }
     }
 }

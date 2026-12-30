@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +33,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -107,6 +108,7 @@ import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.SectionKicker
+import com.example.ui.components.formatIntegerUs
 import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
@@ -208,7 +210,6 @@ fun OnlineTabContent(
 
     val isSyncing = cloudSyncState is CloudSyncUiState.Syncing
     var showRetryConfirmDialog by remember { mutableStateOf(false) }
-    var showDailyInfoDialog by remember { mutableStateOf(false) }
 
     var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -238,73 +239,115 @@ fun OnlineTabContent(
             (liveDateKey.isNotBlank() && dailySolvedDate == liveDateKey)
         )
     val isLocked = !rolledOverToNewDay && !solvedToday && globalAttemptAccess.isLockedOut
-    val resetLabel = remember(nowTickMs) {
-        GlobalChallengeSpec.formatCountdownHhMm(
-            GlobalChallengeSpec.secondsUntilNextLocalMidnight(nowTickMs)
-        )
-    }
-
-    if (showDailyInfoDialog) {
-        DailyChallengeInfoDialog(
-            todayDateKey = liveDateKey,
-            resetLabel = resetLabel,
-            solvedToday = solvedToday,
-            bestScore = globalChallengeBestScore,
-            bestAccuracyPct = dailyBestAccuracyPct,
-            bestSeconds = dailyBestSeconds,
-            attemptsUsed = if (rolledOverToNewDay) 0 else globalAttemptAccess.attemptsUsedToday,
-            onDismiss = { showDailyInfoDialog = false }
-        )
-    }
 
     if (showRetryConfirmDialog) {
         val retryCost = globalAttemptAccess.diamondCost
         val hasEnoughDiamonds = diamonds >= retryCost
-        AlertDialog(
-            onDismissRequest = { showRetryConfirmDialog = false },
-            containerColor = ClayWhite,
-            title = {
-                Text(
-                    text = "Retry Daily Challenge?",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ClayInk
-                )
-            },
-            text = {
-                Text(
-                    text = if (hasEnoughDiamonds) {
-                        "Attempt #${globalAttemptAccess.nextAttemptNumber} costs $retryCost 💎 (you have $diamonds 💎). Must be completed in this run."
-                    } else {
-                        "Attempt #${globalAttemptAccess.nextAttemptNumber} costs $retryCost 💎, but you currently have $diamonds 💎."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ClayMutedInk
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showRetryConfirmDialog = false
-                        onPlayDaily(true)
-                    },
-                    enabled = hasEnoughDiamonds,
-                    modifier = Modifier.testTag("global_retry_confirm_button")
+        Dialog(onDismissRequest = { showRetryConfirmDialog = false }) {
+            ClayCard(
+                topColor = ClayWhite,
+                bottomColor = ClayBlueContainer.copy(alpha = 0.45f),
+                lipColor = ClayBlueLip.copy(alpha = 0.30f),
+                cornerRadius = 26.dp,
+                lipHeight = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 360.dp)
+                    .testTag("global_retry_confirm_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Spend $retryCost 💎",
-                        color = if (hasEnoughDiamonds) ClayBlue else ClayMutedInk
+                        text = "Retry Daily Challenge?",
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 20.sp,
+                        lineHeight = 25.sp,
+                        color = ClayInk,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showRetryConfirmDialog = false },
-                    modifier = Modifier.testTag("global_retry_cancel_button")
-                ) {
-                    Text("Cancel", color = ClayMutedInk)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        RetryDiamondStatPill(
+                            label = "COST",
+                            amount = retryCost,
+                            amountColor = ClayInk,
+                            bgColor = ClayBlueContainer,
+                            borderColor = ClayBlue.copy(alpha = 0.35f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        RetryDiamondStatPill(
+                            label = "AVAILABLE",
+                            amount = diamonds,
+                            amountColor = if (hasEnoughDiamonds) ClayInk else ClayRed,
+                            bgColor = if (hasEnoughDiamonds) ClaySoftTray else ClayRedContainer,
+                            borderColor = if (hasEnoughDiamonds) ClayBorder else ClayRed.copy(alpha = 0.45f),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ClayButton(
+                            onClick = { showRetryConfirmDialog = false },
+                            topColor = ClayWhite,
+                            baseColor = ClaySoftTray,
+                            lipColor = ClayBorder,
+                            contentColor = ClayInk,
+                            cornerRadius = 18.dp,
+                            lipHeight = 4.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("global_retry_cancel_button")
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 15.sp,
+                                color = ClayInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        ClayButton(
+                            onClick = {
+                                showRetryConfirmDialog = false
+                                onPlayDaily(true)
+                            },
+                            enabled = hasEnoughDiamonds,
+                            topColor = ClayBlueTop,
+                            baseColor = ClayBlue,
+                            lipColor = ClayBlueLip,
+                            contentColor = Color.White,
+                            cornerRadius = 18.dp,
+                            lipHeight = 4.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("global_retry_confirm_button")
+                        ) {
+                            Text(
+                                text = "Spend",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 15.sp,
+                                color = if (hasEnoughDiamonds) Color.White else ClayMutedInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
-        )
+        }
     }
 
     LazyColumn(
@@ -353,18 +396,7 @@ fun OnlineTabContent(
             }
         }
 
-        if (authUser != null && pendingInvites.isNotEmpty()) {
-            item(key = "online_pending_invites", contentType = "online_invites") {
-                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                    PendingInvitesCard(
-                        invites = pendingInvites,
-                        isBusy = mpIsBusy,
-                        onAccept = onAcceptInvite,
-                        onDecline = onDeclineInvite
-                    )
-                }
-            }
-        }
+        // Invites are now delivered via root-level GlobalMultiplayerInviteOverlay.
 
         // 2. Clean Daily Challenge Card + Leaderboard
         item(key = "online_daily_edition", contentType = "online_daily_card") {
@@ -372,7 +404,7 @@ fun OnlineTabContent(
                 solvedToday -> "DONE"
                 isLocked -> "LOCKED"
                 globalAttemptAccess.diamondCost == 0 -> "FREE"
-                else -> "${globalAttemptAccess.diamondCost} 💎"
+                else -> "RETRY"
             }
             val statusBadgeBg = when {
                 solvedToday -> ClayGreenContainer
@@ -405,41 +437,22 @@ fun OnlineTabContent(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = CircleShape,
+                            color = statusBadgeBg,
+                            border = BorderStroke(1.dp, statusBadgeInk.copy(alpha = 0.35f))
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = statusBadgeBg,
-                                border = BorderStroke(1.dp, statusBadgeInk.copy(alpha = 0.35f))
-                            ) {
-                                Text(
-                                    text = statusBadgeText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = statusBadgeInk,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { showDailyInfoDialog = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("daily_challenge_info_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Info,
-                                    contentDescription = stringResource(id = R.string.daily_challenge_info_content_description),
-                                    tint = ClayMutedInk,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            Text(
+                                text = statusBadgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = statusBadgeInk,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
                         }
 
                         Column(
@@ -460,19 +473,17 @@ fun OnlineTabContent(
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Text(
-                                text = when {
-                                    solvedToday -> "Score $globalChallengeBestScore · ${dailyBestAccuracyPct}% · ${dailyBestSeconds}s"
-                                    isLocked -> "Resets in $resetLabel (00:00 local)"
-                                    else -> "Resets in $resetLabel (00:00 local)"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ClayMutedInk,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            if (solvedToday) {
+                                Text(
+                                    text = "Score $globalChallengeBestScore · ${dailyBestAccuracyPct}% · ${dailyBestSeconds}s",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ClayMutedInk,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
 
                         if (globalChallengeMessage != null) {
@@ -553,8 +564,7 @@ fun OnlineTabContent(
                                     text = when {
                                         solvedToday -> "Completed Today"
                                         isLocked -> "Locked until 00:00"
-                                        globalAttemptAccess.diamondCost > 0 && !rolledOverToNewDay -> "Retry #${globalAttemptAccess.nextAttemptNumber}"
-                                        else -> "Play Now"
+                                        else -> "Play"
                                     },
                                     fontFamily = FredokaFontFamily,
                                     fontSize = 15.5.sp,
@@ -636,43 +646,14 @@ fun OnlineTabContent(
             }
         }
 
-        if (authUser != null) {
-            item(key = "online_host_setup_card", contentType = "online_setup") {
-                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                    HostPreInviteSetupCard(
-                        config = roomConfig,
-                        onUpdateConfig = onUpdateRoomConfig
-                    )
-                }
-            }
-
-            item(key = "online_friend_search", contentType = "online_friend_search") {
-                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                    FriendSearchCard(
-                        results = friendSearchResults,
-                        isSearching = isSearchingFriends,
-                        errorMessage = friendSearchError,
-                        hasUsername = activeUsername.isNotBlank(),
-                        isBusy = mpIsBusy,
-                        onSearch = onSearchFriends,
-                        onClear = onClearFriendSearch,
-                        onInviteFriend = onInviteFriendToDuel
-                    )
-                }
-            }
-        }
-
         item(key = "online_pvp_duel_card", contentType = "online_mode_card") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 LivePvpDuelCard(
                     signedIn = authUser != null,
                     hasUsername = activeUsername.isNotBlank(),
-                    difficultyLevel = roomConfig.difficultyLevel,
-                    topicTitle = activeTopicTitle,
                     isBusy = mpIsBusy,
                     errorMessage = null,
                     onCreateDuel = onCreate1v1Duel,
-                    onJoinByCode = onJoinRoomByCode,
                     onClearError = onClearMpError
                 )
             }
@@ -683,8 +664,6 @@ fun OnlineTabContent(
                 LiveTvTCard(
                     signedIn = authUser != null,
                     hasUsername = activeUsername.isNotBlank(),
-                    difficultyLevel = roomConfig.difficultyLevel,
-                    topicTitle = activeTopicTitle,
                     isBusy = mpIsBusy,
                     onCreateTvT = { onCreate2v2TvT(0) }
                 )
@@ -694,140 +673,54 @@ fun OnlineTabContent(
 }
 
 @Composable
-private fun DailyChallengeInfoDialog(
-    todayDateKey: String,
-    resetLabel: String,
-    solvedToday: Boolean,
-    bestScore: Int,
-    bestAccuracyPct: Int,
-    bestSeconds: Int,
-    attemptsUsed: Int,
-    onDismiss: () -> Unit
+private fun RetryDiamondStatPill(
+    label: String,
+    amount: Int,
+    amountColor: Color,
+    bgColor: Color,
+    borderColor: Color,
+    modifier: Modifier = Modifier
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ClayWhite,
-        title = {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = ClayMutedInk,
+                letterSpacing = 0.6.sp,
+                maxLines = 1
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = null,
-                    tint = ClayRed,
-                    modifier = Modifier.size(22.dp)
+                Image(
+                    painter = painterResource(id = R.drawable.ic_clay_diamond),
+                    contentDescription = "Diamonds",
+                    modifier = Modifier.size(18.dp),
+                    contentScale = ContentScale.Fit
                 )
                 Text(
-                    text = stringResource(id = R.string.daily_challenge_title),
+                    text = formatIntegerUs(amount),
                     fontFamily = FredokaFontFamily,
-                    color = ClayInk
-                )
-            }
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.testTag("daily_challenge_info_dialog")
-            ) {
-                Text(
-                    text = if (todayDateKey.isNotBlank()) {
-                        "Evergreen 20,000-word encyclopedic challenge for $todayDateKey. Unlocks daily at 00:00 in your timezone (resets in $resetLabel)."
-                    } else {
-                        "Evergreen 20,000-word encyclopedic challenge unlocking daily at 00:00 in your timezone (resets in $resetLabel)."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ClayMutedInk
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    GlobalMetaChip("20,000 words", ClaySoftTray, ClayInk)
-                    GlobalMetaChip("30 Direct Clues", ClayBlueContainer, OnClayBlueContainer)
-                    GlobalMetaChip("15 Hints · 5 Revealers", ClayGreenContainer, OnClayGreenContainer)
-                    GlobalMetaChip("500–2,000 Coins", ClayYellowContainer, OnClayYellowContainer)
-                }
-
-                Text(
-                    text = "Direct clues only with 15 free Hints and 5 free Revealers. When a quota runs out, watch an ad for +1 Hint or +1 Revealer (coming soon). Scoring: Accuracy 55k + Assists 30k (-1k/Hint, -3k/Revealer; same for ad assists) + Time 15k (60m par). Rewards scale from 500 to 2,000 Coins (no Diamonds).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ClayMutedInk
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Daily Attempts",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ClayInk
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AttemptPill(
-                            label = "1st · Free",
-                            state = when {
-                                attemptsUsed >= 1 -> "used"
-                                !solvedToday -> "next"
-                                else -> "idle"
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        AttemptPill(
-                            label = "2nd · 5 💎",
-                            state = when {
-                                attemptsUsed >= 2 -> "used"
-                                attemptsUsed == 1 && !solvedToday -> "next"
-                                else -> "idle"
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        AttemptPill(
-                            label = "3rd · 10 💎",
-                            state = when {
-                                attemptsUsed >= 3 -> "used"
-                                attemptsUsed == 2 && !solvedToday -> "next"
-                                else -> "idle"
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                if (solvedToday) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = ClayGreenContainer,
-                        border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Best today: Score $bestScore · ${bestAccuracyPct}% accuracy in ${bestSeconds}s",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OnClayGreenContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("daily_challenge_info_close_button")
-            ) {
-                Text(
-                    text = stringResource(id = R.string.daily_challenge_info_close),
-                    fontFamily = FredokaFontFamily,
-                    color = ClayBlue
+                    fontSize = 18.sp,
+                    color = amountColor,
+                    maxLines = 1
                 )
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -835,7 +728,13 @@ internal fun OnlineSignInCard(
     cloudSyncState: CloudSyncUiState,
     onSignInClick: () -> Unit
 ) {
-    val isSigningIn = cloudSyncState is CloudSyncUiState.Syncing
+    val isSigningIn = cloudSyncState is CloudSyncUiState.Syncing ||
+        cloudSyncState is CloudSyncUiState.NeedsUsernameSetup
+    val loadingLabel = when (cloudSyncState) {
+        is CloudSyncUiState.Syncing -> cloudSyncState.message
+        is CloudSyncUiState.NeedsUsernameSetup -> "Opening username setup..."
+        else -> ""
+    }
     val errorMsg = (cloudSyncState as? CloudSyncUiState.Error)?.message
 
     ClayCard(
@@ -946,7 +845,7 @@ internal fun OnlineSignInCard(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = cloudSyncState.message,
+                            text = loadingLabel,
                             fontFamily = FredokaFontFamily,
                             fontSize = 16.sp,
                             color = Color.White
@@ -2381,15 +2280,11 @@ private fun PendingInvitesCard(
 private fun LivePvpDuelCard(
     signedIn: Boolean,
     hasUsername: Boolean,
-    difficultyLevel: Int,
-    topicTitle: String,
     isBusy: Boolean,
     errorMessage: String?,
     onCreateDuel: () -> Unit,
-    onJoinByCode: (String) -> Unit,
     onClearError: () -> Unit
 ) {
-    var codeDraft by remember { mutableStateOf("") }
     val ready = signedIn && hasUsername && !isBusy
 
     ClayCard(
@@ -2442,21 +2337,10 @@ private fun LivePvpDuelCard(
                 }
             }
             Text(
-                text = stringResource(id = R.string.online_pvp_desc),
+                text = "Challenge a friend head-to-head. Pick your word count, clues, types & topic.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ClayMutedInk
             )
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = ClayBlueContainer.copy(alpha = 0.65f)
-            ) {
-                Text(
-                    text = "Setup: LV $difficultyLevel · $topicTitle",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = OnClayBlueContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                )
-            }
 
             if (errorMessage != null) {
                 Surface(
@@ -2514,68 +2398,14 @@ private fun LivePvpDuelCard(
                     }
                     Text(
                         text = when {
-                            !signedIn -> "Sign in to Start Duel"
+                            !signedIn -> "Sign in to Play"
                             !hasUsername -> "Set up @username First"
-                            else -> "Create 1v1 Duel Room"
+                            else -> "Create Room"
                         },
                         fontFamily = FredokaFontFamily,
                         fontSize = 15.5.sp,
                         color = Color.White
                     )
-                }
-            }
-
-            if (signedIn && hasUsername) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = codeDraft,
-                        onValueChange = { input ->
-                            codeDraft = input.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(6)
-                        },
-                        placeholder = { Text("6-char room code") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Characters,
-                            imeAction = ImeAction.Go
-                        ),
-                        keyboardActions = KeyboardActions(onGo = {
-                            if (codeDraft.length == 6) onJoinByCode(codeDraft)
-                        }),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ClayBlue,
-                            unfocusedBorderColor = ClayBorder
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("online_room_code_input")
-                    )
-                    Surface(
-                        onClick = { onJoinByCode(codeDraft) },
-                        enabled = codeDraft.length == 6 && !isBusy,
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (codeDraft.length == 6 && !isBusy) ClayGreen else ClaySoftTray,
-                        border = BorderStroke(1.dp, if (codeDraft.length == 6) ClayGreen else ClayBorder),
-                        modifier = Modifier
-                            .heightIn(min = 52.dp)
-                            .testTag("online_join_code_button")
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        ) {
-                            Text(
-                                text = "Join",
-                                fontFamily = FredokaFontFamily,
-                                fontSize = 14.5.sp,
-                                color = if (codeDraft.length == 6 && !isBusy) Color.White else ClayMutedInk
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -2586,8 +2416,6 @@ private fun LivePvpDuelCard(
 private fun LiveTvTCard(
     signedIn: Boolean,
     hasUsername: Boolean,
-    difficultyLevel: Int,
-    topicTitle: String,
     isBusy: Boolean,
     onCreateTvT: () -> Unit
 ) {
@@ -2645,21 +2473,10 @@ private fun LiveTvTCard(
                 }
             }
             Text(
-                text = stringResource(id = R.string.online_tvt_desc),
+                text = "Team up 2 vs 2. Starts automatically as soon as the 4th player joins.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ClayMutedInk
             )
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = ClayRedContainer.copy(alpha = 0.65f)
-            ) {
-                Text(
-                    text = "Setup: LV $difficultyLevel · $topicTitle · 2 vs 2 Parity",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = OnClayRedContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                )
-            }
 
             ClayButton(
                 onClick = onCreateTvT,
@@ -2685,9 +2502,9 @@ private fun LiveTvTCard(
                     }
                     Text(
                         text = when {
-                            !signedIn -> "Sign in to Play TvT"
+                            !signedIn -> "Sign in to Play"
                             !hasUsername -> "Set up @username First"
-                            else -> "Create 2v2 TvT Room"
+                            else -> "Create Room"
                         },
                         fontFamily = FredokaFontFamily,
                         fontSize = 15.5.sp,

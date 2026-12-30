@@ -1,10 +1,16 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,7 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AddCircle
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -35,9 +42,13 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.OndemandVideo
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,7 +62,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,9 +72,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -77,7 +91,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.ads.RewardedAdState
 import com.example.data.remote.cdn.OfflineDictStatus
+import com.example.domain.model.HighlighterPreferences
 import com.example.domain.model.ReadingFontOption
 import com.example.domain.model.ReadingPaperTheme
 import com.example.ui.components.ClayButton
@@ -85,7 +101,6 @@ import com.example.ui.components.ClayCard
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.HeaderBackButton
 import com.example.ui.components.NoOverscroll
-import com.example.ui.components.formatIntegerUs
 import com.example.ui.components.verticalSpringBounce
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueContainer
@@ -115,8 +130,10 @@ import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
 import com.example.ui.theme.resolvePalette
+import com.example.ui.theme.swatchColor
 import com.example.ui.theme.toFontFamily
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 @Composable
@@ -124,29 +141,29 @@ fun SettingsScreen(
     isDarkTheme: Boolean,
     activeReadingTheme: ReadingPaperTheme = ReadingPaperTheme.DEFAULT,
     activeReadingFont: ReadingFontOption = ReadingFontOption.DEFAULT,
-    coins: Int = 0,
-    diamonds: Int = 0,
+    highlighterPreferences: HighlighterPreferences = HighlighterPreferences.DEFAULT,
     offlineDictStatus: OfflineDictStatus = OfflineDictStatus(),
     onDownloadOfflineDict: () -> Unit = {},
+    onStopOfflineDict: () -> Unit = {},
     onCancelOfflineDict: () -> Unit = {},
     onToggleDarkTheme: (Boolean) -> Unit,
     onSelectReadingTheme: (ReadingPaperTheme) -> Unit = {},
     onSelectReadingFont: (ReadingFontOption) -> Unit = {},
-    onGrantTestCurrency: () -> Unit = {},
+    onUpdateHighlighterPreferences: (HighlighterPreferences) -> Unit = {},
+    rewardedAdState: RewardedAdState = RewardedAdState.Idle,
+    onWatchTestAd: (onFeedback: (String) -> Unit) -> Unit = {},
+    onReloadTestAd: () -> Unit = {},
     signedInEmail: String? = null,
-    isDeletingAccount: Boolean = false,
-    onDeleteCloudAccount: (onResult: (Result<Unit>) -> Unit) -> Unit = {},
+    onOpenDeleteAccount: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
     var showThemePicker by remember { mutableStateOf(false) }
     var showFontPicker by remember { mutableStateOf(false) }
-    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showHighlighterPicker by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val boostFeedback = stringResource(R.string.settings_test_boost_feedback)
-    val deleteSuccessFeedback = stringResource(R.string.settings_delete_account_success)
 
     Scaffold(
         containerColor = ClayCanvas,
@@ -252,23 +269,53 @@ fun SettingsScreen(
                             onClick = { showFontPicker = true }
                         )
 
+                        FullWidthHighlighterStyleButton(
+                            highlighterPreferences = highlighterPreferences,
+                            activeTheme = activeReadingTheme,
+                            isDarkTheme = isDarkTheme,
+                            onClick = { showHighlighterPicker = true }
+                        )
+
                         // Offline Dictionary packs downloader with live progress bar
                         OfflineDictionaryCard(
                             status = offlineDictStatus,
                             onDownload = onDownloadOfflineDict,
+                            onStop = onStopOfflineDict,
                             onCancel = onCancelOfflineDict
                         )
 
-                        // Test Currency Boost card
+                        // Test Rewarded Ad card (official Google test unit only)
+                        val adStatusText = when (rewardedAdState) {
+                            RewardedAdState.Idle -> stringResource(R.string.settings_test_ad_status_idle)
+                            RewardedAdState.Loading -> stringResource(R.string.settings_test_ad_status_loading)
+                            RewardedAdState.Ready -> stringResource(R.string.settings_test_ad_status_ready)
+                            RewardedAdState.Showing -> stringResource(R.string.settings_test_ad_status_showing)
+                            is RewardedAdState.Unavailable -> rewardedAdState.issue.title
+                        }
+                        val adStatusColor = when (rewardedAdState) {
+                            RewardedAdState.Ready -> OnClayGreenContainer
+                            is RewardedAdState.Unavailable -> OnClayRedContainer
+                            else -> OnClayBlueContainer
+                        }
+                        val adStatusBg = when (rewardedAdState) {
+                            RewardedAdState.Ready -> ClayGreenContainer
+                            is RewardedAdState.Unavailable -> ClayRedContainer
+                            else -> ClayBlueContainer
+                        }
+                        val adStatusBorder = when (rewardedAdState) {
+                            RewardedAdState.Ready -> ClayGreen.copy(alpha = 0.4f)
+                            is RewardedAdState.Unavailable -> ClayRed.copy(alpha = 0.4f)
+                            else -> ClayBlue.copy(alpha = 0.4f)
+                        }
                         ClayCard(
                             topColor = ClayWhite,
-                            bottomColor = ClayGreenContainer.copy(alpha = 0.45f),
+                            bottomColor = ClayBlueContainer.copy(alpha = 0.42f),
                             lipColor = ClayWhiteLip,
                             cornerRadius = 22.dp,
                             lipHeight = 5.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("settings_test_boost_card")
+                                .testTag("settings_test_ad_card")
                         ) {
                             Column(
                                 modifier = Modifier
@@ -283,15 +330,15 @@ fun SettingsScreen(
                                 ) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = ClayGreenContainer,
-                                        border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.4f)),
+                                        color = adStatusBg,
+                                        border = BorderStroke(1.dp, adStatusBorder),
                                         modifier = Modifier.size(46.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = Icons.Rounded.AddCircle,
+                                                imageVector = Icons.Rounded.OndemandVideo,
                                                 contentDescription = null,
-                                                tint = OnClayGreenContainer,
+                                                tint = adStatusColor,
                                                 modifier = Modifier.size(24.dp)
                                             )
                                         }
@@ -302,13 +349,13 @@ fun SettingsScreen(
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = stringResource(R.string.settings_test_boost_title),
+                                            text = stringResource(R.string.settings_test_ad_title),
                                             fontFamily = FredokaFontFamily,
                                             fontSize = 18.sp,
                                             color = ClayInk
                                         )
                                         Text(
-                                            text = stringResource(R.string.settings_test_boost_desc),
+                                            text = stringResource(R.string.settings_test_ad_desc, adStatusText),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = ClayMutedInk
                                         )
@@ -317,93 +364,71 @@ fun SettingsScreen(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = ClayYellowContainer,
-                                        border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.45f)),
-                                        modifier = Modifier.weight(1f)
+                                    ClayButton(
+                                        onClick = {
+                                            onWatchTestAd { message ->
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(
+                                                        message = message,
+                                                        duration = SnackbarDuration.Short
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        topColor = ClayBlueTop,
+                                        baseColor = ClayBlue,
+                                        lipColor = ClayBlueLip,
+                                        cornerRadius = 16.dp,
+                                        lipHeight = 4.dp,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 50.dp)
+                                            .testTag("settings_test_ad_button")
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Image(
-                                                painter = painterResource(id = R.drawable.ic_clay_coin),
+                                            Icon(
+                                                imageVector = Icons.Rounded.OndemandVideo,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
+                                                tint = Color.White,
+                                                modifier = Modifier.size(19.dp)
                                             )
-                                            Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = formatIntegerUs(coins),
+                                                text = stringResource(R.string.settings_test_ad_button),
                                                 fontFamily = FredokaFontFamily,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = OnClayYellowContainer,
-                                                maxLines = 1
+                                                fontSize = 15.5.sp,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
 
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = ClayBlueContainer,
-                                        border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.4f)),
-                                        modifier = Modifier.weight(1f)
+                                    ClayButton(
+                                        onClick = onReloadTestAd,
+                                        topColor = ClayWhite,
+                                        baseColor = ClaySoftTray,
+                                        lipColor = ClayBorder,
+                                        contentColor = ClayInk,
+                                        cornerRadius = 16.dp,
+                                        lipHeight = 4.dp,
+                                        modifier = Modifier
+                                            .size(50.dp)
+                                            .testTag("settings_test_ad_reload_button")
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
-                                        ) {
-                                            Image(
-                                                painter = painterResource(id = R.drawable.ic_clay_diamond),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = formatIntegerUs(diamonds),
-                                                fontFamily = FredokaFontFamily,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = OnClayBlueContainer,
-                                                maxLines = 1
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = stringResource(R.string.settings_test_ad_reload_desc),
+                                            tint = ClayInk,
+                                            modifier = Modifier.size(20.dp)
+                                        )
                                     }
-                                }
-
-                                ClayButton(
-                                    onClick = {
-                                        onGrantTestCurrency()
-                                        scope.launch {
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar(
-                                                message = boostFeedback,
-                                                duration = SnackbarDuration.Short
-                                            )
-                                        }
-                                    },
-                                    topColor = ClayGreenTop,
-                                    baseColor = ClayGreen,
-                                    lipColor = ClayGreenLip,
-                                    cornerRadius = 16.dp,
-                                    lipHeight = 4.dp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 50.dp)
-                                        .testTag("settings_test_boost_button")
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.settings_test_boost_button),
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 15.5.sp,
-                                        color = Color.White,
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
@@ -415,103 +440,65 @@ fun SettingsScreen(
                                 lipColor = ClayWhiteLip,
                                 cornerRadius = 22.dp,
                                 lipHeight = 5.dp,
+                                onClick = onOpenDeleteAccount,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 68.dp)
                                     .testTag("settings_delete_account_card")
                             ) {
-                                Column(
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ClayRedContainer,
+                                        border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.4f)),
+                                        modifier = Modifier.size(46.dp)
                                     ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = ClayRedContainer,
-                                            border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.4f)),
-                                            modifier = Modifier.size(46.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.DeleteForever,
-                                                    contentDescription = null,
-                                                    tint = OnClayRedContainer,
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                            }
-                                        }
-
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.settings_delete_account_title),
-                                                fontFamily = FredokaFontFamily,
-                                                fontSize = 18.sp,
-                                                color = ClayInk
-                                            )
-                                            Text(
-                                                text = stringResource(
-                                                    R.string.settings_delete_account_desc,
-                                                    signedInEmail
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = ClayMutedInk
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteForever,
+                                                contentDescription = null,
+                                                tint = OnClayRedContainer,
+                                                modifier = Modifier.size(24.dp)
                                             )
                                         }
                                     }
 
-                                    ClayButton(
-                                        onClick = { if (!isDeletingAccount) showDeleteAccountDialog = true },
-                                        enabled = !isDeletingAccount,
-                                        topColor = ClayRedTop,
-                                        baseColor = ClayRed,
-                                        lipColor = ClayRedLip,
-                                        contentColor = Color.White,
-                                        cornerRadius = 16.dp,
-                                        lipHeight = 4.dp,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 50.dp)
-                                            .testTag("settings_delete_account_button")
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            if (isDeletingAccount) {
-                                                CircularProgressIndicator(
-                                                    color = Color.White,
-                                                    strokeWidth = 2.dp,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.DeleteForever,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(19.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = stringResource(
-                                                    if (isDeletingAccount) R.string.settings_delete_account_deleting
-                                                    else R.string.settings_delete_account_button
-                                                ),
-                                                fontFamily = FredokaFontFamily,
-                                                fontSize = 15.5.sp,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                        Text(
+                                            text = stringResource(R.string.settings_delete_account_title),
+                                            fontFamily = FredokaFontFamily,
+                                            fontSize = 18.sp,
+                                            color = ClayInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.settings_delete_account_open_row_desc,
+                                                signedInEmail
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ClayMutedInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
+
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = ClayRed,
+                                        modifier = Modifier.size(24.dp)
+                                    )
                                 }
                             }
                         }
@@ -591,83 +578,17 @@ fun SettingsScreen(
         )
     }
 
-    if (showDeleteAccountDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!isDeletingAccount) showDeleteAccountDialog = false },
-            containerColor = ClayWhite,
-            titleContentColor = ClayInk,
-            textContentColor = ClayMutedInk,
-            shape = RoundedCornerShape(24.dp),
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteForever,
-                    contentDescription = null,
-                    tint = ClayRed,
-                    modifier = Modifier.size(30.dp)
-                )
+    if (showHighlighterPicker) {
+        HighlighterStylePickerDialog(
+            activePreferences = highlighterPreferences,
+            activeTheme = activeReadingTheme,
+            activeFont = activeReadingFont,
+            isDarkTheme = isDarkTheme,
+            onSave = { updated ->
+                onUpdateHighlighterPreferences(updated)
+                showHighlighterPicker = false
             },
-            title = {
-                Text(
-                    text = stringResource(R.string.settings_delete_account_dialog_title),
-                    fontFamily = FredokaFontFamily,
-                    fontSize = 20.sp,
-                    color = ClayInk
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.settings_delete_account_dialog_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ClayMutedInk
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !isDeletingAccount,
-                    onClick = {
-                        showDeleteAccountDialog = false
-                        onDeleteCloudAccount { result ->
-                            scope.launch {
-                                val message = if (result.isSuccess) {
-                                    deleteSuccessFeedback
-                                } else {
-                                    result.exceptionOrNull()?.localizedMessage
-                                        ?: "Failed to delete cloud account. Please try again."
-                                }
-                                snackbarHostState.showSnackbar(
-                                    message = message,
-                                    duration = SnackbarDuration.Long
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("settings_delete_account_confirm_button")
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_delete_account_confirm),
-                        fontFamily = FredokaFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        color = ClayRed
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !isDeletingAccount,
-                    onClick = { showDeleteAccountDialog = false },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("settings_delete_account_cancel_button")
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_delete_account_cancel),
-                        fontFamily = FredokaFontFamily,
-                        color = ClayMutedInk
-                    )
-                }
-            }
+            onDismiss = { showHighlighterPicker = false }
         )
     }
 }
@@ -917,15 +838,118 @@ private fun FullWidthReadingFontButton(
 }
 
 @Composable
+private fun FullWidthHighlighterStyleButton(
+    highlighterPreferences: HighlighterPreferences,
+    activeTheme: ReadingPaperTheme,
+    isDarkTheme: Boolean,
+    onClick: () -> Unit
+) {
+    val safePrefs = remember(highlighterPreferences) { highlighterPreferences.sanitized() }
+    val palette = remember(activeTheme, isDarkTheme) {
+        activeTheme.resolvePalette(appDarkTheme = isDarkTheme)
+    }
+    val hintSwatch = safePrefs.hintColor.swatchColor(palette.isDarkSurface)
+    val revealSwatch = safePrefs.revealerColor.swatchColor(palette.isDarkSurface)
+    val hintPct = (safePrefs.hintIntensity * 100f).roundToInt()
+    val revealPct = (safePrefs.revealerIntensity * 100f).roundToInt()
+
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = ClayCardBottom,
+        lipColor = ClayWhiteLip,
+        cornerRadius = 22.dp,
+        lipHeight = 5.dp,
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .testTag("settings_highlighter_button")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Dual overlapping color swatch badge showing Hint & Revealer colors
+            Box(
+                modifier = Modifier.size(46.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = hintSwatch,
+                    border = BorderStroke(1.5.dp, ClayWhite),
+                    modifier = Modifier
+                        .size(28.dp)
+                        .align(Alignment.TopStart)
+                ) {}
+                Surface(
+                    shape = CircleShape,
+                    color = revealSwatch,
+                    border = BorderStroke(1.5.dp, ClayWhite),
+                    modifier = Modifier
+                        .size(28.dp)
+                        .align(Alignment.BottomEnd)
+                        .offset(x = (-1).dp, y = (-1).dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoFixHigh,
+                            contentDescription = null,
+                            tint = Color(0xFF10141C),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_highlighter_title),
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 18.sp,
+                    color = ClayInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Hint: ${safePrefs.hintColor.label} $hintPct% · Reveal: ${safePrefs.revealerColor.label} $revealPct% · Device only",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayMutedInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = ClayMutedInk,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun OfflineDictionaryCard(
     status: OfflineDictStatus,
     onDownload: () -> Unit,
+    onStop: () -> Unit,
     onCancel: () -> Unit
 ) {
     val isComplete = status.isStatusLoaded && status.isComplete
     val isDownloading = status.isDownloading
     val hasPartial = status.isStatusLoaded && !isComplete && status.downloadedPacks > 0
-    val showProgress = isDownloading || (status.isStatusLoaded && status.downloadedPacks > 0)
+
+    var isExpanded by remember { mutableStateOf(false) }
+    val showExpandedBody = !isComplete && (isExpanded || isDownloading)
+    val showProgress = isDownloading || (hasPartial && isExpanded)
 
     val animatedProgress by animateFloatAsState(
         targetValue = status.progressFraction,
@@ -938,7 +962,6 @@ private fun OfflineDictionaryCard(
     val badgeBg = if (isComplete) ClayGreenContainer else ClayBlueContainer
     val badgeBorder = if (isComplete) ClayGreen.copy(alpha = 0.4f) else ClayBlue.copy(alpha = 0.4f)
     val badgeTint = if (isComplete) OnClayGreenContainer else OnClayBlueContainer
-    val badgeIcon = if (isComplete) Icons.Rounded.CloudDone else Icons.Rounded.CloudDownload
 
     val cardBottomColor = when {
         isComplete -> ClayGreenContainer.copy(alpha = 0.4f)
@@ -949,19 +972,13 @@ private fun OfflineDictionaryCard(
     val descriptionText = when {
         isDownloading -> stringResource(
             R.string.settings_offline_dict_desc_downloading,
-            status.activePackLabel ?: "...",
-            status.downloadedPacks,
-            status.totalPacks
+            percent
         )
-        !status.isStatusLoaded -> "Checking offline dictionary status..."
-        isComplete -> stringResource(
-            R.string.settings_offline_dict_desc_ready,
-            status.totalPacks
-        )
+        !status.isStatusLoaded -> "Checking offline dictionary status…"
+        isComplete -> stringResource(R.string.settings_offline_dict_desc_ready)
         hasPartial -> stringResource(
             R.string.settings_offline_dict_desc_partial,
-            status.downloadedPacks,
-            status.totalPacks
+            percent
         )
         else -> stringResource(R.string.settings_offline_dict_desc_idle)
     }
@@ -984,8 +1001,10 @@ private fun OfflineDictionaryCard(
         lipColor = ClayWhiteLip,
         cornerRadius = 22.dp,
         lipHeight = 5.dp,
+        onClick = if (isComplete) null else ({ if (!isDownloading) isExpanded = !isExpanded }),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 68.dp)
             .testTag("settings_offline_dict_card")
     ) {
         Column(
@@ -1006,12 +1025,24 @@ private fun OfflineDictionaryCard(
                     modifier = Modifier.size(46.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = badgeIcon,
-                            contentDescription = null,
-                            tint = badgeTint,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        when {
+                            isComplete -> Icon(
+                                imageVector = Icons.Rounded.CloudDone,
+                                contentDescription = null,
+                                tint = badgeTint,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            isDownloading -> AnimatedCloudDownloadIcon(
+                                tint = badgeTint,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = null,
+                                tint = badgeTint,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1044,103 +1075,270 @@ private fun OfflineDictionaryCard(
                         )
                     }
                 }
+
+                if (!isComplete) {
+                    Icon(
+                        imageVector = if (showExpandedBody) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = ClayMutedInk,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
 
-            if (showProgress) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "$percent%",
-                            fontFamily = FredokaFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isComplete) OnClayGreenContainer else OnClayBlueContainer
-                        )
-                        if (sizeLabel != null) {
-                            Text(
-                                text = sizeLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ClayMutedInk,
-                                maxLines = 1
+            AnimatedVisibility(visible = showExpandedBody) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (showProgress) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "$percent%",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OnClayBlueContainer
+                                )
+                                if (sizeLabel != null) {
+                                    Text(
+                                        text = sizeLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ClayMutedInk,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = { displayedProgress },
+                                color = ClayBlue,
+                                trackColor = ClaySoftTray,
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .testTag("settings_offline_dict_progress")
                             )
                         }
-                    }
-                    LinearProgressIndicator(
-                        progress = { displayedProgress },
-                        color = if (isComplete) ClayGreen else ClayBlue,
-                        trackColor = ClaySoftTray,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .testTag("settings_offline_dict_progress")
-                    )
-                }
-            } else if (sizeLabel != null && status.isStatusLoaded) {
-                Text(
-                    text = sizeLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ClayMutedInk,
-                    maxLines = 1
-                )
-            }
-
-            if (isDownloading || (status.isStatusLoaded && !isComplete)) {
-                val buttonLabel = when {
-                    isDownloading -> stringResource(R.string.settings_offline_dict_btn_cancel)
-                    hasPartial -> stringResource(
-                        R.string.settings_offline_dict_btn_resume,
-                        status.downloadedPacks,
-                        status.totalPacks
-                    )
-                    else -> stringResource(R.string.settings_offline_dict_btn_download)
-                }
-                val buttonIcon = if (isDownloading) Icons.Rounded.Close else Icons.Rounded.CloudDownload
-                val btnTop = if (isDownloading) ClayRedTop else ClayBlueTop
-                val btnBase = if (isDownloading) ClayRed else ClayBlue
-                val btnLip = if (isDownloading) ClayRedLip else ClayBlueLip
-
-                ClayButton(
-                    onClick = if (isDownloading) onCancel else onDownload,
-                    topColor = btnTop,
-                    baseColor = btnBase,
-                    lipColor = btnLip,
-                    contentColor = Color.White,
-                    cornerRadius = 16.dp,
-                    lipHeight = 4.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("settings_offline_dict_button")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = buttonIcon,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
+                    } else if (sizeLabel != null && status.isStatusLoaded) {
                         Text(
-                            text = buttonLabel,
-                            fontFamily = FredokaFontFamily,
-                            fontSize = 15.5.sp,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = sizeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClayMutedInk,
+                            maxLines = 1
                         )
+                    }
+
+                    if (isDownloading || hasPartial) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Cancel aborts and resets partial dictionary packs back to natural 0% phase.
+                            ClayButton(
+                                onClick = {
+                                    isExpanded = false
+                                    onCancel()
+                                },
+                                topColor = ClayRedTop,
+                                baseColor = ClayRed,
+                                lipColor = ClayRedLip,
+                                contentColor = Color.White,
+                                cornerRadius = 16.dp,
+                                lipHeight = 4.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_offline_dict_cancel_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_offline_dict_btn_cancel),
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 15.sp,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            // Stop pauses keeping partial progress and turns directly into Resume.
+                            ClayButton(
+                                onClick = {
+                                    isExpanded = true
+                                    if (isDownloading) onStop() else onDownload()
+                                },
+                                topColor = if (isDownloading) ClayYellow else ClayBlueTop,
+                                baseColor = if (isDownloading) Color(0xFFD99000) else ClayBlue,
+                                lipColor = if (isDownloading) Color(0xFFA66B00) else ClayBlueLip,
+                                contentColor = Color.White,
+                                cornerRadius = 16.dp,
+                                lipHeight = 4.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag(
+                                        if (isDownloading) "settings_offline_dict_stop_button"
+                                        else "settings_offline_dict_resume_button"
+                                    )
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isDownloading) Icons.Rounded.Stop else Icons.Rounded.CloudDownload,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (isDownloading) R.string.settings_offline_dict_btn_stop
+                                            else R.string.settings_offline_dict_btn_resume
+                                        ),
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 15.sp,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    } else if (status.isStatusLoaded && !isComplete) {
+                        ClayButton(
+                            onClick = {
+                                isExpanded = true
+                                onDownload()
+                            },
+                            topColor = ClayBlueTop,
+                            baseColor = ClayBlue,
+                            lipColor = ClayBlueLip,
+                            contentColor = Color.White,
+                            cornerRadius = 16.dp,
+                            lipHeight = 4.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_offline_dict_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDownload,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_offline_dict_btn_download),
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 15.5.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Cloud download icon with its inner down-arrow looping smoothly downward while downloading.
+ */
+@Composable
+private fun AnimatedCloudDownloadIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "cloud_arrow_loop")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_100, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "cloud_arrow_progress"
+    )
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // Crisp rounded cloud outline
+        val cloudPath = Path().apply {
+            moveTo(w * 0.25f, h * 0.68f)
+            cubicTo(w * 0.08f, h * 0.68f, w * 0.06f, h * 0.44f, w * 0.23f, h * 0.41f)
+            cubicTo(w * 0.25f, h * 0.20f, w * 0.56f, h * 0.16f, w * 0.64f, h * 0.34f)
+            cubicTo(w * 0.85f, h * 0.34f, w * 0.94f, h * 0.54f, w * 0.80f, h * 0.66f)
+            cubicTo(w * 0.77f, h * 0.68f, w * 0.74f, h * 0.68f, w * 0.71f, h * 0.68f)
+        }
+        drawPath(
+            path = cloudPath,
+            color = tint,
+            style = Stroke(
+                width = w * 0.095f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        // Looping downward arrow sliding smoothly down from inside the cloud
+        val arrowAlpha = when {
+            progress < 0.2f -> progress / 0.2f
+            progress > 0.75f -> ((1f - progress) / 0.25f).coerceIn(0f, 1f)
+            else -> 1f
+        }
+        val travelY = h * (0.34f + progress * 0.34f)
+        val cx = w * 0.50f
+        val shaftHalf = h * 0.11f
+        val headWing = w * 0.11f
+        val arrowColor = tint.copy(alpha = arrowAlpha)
+        val strokeW = w * 0.09f
+
+        drawLine(
+            color = arrowColor,
+            start = Offset(cx, travelY - shaftHalf),
+            end = Offset(cx, travelY + shaftHalf * 0.7f),
+            strokeWidth = strokeW,
+            cap = StrokeCap.Round
+        )
+        val chevronPath = Path().apply {
+            moveTo(cx - headWing, travelY + shaftHalf * 0.1f)
+            lineTo(cx, travelY + shaftHalf * 0.95f)
+            lineTo(cx + headWing, travelY + shaftHalf * 0.1f)
+        }
+        drawPath(
+            path = chevronPath,
+            color = arrowColor,
+            style = Stroke(
+                width = strokeW,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
     }
 }
 

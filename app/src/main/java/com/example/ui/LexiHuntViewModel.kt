@@ -8,6 +8,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ads.AdIssueInfo
 import com.example.data.ads.RewardedAdManager
 import com.example.data.ads.RewardedAdState
 import com.example.data.local.CdnStateStore
@@ -64,6 +65,7 @@ import com.example.domain.engine.SmartShrinkEngine
 import com.example.domain.engine.TextCleaner
 import com.example.domain.model.DiamondBundle
 import com.example.domain.model.GameMode
+import com.example.domain.model.HighlighterPreferences
 import com.example.domain.model.HuntCoinEconomy
 import com.example.domain.model.LevelSpec
 import com.example.domain.model.MonthlyCheckInSpec
@@ -226,6 +228,52 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         isOnline = { isOnline() }
     )
     val rewardedAdState: StateFlow<RewardedAdState> = rewardedAdManager.adState
+
+    private val _adIssueDialog = MutableStateFlow<AdIssueInfo?>(null)
+    val adIssueDialog: StateFlow<AdIssueInfo?> = _adIssueDialog.asStateFlow()
+
+    private var pendingAdRetryAction: (() -> Unit)? = null
+
+    fun dismissAdIssueDialog() {
+        _adIssueDialog.value = null
+        pendingAdRetryAction = null
+    }
+
+    fun retryPendingAdAction() {
+        val action = pendingAdRetryAction
+        _adIssueDialog.value = null
+        pendingAdRetryAction = null
+        rewardedAdManager.preload(force = true)
+        action?.invoke()
+    }
+
+    fun preloadRewardedAd(force: Boolean = false) {
+        rewardedAdManager.preload(force = force)
+    }
+
+    fun onWatchTestAdFromSettings(
+        activity: Activity?,
+        onFeedback: (String) -> Unit
+    ) {
+        rewardedAdManager.show(
+            activity = activity,
+            onRewardEarned = {
+                onFeedback("Test ad completed! Reward callback verified.")
+            },
+            onClosedWithoutReward = {
+                onFeedback("Test ad closed before finishing — no reward granted.")
+            },
+            onUnavailable = { issue ->
+                pendingAdRetryAction = { onWatchTestAdFromSettings(activity, onFeedback) }
+                _adIssueDialog.value = issue
+            }
+        )
+    }
+
+    private fun showAdIssueDialog(issue: AdIssueInfo, retryAction: () -> Unit) {
+        pendingAdRetryAction = retryAction
+        _adIssueDialog.value = issue
+    }
 
     private val multiplayerCoordinator: MultiplayerCoordinator? = multiplayerRepository?.let { repo ->
         MultiplayerCoordinator(
@@ -461,7 +509,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                     lastSyncedUid = user.uid
                     sessionVerifiedCloudUid = null
                     if (isOnline()) {
-                        _cloudSyncState.value = CloudSyncUiState.Syncing("Loading account...")
+                        _cloudSyncState.value = CloudSyncUiState.Syncing(
+                            message = "Loading account...",
+                            isAccountVerified = false
+                        )
                         syncCloudNow(force = true)
                     } else {
                         val cachedName = runCatching { prefsRepository.getCachedUsername() }.getOrDefault("")
@@ -732,7 +783,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             onComplete(false)
             return
         }
-        _cloudSyncState.value = CloudSyncUiState.Syncing("Signing in with Google...")
+        _cloudSyncState.value = CloudSyncUiState.Syncing(
+            message = "Signing in with Google...",
+            isAccountVerified = false
+        )
         authRepository.signInWithGoogle(
             context = context,
             scope = viewModelScope,
@@ -994,7 +1048,17 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 val wasConflicted = _cloudSyncState.value is CloudSyncUiState.Conflict
-                _cloudSyncState.value = CloudSyncUiState.Syncing("Syncing progress...")
+                val alreadyVerified = sessionVerifiedCloudUid == user.uid &&
+                    local.cachedUsername.isNotBlank() &&
+                    (
+                        _cloudSyncState.value is CloudSyncUiState.Synced ||
+                            (_cloudSyncState.value as? CloudSyncUiState.Syncing)?.isAccountVerified == true
+                    )
+                _cloudSyncState.value = CloudSyncUiState.Syncing(
+                    message = if (alreadyVerified) "Syncing progress..." else "Checking account...",
+                    isAccountVerified = alreadyVerified,
+                    username = if (alreadyVerified) local.cachedUsername else ""
+                )
                 val repo = cloudSyncRepository ?: run {
                     _cloudSyncState.value = CloudSyncUiState.Error("Cloud sync unavailable: Firebase isn't configured in this build.", local.cachedUsername)
                     return@launch
@@ -1193,7 +1257,11 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         val user = authRepository.currentUser.value ?: return
         val conflict = _cloudSyncState.value as? CloudSyncUiState.Conflict ?: return
         viewModelScope.launch {
-            _cloudSyncState.value = CloudSyncUiState.Syncing("Applying selected balance...")
+            _cloudSyncState.value = CloudSyncUiState.Syncing(
+                message = "Applying selected balance...",
+                isAccountVerified = conflict.mergedBase.username.isNotBlank(),
+                username = conflict.mergedBase.username
+            )
             val chosen = if (useCloud) {
                 conflict.mergedBase.copy(
                     coins = conflict.cloudSnapshot.coins,
@@ -1413,6 +1481,12 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setHighlighterPreferences(next: HighlighterPreferences) {
+        viewModelScope.launch {
+            prefsRepository.setHighlighterPreferences(next)
+        }
+    }
+
     fun claimMonthlyCalendarDay(
         onClaimed: (coinsAwarded: Int, diamondsAwarded: Int) -> Unit = { _, _ -> }
     ) {
@@ -1501,8 +1575,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 onClosedWithoutReward = {
                     _shopFeedbackMessage.value = "Watch the full test ad to recover Day $safeDay."
                 },
-                onUnavailable = { reason ->
-                    _shopFeedbackMessage.value = reason
+                onUnavailable = { issue ->
+                    showAdIssueDialog(issue) {
+                        onMissedDayAdRecovery(safeDay, activity, onRecovered)
+                    }
                 }
             )
         }
@@ -3220,8 +3296,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 _gameState.update { it.copy(statusBanner = "Watch the full test ad to earn +1 Hint.") }
                 onResult(false)
             },
-            onUnavailable = { reason ->
-                _gameState.update { it.copy(statusBanner = reason) }
+            onUnavailable = { issue ->
+                showAdIssueDialog(issue) {
+                    onWatchAdForHint(activity, onResult)
+                }
                 onResult(false)
             }
         )
@@ -3290,8 +3368,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 _gameState.update { it.copy(statusBanner = "Watch the full test ad to earn +1 Clue Helper.") }
                 onResult(false)
             },
-            onUnavailable = { reason ->
-                _gameState.update { it.copy(statusBanner = reason) }
+            onUnavailable = { issue ->
+                showAdIssueDialog(issue) {
+                    onWatchAdForClueHelper(activity, targetId, onResult)
+                }
                 onResult(false)
             }
         )
@@ -3368,8 +3448,10 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
                 _gameState.update { it.copy(statusBanner = "Watch the full test ad to earn +1 Reveal.") }
                 onResult(false)
             },
-            onUnavailable = { reason ->
-                _gameState.update { it.copy(statusBanner = reason) }
+            onUnavailable = { issue ->
+                showAdIssueDialog(issue) {
+                    onWatchAdForExactReveal(activity, onResult)
+                }
                 onResult(false)
             }
         )
@@ -3536,11 +3618,28 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun cancelOfflineDictionaryDownload() {
+    fun stopOfflineDictionaryDownload() {
         passageRepository.cancelOfflineDictionaryDownload()
         offlineDictJob?.cancel()
         _offlineDictStatus.update {
             it.copy(
+                isDownloading = false,
+                activePackLabel = null,
+                errorMessage = null,
+                isStatusLoaded = true
+            )
+        }
+    }
+
+    fun cancelOfflineDictionaryDownload() {
+        passageRepository.cancelOfflineDictionaryDownload()
+        val prevJob = offlineDictJob
+        offlineDictJob = null
+        prevJob?.cancel()
+        viewModelScope.launch {
+            runCatching { prevJob?.join() }
+            val resetStatus = passageRepository.resetOfflineDictionaryDownload()
+            _offlineDictStatus.value = resetStatus.copy(
                 isDownloading = false,
                 activePackLabel = null,
                 errorMessage = null,

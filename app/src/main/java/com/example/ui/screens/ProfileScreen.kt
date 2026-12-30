@@ -38,6 +38,7 @@ import com.example.data.remote.firebase.AuthUser
 import com.example.domain.engine.RankBadgeInfo
 import com.example.domain.model.AvatarCatalog
 import com.example.ui.CloudSyncUiState
+import com.example.ui.shouldShowSignedInProfile
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.HeaderBackButton
 import com.example.ui.components.NoOverscroll
@@ -83,9 +84,14 @@ fun ProfileScreen(
 
     val activeUsername = when (cloudSyncState) {
         is CloudSyncUiState.Synced -> cloudSyncState.username
+        is CloudSyncUiState.Syncing -> cloudSyncState.username
         is CloudSyncUiState.Error -> cloudSyncState.username
         else -> ""
     }.trim()
+    val showSignedInProfile = shouldShowSignedInProfile(
+        hasAuthUser = authUser != null,
+        cloudSyncState = cloudSyncState
+    )
 
     val effectiveDisplayName = displayName.ifBlank {
         authUser?.displayName.orEmpty().ifBlank { "Reader" }
@@ -176,7 +182,7 @@ fun ProfileScreen(
                             .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        if (authUser == null || cloudSyncState is CloudSyncUiState.NeedsUsernameSetup) {
+                        if (!showSignedInProfile || authUser == null) {
                             OnlineSignInCard(
                                 cloudSyncState = cloudSyncState,
                                 onSignInClick = onSignInClick
