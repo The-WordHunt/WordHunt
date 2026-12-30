@@ -255,13 +255,17 @@ object VsModeConstants {
     const val MAX_TOTAL_ROUNDS = 60
     const val MAX_PASSAGE_SEGMENT_IDS = 50
     const val MAX_SHARED_CLUES = 60
-    const val DEFAULT_TOPIC_ID = "mixed"
-    const val MIN_CUSTOM_WORDS = 200
+    const val DEFAULT_TOPIC_ID = "surprise_mix"
+    const val MIN_CUSTOM_WORDS = 500
     const val DEFAULT_CUSTOM_WORDS = 2_000
-    const val MIN_CUSTOM_CLUES = 1
+    const val MIN_CUSTOM_CLUES = 4
+    const val MAX_CUSTOM_CLUES = 30
     const val DEFAULT_CUSTOM_CLUES = 5
-    val CUSTOM_WORD_COUNT_PRESETS: List<Int> = listOf(500, 1_000, 2_000, 5_000, 10_000)
-    val CUSTOM_CLUE_COUNT_PRESETS: List<Int> = listOf(3, 5, 8, 10, 15, 20)
+    val CUSTOM_WORD_COUNT_PRESETS: List<Int> = listOf(
+        500, 1_000, 2_000, 3_000, 4_000, 5_000,
+        6_000, 7_000, 8_000, 9_000, 10_000, 15_000
+    )
+    val CUSTOM_CLUE_COUNT_PRESETS: List<Int> = listOf(4, 8, 12, 16, 20, 25, 30)
     val INDIVIDUAL_CLUE_TYPES: List<String> = listOf(
         "DIRECT",
         "SYNONYM",
@@ -273,11 +277,14 @@ object VsModeConstants {
     )
     val VALID_CLUE_TYPES: Set<String> = (listOf("MIXED") + INDIVIDUAL_CLUE_TYPES).toSet()
 
+    fun formatWordCountChipLabel(words: Int): String =
+        if (words >= 6_000 && words % 1_000 == 0) "${words / 1_000}k" else words.toString()
+
     fun clampCustomWordCount(words: Int): Int =
         words.coerceIn(MIN_CUSTOM_WORDS, MultiplayerSpec.MAX_WORDS)
 
     fun clampCustomClueCount(clues: Int): Int =
-        clues.coerceIn(MIN_CUSTOM_CLUES, MAX_SHARED_CLUES)
+        clues.coerceIn(MIN_CUSTOM_CLUES, MAX_CUSTOM_CLUES)
 
     fun sanitizeClueTypes(raw: List<String>?): List<String> {
         val cleaned = raw.orEmpty()

@@ -507,7 +507,7 @@ class MultiplayerCoordinator(
         _errorMessage.value = null
         val cfg = _roomConfig.value
         val diffLevel = VsModeConstants.clampDifficultyLevel(room.difficultyLevel)
-        val packOption = MultiplayerPackCatalog.options.firstOrNull { it.packId == room.topicId }
+        val packOption = MultiplayerPackCatalog.findById(room.topicId)
             ?: cfg.selectedPack
         val safeWordCount = VsModeConstants.clampCustomWordCount(room.wordCount)
         val safeClueCount = VsModeConstants.clampCustomClueCount(room.clueCount)
@@ -517,9 +517,20 @@ class MultiplayerCoordinator(
 
         scope.launch {
             val seed = Random.nextLong(1_000L, Long.MAX_VALUE / 2L)
+            val resolvedPack = if (packOption.packId == "surprise_mix") {
+                val pool = MultiplayerPackCatalog.options.filter { it.packId != "surprise_mix" }
+                if (pool.isNotEmpty()) {
+                    val idx = ((seed % pool.size.toLong()).toInt() + pool.size) % pool.size
+                    pool[idx]
+                } else {
+                    packOption
+                }
+            } else {
+                packOption
+            }
             val builtResult = cdnPackManager.hostPrepareMultiplayerPassage(
-                sourceType = packOption.sourceType,
-                packId = packOption.packId,
+                sourceType = resolvedPack.sourceType,
+                packId = resolvedPack.packId,
                 targetWordCount = safeWordCount,
                 difficultyLevel = diffLevel,
                 displayMode = resolvedDisplayMode,

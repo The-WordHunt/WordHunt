@@ -1,5 +1,6 @@
 package com.example.data.remote.firebase
 
+import com.example.domain.engine.HuntTopicsCatalog
 import com.example.domain.engine.MultiplayerPassageSpec
 import com.example.domain.engine.MultiplayerScoreBreakdown
 import com.example.domain.engine.MultiplayerScoring
@@ -31,48 +32,64 @@ data class MultiplayerPackOption(
     val sourceType: MultiplayerSourceType,
     val packId: String,
     val title: String,
-    val subtitle: String
+    val subtitle: String,
+    val category: String = "Featured",
+    val colorSlot: Int = 0
 )
 
 object MultiplayerPackCatalog {
-    val options: List<MultiplayerPackOption> = listOf(
+    /** Exact same 50 curated topics as the Hunt tab (`surprise_mix` + 49 topic packs). */
+    val options: List<MultiplayerPackOption> = HuntTopicsCatalog.all.map { topic ->
         MultiplayerPackOption(
+            sourceType = MultiplayerSourceType.TOPIC_PACK,
+            packId = topic.id,
+            title = topic.title,
+            subtitle = topic.subtitle,
+            category = topic.category,
+            colorSlot = topic.colorSlot
+        )
+    }
+
+    val categories: List<String> = options.map { it.category }.distinct()
+
+    private val legacyFallback: Map<String, MultiplayerPackOption> = mapOf(
+        "topic_science" to MultiplayerPackOption(
             sourceType = MultiplayerSourceType.TOPIC_PACK,
             packId = "topic_science",
             title = "Science & Physics",
             subtitle = "Curated topic pack"
         ),
-        MultiplayerPackOption(
+        "topic_history" to MultiplayerPackOption(
             sourceType = MultiplayerSourceType.TOPIC_PACK,
             packId = "topic_history",
             title = "History & World",
             subtitle = "Civilizations & events"
         ),
-        MultiplayerPackOption(
+        "topic_literature" to MultiplayerPackOption(
             sourceType = MultiplayerSourceType.TOPIC_PACK,
             packId = "topic_literature",
             title = "Classic Literature",
             subtitle = "Public-domain prose"
         ),
-        MultiplayerPackOption(
+        "topic_nature" to MultiplayerPackOption(
             sourceType = MultiplayerSourceType.TOPIC_PACK,
             packId = "topic_nature",
             title = "Nature & Biology",
             subtitle = "Ecosystems & life science"
         ),
-        MultiplayerPackOption(
+        "topic_technology" to MultiplayerPackOption(
             sourceType = MultiplayerSourceType.TOPIC_PACK,
             packId = "topic_technology",
             title = "Technology & AI",
             subtitle = "Computing & engineering"
         ),
-        MultiplayerPackOption(
+        "daily_edition" to MultiplayerPackOption(
             sourceType = MultiplayerSourceType.NEWS_PACK,
             packId = "daily_edition",
             title = "Daily Edition News",
             subtitle = "Fresh global dispatches"
         ),
-        MultiplayerPackOption(
+        "levels_0001_0100" to MultiplayerPackOption(
             sourceType = MultiplayerSourceType.LEVEL_BATCH,
             packId = "levels_0001_0100",
             title = "Campaign Folio 1",
@@ -81,6 +98,13 @@ object MultiplayerPackCatalog {
     )
 
     val defaultOption: MultiplayerPackOption = options.first()
+
+    fun findById(packId: String?): MultiplayerPackOption? {
+        val clean = packId?.trim().orEmpty()
+        if (clean.isEmpty()) return null
+        return options.firstOrNull { it.packId.equals(clean, ignoreCase = true) }
+            ?: legacyFallback[clean.lowercase()]
+    }
 }
 
 data class MultiplayerRoomConfig(

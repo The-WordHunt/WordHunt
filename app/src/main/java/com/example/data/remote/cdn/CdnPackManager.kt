@@ -1302,15 +1302,10 @@ class CdnPackManager(
             }
 
             MultiplayerSourceType.TOPIC_PACK -> {
-                val descriptor = manifest?.topicPacks?.firstOrNull {
-                    it.id.equals(cleanPackId, ignoreCase = true) ||
-                        it.categoryId.equals(cleanPackId, ignoreCase = true)
-                }
-                val resolvedPackId = descriptor?.id ?: cleanPackId
-                val relativePath = runCatching {
-                    sanitizeRelativePath(descriptor?.path ?: "topics/$resolvedPackId.json.gz")
-                }.getOrElse { return Result.failure(it) }
-                val localFile = File(cacheRootDir, relativePath)
+                val (resolvedPackId, localFile, descriptor) = resolveTopicDescriptor(
+                    manifest = manifest,
+                    cleanId = cleanPackId
+                )
                 val payload = ensureAndReadFeedPack(
                     packId = resolvedPackId,
                     localFile = localFile,
