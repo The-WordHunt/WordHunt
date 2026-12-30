@@ -1040,21 +1040,27 @@ internal fun OnlineAvatarBadge(
     ringColor: Color? = null
 ) {
     val option = AvatarCatalog.fromId(avatarId)
-    val effectiveRing = ringColor ?: Color(option.accentHex).copy(alpha = 0.55f)
+    val effectiveRing = ringColor ?: Color(option.accentHex).copy(alpha = 0.40f)
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
             .background(Color(option.bgTintHex))
-            .border(1.8.dp, effectiveRing, CircleShape),
+            .then(
+                if (ringColor != null) {
+                    Modifier.border(2.2.dp, effectiveRing, CircleShape)
+                } else {
+                    Modifier.border(1.2.dp, effectiveRing, CircleShape)
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         AvatarArtwork(
             avatarId = option.id,
             contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.Fit,
             modifier = Modifier
-                .size(size - 4.dp)
+                .size(if (ringColor != null) size - 4.dp else size)
                 .clip(CircleShape)
         )
     }
