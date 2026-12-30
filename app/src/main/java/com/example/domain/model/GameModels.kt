@@ -690,7 +690,7 @@ object AvatarCatalog {
     private val VALID_ID_REGEX = Regex("^[a-z0-9_]{1,40}$")
 
     val ALL: List<AvatarOption> = listOf(
-        AvatarOption(id = "avatar_cat_neutral", label = "Classic Cat", accentHex = 0xFF181614L, bgTintHex = 0xFFF9F7EAL),
+        AvatarOption(id = "avatar_cat_neutral", label = "Classic Cat", accentHex = 0xFF3E5F8AL, bgTintHex = 0xFFD7E6F9L),
         // 10 core showcase avatars matching the pastel circular badge sheet
         AvatarOption(id = "avatar_consultant", label = "Consultant", accentHex = 0xFF45505CL, bgTintHex = 0xFFA2BDCDL),
         AvatarOption(id = "avatar_doctor", label = "Doctor", accentHex = 0xFF4D7C5DL, bgTintHex = 0xFFB4C7A9L),
