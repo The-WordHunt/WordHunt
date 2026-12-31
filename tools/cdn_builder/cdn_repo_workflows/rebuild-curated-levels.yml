@@ -29,6 +29,11 @@ on:
         required: false
         default: true
         type: boolean
+      dedup_all_cdn:
+        description: 'Seed dedup from all existing CDN batches outside batch_start..batch_end (use when refilling 1 gap batch)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -48,6 +53,7 @@ jobs:
       BATCH_END: ${{ github.event.inputs.batch_end || '20' }}
       MAX_SHARDS: ${{ github.event.inputs.max_shards || '41' }}
       ALLOW_PARTIAL_PUSH: ${{ github.event.inputs.allow_partial_push }}
+      DEDUP_ALL_CDN: ${{ github.event.inputs.dedup_all_cdn }}
 
     steps:
       - name: Checkout CDN data repository
@@ -134,6 +140,10 @@ jobs:
             if [ -f "manifest.json" ]; then
               PRESERVE_ARG="--preserve-manifest manifest.json"
             fi
+            DEDUP_ARG=""
+            if [ "${DEDUP_ALL_CDN}" = "true" ]; then
+              DEDUP_ARG="--dedup-all-cdn"
+            fi
             python3 "${TOOLS}/tools/cdn_builder/fetch_levels_corpus.py" \
               --batch-start "${B}" \
               --batch-end "${B}" \
@@ -143,6 +153,7 @@ jobs:
               --rebuild \
               --out-cdn . \
               ${PRESERVE_ARG} \
+              ${DEDUP_ARG} \
               --audit-dir "${AUDITS}" \
               --content-version "${CONTENT_VER}" || {
                 if [ "${ALLOW_PARTIAL_PUSH}" != "true" ]; then

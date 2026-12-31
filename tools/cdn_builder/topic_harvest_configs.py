@@ -505,8 +505,22 @@ TOPIC_HARVEST_CONFIGS: Dict[int, HarvestConfig] = {
     ),
     98: (
         "Nanotechnology", "TECHNOLOGY",
-        ["Category:Nanotechnology", "Category:Nanomaterials", "Category:Carbon nanotubes", "Category:Graphene", "Category:Quantum dots", "Category:Molecular nanotechnology"],
-        ["nanotechnology nanomaterial", "graphene carbon nanotube", "quantum dot nanoparticle", "nanomedicine drug delivery", "scanning tunneling microscope", "semiconductor lithography", "fullerene aerogel", "surface plasmon resonance"],
+        [
+            "Category:Nanotechnology", "Category:Nanomaterials", "Category:Carbon nanotubes",
+            "Category:Graphene", "Category:Quantum dots", "Category:Molecular nanotechnology",
+            "Category:Nanomedicine", "Category:Fullerenes", "Category:Molecular machines",
+            "Category:Semiconductor device fabrication", "Category:Photolithography",
+            "Category:Scanning probe microscopy", "Category:Colloid chemistry", "Category:Thin film",
+            "Category:Surface chemistry",
+        ],
+        [
+            "nanotechnology nanomaterial", "graphene carbon nanotube", "quantum dot nanoparticle",
+            "nanomedicine drug delivery", "scanning tunneling microscope", "semiconductor lithography",
+            "fullerene aerogel", "surface plasmon resonance", "atomic force microscopy",
+            "molecular self-assembly", "chemical vapor deposition", "nanoelectronics memristor",
+            "photolithography wafer fabrication", "gold nanoparticle colloid", "metamaterial photonic crystal",
+            "thin film deposition",
+        ],
     ),
     99: (
         "Artificial Intelligence", "TECHNOLOGY",

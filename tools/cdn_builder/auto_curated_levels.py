@@ -266,8 +266,8 @@ def _stitch_same_topic_bundle(
     consumed: List[Dict[str, Any]] = [primary]
     total_wc = int(primary["wordCount"])
 
-    # Consume largest/closest unused same-batch articles cleanly (max 10 parts per grand 20k level)
-    while total_wc < target_min and len(consumed) < 12:
+    # Consume largest/closest unused same-batch articles cleanly (max 20 parts for 18k-20k Tier 5 levels)
+    while total_wc < target_min and len(consumed) < 20:
         needed = target_min - total_wc
         best_idx: Optional[int] = None
         best_score: Optional[Tuple[int, int]] = None
@@ -294,6 +294,9 @@ def _stitch_same_topic_bundle(
         total_wc += int(comp["wordCount"])
 
     if total_wc < target_min:
+        # Restore popped companions back into spare_pool so later levels can reuse them
+        for comp in consumed[1:]:
+            spare_pool.append(comp)
         return None
 
     combined = "\n\n".join(parts).strip()
@@ -305,6 +308,8 @@ def _stitch_same_topic_bundle(
             final_wc = cdn_base.count_words(combined)
 
     if final_wc < target_min:
+        for comp in consumed[1:]:
+            spare_pool.append(comp)
         return None
 
     for item in consumed:
@@ -351,25 +356,29 @@ def harvest_batch_100(
     needs_stitching = batch_min_target >= 2_800
 
     # For single-article batches (B3..B52), prefer clean standalone articles >= 0.95 * min_target.
-    # For long Tier 4-5 batches (B53..B100), harvest a rich pool of >= 950-word same-topic articles
+    # For long Tier 4-5 batches (B53..B100), harvest a rich pool of >= 650-word same-topic articles
     # and stitch distinct passing companions to reach exact 5,000 -> 20,000 word curve targets.
     min_component_words = (
-        950 if needs_stitching
+        650 if needs_stitching
         else max(900, int(round(batch_min_target * min_word_ratio)))
     )
     desired_pool_count = (
-        max(220, int(round(sum(targets) / 1700.0)) + 40)
+        max(220, int(round(sum(targets) / 1500.0)) + 60)
         if needs_stitching
         else 145
     )
-    # Cap discovery size sensibly for phone/Colab speed
-    desired_discovery = min(900, max(360, desired_pool_count * 2 + 80))
+    # Scale discovery ceiling for high-word-count Tier 5 batches (up to 1,800 candidates)
+    desired_discovery = (
+        min(1800, max(900, desired_pool_count + 450))
+        if needs_stitching
+        else min(900, max(360, desired_pool_count * 2 + 80))
+    )
 
     raw_candidates = discover_fn(
         categories=categories,
         queries=queries,
         target_pool_size=desired_discovery,
-        min_est_words=max(750, int(min_component_words * 0.85)),
+        min_est_words=max(550, int(min_component_words * 0.85)),
     )
 
     existing_title_keys = {k for k in seen_dedup_keys if k.startswith("t:")}

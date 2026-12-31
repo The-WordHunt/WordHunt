@@ -1199,6 +1199,57 @@ class ParquetHarvestTests(unittest.TestCase):
         self.assertLessEqual(sig.parameters["max_workers"].default, 2)
         self.assertGreaterEqual(levels_fetcher._WIKI_MIN_INTERVAL_S, 0.25)
 
+    def test_tier5_stitch_allows_20_parts_and_restores_companions_on_failure(self) -> None:
+        import auto_curated_levels
+        import topic_harvest_configs
+
+        # Batch 98 Nanotechnology config should now have broad on-topic coverage
+        heading, _, cats, queries = topic_harvest_configs.TOPIC_HARVEST_CONFIGS[98]
+        self.assertEqual(heading, "Nanotechnology")
+        self.assertGreaterEqual(len(cats), 12)
+        self.assertGreaterEqual(len(queries), 12)
+
+        def _make_item(idx: int, wc: int) -> dict:
+            return {
+                "title": f"Nano Article {idx}",
+                "body": " ".join(["nanoparticle"] * wc),
+                "wordCount": wc,
+                "sourceUrls": [f"https://en.wikipedia.org/wiki/Nano_{idx}"],
+                "titleKey": f"t:nano article {idx}",
+                "bodyFp": f"b:{idx:012d}",
+            }
+
+        # 16 articles × 1,200 words = 19,200 words (previously failed at 12-part cap)
+        primary = _make_item(0, 1200)
+        spares = [_make_item(i, 1200) for i in range(1, 16)]
+        bundle = auto_curated_levels._stitch_same_topic_bundle(
+            primary=primary,
+            spare_pool=spares,
+            target_min=18_000,
+            target_max=20_000,
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            used_title_keys=set(),
+            used_body_fps=set(),
+        )
+        self.assertIsNotNone(bundle)
+        self.assertEqual(bundle["partsCount"], 15)
+        self.assertGreaterEqual(bundle["wordCount"], 18_000)
+
+        # Failed stitch must restore popped companions back into spare_pool
+        short_primary = _make_item(100, 1000)
+        short_spares = [_make_item(101, 1000), _make_item(102, 1000)]
+        failed = auto_curated_levels._stitch_same_topic_bundle(
+            primary=short_primary,
+            spare_pool=short_spares,
+            target_min=18_000,
+            target_max=20_000,
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            used_title_keys=set(),
+            used_body_fps=set(),
+        )
+        self.assertIsNone(failed)
+        self.assertEqual(len(short_spares), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

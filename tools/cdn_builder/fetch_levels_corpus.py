@@ -1919,6 +1919,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Print all 100 selected titles per harvested batch",
     )
     parser.add_argument(
+        "--dedup-all-cdn",
+        action="store_true",
+        help="When rebuilding a single gap batch with --auto-harvest, seed dedup keys from ALL existing CDN batches outside the selected range (not just Batches 1-2)",
+    )
+    parser.add_argument(
         "--allow-partial-audit",
         action="store_true",
         help="Emit/continue even if some curated slots fail audit (for inspection only; do not use for live publish)",
@@ -1967,12 +1972,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         if seeded_cnt > 0:
             print(f"[dedup] Seeded {seeded_cnt} existing CDN level fingerprints from {args.out_cdn}")
     elif args.out_cdn and args.auto_harvest:
-        # Only seed locked clean batches (Batch 1..2 + any kept checkpoint outside rebuild range)
-        # so broken old CDN batches 3..100 never block valid new Wikipedia titles.
-        skip_rng = (201, 10_000)
+        # Default seeds only locked clean batches (Batch 1..2) so broken legacy CDN packs never block rebuilds.
+        # Use --dedup-all-cdn when filling a single gap batch after the other 99 batches are already clean.
+        skip_rng = (sel_start, sel_end) if args.dedup_all_cdn else (201, 10_000)
         seeded_cnt = seed_seen_keys_from_existing_batches(Path(args.out_cdn), seen_dedup_keys, skip_level_range=skip_rng)
         if seeded_cnt > 0:
-            print(f"[dedup] Seeded {seeded_cnt} locked Batch 1-2 fingerprints from {args.out_cdn}")
+            scope_lbl = f"all CDN batches outside {sel_start}..{sel_end}" if args.dedup_all_cdn else "locked Batch 1-2"
+            print(f"[dedup] Seeded {seeded_cnt} {scope_lbl} fingerprints from {args.out_cdn}")
 
     curated_dir = Path(args.curated_dir) if args.curated_dir else None
     if curated_dir is not None and not curated_dir.is_absolute():

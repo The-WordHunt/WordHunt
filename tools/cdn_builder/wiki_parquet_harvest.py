@@ -179,10 +179,10 @@ def harvest_batches_from_rows(
         targets_by_batch[bnum] = tlist
         needs_stitch = min(tlist) >= 2_800
         needs_stitch_by_batch[bnum] = needs_stitch
-        min_comp = 950 if needs_stitch else max(900, int(round(min(tlist) * min_word_ratio)))
+        min_comp = 650 if needs_stitch else max(900, int(round(min(tlist) * min_word_ratio)))
         min_comp_words_by_batch[bnum] = min_comp
         heap_cap_by_batch[bnum] = (
-            max(340, int(round(sum(tlist) / 1500.0)) + 90)
+            max(420, int(round(sum(tlist) / 1200.0)) + 120)
             if needs_stitch
             else 180
         )
@@ -202,7 +202,7 @@ def harvest_batches_from_rows(
             break
         if not title or not raw_text:
             continue
-        if len(raw_text) < 4200:
+        if len(raw_text) < 2800:
             continue
         if auto_curated_levels.is_junk_wiki_title(title):
             continue
