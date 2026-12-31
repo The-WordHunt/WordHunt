@@ -6,6 +6,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -156,12 +157,12 @@ import java.util.Locale
 private val DefaultClaySkyTint: Color get() = ClayDefaultShadowTint
 
 private val ClayPressDownSpec: FiniteAnimationSpec<Float> = tween(
-    durationMillis = 60,
+    durationMillis = 55,
     easing = FastOutSlowInEasing
 )
-private val ClayPressReleaseSpec: FiniteAnimationSpec<Float> = spring(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessHigh
+private val ClayPressReleaseSpec: FiniteAnimationSpec<Float> = tween(
+    durationMillis = 85,
+    easing = LinearOutSlowInEasing
 )
 
 private fun clayPressSpec(isPressed: Boolean): FiniteAnimationSpec<Float> =

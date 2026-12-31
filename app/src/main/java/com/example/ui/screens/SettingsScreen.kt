@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -17,6 +18,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +49,6 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.OndemandVideo
@@ -83,6 +84,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -1016,26 +1018,31 @@ private fun OfflineDictionaryCard(
         }
     }
 
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (showExpandedBody) 180f else 0f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "offline_dict_arrow_rotation"
+    )
+
     ClayCard(
         topColor = ClayWhite,
         bottomColor = cardBottomColor,
         lipColor = ClayWhiteLip,
         cornerRadius = 22.dp,
         lipHeight = 5.dp,
-        onClick = if (isComplete) null else ({ if (!isDownloading) isExpanded = !isExpanded }),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 68.dp)
             .testTag("settings_offline_dict_card")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !isComplete && !isDownloading) {
+                        isExpanded = !isExpanded
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -1099,22 +1106,33 @@ private fun OfflineDictionaryCard(
 
                 if (!isComplete) {
                     Icon(
-                        imageVector = if (showExpandedBody) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        imageVector = Icons.Rounded.ExpandMore,
                         contentDescription = null,
                         tint = ClayMutedInk,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier
+                            .size(24.dp)
+                            .graphicsLayer { rotationZ = arrowRotation }
                     )
                 }
             }
 
             AnimatedVisibility(
                 visible = showExpandedBody,
-                enter = expandVertically(tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
-                    fadeIn(tween(durationMillis = 140)),
-                exit = shrinkVertically(tween(durationMillis = 140, easing = FastOutSlowInEasing)) +
-                    fadeOut(tween(durationMillis = 100))
+                enter = expandVertically(
+                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                    expandFrom = Alignment.Top
+                ) + fadeIn(tween(durationMillis = 160)),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing),
+                    shrinkTowards = Alignment.Top
+                ) + fadeOut(tween(durationMillis = 140, easing = FastOutLinearInEasing))
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     if (showProgress) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(

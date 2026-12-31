@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -145,8 +146,7 @@ internal fun GlobalLeaderboardCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("global_leaderboard_card"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .testTag("global_leaderboard_card")
     ) {
         ClayButton(
             onClick = onToggleExpanded,
@@ -186,10 +186,14 @@ internal fun GlobalLeaderboardCard(
 
         AnimatedVisibility(
             visible = isExpanded,
-            enter = expandVertically(tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
-                fadeIn(tween(durationMillis = 140)),
-            exit = shrinkVertically(tween(durationMillis = 140, easing = FastOutSlowInEasing)) +
-                fadeOut(tween(durationMillis = 100))
+            enter = expandVertically(
+                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                expandFrom = Alignment.Top
+            ) + fadeIn(tween(durationMillis = 160)),
+            exit = shrinkVertically(
+                animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(tween(durationMillis = 140, easing = FastOutLinearInEasing))
         ) {
             ClayCard(
                 topColor = ClayWhite,
@@ -197,7 +201,9 @@ internal fun GlobalLeaderboardCard(
                 lipColor = ClayWhiteLip,
                 cornerRadius = 22.dp,
                 lipHeight = 4.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
             ) {
                 Column(
                     modifier = Modifier

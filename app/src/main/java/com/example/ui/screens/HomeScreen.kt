@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -44,7 +46,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
@@ -971,6 +972,12 @@ private fun HuntCustomParagraphCard(
         }
     }
 
+    val pasteArrowRotation by animateFloatAsState(
+        targetValue = if (pasteExpanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "paste_arrow_rotation"
+    )
+
     Box(modifier = modifier) {
         ClayCard(
             topColor = ClayWhite,
@@ -983,8 +990,7 @@ private fun HuntCustomParagraphCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(16.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -1016,21 +1022,28 @@ private fun HuntCustomParagraphCard(
                         )
                     }
                     Icon(
-                        imageVector = if (pasteExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        imageVector = Icons.Rounded.ExpandMore,
                         contentDescription = if (pasteExpanded) "Collapse" else "Expand",
-                        tint = ClayInk
+                        tint = ClayInk,
+                        modifier = Modifier.graphicsLayer { rotationZ = pasteArrowRotation }
                     )
                 }
 
                 AnimatedVisibility(
                     visible = pasteExpanded,
-                    enter = expandVertically(tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
-                        fadeIn(tween(durationMillis = 140)),
-                    exit = shrinkVertically(tween(durationMillis = 140, easing = FastOutSlowInEasing)) +
-                        fadeOut(tween(durationMillis = 100))
+                    enter = expandVertically(
+                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                        expandFrom = Alignment.Top
+                    ) + fadeIn(tween(durationMillis = 160)),
+                    exit = shrinkVertically(
+                        animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing),
+                        shrinkTowards = Alignment.Top
+                    ) + fadeOut(tween(durationMillis = 140, easing = FastOutLinearInEasing))
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
