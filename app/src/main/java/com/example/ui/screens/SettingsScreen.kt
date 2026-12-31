@@ -106,6 +106,7 @@ import com.example.domain.model.ReadingFontOption
 import com.example.domain.model.ReadingPaperTheme
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
+import com.example.ui.components.ClayIconButton
 import com.example.ui.components.EditorialDoubleRule
 import com.example.ui.components.HeaderBackButton
 import com.example.ui.components.NoOverscroll
@@ -969,10 +970,7 @@ private fun OfflineDictionaryCard(
     val isComplete = status.isStatusLoaded && status.isComplete
     val isDownloading = status.isDownloading
     val hasPartial = status.isStatusLoaded && !isComplete && status.downloadedPacks > 0
-
-    var isExpanded by remember { mutableStateOf(false) }
-    val showExpandedBody = !isComplete && (isExpanded || isDownloading)
-    val showProgress = isDownloading || (hasPartial && isExpanded)
+    val showProgressAndControls = !isComplete && (isDownloading || hasPartial)
 
     val animatedProgress by animateFloatAsState(
         targetValue = status.progressFraction,
@@ -1018,12 +1016,6 @@ private fun OfflineDictionaryCard(
         }
     }
 
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (showExpandedBody) 180f else 0f,
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-        label = "offline_dict_arrow_rotation"
-    )
-
     ClayCard(
         topColor = ClayWhite,
         bottomColor = cardBottomColor,
@@ -1039,12 +1031,9 @@ private fun OfflineDictionaryCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = !isComplete && !isDownloading) {
-                        isExpanded = !isExpanded
-                    }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
                     shape = CircleShape,
@@ -1093,6 +1082,14 @@ private fun OfflineDictionaryCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!showProgressAndControls && !isComplete && status.isStatusLoaded && sizeLabel != null) {
+                        Text(
+                            text = sizeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OnClayBlueContainer,
+                            maxLines = 1
+                        )
+                    }
                     if (!status.errorMessage.isNullOrBlank()) {
                         Text(
                             text = status.errorMessage,
@@ -1104,20 +1101,54 @@ private fun OfflineDictionaryCard(
                     }
                 }
 
-                if (!isComplete) {
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = ClayMutedInk,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .graphicsLayer { rotationZ = arrowRotation }
-                    )
+                when {
+                    isComplete -> Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = ClayGreenContainer,
+                        border = BorderStroke(1.dp, ClayGreen.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = stringResource(R.string.settings_offline_dict_btn_ready),
+                                tint = OnClayGreenContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_offline_dict_btn_ready),
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 12.sp,
+                                color = OnClayGreenContainer,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    status.isStatusLoaded && !showProgressAndControls -> ClayIconButton(
+                        onClick = onDownload,
+                        topColor = ClayBlueTop,
+                        baseColor = ClayBlue,
+                        lipColor = ClayBlueLip,
+                        size = 48.dp,
+                        lipHeight = 4.dp,
+                        modifier = Modifier.testTag("settings_offline_dict_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudDownload,
+                            contentDescription = stringResource(R.string.settings_offline_dict_btn_download),
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
 
             AnimatedVisibility(
-                visible = showExpandedBody,
+                visible = showProgressAndControls,
                 enter = expandVertically(
                     animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
                     expandFrom = Alignment.Top
@@ -1133,169 +1164,115 @@ private fun OfflineDictionaryCard(
                         .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (showProgress) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "$percent%",
-                                    fontFamily = FredokaFontFamily,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = OnClayBlueContainer
-                                )
-                                if (sizeLabel != null) {
-                                    Text(
-                                        text = sizeLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ClayMutedInk,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            LinearProgressIndicator(
-                                progress = { displayedProgress },
-                                color = ClayBlue,
-                                trackColor = ClaySoftTray,
-                                gapSize = 0.dp,
-                                drawStopIndicator = {},
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(10.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .testTag("settings_offline_dict_progress")
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "$percent%",
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = OnClayBlueContainer
                             )
+                            if (sizeLabel != null) {
+                                Text(
+                                    text = sizeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClayMutedInk,
+                                    maxLines = 1
+                                )
+                            }
                         }
-                    } else if (sizeLabel != null && status.isStatusLoaded) {
-                        Text(
-                            text = sizeLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ClayMutedInk,
-                            maxLines = 1
+                        LinearProgressIndicator(
+                            progress = { displayedProgress },
+                            color = ClayBlue,
+                            trackColor = ClaySoftTray,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .testTag("settings_offline_dict_progress")
                         )
                     }
 
-                    if (isDownloading || hasPartial) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // Cancel aborts and resets partial dictionary packs back to natural 0% phase.
-                            ClayButton(
-                                onClick = {
-                                    isExpanded = false
-                                    onCancel()
-                                },
-                                topColor = ClayRedTop,
-                                baseColor = ClayRed,
-                                lipColor = ClayRedLip,
-                                contentColor = Color.White,
-                                cornerRadius = 16.dp,
-                                lipHeight = 4.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("settings_offline_dict_cancel_button")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_offline_dict_btn_cancel),
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 15.sp,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // Stop pauses keeping partial progress and turns directly into Resume.
-                            ClayButton(
-                                onClick = {
-                                    isExpanded = true
-                                    if (isDownloading) onStop() else onDownload()
-                                },
-                                topColor = if (isDownloading) ClayYellow else ClayBlueTop,
-                                baseColor = if (isDownloading) Color(0xFFD99000) else ClayBlue,
-                                lipColor = if (isDownloading) Color(0xFFA66B00) else ClayBlueLip,
-                                contentColor = Color.White,
-                                cornerRadius = 16.dp,
-                                lipHeight = 4.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag(
-                                        if (isDownloading) "settings_offline_dict_stop_button"
-                                        else "settings_offline_dict_resume_button"
-                                    )
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isDownloading) Icons.Rounded.Stop else Icons.Rounded.CloudDownload,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            if (isDownloading) R.string.settings_offline_dict_btn_stop
-                                            else R.string.settings_offline_dict_btn_resume
-                                        ),
-                                        fontFamily = FredokaFontFamily,
-                                        fontSize = 15.sp,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    } else if (status.isStatusLoaded && !isComplete) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Cancel aborts and resets partial dictionary packs back to natural 0% phase.
                         ClayButton(
-                            onClick = {
-                                isExpanded = true
-                                onDownload()
-                            },
-                            topColor = ClayBlueTop,
-                            baseColor = ClayBlue,
-                            lipColor = ClayBlueLip,
+                            onClick = onCancel,
+                            topColor = ClayRedTop,
+                            baseColor = ClayRed,
+                            lipColor = ClayRedLip,
                             contentColor = Color.White,
                             cornerRadius = 16.dp,
                             lipHeight = 4.dp,
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .testTag("settings_offline_dict_button")
+                                .testTag("settings_offline_dict_cancel_button")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.CloudDownload,
+                                    imageVector = Icons.Rounded.Close,
                                     contentDescription = null,
                                     tint = Color.White,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = stringResource(R.string.settings_offline_dict_btn_download),
+                                    text = stringResource(R.string.settings_offline_dict_btn_cancel),
                                     fontFamily = FredokaFontFamily,
-                                    fontSize = 15.5.sp,
+                                    fontSize = 15.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // Stop pauses keeping partial progress and turns directly into Resume.
+                        ClayButton(
+                            onClick = { if (isDownloading) onStop() else onDownload() },
+                            topColor = if (isDownloading) ClayYellow else ClayBlueTop,
+                            baseColor = if (isDownloading) Color(0xFFD99000) else ClayBlue,
+                            lipColor = if (isDownloading) Color(0xFFA66B00) else ClayBlueLip,
+                            contentColor = Color.White,
+                            cornerRadius = 16.dp,
+                            lipHeight = 4.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag(
+                                    if (isDownloading) "settings_offline_dict_stop_button"
+                                    else "settings_offline_dict_resume_button"
+                                )
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isDownloading) Icons.Rounded.Stop else Icons.Rounded.CloudDownload,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (isDownloading) R.string.settings_offline_dict_btn_stop
+                                        else R.string.settings_offline_dict_btn_resume
+                                    ),
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 15.sp,
                                     color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

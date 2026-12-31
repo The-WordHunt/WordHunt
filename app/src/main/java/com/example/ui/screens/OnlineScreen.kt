@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1157,7 +1158,10 @@ internal fun OnlineProfileEditorDialog(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable { selectedAvatarId = option.id }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { selectedAvatarId = option.id }
                                 .padding(vertical = 4.dp)
                                 .testTag("online_avatar_option_${option.id}")
                         ) {
@@ -1335,7 +1339,11 @@ internal fun OnlineProfileSyncCard(
                     modifier = Modifier
                         .size(60.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onEditProfileClick)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onEditProfileClick
+                        )
                         .testTag("online_profile_avatar_button"),
                     contentAlignment = Alignment.Center
                 ) {

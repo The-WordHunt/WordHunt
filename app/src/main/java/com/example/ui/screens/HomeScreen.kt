@@ -949,34 +949,13 @@ private fun HuntTabContent(
 @Composable
 private fun HuntCustomParagraphCard(
     previewLevelState: IntState,
+    @Suppress("UNUSED_PARAMETER")
     onStartInlineCustomText: (title: String, rawBody: String, onError: (String) -> Unit) -> Unit,
     onOpenFullPasteScreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val selectedLv = previewLevelState.intValue
     val minCustomWords = remember(selectedLv) { HuntDifficultyCatalog.minCustomWordsFor(selectedLv) }
-
-    var pasteExpanded by remember { mutableStateOf(false) }
-    var customTitle by remember { mutableStateOf("") }
-    var customBody by remember { mutableStateOf("") }
-    var pasteError by remember { mutableStateOf<String?>(null) }
-    var customWordCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(customBody) {
-        if (customBody.isBlank()) {
-            customWordCount = 0
-            return@LaunchedEffect
-        }
-        delay(90L)
-        customWordCount = withContext(Dispatchers.Default) {
-            TextCleaner.countWords(customBody)
-        }
-    }
-
-    val pasteArrowRotation by animateFloatAsState(
-        targetValue = if (pasteExpanded) 180f else 0f,
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-        label = "paste_arrow_rotation"
-    )
 
     Box(modifier = modifier) {
         ClayCard(
@@ -985,159 +964,56 @@ private fun HuntCustomParagraphCard(
             lipColor = ClayWhiteLip,
             cornerRadius = 22.dp,
             lipHeight = 5.dp,
-            modifier = Modifier.fillMaxWidth()
+            onClick = onOpenFullPasteScreen,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 68.dp)
+                .testTag("open_custom_paragraph_button")
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { pasteExpanded = !pasteExpanded }
-                        .heightIn(min = 52.dp)
-                        .testTag("toggle_inline_paste_button"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_clay_paste_note_1796890319155),
-                            contentDescription = "Custom text clay pad",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                        )
+                    Image(
+                        painter = painterResource(id = R.drawable.img_clay_paste_note_1796890319155),
+                        contentDescription = "Custom text clay pad",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Play Your Own Paragraph",
                             fontFamily = FredokaFontFamily,
                             fontSize = 17.5.sp,
-                            color = ClayInk
+                            color = ClayInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Paste $minCustomWords+ words in the full editor",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClayMutedInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = if (pasteExpanded) "Collapse" else "Expand",
-                        tint = ClayInk,
-                        modifier = Modifier.graphicsLayer { rotationZ = pasteArrowRotation }
-                    )
                 }
-
-                AnimatedVisibility(
-                    visible = pasteExpanded,
-                    enter = expandVertically(
-                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-                        expandFrom = Alignment.Top
-                    ) + fadeIn(tween(durationMillis = 160)),
-                    exit = shrinkVertically(
-                        animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing),
-                        shrinkTowards = Alignment.Top
-                    ) + fadeOut(tween(durationMillis = 140, easing = FastOutLinearInEasing))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HorizontalDivider(thickness = 1.dp, color = ClayBorder.copy(alpha = 0.6f))
-
-                        OutlinedTextField(
-                            value = customTitle,
-                            onValueChange = { customTitle = it },
-                            label = { Text("Headline (optional)") },
-                            placeholder = { Text("e.g., Sunday Feature") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = ClayGreen,
-                                unfocusedBorderColor = ClayBorder
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("inline_paste_title")
-                        )
-
-                        OutlinedTextField(
-                            value = customBody,
-                            onValueChange = {
-                                customBody = it
-                                pasteError = null
-                            },
-                            label = { Text("Paste Paragraph Text") },
-                            placeholder = { Text("Paste at least $minCustomWords words...") },
-                            minLines = 5,
-                            maxLines = 10,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = ClayGreen,
-                                unfocusedBorderColor = ClayBorder
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("inline_paste_body")
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (customWordCount < minCustomWords) {
-                                    "$customWordCount / $minCustomWords words min"
-                                } else {
-                                    "$customWordCount words ready"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (customWordCount >= minCustomWords) ClayGreen else ClayMutedInk
-                            )
-                            Text(
-                                text = "Full Editor →",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ClayBlue,
-                                modifier = Modifier
-                                    .clickable(onClick = onOpenFullPasteScreen)
-                                    .padding(4.dp)
-                            )
-                        }
-
-                        if (pasteError != null) {
-                            Text(
-                                text = pasteError.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ClayRed
-                            )
-                        }
-
-                        ClayButton(
-                            onClick = {
-                                onStartInlineCustomText(customTitle, customBody) { err ->
-                                    pasteError = err
-                                }
-                            },
-                            enabled = customWordCount >= minCustomWords,
-                            topColor = ClayGreenTop,
-                            baseColor = ClayGreen,
-                            lipColor = ClayGreenLip,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("inline_paste_start_button")
-                        ) {
-                            Text(
-                                text = "Play My Paragraph",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "Open full paragraph editor",
+                    tint = ClayInk,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

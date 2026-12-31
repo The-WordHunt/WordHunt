@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -383,6 +384,8 @@ private fun MonthlyCalendarDayTile(
         .let { base ->
             if (onClick != null) {
                 base.clip(RoundedCornerShape(14.dp)).clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
                     role = Role.Button,
                     onClick = onClick
                 )

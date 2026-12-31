@@ -2060,7 +2060,11 @@ private fun TargetWordPopupRow(
                 if (onSelectForClue != null) {
                     Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onSelectForClue)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onSelectForClue
+                        )
                         .testTag("select_clue_target_${target.id}")
                 } else {
                     Modifier

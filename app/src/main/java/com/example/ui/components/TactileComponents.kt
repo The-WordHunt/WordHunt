@@ -519,6 +519,73 @@ fun ClayButton(
 }
 
 /**
+ * Compact circular 3D puffy clay icon button (no ripple, soft spring press)
+ * without ClayButton's forced full-width layout or wide horizontal padding.
+ */
+@Composable
+fun ClayIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    topColor: Color = ClayBlueTop,
+    baseColor: Color = ClayBlue,
+    lipColor: Color = ClayBlueLip,
+    enabled: Boolean = true,
+    size: Dp = 48.dp,
+    lipHeight: Dp = 4.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressActive = isPressed && enabled
+    val pressProgress by animateFloatAsState(
+        targetValue = if (pressActive) 1f else 0f,
+        animationSpec = clayPressSpec(pressActive),
+        label = "clay_icon_btn_press"
+    )
+
+    val actualTop = if (enabled) topColor else ClaySoftTray
+    val actualBase = if (enabled) baseColor else ClayBorder
+    val actualLip = if (enabled) lipColor else ClayWhiteLip
+    val bottomPadding = (lipHeight * 0.6f).coerceAtLeast(2.5.dp)
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .graphicsLayer {
+                val scale = 1f - 0.06f * pressProgress
+                scaleX = scale
+                scaleY = scale
+                translationY = (2.dp * pressProgress).toPx()
+            }
+            .padding(bottom = bottomPadding)
+            .size(size)
+            .claySurface(
+                cornerRadius = 999.dp,
+                topColor = actualTop,
+                bottomColor = actualBase,
+                shadowColor = actualLip,
+                borderColor = Color.White.copy(alpha = if (enabled) 0.55f else 0.75f),
+                shadowBlurRadius = 11.dp,
+                shadowOffsetY = 5.dp,
+                shadowAlpha = if (enabled) 0.36f else 0.20f,
+                bottomShadeAlpha = if (enabled) 0.62f else 0.35f,
+                topHighlightAlpha = if (enabled) 0.48f else 0.72f,
+                isLightFill = false
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                enabled = enabled,
+                onClick = onClick
+            )
+    ) {
+        content()
+    }
+}
+
+/**
  * Formats currency counts compactly for tight badges while keeping exact counts under 10,000.
  */
 private val UsIntegerFormat: ThreadLocal<NumberFormat> = object : ThreadLocal<NumberFormat>() {

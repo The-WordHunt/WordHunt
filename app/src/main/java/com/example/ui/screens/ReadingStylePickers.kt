@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -494,7 +495,12 @@ private fun ThemeOptionCard(
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(16.dp))
             .semantics { this.selected = selected }
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
             .testTag("settings_theme_option_${theme.id}")
     ) {
         Column(
@@ -617,7 +623,12 @@ private fun FontOptionRow(
             .heightIn(min = 58.dp)
             .clip(RoundedCornerShape(16.dp))
             .semantics { this.selected = selected }
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
             .testTag("settings_font_option_${font.id}")
     ) {
         Row(
