@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
@@ -19,6 +20,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Co
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
@@ -170,12 +172,24 @@ class AuthRepository(
                     onAuthError("Unexpected credential type.")
                 }
             } catch (e: GetCredentialCancellationException) {
-                Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-                onAuthCancelled()
+                val rawMsg = e.message.orEmpty().trim()
+                val isUserCancel = rawMsg.isBlank() ||
+                    rawMsg.contains("cancelled by the user", ignoreCase = true) ||
+                    rawMsg.contains("canceled by the user", ignoreCase = true) ||
+                    rawMsg.contains("cancelled by user", ignoreCase = true) ||
+                    rawMsg.contains("canceled by user", ignoreCase = true) ||
+                    rawMsg.contains("user cancelled", ignoreCase = true) ||
+                    rawMsg.contains("user canceled", ignoreCase = true)
+                Log.w("Auth", "Google Sign-In flow cancelled (userCancel=$isUserCancel): type=${e.type}, msg=$rawMsg", e)
+                if (isUserCancel) {
+                    onAuthCancelled()
+                } else {
+                    onAuthError("Google Sign-In aborted (${e.javaClass.simpleName}): $rawMsg")
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e("Auth", "Google Sign-In failed", e)
+                Log.e("Auth", "Google Sign-In failed: ${e.javaClass.simpleName} ${e.message}", e)
                 onAuthError(mapAuthError(e))
             }
         }
@@ -332,12 +346,17 @@ class AuthRepository(
             msg.contains("DEVELOPER_ERROR", ignoreCase = true) ||
                 msg.contains("ApiException: 10", ignoreCase = true) ||
                 msg.contains("status code: 10", ignoreCase = true) ||
+                msg.contains("28444", ignoreCase = true) ||
                 msg.contains("SHA-1", ignoreCase = true) ||
                 msg.contains("reauth failed", ignoreCase = true) ->
                 "Google Sign-In setup mismatch (DEVELOPER_ERROR). Verify SHA-1/SHA-256 fingerprints and Google Sign-In provider in Firebase Console."
             error is FirebaseAuthInvalidCredentialsException ->
-                "Google Sign-In credential was rejected. Please try signing in again."
-            else -> error.localizedMessage?.takeIf { it.isNotBlank() } ?: "Sign in failed."
+                "Google Sign-In credential was rejected (${error.errorCode}). Please try signing in again."
+            error is FirebaseAuthException ->
+                "${error.localizedMessage?.takeIf { it.isNotBlank() } ?: "Sign in failed."} [${error.errorCode}]"
+            error is GetCredentialException ->
+                "${error.localizedMessage?.takeIf { it.isNotBlank() } ?: "Sign in failed."} [${error.javaClass.simpleName}: ${error.type}]"
+            else -> error.localizedMessage?.takeIf { it.isNotBlank() } ?: "Sign in failed. [${error.javaClass.simpleName}]"
         }
     }
 
