@@ -995,5 +995,142 @@ class CuratedLevelsTests(unittest.TestCase):
         self.assertEqual([b["id"] for b in merged["levelBatches"]], ["levels_0001_0100", "levels_0101_0200"])
 
 
+class AutoHarvestLevelsTests(unittest.TestCase):
+    def _make_unique_prose(self, seed: str, target_words: int) -> str:
+        # Build clean English prose with enough distinct sentences and varied vocabulary
+        base_sentences = [
+            f"Researchers studying {seed} documented its historical origins, regional variations, and lasting influence across centuries.",
+            f"Field observations of {seed} revealed intricate structures shaped by geography, cultural exchange, and practical innovation.",
+            f"Archival records describe how communities adapted {seed} to solve everyday challenges and share enduring knowledge.",
+            f"Comparative studies connect {seed} with neighboring traditions, demonstrating steady evolution through careful craftsmanship.",
+            f"Modern scholars examine {seed} using systematic evidence, verifying earlier accounts with transparent analytical methods.",
+        ]
+        out = []
+        wc = 0
+        idx = 0
+        while wc < target_words:
+            s = base_sentences[idx % len(base_sentences)]
+            out.append(s)
+            wc += len(s.split())
+            idx += 1
+        return " ".join(out)
+
+    def test_all_98_configs_match_topics_index_verbatim(self) -> None:
+        import topic_harvest_configs
+
+        idx_path = Path(__file__).resolve().parent / "curated_batches" / "topics_index.json"
+        data = json.loads(idx_path.read_text(encoding="utf-8"))
+        by_num = {int(b["batchNumber"]): b for b in data["batches"]}
+
+        self.assertEqual(sorted(topic_harvest_configs.TOPIC_HARVEST_CONFIGS.keys()), list(range(3, 101)))
+        for bnum, (heading, theme, categories, queries) in topic_harvest_configs.TOPIC_HARVEST_CONFIGS.items():
+            ref = by_num[bnum]
+            self.assertEqual(heading, ref["heading"], f"Heading mismatch at batch {bnum}")
+            self.assertEqual(theme, ref["theme"], f"Theme mismatch at batch {bnum}")
+            self.assertGreaterEqual(len(categories), 4, f"Too few categories at batch {bnum}")
+            self.assertGreaterEqual(len(queries), 6, f"Too few queries at batch {bnum}")
+            self.assertTrue(all(c.startswith("Category:") for c in categories), f"Bad category prefix at batch {bnum}")
+
+    def test_junk_title_filter_blocks_lists_years_and_disambig(self) -> None:
+        import auto_curated_levels
+
+        for bad in (
+            "List of sports",
+            "Outline of physics",
+            "Index of dance topics",
+            "Timeline of chemistry",
+            "Category:Sports",
+            "Mercury (disambiguation)",
+            "2024",
+            "2018 FIFA World Cup",
+            "1999–2000 Premier League",
+        ):
+            self.assertTrue(auto_curated_levels.is_junk_wiki_title(bad), f"Should reject: {bad}")
+        for good in ("Association football", "Diwali", "Quantum mechanics", "Ballet", "Piano"):
+            self.assertFalse(auto_curated_levels.is_junk_wiki_title(good), f"Should accept: {good}")
+
+    def test_harvest_batch_3_single_articles_and_maturity_order(self) -> None:
+        import auto_curated_levels
+
+        def fake_discover(categories, queries, target_pool_size, min_est_words):
+            rows = [{"title": "List of Olympic sports", "estWords": 5000, "sourceKind": "cat", "rank": 0}]
+            for i in range(130):
+                rows.append({"title": f"Sport Discipline {i + 1}", "estWords": 1500, "sourceKind": "cat", "rank": i})
+            return rows
+
+        def fake_fetch(source, page):
+            idx = int(page.split()[-1])
+            if idx <= 5:
+                return (page, self._make_unique_prose(f"short_{idx}", 300), f"https://en.wikipedia.org/wiki/{page}")
+            return (page, self._make_unique_prose(f"sport_{idx}_entry_{idx * 7}", 1150), f"https://en.wikipedia.org/wiki/{page}")
+
+        dedup: set[str] = set()
+        assigned, report = auto_curated_levels.harvest_batch_100(
+            batch_num=3,
+            heading="Sports & Athletics",
+            theme="WORLD",
+            categories=["Category:Sports"],
+            queries=["sport"],
+            seen_dedup_keys=dedup,
+            freq_ranks={},
+            discover_fn=fake_discover,
+            fetch_page_fn=fake_fetch,
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            score_maturity_fn=lambda text, ranks, w: float(len(text.split()) % 37),
+            max_workers=1,
+        )
+        self.assertTrue(report["allPassed"], report)
+        self.assertEqual(len(assigned), 100)
+        self.assertEqual(report["stitchedLevels"], 0)
+        scores = [assigned[lvl]["maturityScore"] for lvl in range(201, 301)]
+        self.assertEqual(scores, sorted(scores))
+        self.assertTrue(all(assigned[lvl]["wordCount"] >= 950 for lvl in range(201, 301)))
+        self.assertEqual(len([k for k in dedup if k.startswith("t:")]), 100)
+
+    def test_harvest_batch_100_same_topic_stitching_hits_exact_curve(self) -> None:
+        import auto_curated_levels
+        import curated_levels
+
+        def fake_discover(categories, queries, target_pool_size, min_est_words):
+            return [
+                {"title": f"Quantum Concept {i + 1}", "estWords": 5500, "sourceKind": "cat", "rank": i}
+                for i in range(460)
+            ]
+
+        def fake_fetch(source, page):
+            idx = int(page.split()[-1])
+            return (
+                page,
+                self._make_unique_prose(f"quantum_phenomenon_{idx}_field_{idx * 13}", 5200),
+                f"https://en.wikipedia.org/wiki/{page}",
+            )
+
+        dedup: set[str] = set()
+        assigned, report = auto_curated_levels.harvest_batch_100(
+            batch_num=100,
+            heading="Quantum Mechanics",
+            theme="ASTRONOMY",
+            categories=["Category:Quantum mechanics"],
+            queries=["quantum mechanics"],
+            seen_dedup_keys=dedup,
+            freq_ranks={},
+            discover_fn=fake_discover,
+            fetch_page_fn=fake_fetch,
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            score_maturity_fn=lambda text, ranks, w: float(len(text.split()) % 29),
+            max_workers=1,
+        )
+        self.assertTrue(report["allPassed"], report)
+        self.assertEqual(len(assigned), 100)
+        self.assertEqual(report["stitchedLevels"], 100)
+        for lvl in range(9901, 10001):
+            target = curated_levels.campaign_target_word_count(lvl)
+            min_ok = int(round(target * 0.95))
+            max_ok = int(round(target * 1.25))
+            wc = assigned[lvl]["wordCount"]
+            self.assertGreaterEqual(wc, min_ok, f"Level {lvl} too short: {wc} < {min_ok}")
+            self.assertLessEqual(wc, max_ok, f"Level {lvl} too long: {wc} > {max_ok}")
+
+
 if __name__ == "__main__":
     unittest.main()

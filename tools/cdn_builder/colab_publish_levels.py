@@ -113,6 +113,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--rebuild", action="store_true", help="Rebuild [--batch-start..--batch-end] cleanly while preserving other batches")
     parser.add_argument("--sample", action="store_true", help="Use offline sample mode instead of live web scraping")
     parser.add_argument("--curated-dir", help="Strict 1-to-1 curated batch directory (e.g. /content/WordHunt/tools/cdn_builder/curated_batches)")
+    parser.add_argument("--auto-harvest", action="store_true", help="Auto-harvest 100 verified on-topic Wikipedia articles per batch (Batches 3..100, zero Gutenberg fallback)")
+    parser.add_argument("--print-titles", action="store_true", help="Print all 100 selected titles per harvested batch")
     parser.add_argument("--audit-dir", help="Optional directory to save audit_batch_XXX.json reports (never pushed to CDN repo)")
     parser.add_argument("--allow-partial-audit", action="store_true", help="Allow partial curated results during dry-run inspection")
     parser.add_argument("--content-version", help="Override manifest contentVersion (default: YYYY.MM.DD.1)")
@@ -156,6 +158,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         fetch_argv.append("--sample")
     if args.curated_dir:
         fetch_argv.extend(["--curated-dir", args.curated_dir])
+    if args.auto_harvest:
+        fetch_argv.append("--auto-harvest")
+    if args.print_titles:
+        fetch_argv.append("--print-titles")
     if args.audit_dir:
         fetch_argv.extend(["--audit-dir", args.audit_dir])
     if args.allow_partial_audit:

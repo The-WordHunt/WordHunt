@@ -41,8 +41,10 @@ BUILDER_DIR = Path(__file__).resolve().parent
 if str(BUILDER_DIR) not in sys.path:
     sys.path.insert(0, str(BUILDER_DIR))
 
+import auto_curated_levels
 import build_cdn_packs as cdn_base
 import curated_levels
+import topic_harvest_configs
 
 USER_AGENT = "WordHuntCdnBuilder/1.0 (https://github.com/The-WordHunt/WordHunt)"
 MAX_BATCHES = 100
@@ -1886,6 +1888,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Optional directory to write audit_batch_XXX.json reports (defaults outside levels/)",
     )
     parser.add_argument(
+        "--auto-harvest",
+        action="store_true",
+        help="Auto-discover & quality-gate 100 on-topic English Wikipedia articles per batch (Batches 3..100, zero Gutenberg fallback)",
+    )
+    parser.add_argument(
+        "--print-titles",
+        action="store_true",
+        help="Print all 100 selected titles per harvested batch",
+    )
+    parser.add_argument(
         "--allow-partial-audit",
         action="store_true",
         help="Emit/continue even if some curated slots fail audit (for inspection only; do not use for live publish)",
@@ -1928,11 +1940,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         if removed:
             print(f"[rebuild] Cleared {len(removed)} checkpoint levels in {sel_start}..{sel_end}; kept {len(levels_by_num)} other levels.")
 
-    if args.out_cdn and not args.curated_dir:
+    if args.out_cdn and not args.curated_dir and not args.auto_harvest:
         skip_rng = (sel_start, sel_end) if args.rebuild else None
         seeded_cnt = seed_seen_keys_from_existing_batches(Path(args.out_cdn), seen_dedup_keys, skip_level_range=skip_rng)
         if seeded_cnt > 0:
             print(f"[dedup] Seeded {seeded_cnt} existing CDN level fingerprints from {args.out_cdn}")
+    elif args.out_cdn and args.auto_harvest:
+        # Only seed locked clean batches (Batch 1..2 + any kept checkpoint outside rebuild range)
+        # so broken old CDN batches 3..100 never block valid new Wikipedia titles.
+        skip_rng = (201, 10_000)
+        seeded_cnt = seed_seen_keys_from_existing_batches(Path(args.out_cdn), seen_dedup_keys, skip_level_range=skip_rng)
+        if seeded_cnt > 0:
+            print(f"[dedup] Seeded {seeded_cnt} locked Batch 1-2 fingerprints from {args.out_cdn}")
 
     curated_dir = Path(args.curated_dir) if args.curated_dir else None
     if curated_dir is not None and not curated_dir.is_absolute():
@@ -1944,6 +1963,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         audit_dir = Path(args.audit_dir)
     elif curated_dir is not None:
         audit_dir = (Path(args.checkpoint).parent / "curated_audits") if ckpt_path else (curated_dir / "_audits")
+    elif args.auto_harvest:
+        audit_dir = (Path(args.checkpoint).parent / "curated_audits") if ckpt_path else (BUILDER_DIR / "curated_batches" / "_audits")
 
     curated_any_failed = False
     for b_one_based in range(args.batch_start, args.batch_end + 1):
@@ -1952,8 +1973,66 @@ def main(argv: Optional[List[str]] = None) -> int:
         start_lvl = spec["startLevel"]
         end_lvl = spec["endLevel"]
         already_have = all(lvl in levels_by_num for lvl in range(start_lvl, end_lvl + 1))
-        if already_have and not (curated_dir is not None and args.rebuild):
+        if already_have and not ((curated_dir is not None or args.auto_harvest) and args.rebuild):
             print(f"[batch {b_one_based:03d}] Restored {start_lvl}..{end_lvl} from checkpoint.")
+            continue
+
+        if args.auto_harvest:
+            cfg = topic_harvest_configs.TOPIC_HARVEST_CONFIGS.get(b_one_based)
+            if cfg is None:
+                print(
+                    f"[error] No auto-harvest config for batch {b_one_based:03d} (supported: 3..100).",
+                    file=sys.stderr,
+                )
+                curated_any_failed = True
+                continue
+            heading, theme, categories, queries = cfg
+            print(
+                f"[harvest {b_one_based:03d}] Discovering Levels {start_lvl}..{end_lvl}: "
+                f"{heading} ({theme}) ..."
+            )
+            discover_fn = lambda categories, queries, target_pool_size, min_est_words: auto_curated_levels.discover_wiki_candidates(
+                categories=categories,
+                queries=queries,
+                http_get_json=_http_get_json,
+                target_pool_size=target_pool_size,
+                min_est_words=min_est_words,
+            )
+            fetch_fn = lambda src, pg: curated_levels._default_fetch_raw_page(
+                source=src,
+                page=pg,
+                http_get_json=_http_get_json,
+                http_get_text=_http_get_text,
+                clean_prose_fn=clean_level_prose,
+            )
+            batch_levels, report = auto_curated_levels.harvest_batch_100(
+                batch_num=b_one_based,
+                heading=heading,
+                theme=theme,
+                categories=categories,
+                queries=queries,
+                seen_dedup_keys=seen_dedup_keys,
+                freq_ranks=freq_ranks,
+                discover_fn=discover_fn,
+                fetch_page_fn=fetch_fn,
+                trim_fn=trim_to_word_window,
+                score_maturity_fn=compute_reading_maturity,
+            )
+            auto_curated_levels.print_harvest_summary(report, print_all_titles=args.print_titles)
+            if audit_dir is not None:
+                report_path = curated_levels.write_audit_report(report, audit_dir)
+                print(f"[audit batch {b_one_based:03d}] Wrote report -> {report_path}")
+            if not report["allPassed"]:
+                curated_any_failed = True
+                if not args.allow_partial_audit:
+                    print(
+                        f"[error] Harvest batch {b_one_based:03d} achieved {report['passedCount']}/100; "
+                        "skipping pack/push for safety.",
+                        file=sys.stderr,
+                    )
+                    continue
+            levels_by_num.update(batch_levels)
+            save_checkpoint(ckpt_path, levels_by_num, seen_dedup_keys)
             continue
 
         if curated_dir is not None:

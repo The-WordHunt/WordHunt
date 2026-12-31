@@ -1,0 +1,629 @@
+#!/usr/bin/env python3
+"""
+Automated Topic-Anchored Wikipedia Harvester for WordHunt Batches 3..100
+========================================================================
+
+Replaces blind manual 100-title JSON guessing with fast, live English
+Wikipedia Category + Search harvesting backed by the exact same strict
+Quality Gate as `curated_levels.py`:
+
+  1. Phase 1 (fast metadata discovery): fetches 300-600 candidate titles +
+     live article byte-lengths / word counts via MediaWiki `categorymembers`
+     and `list=search` APIs (50 items per request).
+  2. Strict pre-filter: rejects `List of`, `Outline of`, `Index of`,
+     `Timeline of`, `Glossary of`, disambiguations, stubs, year pages, and
+     anything already used in earlier batches.
+  3. Phase 2 (parallel fetch + prose Quality Gate): cleans prose, verifies
+     alpha ratio, symbol/formula density, sentence count, and body hash.
+  4. Same-topic stitching (only for long Tier 4-5 targets or rare short
+     pools): combines distinct passing articles from the EXACT SAME batch
+     category pool to match the fixed 1,000 -> 20,000 word curve. ZERO
+     random Project Gutenberg fallback!
+  5. 2D reading maturity sort: orders the final 100 levels so slot 1 is the
+     smoothest read and slot 100 is the richest read.
+"""
+
+from __future__ import annotations
+
+import concurrent.futures
+import re
+import time
+import urllib.parse
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+import build_cdn_packs as cdn_base
+import curated_levels
+
+WIKI_HOST = "en.wikipedia.org"
+
+BAD_TITLE_PREFIX_RE = re.compile(
+    r"^(?:list of|lists of|index of|outline of|timeline of|glossary of|bibliography of|"
+    r"portal:|category:|template:|wikipedia:|file:|help:|draft:|module:|book:|"
+    r"comparison of|table of|summary of|draft of|chronology of)\b",
+    re.IGNORECASE,
+)
+BAD_TITLE_SUBSTR_RE = re.compile(
+    r"(?:\(disambiguation\)|\(list\)|\bseason\b|\bchampionships\s+\d{4}\b|\b\d{4}\s+in\b)",
+    re.IGNORECASE,
+)
+YEAR_ONLY_RE = re.compile(r"^\d{3,4}s?(?:\s+(?:BC|AD|BCE|CE))?$", re.IGNORECASE)
+DISAMBIG_RE = re.compile(r"\b(?:may refer to|can refer to|commonly refers to)\s*:", re.IGNORECASE)
+
+
+def is_junk_wiki_title(title: str) -> bool:
+    t = (title or "").strip()
+    if not t or len(t) < 2 or len(t) > 100:
+        return True
+    if BAD_TITLE_PREFIX_RE.search(t):
+        return True
+    if BAD_TITLE_SUBSTR_RE.search(t):
+        return True
+    if YEAR_ONLY_RE.match(t):
+        return True
+    # Drop pure season/tournament-year titles like "2018 FIFA World Cup" or "1994 NBA Finals"
+    if re.match(r"^(?:19|20)\d{2}[–\-]\d{2,4}\s+", t):
+        return True
+    if re.match(r"^(?:19|20)\d{2}\s+.{0,40}(?:tour|season|cup|games|election|olympics|championship|series|award|open|grand prix)$", t, re.IGNORECASE):
+        return True
+    return False
+
+
+def discover_wiki_candidates(
+    categories: Sequence[str],
+    queries: Sequence[str],
+    http_get_json: Callable[..., Optional[Dict[str, Any]]],
+    target_pool_size: int = 380,
+    min_est_words: int = 850,
+    expand_subcats: bool = True,
+    max_subcats_per_cat: int = 4,
+) -> List[Dict[str, Any]]:
+    """
+    Fast metadata-only discovery on English Wikipedia.
+    Returns candidate dicts sorted by (relevance priority, rich length):
+      `{"title": str, "estWords": int, "sourceKind": "cat"|"subcat"|"search", "rank": int}`
+    """
+    candidates_by_key: Dict[str, Dict[str, Any]] = {}
+    discovered_subcats: List[str] = []
+
+    def _add_candidate(title: str, est_words: int, kind: str, rank: int) -> None:
+        if is_junk_wiki_title(title):
+            return
+        if est_words < min_est_words:
+            return
+        key = curated_levels.normalize_title_key(title)
+        prev = candidates_by_key.get(key)
+        if prev is None:
+            candidates_by_key[key] = {
+                "title": title.strip(),
+                "estWords": int(est_words),
+                "sourceKind": kind,
+                "rank": int(rank),
+            }
+        else:
+            # Prefer higher-priority source and keep the larger known size estimate
+            prev["estWords"] = max(prev["estWords"], int(est_words))
+            if kind == "cat" and prev["sourceKind"] != "cat":
+                prev["sourceKind"] = kind
+                prev["rank"] = min(prev["rank"], int(rank))
+
+    def _fetch_category_pages(cat_title: str, kind: str, base_rank: int, limit: int = 50) -> None:
+        params = urllib.parse.urlencode({
+            "action": "query",
+            "generator": "categorymembers",
+            "gcmtitle": cat_title,
+            "gcmnamespace": "0",
+            "gcmtype": "page",
+            "gcmlimit": str(min(50, max(10, limit))),
+            "prop": "info",
+            "format": "json",
+        })
+        data = http_get_json(f"https://{WIKI_HOST}/w/api.php?{params}", timeout=15, retries=2)
+        if not data:
+            return
+        pages = data.get("query", {}).get("pages", {})
+        if not isinstance(pages, dict):
+            return
+        for page_obj in pages.values():
+            if not isinstance(page_obj, dict):
+                continue
+            title = str(page_obj.get("title") or "").strip()
+            byte_len = int(page_obj.get("length") or 0)
+            # Cleaned prose is typically ~6.8-8 bytes per prose word on Wikipedia (markup/refs take extra)
+            est_words = int(byte_len / 7.2)
+            _add_candidate(title, est_words, kind, base_rank)
+
+    def _fetch_subcats(cat_title: str, limit: int) -> List[str]:
+        params = urllib.parse.urlencode({
+            "action": "query",
+            "list": "categorymembers",
+            "cmtitle": cat_title,
+            "cmnamespace": "14",
+            "cmtype": "subcat",
+            "cmlimit": str(min(20, max(2, limit))),
+            "format": "json",
+        })
+        data = http_get_json(f"https://{WIKI_HOST}/w/api.php?{params}", timeout=12, retries=1)
+        if not data:
+            return []
+        members = data.get("query", {}).get("categorymembers", [])
+        out: List[str] = []
+        for m in members:
+            st = str(m.get("title") or "").strip()
+            if not st:
+                continue
+            low = st.lower()
+            if any(bad in low for bad in ("by country", "by year", "by century", "by decade", "lists of", "stubs", "templates", "wikipedia", "organizations", "people", "associations", "federations")):
+                continue
+            out.append(st)
+        return out
+
+    def _fetch_search_candidates(query: str, base_rank: int, limit: int = 50, offset: int = 0) -> None:
+        params = urllib.parse.urlencode({
+            "action": "query",
+            "list": "search",
+            "srsearch": query.strip(),
+            "srnamespace": "0",
+            "srlimit": str(min(50, max(10, limit))),
+            "sroffset": str(max(0, offset)),
+            "srprop": "wordcount|size",
+            "format": "json",
+        })
+        data = http_get_json(f"https://{WIKI_HOST}/w/api.php?{params}", timeout=15, retries=2)
+        if not data:
+            return
+        hits = data.get("query", {}).get("search", [])
+        for idx, hit in enumerate(hits):
+            if not isinstance(hit, dict):
+                continue
+            title = str(hit.get("title") or "").strip()
+            # `wordcount` includes wikitext/refs so apply ~0.58 factor for conservative clean-prose estimate
+            raw_wc = int(hit.get("wordcount") or 0)
+            est_words = int(raw_wc * 0.62) if raw_wc > 0 else int(int(hit.get("size") or 0) / 7.5)
+            _add_candidate(title, est_words, "search", base_rank + idx)
+
+    # 1. Primary curated categories
+    for idx, cat in enumerate(categories):
+        _fetch_category_pages(cat, "cat", idx * 10, limit=50)
+        if expand_subcats and len(discovered_subcats) < 24:
+            for sc in _fetch_subcats(cat, max_subcats_per_cat):
+                if sc not in discovered_subcats and sc not in categories:
+                    discovered_subcats.append(sc)
+
+    # 2. Focused topic search queries (50 results per call with live wordcount!)
+    for idx, query in enumerate(queries):
+        _fetch_search_candidates(query, idx * 20, limit=50, offset=0)
+
+    # 3. Expand curated subcategories if we still want a richer candidate pool
+    if expand_subcats and len(candidates_by_key) < target_pool_size:
+        for idx, sc in enumerate(discovered_subcats):
+            if len(candidates_by_key) >= target_pool_size + 120:
+                break
+            _fetch_category_pages(sc, "subcat", 100 + idx * 5, limit=50)
+
+    # 4. Deeper search page (offset=50) if still below pool target
+    if len(candidates_by_key) < target_pool_size:
+        for idx, query in enumerate(queries[:6]):
+            if len(candidates_by_key) >= target_pool_size + 100:
+                break
+            _fetch_search_candidates(query, 300 + idx * 20, limit=50, offset=50)
+
+    kind_weight = {"cat": 0, "search": 1, "subcat": 2}
+    ordered = sorted(
+        candidates_by_key.values(),
+        key=lambda c: (
+            kind_weight.get(c["sourceKind"], 3),
+            # Prefer solid multi-thousand-word articles early so fetch success rate is near 95%
+            0 if c["estWords"] >= 1400 else 1,
+            c["rank"],
+            -c["estWords"],
+        ),
+    )
+    return ordered[: max(target_pool_size, 150)]
+
+
+def _check_single_article_quality(
+    title: str,
+    body: str,
+    min_words: int,
+    max_symbol_ratio: float = 0.025,
+    min_alpha_ratio: float = 0.72,
+) -> Tuple[bool, str, int, Dict[str, Any]]:
+    clean = (body or "").strip()
+    if not clean:
+        return False, "EMPTY", 0, {}
+    if DISAMBIG_RE.search(clean[:260]):
+        return False, "DISAMBIGUATION", cdn_base.count_words(clean), {}
+    wc = cdn_base.count_words(clean)
+    if wc < min_words:
+        return False, f"TOO_SHORT ({wc} < {min_words})", wc, {}
+    metrics = curated_levels._compute_text_quality_metrics(clean)
+    if metrics["sentenceCount"] < 5:
+        return False, f"STUB_PROSE ({metrics['sentenceCount']})", wc, metrics
+    if metrics["alphaRatio"] < min_alpha_ratio:
+        return False, f"LOW_ALPHA ({metrics['alphaRatio']:.2f})", wc, metrics
+    if metrics["symbolRatio"] > max_symbol_ratio:
+        return False, f"HIGH_SYMBOL ({metrics['symbolRatio']:.3f})", wc, metrics
+    return True, "PASS", wc, metrics
+
+
+def _stitch_same_topic_bundle(
+    primary: Dict[str, Any],
+    spare_pool: List[Dict[str, Any]],
+    target_min: int,
+    target_max: int,
+    trim_fn: Callable[[str, int, int], str],
+    used_title_keys: Set[str],
+    used_body_fps: Set[str],
+) -> Optional[Dict[str, Any]]:
+    """
+    Combine `primary` with distinct verified same-batch articles from `spare_pool`
+    until cleaned word count fits `[target_min, target_max]`. Marks consumed
+    companions in `used_title_keys` / `used_body_fps` so zero text is ever reused.
+    """
+    parts: List[str] = [primary["body"]]
+    urls: List[str] = list(primary.get("sourceUrls") or [])
+    consumed: List[Dict[str, Any]] = [primary]
+    total_wc = int(primary["wordCount"])
+
+    # Consume largest/closest unused same-batch articles cleanly (max 10 parts per grand 20k level)
+    while total_wc < target_min and len(consumed) < 12:
+        needed = target_min - total_wc
+        best_idx: Optional[int] = None
+        best_score: Optional[Tuple[int, int]] = None
+        for idx, cand in enumerate(spare_pool):
+            tk = cand["titleKey"]
+            bfp = cand["bodyFp"]
+            if tk in used_title_keys or bfp in used_body_fps:
+                continue
+            cw = int(cand["wordCount"])
+            # Prefer articles that bring us cleanly over `needed` without huge excess, else largest
+            if cw >= needed:
+                score = (0, cw - needed)
+            else:
+                score = (1, needed - cw)
+            if best_score is None or score < best_score:
+                best_score = score
+                best_idx = idx
+        if best_idx is None:
+            break
+        comp = spare_pool.pop(best_idx)
+        consumed.append(comp)
+        parts.append(f"{comp['title']}\n\n{comp['body']}")
+        urls.extend(comp.get("sourceUrls") or [])
+        total_wc += int(comp["wordCount"])
+
+    if total_wc < target_min:
+        return None
+
+    combined = "\n\n".join(parts).strip()
+    final_wc = cdn_base.count_words(combined)
+    if final_wc > target_max:
+        trimmed = trim_fn(combined, target_min, target_max).strip()
+        if trimmed:
+            combined = trimmed
+            final_wc = cdn_base.count_words(combined)
+
+    if final_wc < target_min:
+        return None
+
+    for item in consumed:
+        used_title_keys.add(item["titleKey"])
+        used_body_fps.add(item["bodyFp"])
+
+    return {
+        "title": primary["title"],
+        "body": combined,
+        "wordCount": final_wc,
+        "sourceUrls": urls,
+        "partsCount": len(consumed),
+        "titleKey": primary["titleKey"],
+        "bodyFp": curated_levels.body_fingerprint(combined),
+    }
+
+
+def harvest_batch_100(
+    batch_num: int,
+    heading: str,
+    theme: str,
+    categories: Sequence[str],
+    queries: Sequence[str],
+    seen_dedup_keys: Set[str],
+    freq_ranks: Dict[str, int],
+    discover_fn: Callable[..., List[Dict[str, Any]]],
+    fetch_page_fn: Callable[[str, str], Optional[Tuple[str, str, str]]],
+    trim_fn: Callable[[str, int, int], str],
+    score_maturity_fn: Callable[[str, Dict[str, int], float], float],
+    max_workers: int = 8,
+    min_word_ratio: float = 0.95,
+    max_word_ratio: float = 1.25,
+) -> Tuple[Dict[int, Dict[str, Any]], Dict[str, Any]]:
+    """
+    Fully automated strict 100-level harvest for one campaign batch.
+    Returns `(assigned_levels_by_num, audit_report)`.
+    """
+    t0 = time.time()
+    start_lvl = (batch_num - 1) * curated_levels.BATCH_SIZE + 1
+    end_lvl = batch_num * curated_levels.BATCH_SIZE
+    targets = [curated_levels.campaign_target_word_count(lvl) for lvl in range(start_lvl, end_lvl + 1)]
+    batch_min_target = min(targets)
+    batch_max_target = max(targets)
+    needs_stitching = batch_min_target >= 2_800
+
+    # For single-article batches (B3..B52), prefer clean standalone articles >= 0.95 * min_target.
+    # For long Tier 4-5 batches (B53..B100), harvest a rich pool of >= 950-word same-topic articles
+    # and stitch distinct passing companions to reach exact 5,000 -> 20,000 word curve targets.
+    min_component_words = (
+        950 if needs_stitching
+        else max(900, int(round(batch_min_target * min_word_ratio)))
+    )
+    desired_pool_count = (
+        max(220, int(round(sum(targets) / 1700.0)) + 40)
+        if needs_stitching
+        else 145
+    )
+    # Cap discovery size sensibly for phone/Colab speed
+    desired_discovery = min(900, max(360, desired_pool_count * 2 + 80))
+
+    raw_candidates = discover_fn(
+        categories=categories,
+        queries=queries,
+        target_pool_size=desired_discovery,
+        min_est_words=max(750, int(min_component_words * 0.85)),
+    )
+
+    existing_title_keys = {k for k in seen_dedup_keys if k.startswith("t:")}
+    existing_body_fps = {k for k in seen_dedup_keys if k.startswith("b:")}
+
+    filtered_cands: List[Dict[str, Any]] = []
+    seen_cand_keys: Set[str] = set()
+    for c in raw_candidates:
+        title = str(c.get("title") or "").strip()
+        if not title or is_junk_wiki_title(title):
+            continue
+        tk = curated_levels.normalize_title_key(title)
+        if tk in existing_title_keys or tk in seen_cand_keys:
+            continue
+        seen_cand_keys.add(tk)
+        filtered_cands.append(c)
+
+    # Fetch full text in waves until we have enough verified passing articles
+    verified_pool: List[Dict[str, Any]] = []
+    pool_title_keys: Set[str] = set()
+    pool_body_fps: Set[str] = set()
+    rejected_counts: Dict[str, int] = {}
+    fetched_total = 0
+
+    def _fetch_one(cand_title: str) -> Tuple[str, Optional[Tuple[str, str, str]]]:
+        try:
+            return cand_title, fetch_page_fn("en_wiki", cand_title)
+        except Exception:
+            return cand_title, None
+
+    total_words_in_pool = 0
+    needed_total_words = int(sum(targets) * 1.18)
+
+    cursor = 0
+    wave_size = 48
+    while cursor < len(filtered_cands):
+        have_enough_count = len(verified_pool) >= desired_pool_count
+        have_enough_words = (not needs_stitching) or (total_words_in_pool >= needed_total_words and len(verified_pool) >= 120)
+        if have_enough_count and have_enough_words:
+            break
+        if (not needs_stitching) and len(verified_pool) >= 122:
+            break
+
+        wave = filtered_cands[cursor : cursor + wave_size]
+        cursor += len(wave)
+        fetched_total += len(wave)
+
+        if max_workers <= 1:
+            results = [_fetch_one(c["title"]) for c in wave]
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                results = list(pool.map(lambda c: _fetch_one(c["title"]), wave))
+
+        for orig_title, res in results:
+            if res is None:
+                rejected_counts["MISSING_PAGE"] = rejected_counts.get("MISSING_PAGE", 0) + 1
+                continue
+            resolved_title, cleaned_body, src_url = res
+            if is_junk_wiki_title(resolved_title):
+                rejected_counts["JUNK_TITLE"] = rejected_counts.get("JUNK_TITLE", 0) + 1
+                continue
+            tk = curated_levels.normalize_title_key(resolved_title)
+            if tk in existing_title_keys or tk in pool_title_keys:
+                rejected_counts["DUPLICATE_TITLE"] = rejected_counts.get("DUPLICATE_TITLE", 0) + 1
+                continue
+            passed, reason, wc, metrics = _check_single_article_quality(
+                resolved_title, cleaned_body, min_words=min_component_words
+            )
+            if not passed:
+                tag = reason.split(" ", 1)[0]
+                rejected_counts[tag] = rejected_counts.get(tag, 0) + 1
+                continue
+            bfp = curated_levels.body_fingerprint(cleaned_body)
+            if bfp in existing_body_fps or bfp in pool_body_fps:
+                rejected_counts["DUPLICATE_BODY"] = rejected_counts.get("DUPLICATE_BODY", 0) + 1
+                continue
+
+            pool_title_keys.add(tk)
+            pool_body_fps.add(bfp)
+            verified_pool.append({
+                "title": resolved_title,
+                "body": cleaned_body,
+                "wordCount": wc,
+                "sourceUrls": [src_url] if src_url else [],
+                "titleKey": tk,
+                "bodyFp": bfp,
+                "metrics": metrics,
+            })
+            total_words_in_pool += wc
+
+    # Second-chance smaller articles only if single-article pool < 100
+    used_title_keys: Set[str] = set()
+    used_body_fps: Set[str] = set()
+
+    # Build 100 exact curve-matched bundles
+    # Sort pool by largest first for long targets (fewer stitches!), or closest-to-target for normal targets
+    if needs_stitching:
+        verified_pool.sort(key=lambda x: -x["wordCount"])
+    else:
+        verified_pool.sort(key=lambda x: (0 if x["wordCount"] >= int(batch_max_target * min_word_ratio) else 1, -x["wordCount"]))
+
+    working_pool = list(verified_pool)
+    built_items: List[Dict[str, Any]] = []
+    stitched_count = 0
+
+    for idx in range(curated_levels.BATCH_SIZE):
+        # All batches have max/min <= 1.045, so assembling around batch_max_target
+        # guarantees every slot passes exact [min_allowed, max_allowed] after maturity sorting.
+        target = batch_max_target
+        min_allowed = max(100, int(round(target * min_word_ratio)))
+        max_allowed = max(min_allowed, int(round(target * max_word_ratio)))
+
+        # First try a single clean standalone article
+        picked_idx: Optional[int] = None
+        for p_idx, cand in enumerate(working_pool):
+            if cand["titleKey"] in used_title_keys or cand["bodyFp"] in used_body_fps:
+                continue
+            if cand["wordCount"] >= min_allowed:
+                # Prefer standalone articles closer to max_allowed (less aggressive trimming)
+                picked_idx = p_idx
+                if cand["wordCount"] <= max_allowed * 3:
+                    break
+
+        if picked_idx is not None:
+            primary = working_pool.pop(picked_idx)
+            final_body = primary["body"]
+            final_wc = primary["wordCount"]
+            if final_wc > max_allowed:
+                trimmed = trim_fn(final_body, min_allowed, max_allowed).strip()
+                if trimmed and cdn_base.count_words(trimmed) >= min_allowed:
+                    final_body = trimmed
+                    final_wc = cdn_base.count_words(final_body)
+            used_title_keys.add(primary["titleKey"])
+            used_body_fps.add(primary["bodyFp"])
+            built_items.append({
+                "title": primary["title"],
+                "body": final_body,
+                "wordCount": final_wc,
+                "sourceUrls": primary["sourceUrls"],
+                "partsCount": 1,
+                "titleKey": primary["titleKey"],
+                "bodyFp": curated_levels.body_fingerprint(final_body),
+            })
+            continue
+
+        # Fallback inside the EXACT same topic pool: stitch distinct same-batch articles
+        primary_idx: Optional[int] = None
+        for p_idx, cand in enumerate(working_pool):
+            if cand["titleKey"] not in used_title_keys and cand["bodyFp"] not in used_body_fps:
+                primary_idx = p_idx
+                break
+        if primary_idx is None:
+            break
+        primary = working_pool.pop(primary_idx)
+        bundle = _stitch_same_topic_bundle(
+            primary=primary,
+            spare_pool=working_pool,
+            target_min=min_allowed,
+            target_max=max_allowed,
+            trim_fn=trim_fn,
+            used_title_keys=used_title_keys,
+            used_body_fps=used_body_fps,
+        )
+        if bundle is not None:
+            stitched_count += 1
+            built_items.append(bundle)
+
+    # Order the 100 passing passages by 2D reading maturity (easiest -> richest)
+    for item in built_items:
+        item["maturityScore"] = score_maturity_fn(item["body"], freq_ranks, 0.25)
+    built_items.sort(key=lambda x: (x["maturityScore"], x["wordCount"], x["title"].lower()))
+
+    assigned: Dict[int, Dict[str, Any]] = {}
+    slot_rows: List[Dict[str, Any]] = []
+    for idx, item in enumerate(built_items[: curated_levels.BATCH_SIZE]):
+        slot = idx + 1
+        lvl_num = start_lvl + idx
+        target = targets[idx]
+        min_allowed = max(100, int(round(target * min_word_ratio)))
+        max_allowed = max(min_allowed, int(round(target * max_word_ratio)))
+        final_body = item["body"]
+        final_wc = item["wordCount"]
+        if final_wc > max_allowed:
+            trimmed = trim_fn(final_body, min_allowed, max_allowed).strip()
+            if trimmed and cdn_base.count_words(trimmed) >= min_allowed:
+                final_body = trimmed
+                final_wc = cdn_base.count_words(final_body)
+        assigned[lvl_num] = {
+            "level": lvl_num,
+            "title": item["title"],
+            "theme": theme,
+            "wordCount": final_wc,
+            "body": final_body,
+            "handcraftedClues": {},
+            "maturityScore": round(float(item["maturityScore"]), 3),
+        }
+        slot_rows.append({
+            "slot": slot,
+            "level": lvl_num,
+            "title": item["title"],
+            "targetWords": target,
+            "actualWords": final_wc,
+            "partsCount": item["partsCount"],
+            "maturityScore": round(float(item["maturityScore"]), 3),
+            "status": "PASS",
+            "sourceUrls": item["sourceUrls"],
+        })
+
+    all_passed = len(assigned) == curated_levels.BATCH_SIZE
+    elapsed = round(time.time() - t0, 1)
+    if all_passed:
+        seen_dedup_keys.update(used_title_keys)
+        seen_dedup_keys.update(used_body_fps)
+
+    audit_report = {
+        "batchNumber": batch_num,
+        "heading": heading,
+        "theme": theme,
+        "startLevel": start_lvl,
+        "endLevel": end_lvl,
+        "mode": "auto_harvest",
+        "discoveredCandidates": len(raw_candidates),
+        "fetchedCandidates": fetched_total,
+        "verifiedPoolSize": len(verified_pool),
+        "stitchedLevels": stitched_count,
+        "rejectedCounts": rejected_counts,
+        "passedCount": len(assigned),
+        "failedCount": curated_levels.BATCH_SIZE - len(assigned),
+        "totalCount": curated_levels.BATCH_SIZE,
+        "allPassed": all_passed,
+        "elapsedSeconds": elapsed,
+        "slots": slot_rows,
+    }
+    return assigned, audit_report
+
+
+def print_harvest_summary(report: Dict[str, Any], print_all_titles: bool = False) -> None:
+    bnum = int(report["batchNumber"])
+    passed = int(report["passedCount"])
+    total = int(report["totalCount"])
+    slots = report.get("slots", [])
+    avg_w = int(round(sum(int(s["actualWords"]) for s in slots) / max(1, len(slots)))) if slots else 0
+    print(
+        f"[harvest {bnum:03d}] {report['heading']} ({report['theme']}) -> "
+        f"PASS: {passed}/{total} | avg {avg_w:,}w | stitched: {report.get('stitchedLevels', 0)} | "
+        f"pool: {report.get('verifiedPoolSize', 0)}/{report.get('fetchedCandidates', 0)} fetched | "
+        f"{report.get('elapsedSeconds', 0)}s"
+    )
+    if report.get("rejectedCounts"):
+        print(f"  [filtered] {report['rejectedCounts']}")
+    if print_all_titles:
+        titles = [f"{s['slot']}.{s['title']}" for s in slots]
+        print("  [titles] " + " | ".join(titles))
+    elif slots:
+        head = [s["title"] for s in slots[:6]]
+        tail = [s["title"] for s in slots[-4:]]
+        print(f"  [sample] first={head} ... last={tail}")

@@ -391,39 +391,36 @@
     - Replace any slot flagged `FAIL` in the audit report until Batch 2 reaches **100/100 PASS**.
   - **User Action:** Run the Colab dry-run command → paste the short audit output (if any slots fail) → run live push → open **Batch 2** in the app and verify 5–10 levels feel accurate, clean, and fun to read!
 
-- [ ] **Step 23 — Curate, Audit & Publish Tier 1 (Batches 3–20 | 1,800 Levels)**
+- [ ] **Step 23 — Auto-Harvest & Publish Tier 1 (Batches 3–20 | 1,800 Levels)**
   - **Files:**
-    - `tools/cdn_builder/curated_batches/batch_003.json` … `batch_020.json`
+    - `tools/cdn_builder/topic_harvest_configs.py` *(98 curated Wikipedia Category + search configs)*
+    - `tools/cdn_builder/auto_curated_levels.py` *(live metadata discovery + strict Quality Gate + 2D maturity sort)*
+    - `tools/cdn_builder/colab_publish_levels.py` (`--auto-harvest` mode)
   - **Agent Work:**
-    - Generate verified 100-subtopic JSONs in manageable waves (e.g., **5 batches per turn**: `3–7`, `8–12`, `13–17`, `18–20`).
-    - Fix any failed/short/disambiguation titles reported from Colab until each wave hits **100% PASS**.
-  - **User Action:** After each wave, run the single Colab publish command (`--batch-start X --batch-end Y --curated-dir ... --rebuild`), confirm `PASS`, and spot-check 1–2 levels in the app.
+    - Pre-configured Batches `3–20` with exact Wikipedia Categories & search queries (zero Gutenberg fallback, strict `List of`/stub/disambiguation/duplicate filters, seeds only locked Batch 1–2 fingerprints).
+    - Tune categories/queries only if any batch prints `< 100/100`.
+  - **User Action:** Push latest files to GitHub once, then run **one Colab cell** with `os.environ["GITHUB_TOKEN"] = userdata.get("GITHUB_TOKEN")` and `--auto-harvest --batch-start 3 --batch-end 20 --rebuild`. Spot-check a few levels inside the app.
 
-- [ ] **Step 24 — Curate, Audit & Publish Tier 2 (Batches 21–40 | 2,000 Levels)**
+- [ ] **Step 24 — Auto-Harvest & Publish Tier 2 (Batches 21–40 | 2,000 Levels)**
   - **Files:**
-    - `tools/cdn_builder/curated_batches/batch_021.json` … `batch_040.json`
+    - `tools/cdn_builder/topic_harvest_configs.py` *(already configured for Batches 21–40)*
   - **Agent Work:**
-    - Author 100 exact subtopics per batch (Nature, History, Heritage, Earth Sciences) in 4–5 batch waves (`21–25`, `26–30`, `31–35`, `36–40`), pairing Geography/Heritage with Wikivoyage/Wikipedia as appropriate.
-    - Patch any audit failures until every batch is **100/100 PASS**.
-  - **User Action:** Run the Colab publish command per wave and spot-check inside the app.
+    - Monitor any audit shortfalls/category tweaks reported from Colab.
+  - **User Action:** Run one Colab cell with `--auto-harvest --batch-start 21 --batch-end 40 --rebuild` and spot-check inside the app.
 
-- [ ] **Step 25 — Curate, Audit & Publish Tier 3 (Batches 41–60 | 2,000 Levels)**
+- [ ] **Step 25 — Auto-Harvest & Publish Tier 3 (Batches 41–60 | 2,000 Levels)**
   - **Files:**
-    - `tools/cdn_builder/curated_batches/batch_041.json` … `batch_060.json`
+    - `tools/cdn_builder/topic_harvest_configs.py` *(already configured for Batches 41–60)*
   - **Agent Work:**
-    - Author 100 exact subtopics per batch (Literature, Media, Society, Psychology, Space) in 4–5 batch waves (`41–45`, `46–50`, `51–55`, `56–60`).
-    - For longer Tier 3 levels, prioritize substantial Wikipedia articles or paired companion sub-articles / Wikisource essays (no random text).
-    - Patch any audit failures until every batch is **100/100 PASS**.
-  - **User Action:** Run the Colab publish command per wave and spot-check inside the app.
+    - Same-topic multi-article stitching activates automatically where curve targets exceed single Wikipedia article length (Batches `53–60` as needed, zero random books).
+  - **User Action:** Run one Colab cell with `--auto-harvest --batch-start 41 --batch-end 60 --rebuild` and spot-check inside the app.
 
-- [ ] **Step 26 — Curate, Audit & Publish Tier 4 & Tier 5 (Batches 61–100 | 4,000 Levels)**
+- [ ] **Step 26 — Auto-Harvest & Publish Tier 4 & Tier 5 (Batches 61–100 | 4,000 Levels)**
   - **Files:**
-    - `tools/cdn_builder/curated_batches/batch_061.json` … `batch_100.json`
+    - `tools/cdn_builder/topic_harvest_configs.py` *(already configured for Batches 61–100)*
   - **Agent Work:**
-    - Author 100 exact subtopics per batch (Civics, Economics, Core Sciences, Medicine, Engineering, AI, Quantum) in waves (`61–70`, `71–80`, `81–90`, `91–100`, 5 batches/turn).
-    - Ensure prose-first pages (avoid formula-dump pages) and use exact Wikisource/Gutenberg IDs or curated companion merges if keeping the `10k–20k` word ceiling.
-    - Patch any audit failures until all 40 batches reach **100/100 PASS**.
-  - **User Action:** Run the Colab publish command per wave and spot-check inside the app.
+    - Automatic same-topic stitching assembles distinct passing prose articles to hit the fixed `5,105 → 20,000` word curve (`batch_max_target` assembly ensures every maturity-sorted slot passes its exact `[min, max]` window). Tune any category if a batch returns `< 100/100`.
+  - **User Action:** Run Colab in two comfortable chunks (`61–80`, then `81–100`) with `--auto-harvest --rebuild` and spot-check inside the app.
 
 - [ ] **Step 27 — Final Manifest Audit, Source Attribution & In-App QA**
   - **Files:**
@@ -496,5 +493,6 @@
 - `2026-12-31`: **Step 22 update (Colab audit #1: `89/100 PASS`, 11 `TOO_SHORT` fixed)** — Replaced the 11 `< 950`-word entries in `tools/cdn_builder/curated_batches/batch_002.json` (slots `46, 51, 53, 57, 58, 59, 75, 78, 79, 80, 98`) with longer unique English Wikipedia articles (`Carnival`, `Holy Week`, `New Year`, `Winter solstice`, `Samhain`, `Independence Day (India)`, `Earth Day`, `Epiphany (holiday)`, `Pentecost`, `Independence Day (United States)`, `Mother's Day`). Re-validated via `curated_levels.load_curated_batch_file` (`100` unique entries, exit `0`). Awaiting GitHub sync + re-run of Colab dry-run (`100/100 PASS`) & live push.
 - `2026-12-31`: **Completed Step 22** — User verified Batch 2 (`Festivals & Celebrations`, levels `101..200`) passed `100/100` and published cleanly to `The-WordHunt/wordhunt-cdn-data`.
 - `2026-12-31`: **Step 23 Wave 1 (In Progress — Batches `3–7` Ready)** — Created and cross-batch validated `batch_003.json` (`Sports & Athletics`, `WORLD`), `batch_004.json` (`Board Games & Puzzles`, `WORLD`), `batch_005.json` (`Musical Instruments`, `LITERATURE`), `batch_006.json` (`Dance Forms`, `LITERATURE`), and `batch_007.json` (`Fashion & Textiles`, `WORLD`) — 500 new unique English Wikipedia entries (600 unique across Batches `2..7`, zero title/page duplicates; fixed `Suit (clothing)` and `Vogue magazine` before publishing). Awaiting GitHub push + single live Colab command for `--batch-start 3 --batch-end 7`.
+- `2026-12-31`: **Switched Batches `3–100` to Automated Live Wikipedia Harvester (`--auto-harvest`)** — Replaced unscalable blind manual JSON drafting (which produced 25+ `TOO_SHORT`/audit fails on Batches `3–7`) with `tools/cdn_builder/topic_harvest_configs.py` (exact curated Wikipedia Categories + search queries for all 98 batches `3..100`, matching `topics_index.json` verbatim) and `tools/cdn_builder/auto_curated_levels.py` (2-phase metadata pre-screen, strict junk/disambiguation/symbol/alpha/stub/dedup Quality Gate, zero random Gutenberg fallback, automatic same-topic multi-article stitching for long Tier 4–5 curve targets up to `20,000` words assembled around `batch_max_target`, and 2D reading maturity sorting). Wired `--auto-harvest` & `--print-titles` into `fetch_levels_corpus.py` (seeding dedup only from locked Batches `1–2`) and `colab_publish_levels.py`. Updated Steps `23–26` in `plan.md`. Verified `py_compile` clean and `python3 -m unittest tools/cdn_builder/test_build_cdn_packs.py` (`21/21` tests passing, exit `0`). Awaiting GitHub push + Colab run for Batches `3–20`.
 
 
