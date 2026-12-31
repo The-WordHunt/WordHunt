@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -96,6 +97,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.example.BuildConfig
 import com.example.R
@@ -171,6 +174,7 @@ fun SettingsScreen(
     var showThemePicker by remember { mutableStateOf(false) }
     var showFontPicker by remember { mutableStateOf(false) }
     var showHighlighterPicker by remember { mutableStateOf(false) }
+    var showAttributionDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -512,6 +516,72 @@ fun SettingsScreen(
                             }
                         }
 
+                        // Content Attribution row (CC BY-SA 4.0 & open-data credits)
+                        ClayCard(
+                            topColor = ClayWhite,
+                            bottomColor = ClayCardBottom,
+                            lipColor = ClayWhiteLip,
+                            cornerRadius = 22.dp,
+                            lipHeight = 4.dp,
+                            onClick = { showAttributionDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 68.dp)
+                                .testTag("settings_attribution_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ClayBlueContainer,
+                                    border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.35f)),
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Info,
+                                            contentDescription = null,
+                                            tint = OnClayBlueContainer,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.open_data_credits_title),
+                                        fontFamily = FredokaFontFamily,
+                                        fontSize = 17.sp,
+                                        color = ClayInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.open_data_credits_subtitle),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ClayMutedInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = ClayMutedInk,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+
                         // Full-width App Info row
                         ClayCard(
                             topColor = ClayWhite,
@@ -599,6 +669,129 @@ fun SettingsScreen(
             },
             onDismiss = { showHighlighterPicker = false }
         )
+    }
+
+    if (showAttributionDialog) {
+        ContentAttributionDialog(
+            onDismiss = { showAttributionDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ContentAttributionDialog(
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ClayCard(
+            topColor = ClayWhite,
+            bottomColor = ClayCardBottom,
+            lipColor = ClayWhiteLip,
+            cornerRadius = 28.dp,
+            lipHeight = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .padding(horizontal = 20.dp)
+                .testTag("settings_attribution_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ClayBlueContainer,
+                        border = BorderStroke(1.dp, ClayBlue.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = null,
+                                tint = OnClayBlueContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.open_data_credits_title),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 20.sp,
+                        color = ClayInk,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ClayIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("settings_attribution_close_icon")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.open_data_credits_close_cd),
+                            tint = ClayMutedInk,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.open_data_credits_summary),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClayInk
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ClaySoftTray,
+                        border = BorderStroke(1.dp, ClayBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(R.string.open_data_credits_cc_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClayMutedInk,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+
+                ClayButton(
+                    onClick = onDismiss,
+                    topColor = ClayBlueTop,
+                    baseColor = ClayBlue,
+                    lipColor = ClayBlueLip,
+                    cornerRadius = 16.dp,
+                    lipHeight = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("settings_attribution_got_it_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.open_data_credits_close),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 16.sp,
+                        color = Color.White
+                    )
+                }
+            }
+        }
     }
 }
 

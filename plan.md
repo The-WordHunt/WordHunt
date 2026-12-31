@@ -391,7 +391,7 @@
     - Replace any slot flagged `FAIL` in the audit report until Batch 2 reaches **100/100 PASS**.
   - **User Action:** Run the Colab dry-run command → paste the short audit output (if any slots fail) → run live push → open **Batch 2** in the app and verify 5–10 levels feel accurate, clean, and fun to read!
 
-- [ ] **Step 23 — Dual-Engine GitHub Actions Rebuild: Tier 1 (Batches 3–20 | 1,800 Levels)**
+- [x] **Step 23 — Dual-Engine GitHub Actions Rebuild: Tier 1 (Batches 3–20 | 1,800 Levels)**
   - **Files:**
     - `tools/cdn_builder/wiki_parquet_harvest.py` *(Engine 1: streaming `wikimedia/wikipedia` `20231101.en` Parquet, `< 1 GB` disk, zero `429`)*
     - `tools/cdn_builder/auto_curated_levels.py` + `fetch_levels_corpus.py` *(Engine 2: hardened `max_workers=2`, `0.32s` polite rate-limit, `Retry-After` up to `20s`, conservative `byte/11.0` & `wc*0.48` pre-filters)*
@@ -402,35 +402,35 @@
     - Tune topic configs only if any batch reports `< 100/100` in the uploaded audit artifact.
   - **User Action:** Sync latest repo changes to GitHub → copy `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml` into `The-WordHunt/wordhunt-cdn-data/.github/workflows/rebuild-curated-levels.yml` → open **Actions → WordHunt Curated Levels Rebuild → Run workflow** (`engine: auto`, `batch_start: 3`, `batch_end: 20`). Spot-check a few levels inside the app.
 
-- [ ] **Step 24 — Dual-Engine GitHub Actions Rebuild: Tier 2 (Batches 21–40 | 2,000 Levels)**
+- [x] **Step 24 — Dual-Engine GitHub Actions Rebuild: Tier 2 (Batches 21–40 | 2,000 Levels)**
   - **Files:**
     - `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml` *(reusable for all ranges)*
   - **Agent Work:**
     - Inspect any audit shortfalls reported from GitHub Actions artifacts.
   - **User Action:** Trigger **Run workflow** with `engine: auto`, `batch_start: 21`, `batch_end: 40`, then spot-check inside the app.
 
-- [ ] **Step 25 — Dual-Engine GitHub Actions Rebuild: Tier 3 (Batches 41–60 | 2,000 Levels)**
+- [x] **Step 25 — Dual-Engine GitHub Actions Rebuild: Tier 3 (Batches 41–60 | 2,000 Levels)**
   - **Files:**
     - `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml`
   - **Agent Work:**
     - Same-topic multi-article stitching runs automatically where curve targets exceed single Wikipedia article length (zero random books).
   - **User Action:** Trigger **Run workflow** with `engine: auto`, `batch_start: 41`, `batch_end: 60`, then spot-check inside the app.
 
-- [ ] **Step 26 — Dual-Engine GitHub Actions Rebuild: Tier 4 & Tier 5 (Batches 61–100 | 4,000 Levels)**
+- [x] **Step 26 — Dual-Engine GitHub Actions Rebuild: Tier 4 & Tier 5 (Batches 61–100 | 4,000 Levels)**
   - **Files:**
     - `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml`
   - **Agent Work:**
     - Automatic same-topic stitching hits the fixed `5,105 → 20,000` word curve cleanly (`batch_max_target` assembly ensures every maturity-sorted slot passes its exact `[min, max]` window).
   - **User Action:** Trigger **Run workflow** in two runs (`61–80`, then `81–100`) with `engine: auto`, then spot-check inside the app.
 
-- [ ] **Step 27 — Final Manifest Audit, Source Attribution & In-App QA**
+- [ ] **Step 27 — Final Manifest Audit, Source Attribution & In-App QA *(Automated Audit & Attribution UI Complete; Batch 2 Refresh & In-App QA Pending)***
   - **Files:**
-    - `app/src/main/java/com/example/ui/screens/SettingsScreen.kt` *(add clean "Content Attribution" row if not already present)*
+    - `app/src/main/java/com/example/ui/screens/SettingsScreen.kt` *(Content Attribution row + CC BY-SA 4.0 dialog added)*
     - `app/src/main/res/values/strings.xml`
   - **Agent Work:**
     - Run automated check verifying all `100` entries in `manifest.json` (`levels_0001_0100` … `levels_9901_10000`) have valid `sha256`, `levelCount == 100`, unique titles, zero duplicates across adjacent batches, and untouched `dict/`, `news/`, `topics/`, and `daily/` descriptors.
     - Add/verify **CC BY-SA 4.0 attribution** note in Settings/About crediting Wikipedia, Wikivoyage, and Wikisource (plus Project Gutenberg for public-domain works) for Google Play compliance.
-  - **User Action:** Force-refresh/open random levels across Batches `2, 10, 25, 45, 65, 85, 100` inside the app to confirm clean, accurate, topic-matched reading passages end-to-end.
+  - **User Action:** Optionally overwrite Batch 2 (`levels_0101_0200`) with curated `batch_002.json` (audit found old Gutenberg Folio titles still live on GitHub/jsDelivr), then force-refresh/open random levels across Batches `2, 10, 25, 45, 65, 85, 100` inside the app.
 
 ---
 
@@ -497,5 +497,6 @@
 - `2026-12-31`: **Switched Batches `3–100` to Automated Live Wikipedia Harvester (`--auto-harvest`)** — Replaced unscalable blind manual JSON drafting (which produced 25+ `TOO_SHORT`/audit fails on Batches `3–7`) with `tools/cdn_builder/topic_harvest_configs.py` (exact curated Wikipedia Categories + search queries for all 98 batches `3..100`, matching `topics_index.json` verbatim) and `tools/cdn_builder/auto_curated_levels.py` (2-phase metadata pre-screen, strict junk/disambiguation/symbol/alpha/stub/dedup Quality Gate, zero random Gutenberg fallback, automatic same-topic multi-article stitching for long Tier 4–5 curve targets up to `20,000` words assembled around `batch_max_target`, and 2D reading maturity sorting). Wired `--auto-harvest` & `--print-titles` into `fetch_levels_corpus.py` (seeding dedup only from locked Batches `1–2`) and `colab_publish_levels.py`. Updated Steps `23–26` in `plan.md`. Verified `py_compile` clean and `python3 -m unittest tools/cdn_builder/test_build_cdn_packs.py` (`21/21` tests passing, exit `0`). Awaiting GitHub push + Colab run for Batches `3–20`.
 - `2026-12-31`: **Implemented Option 3 Dual-Engine GitHub Actions Pipeline (Engine 1 Parquet + Engine 2 Hardened API)** — Diagnosed `45 NOT FOUND` as Wikimedia `HTTP 429` throttling (`max_workers=8` with short retry) and `24 TOO SHORT` as raw-wikitext inflation. Hardened Engine 2 (`fetch_levels_corpus.py`: global `0.32s` polite Wikimedia rate limiter, `Retry-After` up to `20s`, `retries=3`; `auto_curated_levels.py`: `max_workers=2`, `byte/11.0` & `raw_wc*0.48` conservative pre-filters). Built Engine 1 (`tools/cdn_builder/wiki_parquet_harvest.py`: single-pass streaming of `wikimedia/wikipedia` `20231101.en` Parquet shards deleted after scan for `< 1 GB` disk, inverted-index relevance gate, zero `429`, same-topic stitching, `incomplete_batches.json` handoff). Created `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml` (`workflow_dispatch` with `engine=auto|parquet|api`, audit artifact upload, automatic commit + jsDelivr purge). Added `ParquetHarvestTests` in `tools/cdn_builder/test_build_cdn_packs.py` (`23/23` tests passing, `py_compile` & YAML checks clean). Updated Steps `23–26` in `plan.md`.
 - `2026-12-31`: **Batch 98 (`Nanotechnology`) Gap Fix Ready** — User reported `97/98` rebuilt batches finished with only `incompleteBatches: [98]` (`18,346..18,883w` Tier 5 target ≈ `1.88M` words). Fixed 3 exact bottlenecks: (1) expanded `topic_harvest_configs.py` Batch 98 (`6→15` Wikipedia categories, `8→16` queries covering nanomedicine, fullerenes, molecular machines, lithography, SPM, colloids, thin films, surface chemistry), (2) raised `_stitch_same_topic_bundle` cap `12→20` parts + restored popped companions on failed stitch + scaled Tier 5 discovery cap up to `1,800` + allowed `650w+` verified components for stitched pools (`auto_curated_levels.py`, `wiki_parquet_harvest.py`), and (3) added optional `--dedup-all-cdn` / `dedup_all_cdn` workflow input (`fetch_levels_corpus.py`, `rebuild-curated-levels.yml`) so refilling Batch 98 avoids duplicating any of the other 99 published CDN batches. Pending: user re-runs Batch 98 in GitHub Actions, then spot-checks & Step 27.
+- `2026-12-31`: **Completed Steps 23–26; Step 27 Manifest Audit & Attribution UI Done (Batch 2 Live Check Flagged)** — User confirmed Batch `98` (`Nanotechnology`) finished cleanly (`100/100` batches live). Audited live `https://cdn.jsdelivr.net/gh/The-WordHunt/wordhunt-cdn-data@main/manifest.json` (`contentVersion: 2026.12.31.1220`): `dictionaryPacks=26`, `newsPacks=29`, `topicPacks=50`, `dailyPacks=1`, `levelBatches=100` (all unique IDs, `0` invalid SHA-256, `0` `levelCount != 100`). Spot-downloaded Batches `1, 2, 3, 10, 25, 45, 65, 85, 97, 98, 99, 100`: SHA-256 matched `12/12`, `local_dupes=0`, `cross_sample_dupes=0`, Batch `98` (`17,945..18,624w`), Batch `99` (`18,469..22,365w`), and Batch `100` (`19,004..19,868w`) verified clean. **Important catch:** Batch `2` (`levels_0101_0200.json.gz`) on BOTH jsDelivr and `raw.githubusercontent.com` still contains old Project Gutenberg Folio titles (e.g. `Twenty Thousand Leagues Under the Sea — Folio 52`). Added visible **Content Attribution** row + scrollable **CC BY-SA 4.0** dialog in `SettingsScreen.kt` and `strings.xml` (crediting Wikipedia, Wikivoyage, Wikisource, Wiktionary/Kaikki, Project Gutenberg, WordNet, CMUdict, Free Dictionary API, and RSS news feeds). Pending: user decision on overwriting live Batch 2 with `batch_002.json` and in-app spot-check to close Step 27.
 
 

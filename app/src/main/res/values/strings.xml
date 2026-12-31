@@ -11,8 +11,12 @@
     <string name="action_start_puzzle">Start Puzzle</string>
     <string name="label_target_words">Find These Words</string>
     <string name="label_reading_settings">Reading Text Size</string>
-    <string name="open_data_credits_title">Open-Data Credits</string>
-    <string name="open_data_credits_summary">Includes open lexical, encyclopedia, literature, and news feeds from Wiktionary/Kaikki (CC BY-SA 4.0), Princeton WordNet, CMUdict, Project Gutenberg, Wikipedia (CC BY-SA 4.0), Free Dictionary API, and attributed RSS news sources (BBC, The Guardian, NPR, ScienceDaily, NASA, MIT News, Phys.org, Mongabay, Smithsonian, Ars Technica, UN News, Spaceflight News API).</string>
+    <string name="open_data_credits_title">Content Attribution</string>
+    <string name="open_data_credits_subtitle">Wikipedia, Wikivoyage, Wikisource &amp; open sources</string>
+    <string name="open_data_credits_summary">Campaign, topic, and daily reading passages include open encyclopedia, travel, literature, and news content from Wikipedia, Wikivoyage, Wikisource, and Wiktionary/Kaikki (licensed under CC BY-SA 4.0), Project Gutenberg (public-domain works), Princeton WordNet, CMUdict, Free Dictionary API, and attributed RSS news feeds (BBC, The Guardian, NPR, ScienceDaily, NASA, MIT News, Phys.org, Mongabay, Smithsonian, Ars Technica, UN News, Spaceflight News API).</string>
+    <string name="open_data_credits_cc_note">Wikimedia text is adapted and redistributed for reading puzzles under Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0). Trademarks and headlines belong to their respective publishers.</string>
+    <string name="open_data_credits_close">Got it</string>
+    <string name="open_data_credits_close_cd">Close content attribution dialog</string>
     <string name="action_open_shop">Shop</string>
     <string name="action_open_shop_subtitle">30-day rewards, Coins &amp; Diamonds</string>
     <string name="shop_title">Shop</string>
