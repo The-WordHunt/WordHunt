@@ -197,6 +197,7 @@ fun OnlineTabContent(
 ) {
     val activeUsername = when (cloudSyncState) {
         is CloudSyncUiState.Synced -> cloudSyncState.username
+        is CloudSyncUiState.Syncing -> if (cloudSyncState.isAccountVerified) cloudSyncState.username else ""
         is CloudSyncUiState.Error -> cloudSyncState.username
         else -> ""
     }.trim()
@@ -652,6 +653,7 @@ fun OnlineTabContent(
                 LivePvpDuelCard(
                     signedIn = authUser != null,
                     hasUsername = activeUsername.isNotBlank(),
+                    isCheckingAccount = isSyncing && activeUsername.isBlank(),
                     isBusy = mpIsBusy,
                     errorMessage = null,
                     onCreateDuel = onCreate1v1Duel,
@@ -665,6 +667,7 @@ fun OnlineTabContent(
                 LiveTvTCard(
                     signedIn = authUser != null,
                     hasUsername = activeUsername.isNotBlank(),
+                    isCheckingAccount = isSyncing && activeUsername.isBlank(),
                     isBusy = mpIsBusy,
                     onCreateTvT = { onCreate2v2TvT(0) }
                 )
@@ -2294,12 +2297,13 @@ private fun PendingInvitesCard(
 private fun LivePvpDuelCard(
     signedIn: Boolean,
     hasUsername: Boolean,
+    isCheckingAccount: Boolean = false,
     isBusy: Boolean,
     errorMessage: String?,
     onCreateDuel: () -> Unit,
     onClearError: () -> Unit
 ) {
-    val ready = signedIn && hasUsername && !isBusy
+    val ready = signedIn && hasUsername && !isBusy && !isCheckingAccount
 
     ClayCard(
         topColor = ClayWhite,
@@ -2402,7 +2406,7 @@ private fun LivePvpDuelCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    if (isBusy) {
+                    if (isBusy || isCheckingAccount) {
                         CircularProgressIndicator(
                             color = Color.White,
                             strokeWidth = 2.dp,
@@ -2413,6 +2417,7 @@ private fun LivePvpDuelCard(
                     Text(
                         text = when {
                             !signedIn -> "Sign in to Play"
+                            isCheckingAccount -> "Checking account..."
                             !hasUsername -> "Set up @username First"
                             else -> "Create Room"
                         },
@@ -2430,10 +2435,11 @@ private fun LivePvpDuelCard(
 private fun LiveTvTCard(
     signedIn: Boolean,
     hasUsername: Boolean,
+    isCheckingAccount: Boolean = false,
     isBusy: Boolean,
     onCreateTvT: () -> Unit
 ) {
-    val ready = signedIn && hasUsername && !isBusy
+    val ready = signedIn && hasUsername && !isBusy && !isCheckingAccount
 
     ClayCard(
         topColor = ClayWhite,
@@ -2506,7 +2512,7 @@ private fun LiveTvTCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    if (isBusy) {
+                    if (isBusy || isCheckingAccount) {
                         CircularProgressIndicator(
                             color = Color.White,
                             strokeWidth = 2.dp,
@@ -2517,6 +2523,7 @@ private fun LiveTvTCard(
                     Text(
                         text = when {
                             !signedIn -> "Sign in to Play"
+                            isCheckingAccount -> "Checking account..."
                             !hasUsername -> "Set up @username First"
                             else -> "Create Room"
                         },
