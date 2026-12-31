@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -101,6 +103,7 @@ import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayYellowContainer
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
@@ -137,13 +140,30 @@ private val HuntLevelDialPalette = listOf(
 private fun dialColorsFor(level: Int): DialLevelColors =
     HuntLevelDialPalette[level.coerceIn(0, HuntDifficultyCatalog.MAX_HUNT_LEVEL)]
 
+private const val LEVEL_COUNT = 11
 private const val DRUM_SLOT_ANGLE_DEG = 30f
+private const val WHEEL_FRICTION_MULTIPLIER = 0.85f
+private const val MIN_FLING_VELOCITY_LEVELS_PER_SEC = 1.0f
+private const val MAX_FLING_VELOCITY_LEVELS_PER_SEC = 58f
 private val CardSurfaceColor: Color get() = ClayDialCardSurface
 private val PointerBodyColor: Color get() = ClayDialPointerBody
 private val OdometerSnapSpring = spring<Float>(
-    dampingRatio = 0.86f,
+    dampingRatio = 0.84f,
     stiffness = Spring.StiffnessMedium
 )
+
+private fun wrapLevel(index: Int): Int {
+    val mod = index % LEVEL_COUNT
+    return if (mod < 0) mod + LEVEL_COUNT else mod
+}
+
+private fun shortestSignedDelta(fromPos: Float, targetLevel: Int): Float {
+    val modFrom = ((fromPos % LEVEL_COUNT) + LEVEL_COUNT) % LEVEL_COUNT
+    var delta = targetLevel - modFrom
+    if (delta > LEVEL_COUNT / 2f) delta -= LEVEL_COUNT
+    if (delta < -LEVEL_COUNT / 2f) delta += LEVEL_COUNT
+    return delta
+}
 
 @Composable
 fun HuntLevelArcDialCard(
@@ -153,18 +173,38 @@ fun HuntLevelArcDialCard(
     modifier: Modifier = Modifier
 ) {
     val safeLevel = currentLevel.coerceIn(HuntDifficultyCatalog.MIN_HUNT_LEVEL, HuntDifficultyCatalog.MAX_HUNT_LEVEL)
+    val latestSafeLevel by rememberUpdatedState(safeLevel)
+    val latestOnLevelCommitted by rememberUpdatedState(onLevelCommitted)
     val animPosition = remember { Animatable(safeLevel.toFloat()) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val decaySpec = remember {
+        exponentialDecay<Float>(
+            frictionMultiplier = WHEEL_FRICTION_MULTIPLIER,
+            absVelocityThreshold = 0.35f
+        )
+    }
 
     var isDragging by remember { mutableStateOf(false) }
+    var isSpinning by remember { mutableStateOf(false) }
+    var spinGeneration by remember { mutableIntStateOf(0) }
+    var activeSpinJob by remember { mutableStateOf<Job?>(null) }
     var lastHapticLevel by remember { mutableIntStateOf(safeLevel) }
     var showInfoDialog by remember { mutableStateOf(false) }
 
+    fun emitHapticIfChanged(pos: Float) {
+        val wrapped = wrapLevel(pos.roundToInt())
+        if (wrapped != lastHapticLevel) {
+            lastHapticLevel = wrapped
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
     LaunchedEffect(safeLevel) {
-        if (!isDragging && animPosition.value.roundToInt() != safeLevel) {
+        if (!isDragging && !isSpinning && wrapLevel(animPosition.value.roundToInt()) != safeLevel) {
+            val targetPos = animPosition.value + shortestSignedDelta(animPosition.value, safeLevel)
             animPosition.animateTo(
-                targetValue = safeLevel.toFloat(),
+                targetValue = targetPos,
                 animationSpec = OdometerSnapSpring
             )
             lastHapticLevel = safeLevel
@@ -172,7 +212,7 @@ fun HuntLevelArcDialCard(
     }
 
     val visualPosition = animPosition.value
-    val activeLv = visualPosition.roundToInt().coerceIn(0, 10)
+    val activeLv = wrapLevel(visualPosition.roundToInt())
     LaunchedEffect(activeLv) {
         onPreviewLevelChanged(activeLv)
     }
@@ -198,20 +238,36 @@ fun HuntLevelArcDialCard(
 
     val activeLabel = HuntDifficultyCatalog.labelFor(activeLv)
     val dialA11yDesc = stringResource(R.string.hunt_dial_accessibility_desc)
-    val lvPrefix = stringResource(R.string.hunt_dial_lv_prefix)
     val density = LocalDensity.current
 
+    fun snapToSlot(targetSlot: Int) {
+        activeSpinJob?.cancel()
+        val gen = ++spinGeneration
+        isSpinning = true
+        val landedLv = wrapLevel(targetSlot)
+        activeSpinJob = scope.launch {
+            try {
+                animPosition.animateTo(
+                    targetValue = targetSlot.toFloat(),
+                    animationSpec = OdometerSnapSpring
+                )
+                lastHapticLevel = landedLv
+                if (landedLv != latestSafeLevel) {
+                    latestOnLevelCommitted(landedLv)
+                }
+            } finally {
+                if (spinGeneration == gen) {
+                    isSpinning = false
+                }
+            }
+        }
+    }
+
     fun commitLevel(target: Int) {
-        val clamped = target.coerceIn(0, 10)
-        scope.launch {
-            animPosition.animateTo(
-                targetValue = clamped.toFloat(),
-                animationSpec = OdometerSnapSpring
-            )
-        }
-        if (clamped != safeLevel) {
-            onLevelCommitted(clamped)
-        }
+        val wrapped = wrapLevel(target)
+        val delta = shortestSignedDelta(animPosition.value, wrapped)
+        val targetSlot = (animPosition.value + delta).roundToInt()
+        snapToSlot(targetSlot)
     }
 
     ClayCard(
@@ -276,28 +332,14 @@ fun HuntLevelArcDialCard(
                         }
                         .testTag("hunt_selected_level_badge")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Box(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "$lvPrefix $activeLv",
-                            fontFamily = FredokaFontFamily,
-                            fontSize = 13.5.sp,
-                            letterSpacing = 0.5.sp,
-                            color = animatedGlyphColor.copy(alpha = 0.85f)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(4.dp)
-                                .clip(CircleShape)
-                                .background(animatedGlyphColor.copy(alpha = 0.55f))
-                        )
                         Text(
                             text = activeLabel,
                             fontFamily = FredokaFontFamily,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.sp,
                             color = animatedGlyphColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -323,7 +365,7 @@ fun HuntLevelArcDialCard(
                             .testTag("hunt_level_slider")
                             .semantics {
                                 contentDescription = dialA11yDesc
-                                stateDescription = "$activeLabel, LV $activeLv"
+                                stateDescription = "$activeLabel, level $activeLv"
                                 progressBarRangeInfo = ProgressBarRangeInfo(
                                     current = activeLv.toFloat(),
                                     range = 0f..10f,
@@ -346,10 +388,7 @@ fun HuntLevelArcDialCard(
                         val tileBaseWidth = cylinderRadius * slotAngleRad * 0.94f
                         val verticalPadPx = with(density) { 10.dp.toPx() }
                         val tileCornerPx = with(density) { 14.dp.toPx() }
-                        val captionTextSizePx = with(density) { 10.sp.toPx() }
-                        val numberTextSizePx = with(density) { 30.sp.toPx() }
-                        val captionGapPx = with(density) { 17.dp.toPx() }
-                        val numberOffsetPx = with(density) { 7.dp.toPx() }
+                        val numberTextSizePx = with(density) { 34.sp.toPx() }
                         val seamStroke = remember(density) {
                             Stroke(width = with(density) { 1.4.dp.toPx() })
                         }
@@ -366,12 +405,6 @@ fun HuntLevelArcDialCard(
 
                         val cardTrayBg = ClaySoftTray
                         val pointerBody = PointerBodyColor
-                        val leftCapColor = remember(cardTrayBg) {
-                            lerp(dialColorsFor(0).wedge, cardTrayBg, 0.56f)
-                        }
-                        val rightCapColor = remember(cardTrayBg) {
-                            lerp(dialColorsFor(10).wedge, cardTrayBg, 0.56f)
-                        }
 
                         val fadeWidthPx = (widthPx * 0.16f).coerceAtLeast(with(density) { 28.dp.toPx() })
                         val leftFadeBrush = remember(fadeWidthPx, cardTrayBg) {
@@ -427,49 +460,76 @@ fun HuntLevelArcDialCard(
                                 textSize = numberTextSizePx
                             }
                         }
-                        val captionPaint = remember(captionTextSizePx) {
-                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                textAlign = Paint.Align.CENTER
-                                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                                textSize = captionTextSizePx
-                            }
-                        }
                         val numberBaselineOffset = remember(numberPaint) {
                             (numberPaint.descent() + numberPaint.ascent()) / 2f
                         }
-                        val levelStrings = remember { Array(11) { it.toString() } }
+                        val levelStrings = remember { Array(LEVEL_COUNT) { it.toString() } }
 
                         Canvas(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {}
                                 .pointerInput(pxPerLevel) {
+                                    val velocityTracker = VelocityTracker()
                                     detectHorizontalDragGestures(
                                         onDragStart = {
+                                            activeSpinJob?.cancel()
+                                            spinGeneration++
+                                            isSpinning = false
                                             isDragging = true
+                                            velocityTracker.resetTracking()
                                         },
                                         onHorizontalDrag = { change, dragAmount ->
                                             change.consume()
+                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
                                             val deltaLevels = -dragAmount / pxPerLevel
-                                            val nextRaw = (animPosition.value + deltaLevels).coerceIn(-0.3f, 10.3f)
+                                            val nextRaw = animPosition.value + deltaLevels
                                             scope.launch {
                                                 animPosition.snapTo(nextRaw)
                                             }
-                                            val rounded = nextRaw.roundToInt().coerceIn(0, 10)
-                                            if (rounded != lastHapticLevel) {
-                                                lastHapticLevel = rounded
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
+                                            emitHapticIfChanged(nextRaw)
                                         },
                                         onDragEnd = {
                                             isDragging = false
-                                            val snapped = animPosition.value.roundToInt().coerceIn(0, 10)
-                                            commitLevel(snapped)
+                                            val vxPxPerSec = velocityTracker.calculateVelocity().x
+                                            val initialVel = (-vxPxPerSec / pxPerLevel)
+                                                .coerceIn(-MAX_FLING_VELOCITY_LEVELS_PER_SEC, MAX_FLING_VELOCITY_LEVELS_PER_SEC)
+                                            activeSpinJob?.cancel()
+                                            val gen = ++spinGeneration
+                                            isSpinning = true
+                                            activeSpinJob = scope.launch {
+                                                try {
+                                                    if (abs(initialVel) > MIN_FLING_VELOCITY_LEVELS_PER_SEC) {
+                                                        animPosition.animateDecay(
+                                                            initialVelocity = initialVel,
+                                                            animationSpec = decaySpec
+                                                        ) {
+                                                            emitHapticIfChanged(value)
+                                                        }
+                                                    }
+                                                    val targetSlot = animPosition.value.roundToInt()
+                                                    val landedLv = wrapLevel(targetSlot)
+                                                    animPosition.animateTo(
+                                                        targetValue = targetSlot.toFloat(),
+                                                        animationSpec = OdometerSnapSpring
+                                                    )
+                                                    if (landedLv != lastHapticLevel) {
+                                                        lastHapticLevel = landedLv
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    if (landedLv != latestSafeLevel) {
+                                                        latestOnLevelCommitted(landedLv)
+                                                    }
+                                                } finally {
+                                                    if (spinGeneration == gen) {
+                                                        isSpinning = false
+                                                    }
+                                                }
+                                            }
                                         },
                                         onDragCancel = {
                                             isDragging = false
-                                            val snapped = animPosition.value.roundToInt().coerceIn(0, 10)
-                                            commitLevel(snapped)
+                                            snapToSlot(animPosition.value.roundToInt())
                                         }
                                     )
                                 }
@@ -478,24 +538,22 @@ fun HuntLevelArcDialCard(
                                         val normX = ((offset.x - centerX) / cylinderRadius).coerceIn(-0.98f, 0.98f)
                                         val angleDelta = asin(normX)
                                         val levelDelta = angleDelta / slotAngleRad
-                                        val target = (animPosition.value + levelDelta)
-                                            .roundToInt()
-                                            .coerceIn(0, 10)
-                                        if (target != lastHapticLevel) {
-                                            lastHapticLevel = target
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                        commitLevel(target)
+                                        val targetSlot = (animPosition.value + levelDelta).roundToInt()
+                                        emitHapticIfChanged(targetSlot.toFloat())
+                                        snapToSlot(targetSlot)
                                     }
                                 }
                         ) {
                             // Subtle cylindrical shadow behind drum tiles
                             drawRect(brush = topLipShadowBrush)
 
-                            // Draw tiles from outer edges toward center so the focal drum tile overlaps crisply
-                            val drawOrder = (-3..13).sortedByDescending { abs(it - visualPosition) }
-                            for (lv in drawOrder) {
-                                val deltaLv = lv - visualPosition
+                            // Draw continuous circular modulo-11 drum tiles (0's left neighbor is 10, 10's right neighbor is 0)
+                            val centerSlot = visualPosition.roundToInt()
+                            val drawOrder = ((centerSlot - 3)..(centerSlot + 3))
+                                .sortedByDescending { abs(it - visualPosition) }
+                            for (slot in drawOrder) {
+                                val lv = wrapLevel(slot)
+                                val deltaLv = slot - visualPosition
                                 val theta = deltaLv * slotAngleRad
                                 if (abs(theta) > (PI.toFloat() * 0.52f)) continue
 
@@ -508,12 +566,7 @@ fun HuntLevelArcDialCard(
                                 val tileTop = centerY - tileHeight / 2f
                                 val tileLeft = tileCenterX - projectedWidth / 2f
 
-                                val isExtension = lv < 0 || lv > 10
-                                val rawColor = when {
-                                    lv < 0 -> leftCapColor
-                                    lv > 10 -> rightCapColor
-                                    else -> dialColorsFor(lv).wedge
-                                }
+                                val rawColor = dialColorsFor(lv).wedge
                                 // Darken tiles smoothly as they roll away toward the left/right edges
                                 val depthShade = (1f - cosT) * 0.42f
                                 val shadedColor = lerp(rawColor, Color(0xFF1F1C18), depthShade)
@@ -546,7 +599,7 @@ fun HuntLevelArcDialCard(
                                     style = seamStroke
                                 )
 
-                                if (!isExtension && cosT > 0.24f) {
+                                if (cosT > 0.24f) {
                                     val glyphBase = dialColorsFor(lv).glyph
                                     val textAlpha = ((cosT - 0.18f) / 0.82f).coerceIn(0f, 1f)
                                     val textScaleX = cosT.coerceAtLeast(0.28f)
@@ -558,18 +611,11 @@ fun HuntLevelArcDialCard(
                                         pivot = Offset(tileCenterX, centerY)
                                     ) {
                                         drawContext.canvas.nativeCanvas.apply {
-                                            captionPaint.color = glyphBase.copy(alpha = textAlpha * 0.78f).toArgb()
-                                            drawText(
-                                                lvPrefix,
-                                                tileCenterX,
-                                                centerY - captionGapPx,
-                                                captionPaint
-                                            )
                                             numberPaint.color = glyphBase.copy(alpha = textAlpha).toArgb()
                                             drawText(
                                                 levelStrings[lv],
                                                 tileCenterX,
-                                                centerY + numberOffsetPx - numberBaselineOffset,
+                                                centerY - numberBaselineOffset,
                                                 numberPaint
                                             )
                                         }

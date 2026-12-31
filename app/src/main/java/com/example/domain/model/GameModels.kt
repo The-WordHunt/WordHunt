@@ -277,8 +277,7 @@ object VsModeConstants {
     )
     val VALID_CLUE_TYPES: Set<String> = (listOf("MIXED") + INDIVIDUAL_CLUE_TYPES).toSet()
 
-    fun formatWordCountChipLabel(words: Int): String =
-        if (words >= 6_000 && words % 1_000 == 0) "${words / 1_000}k" else words.toString()
+    fun formatWordCountChipLabel(words: Int): String = words.toString()
 
     fun clampCustomWordCount(words: Int): Int =
         words.coerceIn(MIN_CUSTOM_WORDS, MultiplayerSpec.MAX_WORDS)

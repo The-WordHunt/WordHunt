@@ -286,7 +286,7 @@ fun CreateMultiplayerRoomScreen(
                             start = 18.dp,
                             end = 18.dp,
                             top = 8.dp,
-                            bottom = 24.dp
+                            bottom = 96.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -608,51 +608,61 @@ fun CreateMultiplayerRoomScreen(
                         }
                     }
 
-                        item(key = "create_submit_button") {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            ClayButton(
-                                onClick = {
-                                    onCreateRoom(
-                                        selectedWordCount,
-                                        selectedClueCount,
-                                        selectedClueTypes,
-                                        selectedTopicId
-                                    )
-                                },
-                                enabled = !isBusy,
-                                topColor = accentTop,
-                                baseColor = accent,
-                                lipColor = accentLip,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mp_create_submit_button")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    if (isBusy) {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Creating Room…",
-                                            fontFamily = FredokaFontFamily,
-                                            fontSize = 16.sp,
-                                            color = Color.White
-                                        )
-                                    } else {
-                                        Text(
-                                            text = if (isTvT) "Create 2v2 Room" else "Create 1v1 Room",
-                                            fontFamily = FredokaFontFamily,
-                                            fontSize = 16.sp,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
+                    }
+                }
+
+                // Floating Create Room action pill (no background footer strip)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 28.dp, vertical = 18.dp)
+                        .widthIn(min = 210.dp, max = 272.dp)
+                ) {
+                    ClayButton(
+                        onClick = {
+                            onCreateRoom(
+                                selectedWordCount,
+                                selectedClueCount,
+                                selectedClueTypes,
+                                selectedTopicId
+                            )
+                        },
+                        enabled = !isBusy,
+                        topColor = accentTop,
+                        baseColor = accent,
+                        lipColor = accentLip,
+                        cornerRadius = 28.dp,
+                        lipHeight = 6.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mp_create_submit_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            if (isBusy) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Creating Room…",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 15.5.sp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Text(
+                                    text = if (isTvT) "Create 2v2 Room" else "Create 1v1 Room",
+                                    fontFamily = FredokaFontFamily,
+                                    fontSize = 15.5.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -890,25 +900,6 @@ private fun ClueCountSliderCard(
                             )
                         }
                     }
-
-                    // Milestone labels underneath slider
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        milestones.forEach { m ->
-                            val isActive = value == m
-                            Text(
-                                text = m.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 10.5.sp,
-                                color = if (isActive) accent else ClayMutedInk
-                            )
-                        }
-                    }
                 }
 
                 Surface(
@@ -965,12 +956,12 @@ private fun SelectableClayChip(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
         ) {
             Text(
                 text = label,
                 fontFamily = FredokaFontFamily,
-                fontSize = 13.5.sp,
+                fontSize = 12.5.sp,
                 color = if (selected) Color.White else ClayInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
