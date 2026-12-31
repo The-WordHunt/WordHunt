@@ -1,13 +1,17 @@
 package com.example.ui.screens
 
-import android.graphics.Color as AndroidColor
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -19,16 +23,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,11 +39,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -56,25 +60,23 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -87,6 +89,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -121,13 +125,13 @@ import com.example.ui.theme.OnClayBlueContainer
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
 import com.example.ui.theme.OnClayYellowContainer
-import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.random.Random
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -171,18 +175,25 @@ object DeleteAccountHoldMath {
     }
 }
 
-private data class DustParticle(
-    val x: Float,
-    val y: Float,
-    val size: Float,
-    val color: Color,
-    val vx: Float,
-    val vy: Float,
-    val startAt: Float,
-    val life: Float,
-    val swirlAmp: Float,
-    val swirlFreq: Float
+private enum class DeleteCurtainPhase {
+    IDLE,
+    HOLDING,
+    REAUTH_PROMPT,
+    DELETING_FAREWELL,
+    FAREWELL_DONE
+}
+
+data class DeleteAccountCurtainData(
+    val farewellTitle: String,
+    val farewellBody: String
 )
+
+private val DeleteCurtainTop = ClayRedTop
+private val DeleteCurtainMid = ClayRed
+private val DeleteCurtainDeep = Color(0xFF9F161D)
+
+private const val REAUTH_PROMPT_READ_MS = 1_500L
+private const val FAREWELL_MIN_DISPLAY_MS = 1_500L
 
 private data class DeleteSnapshot(
     val email: String,
@@ -212,11 +223,11 @@ fun DeleteAccountScreen(
     isDeletingAccount: Boolean,
     needsRecentLogin: Boolean = false,
     onDeleteCloudAccount: (onResult: (Result<Unit>) -> Unit) -> Unit,
-    onDissolveComplete: () -> Unit,
+    onStartCurtainExit: (DeleteAccountCurtainData) -> Unit,
     onBack: () -> Unit
 ) {
     // Freeze the cloud snapshot shown on screen so clearing authUser on deletion success
-    // doesn't blank out the page before the pixel-dust dissolve plays.
+    // doesn't blank out the page before the farewell curtain lifts.
     val snapshot = remember {
         DeleteSnapshot(
             email = signedInEmail.ifBlank { "Google Account" },
@@ -233,46 +244,105 @@ fun DeleteAccountScreen(
     }
 
     val scope = rememberCoroutineScope()
-    val graphicsLayer = rememberGraphicsLayer()
-    val canvasBg = ClayCanvas
+    val density = LocalDensity.current
     val defaultErrText = stringResource(R.string.delete_account_fallback_error)
+    val farewellName = if (snapshot.username.isNotBlank()) "@${snapshot.username}" else snapshot.displayName
+    val farewellTitle = stringResource(R.string.delete_account_curtain_farewell_title, farewellName)
+    val farewellBody = stringResource(R.string.delete_account_curtain_farewell_body)
 
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var isDissolving by remember { mutableStateOf(false) }
-    var dustParticles by remember { mutableStateOf<List<DustParticle>>(emptyList()) }
-    val dustProgress = remember { Animatable(0f) }
+    var curtainPhase by remember { mutableStateOf(DeleteCurtainPhase.IDLE) }
+    var holdProgress by remember { mutableFloatStateOf(0f) }
+    var isHoldingButton by remember { mutableStateOf(false) }
+    var releasedEarly by remember { mutableStateOf(false) }
+    var shakePhase by remember { mutableFloatStateOf(0f) }
+    var buttonTopLeftInRoot by remember { mutableStateOf(Offset.Zero) }
+    var buttonSizePx by remember { mutableStateOf(IntSize.Zero) }
+    var rootOriginInWindow by remember { mutableStateOf(Offset.Zero) }
+    var handedOffToRootCurtain by remember { mutableStateOf(false) }
 
-    val canGoBack = !isDeletingAccount && !isDissolving
+    val floodProgress = remember { Animatable(0f) }
+
+    val canGoBack = !isDeletingAccount && curtainPhase == DeleteCurtainPhase.IDLE
     BackHandler(enabled = true) {
         if (canGoBack) onBack()
     }
 
-    fun startDeletion() {
-        if (isDeletingAccount || isDissolving) return
+    fun recedeFloodWithError(message: String?) {
+        scope.launch {
+            errorMessage = message
+            floodProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+            )
+            holdProgress = 0f
+            curtainPhase = DeleteCurtainPhase.IDLE
+        }
+    }
+
+    fun startDeletionAfterFloodFull() {
+        if (isDeletingAccount || handedOffToRootCurtain) return
+        if (curtainPhase == DeleteCurtainPhase.REAUTH_PROMPT ||
+            curtainPhase == DeleteCurtainPhase.DELETING_FAREWELL ||
+            curtainPhase == DeleteCurtainPhase.FAREWELL_DONE
+        ) {
+            return
+        }
         errorMessage = null
-        onDeleteCloudAccount { result ->
-            if (result.isSuccess) {
-                scope.launch {
-                    val captured = runCatching { graphicsLayer.toImageBitmap() }.getOrNull()
-                    dustParticles = buildDustParticles(
-                        bitmap = captured,
-                        backgroundColor = canvasBg
-                    )
-                    isDissolving = true
-                    dustProgress.snapTo(0f)
-                    dustProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = DeleteAccountHoldMath.DUST_DURATION_MS,
-                            easing = LinearEasing
-                        )
-                    )
-                    onDissolveComplete()
-                }
-            } else {
-                errorMessage = result.exceptionOrNull()?.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: defaultErrText
+        val requiresChooser = needsRecentLogin
+        curtainPhase = if (requiresChooser) {
+            DeleteCurtainPhase.REAUTH_PROMPT
+        } else {
+            DeleteCurtainPhase.DELETING_FAREWELL
+        }
+        val phaseStartMs = System.currentTimeMillis()
+
+        scope.launch {
+            floodProgress.snapTo(1f)
+            if (requiresChooser) {
+                delay(REAUTH_PROMPT_READ_MS)
             }
+            onDeleteCloudAccount { result ->
+                if (result.isSuccess) {
+                    scope.launch {
+                        if (requiresChooser) {
+                            curtainPhase = DeleteCurtainPhase.FAREWELL_DONE
+                            delay(FAREWELL_MIN_DISPLAY_MS)
+                        } else {
+                            curtainPhase = DeleteCurtainPhase.FAREWELL_DONE
+                            val elapsed = System.currentTimeMillis() - phaseStartMs
+                            val remaining = (FAREWELL_MIN_DISPLAY_MS - elapsed).coerceAtLeast(0L)
+                            if (remaining > 0L) delay(remaining)
+                        }
+                        handedOffToRootCurtain = true
+                        onStartCurtainExit(
+                            DeleteAccountCurtainData(
+                                farewellTitle = farewellTitle,
+                                farewellBody = farewellBody
+                            )
+                        )
+                    }
+                } else {
+                    val msg = result.exceptionOrNull()?.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: defaultErrText
+                    recedeFloodWithError(msg)
+                }
+            }
+        }
+    }
+
+    fun triggerAccessibleDeletion() {
+        if (isDeletingAccount || curtainPhase != DeleteCurtainPhase.IDLE) return
+        errorMessage = null
+        releasedEarly = false
+        curtainPhase = DeleteCurtainPhase.HOLDING
+        scope.launch {
+            floodProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+            )
+            holdProgress = 1f
+            startDeletionAfterFloodFull()
         }
     }
 
@@ -280,193 +350,322 @@ fun DeleteAccountScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ClayCanvas)
+            .onGloballyPositioned { coords ->
+                rootOriginInWindow = coords.boundsInRoot().topLeft
+            }
     ) {
-        // Live page layer recorded into graphicsLayer for pixel-accurate dust capture.
-        if (!isDissolving) {
-            Box(
+        Scaffold(containerColor = ClayCanvas) { innerPadding ->
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .drawWithContent {
-                        graphicsLayer.record {
-                            this@drawWithContent.drawContent()
-                        }
-                        drawLayer(graphicsLayer)
-                    }
+                    .padding(bottom = innerPadding.calculateBottomPadding())
+                    .navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Scaffold(containerColor = ClayCanvas) { innerPadding ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = innerPadding.calculateBottomPadding())
-                            .navigationBarsPadding(),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(1f)
+                        .background(ClayCanvas)
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HeaderBackButton(
+                        onClick = { if (canGoBack) onBack() },
+                        modifier = Modifier.testTag("delete_account_back_button")
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .zIndex(1f)
-                                .background(ClayCanvas)
-                                .statusBarsPadding()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            HeaderBackButton(
-                                onClick = { if (canGoBack) onBack() },
-                                modifier = Modifier.testTag("delete_account_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.delete_account_back_cd),
-                                    tint = ClayInk,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.delete_account_back_cd),
+                            tint = ClayInk,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
 
-                            Text(
-                                text = stringResource(R.string.delete_account_page_title),
-                                fontFamily = FredokaFontFamily,
-                                fontSize = 23.sp,
-                                color = ClayInk,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                    Text(
+                        text = stringResource(R.string.delete_account_page_title),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 23.sp,
+                        color = ClayInk,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
-                        EditorialDoubleRule(
+                EditorialDoubleRule(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 720.dp)
+                        .zIndex(1f)
+                        .background(ClayCanvas)
+                        .padding(horizontal = 18.dp)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clipToBounds(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    NoOverscroll {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .widthIn(max = 720.dp)
-                                .zIndex(1f)
-                                .background(ClayCanvas)
-                                .padding(horizontal = 18.dp)
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .clipToBounds(),
-                            contentAlignment = Alignment.TopCenter
+                                .verticalSpringBounce()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 18.dp, vertical = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            NoOverscroll {
-                                Column(
+                            DeleteWarningHero(snapshot = snapshot)
+
+                            DeleteSnapshotVisualCard(snapshot = snapshot)
+
+                            DeleteOutcomeChecklistCard()
+
+                            errorMessage?.let { err ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = ClayRedContainer,
+                                    border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.5f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .widthIn(max = 720.dp)
-                                        .verticalSpringBounce()
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(horizontal = 18.dp, vertical = 18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                        .testTag("delete_account_error_banner")
                                 ) {
-                                    DeleteWarningHero(snapshot = snapshot)
-
-                                    DeleteSnapshotVisualCard(snapshot = snapshot)
-
-                                    DeleteOutcomeChecklistCard()
-
-                                    errorMessage?.let { err ->
-                                        Surface(
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = ClayRedContainer,
-                                            border = BorderStroke(1.dp, ClayRed.copy(alpha = 0.5f)),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("delete_account_error_banner")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.CloudOff,
-                                                    contentDescription = null,
-                                                    tint = OnClayRedContainer,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                                Text(
-                                                    text = err,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = OnClayRedContainer
-                                                )
-                                            }
-                                        }
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudOff,
+                                            contentDescription = null,
+                                            tint = OnClayRedContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = OnClayRedContainer
+                                        )
                                     }
-
-                                    Spacer(modifier = Modifier.height(2.dp))
-
-                                    if (needsRecentLogin) {
-                                        Surface(
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = ClayYellowContainer,
-                                            border = BorderStroke(1.dp, ClayYellow.copy(alpha = 0.65f)),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("delete_account_reauth_notice")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                                verticalAlignment = Alignment.Top,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.VerifiedUser,
-                                                    contentDescription = null,
-                                                    tint = OnClayYellowContainer,
-                                                    modifier = Modifier
-                                                        .padding(top = 1.dp)
-                                                        .size(20.dp)
-                                                )
-                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                    Text(
-                                                        text = stringResource(R.string.delete_account_reauth_title),
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = OnClayYellowContainer
-                                                    )
-                                                    Text(
-                                                        text = stringResource(
-                                                            R.string.delete_account_reauth_body,
-                                                            snapshot.email
-                                                        ),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = OnClayYellowContainer
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Text(
-                                        text = stringResource(R.string.delete_account_hold_instruction),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ClayMutedInk,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 8.dp)
-                                    )
-
-                                    HoldToDeleteButton(
-                                        isDeleting = isDeletingAccount,
-                                        onHoldComplete = ::startDeletion
-                                    )
-
-                                    Spacer(modifier = Modifier.height(10.dp))
                                 }
                             }
+
+                            Spacer(modifier = Modifier.height(2.dp))
+
+                            Text(
+                                text = stringResource(R.string.delete_account_hold_instruction),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ClayMutedInk,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp)
+                            )
+
+                            HoldToDeleteButton(
+                                isHolding = isHoldingButton,
+                                isLocked = curtainPhase != DeleteCurtainPhase.IDLE && curtainPhase != DeleteCurtainPhase.HOLDING,
+                                releasedEarly = releasedEarly,
+                                rawProgress = holdProgress,
+                                shakePhase = shakePhase,
+                                onBoundsChanged = { topLeft, size ->
+                                    buttonTopLeftInRoot = topLeft - rootOriginInWindow
+                                    buttonSizePx = size
+                                },
+                                onPressStart = {
+                                    if (isDeletingAccount || curtainPhase != DeleteCurtainPhase.IDLE) return@HoldToDeleteButton
+                                    errorMessage = null
+                                    releasedEarly = false
+                                    isHoldingButton = true
+                                    curtainPhase = DeleteCurtainPhase.HOLDING
+                                },
+                                onProgressUpdate = { nextProgress, nextShake ->
+                                    holdProgress = nextProgress
+                                    shakePhase = nextShake
+                                    scope.launch { floodProgress.snapTo(nextProgress) }
+                                },
+                                onReleaseEarly = {
+                                    if (!isHoldingButton || curtainPhase != DeleteCurtainPhase.HOLDING) return@HoldToDeleteButton
+                                    isHoldingButton = false
+                                    releasedEarly = true
+                                    scope.launch {
+                                        floodProgress.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.78f,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
+                                        holdProgress = 0f
+                                        if (!isHoldingButton && curtainPhase == DeleteCurtainPhase.HOLDING) {
+                                            curtainPhase = DeleteCurtainPhase.IDLE
+                                        }
+                                    }
+                                },
+                                onHoldComplete = {
+                                    isHoldingButton = false
+                                    holdProgress = 1f
+                                    startDeletionAfterFloodFull()
+                                },
+                                onAccessibleAction = ::triggerAccessibleDeletion
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
                         }
                     }
                 }
             }
-        } else {
-            PixelDustDissolveOverlay(
-                particles = dustParticles,
-                progress = dustProgress.value,
+        }
+
+        // Full-screen radial red flood emerging from the exact center of the delete button.
+        val currentFlood = floodProgress.value
+        val showOverlay = currentFlood > 0.002f || curtainPhase != DeleteCurtainPhase.IDLE
+        if (showOverlay) {
+            val isFullRedLocked = curtainPhase == DeleteCurtainPhase.REAUTH_PROMPT ||
+                curtainPhase == DeleteCurtainPhase.DELETING_FAREWELL ||
+                curtainPhase == DeleteCurtainPhase.FAREWELL_DONE
+            val buttonCenter = if (buttonSizePx.width > 0 && buttonSizePx.height > 0) {
+                Offset(
+                    x = buttonTopLeftInRoot.x + buttonSizePx.width / 2f,
+                    y = buttonTopLeftInRoot.y + buttonSizePx.height / 2f
+                )
+            } else {
+                Offset.Unspecified
+            }
+
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .testTag("delete_account_dust_overlay")
-            )
+                    .zIndex(10f)
+                    .then(
+                        if (isFullRedLocked) {
+                            Modifier.pointerInput(Unit) { detectTapGestures { } }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .testTag("delete_account_red_flood_overlay")
+            ) {
+                if (currentFlood >= 0.999f || isFullRedLocked) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(DeleteCurtainTop, DeleteCurtainMid, DeleteCurtainDeep)
+                                )
+                            )
+                    )
+                } else {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val origin = if (buttonCenter != Offset.Unspecified) {
+                            buttonCenter
+                        } else {
+                            Offset(size.width / 2f, size.height * 0.85f)
+                        }
+                        val dxMax = max(origin.x, size.width - origin.x)
+                        val dyMax = max(origin.y, size.height - origin.y)
+                        val maxRadius = hypot(dxMax, dyMax) + 40f
+                        val minStartRadius = (buttonSizePx.height / 2f).coerceAtLeast(24f)
+                        val radius = minStartRadius + (maxRadius - minStartRadius) * currentFlood.coerceIn(0f, 1f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(DeleteCurtainTop, DeleteCurtainMid, DeleteCurtainDeep),
+                                center = origin,
+                                radius = radius.coerceAtLeast(1f)
+                            ),
+                            radius = radius,
+                            center = origin
+                        )
+                    }
+                }
+
+                // Floating countdown pill stays crisp above the expanding red flood without touching underneath.
+                if (isHoldingButton && !isFullRedLocked && buttonSizePx.width > 0 && buttonSizePx.height > 0) {
+                    val remainingSec = DeleteAccountHoldMath.remainingSecondsCeil(holdProgress)
+                    val scale = DeleteAccountHoldMath.inflateScale(holdProgress)
+                    val shakeAmp = DeleteAccountHoldMath.shakeAmplitudeDp(holdProgress)
+                    val shakeOffsetX = shakeAmp * sin(shakePhase.toDouble()).toFloat()
+                    val btnWidthDp = with(density) { buttonSizePx.width.toDp() }
+                    val btnHeightDp = with(density) { buttonSizePx.height.toDp() }
+
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = buttonTopLeftInRoot.x.roundToInt(),
+                                    y = buttonTopLeftInRoot.y.roundToInt()
+                                )
+                            }
+                            .size(width = btnWidthDp, height = btnHeightDp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = shakeOffsetX * density.density
+                            }
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .border(
+                                width = 2.dp,
+                                color = Color.White.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(18.dp)
+                            )
+                            .testTag("delete_account_floating_countdown"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteForever,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.delete_account_hold_active, remainingSec),
+                                fontFamily = FredokaFontFamily,
+                                fontSize = 16.5.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Full-screen message shown after the red flood hits 100% at the 5-second mark.
+                if (isFullRedLocked) {
+                    AnimatedContent(
+                        targetState = curtainPhase,
+                        transitionSpec = {
+                            fadeIn(tween(260)) togetherWith fadeOut(tween(180))
+                        },
+                        label = "delete_curtain_content"
+                    ) { phase ->
+                        when (phase) {
+                            DeleteCurtainPhase.REAUTH_PROMPT -> {
+                                DeleteAccountReauthCurtainContent(email = snapshot.email)
+                            }
+                            DeleteCurtainPhase.DELETING_FAREWELL,
+                            DeleteCurtainPhase.FAREWELL_DONE -> {
+                                DeleteAccountFarewellCurtainContent(
+                                    title = farewellTitle,
+                                    body = farewellBody,
+                                    showProgress = phase == DeleteCurtainPhase.DELETING_FAREWELL
+                                )
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -799,28 +998,24 @@ private fun DeleteOutcomeChecklistCard() {
 
 @Composable
 private fun HoldToDeleteButton(
-    isDeleting: Boolean,
-    onHoldComplete: () -> Unit
+    isHolding: Boolean,
+    isLocked: Boolean,
+    releasedEarly: Boolean,
+    rawProgress: Float,
+    shakePhase: Float,
+    onBoundsChanged: (topLeft: Offset, size: IntSize) -> Unit,
+    onPressStart: () -> Unit,
+    onProgressUpdate: (progress: Float, shakePhase: Float) -> Unit,
+    onReleaseEarly: () -> Unit,
+    onHoldComplete: () -> Unit,
+    onAccessibleAction: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    var isHolding by remember { mutableStateOf(false) }
-    var rawProgress by remember { mutableFloatStateOf(0f) }
-    var releasedEarly by remember { mutableStateOf(false) }
     var lastHapticSecond by remember { mutableIntStateOf(-1) }
-    var shakePhase by remember { mutableFloatStateOf(0f) }
     val a11yActionLabel = stringResource(R.string.delete_account_a11y_action)
 
-    val displayProgress by animateFloatAsState(
-        targetValue = if (isDeleting) 1f else rawProgress,
-        animationSpec = if (isHolding || isDeleting) {
-            tween(durationMillis = 30, easing = LinearEasing)
-        } else {
-            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-        },
-        label = "hold_fill"
-    )
     val scale by animateFloatAsState(
-        targetValue = if (isDeleting) 1.0f else DeleteAccountHoldMath.inflateScale(rawProgress),
+        targetValue = if (isLocked) 1.0f else DeleteAccountHoldMath.inflateScale(rawProgress),
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "hold_inflate"
     )
@@ -828,24 +1023,20 @@ private fun HoldToDeleteButton(
     val shakeAmp = if (isHolding) DeleteAccountHoldMath.shakeAmplitudeDp(rawProgress) else 0f
     val shakeOffsetX = shakeAmp * sin(shakePhase.toDouble()).toFloat()
     val remainingSec = DeleteAccountHoldMath.remainingSecondsCeil(rawProgress)
+    val latestProgress by rememberUpdatedState(rawProgress)
 
-    LaunchedEffect(isHolding, isDeleting) {
-        if (!isHolding || isDeleting) {
-            if (!isDeleting) {
-                rawProgress = 0f
-                lastHapticSecond = -1
-            }
+    LaunchedEffect(isHolding, isLocked) {
+        if (!isHolding || isLocked) {
+            lastHapticSecond = -1
             return@LaunchedEffect
         }
-        releasedEarly = false
         val startNanos = withFrameNanos { it }
         var completed = false
         while (isHolding && !completed) {
             val nowNanos = withFrameNanos { it }
             val elapsedMs = (nowNanos - startNanos) / 1_000_000L
             val nextProgress = DeleteAccountHoldMath.progressFromElapsedMs(elapsedMs)
-            rawProgress = nextProgress
-            shakePhase = (elapsedMs / 30f)
+            onProgressUpdate(nextProgress, elapsedMs / 30f)
 
             val secMark = (elapsedMs / 1_000L).toInt()
             if (secMark > lastHapticSecond && secMark < 5) {
@@ -855,7 +1046,6 @@ private fun HoldToDeleteButton(
 
             if (nextProgress >= 1f) {
                 completed = true
-                isHolding = false
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onHoldComplete()
             }
@@ -870,6 +1060,9 @@ private fun HoldToDeleteButton(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .onGloballyPositioned { coords ->
+                    onBoundsChanged(coords.boundsInRoot().topLeft, coords.size)
+                }
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -878,7 +1071,7 @@ private fun HoldToDeleteButton(
                 .heightIn(min = 58.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(
-                    if (isHolding || isDeleting) Color(0xFF6B1418) else ClayRedLip
+                    if (isHolding || isLocked) Color(0xFF6B1418) else ClayRedLip
                 )
                 .padding(bottom = if (isHolding) 2.dp else 5.dp)
                 .clip(RoundedCornerShape(18.dp))
@@ -892,27 +1085,23 @@ private fun HoldToDeleteButton(
                 )
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
-                    if (!isDeleting) {
+                    if (!isLocked) {
                         customActions = listOf(
                             CustomAccessibilityAction(label = a11yActionLabel) {
-                                onHoldComplete()
+                                onAccessibleAction()
                                 true
                             }
                         )
                     }
                 }
-                .pointerInput(isDeleting) {
-                    if (isDeleting) return@pointerInput
+                .pointerInput(isLocked) {
+                    if (isLocked) return@pointerInput
                     detectTapGestures(
                         onPress = {
-                            releasedEarly = false
-                            isHolding = true
-                            val released = tryAwaitRelease()
-                            if (released && isHolding && rawProgress < 1f) {
-                                isHolding = false
-                                releasedEarly = true
-                            } else if (!released && isHolding && rawProgress < 1f) {
-                                isHolding = false
+                            onPressStart()
+                            tryAwaitRelease()
+                            if (latestProgress < 1f) {
+                                onReleaseEarly()
                             }
                         }
                     )
@@ -920,72 +1109,33 @@ private fun HoldToDeleteButton(
                 .testTag("delete_account_hold_button"),
             contentAlignment = Alignment.Center
         ) {
-            // Sweeping dark-crimson fill bar showing exact 5-second progress.
-            if (displayProgress > 0.005f) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .align(Alignment.CenterStart)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(displayProgress.coerceIn(0f, 1f))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color(0xFF8E0F1A),
-                                        Color(0xFFB71422),
-                                        Color(0xFFFF6B6B).copy(alpha = 0.9f)
-                                    )
-                                )
-                            )
-                    )
-                }
-            }
-
             Row(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (isDeleting) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.delete_account_deleting),
-                        fontFamily = FredokaFontFamily,
-                        fontSize = 16.sp,
-                        color = Color.White,
-                        maxLines = 1
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteForever,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(21.dp)
-                    )
-                    Text(
-                        text = if (isHolding) {
-                            stringResource(R.string.delete_account_hold_active, remainingSec)
-                        } else {
-                            stringResource(R.string.delete_account_hold_idle)
-                        },
-                        fontFamily = FredokaFontFamily,
-                        fontSize = 16.5.sp,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.DeleteForever,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp)
+                )
+                Text(
+                    text = if (isHolding) {
+                        stringResource(R.string.delete_account_hold_active, remainingSec)
+                    } else {
+                        stringResource(R.string.delete_account_hold_idle)
+                    },
+                    fontFamily = FredokaFontFamily,
+                    fontSize = 16.5.sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
-        if (releasedEarly && !isHolding && !isDeleting) {
+        if (releasedEarly && !isHolding && !isLocked) {
             Text(
                 text = stringResource(R.string.delete_account_hold_early_release),
                 style = MaterialTheme.typography.labelSmall,
@@ -998,122 +1148,165 @@ private fun HoldToDeleteButton(
 }
 
 @Composable
-private fun PixelDustDissolveOverlay(
-    particles: List<DustParticle>,
-    progress: Float,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        if (particles.isEmpty()) return@Canvas
-        for (p in particles) {
-            val localT = ((progress - p.startAt) / p.life).coerceIn(0f, 1f)
-            if (localT <= 0f) {
-                drawRect(
-                    color = p.color,
-                    topLeft = Offset(p.x, p.y),
-                    size = Size(p.size, p.size)
-                )
-            } else if (localT < 1f) {
-                val eased = localT * localT
-                val swirl = sin((localT * p.swirlFreq * PI).toDouble()).toFloat() * p.swirlAmp * localT
-                val drawX = p.x + p.vx * eased + swirl
-                val drawY = p.y + p.vy * eased
-                val alpha = (1f - localT).coerceIn(0f, 1f)
-                val shrunk = (p.size * (1f - localT * 0.55f)).coerceAtLeast(1.5f)
-                drawRect(
-                    color = p.color.copy(alpha = p.color.alpha * alpha),
-                    topLeft = Offset(drawX, drawY),
-                    size = Size(shrunk, shrunk)
+private fun DeleteAccountReauthCurtainContent(email: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = Color.White.copy(alpha = 0.18f),
+            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.4f)),
+            modifier = Modifier.size(72.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(40.dp)
                 )
             }
+        }
+        Spacer(modifier = Modifier.height(22.dp))
+        Text(
+            text = stringResource(R.string.delete_account_curtain_verify_kicker),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.4.sp,
+            color = Color.White.copy(alpha = 0.78f)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.delete_account_curtain_verify_title),
+            fontFamily = FredokaFontFamily,
+            fontSize = 27.sp,
+            lineHeight = 32.sp,
+            color = Color.White,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.delete_account_curtain_verify_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.9f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 360.dp)
+        )
+        Spacer(modifier = Modifier.height(18.dp))
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color.White.copy(alpha = 0.18f),
+            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.55f))
+        ) {
+            Text(
+                text = email,
+                fontFamily = FredokaFontFamily,
+                fontSize = 18.sp,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(26.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircularProgressIndicator(
+                color = Color.White,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = stringResource(R.string.delete_account_curtain_opening_chooser),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.85f)
+            )
         }
     }
 }
 
-private fun buildDustParticles(
-    bitmap: ImageBitmap?,
-    backgroundColor: Color
-): List<DustParticle> {
-    val rng = Random(42_917)
-    val out = ArrayList<DustParticle>(DeleteAccountHoldMath.TARGET_MAX_PARTICLES)
-
-    if (bitmap != null && bitmap.width > 0 && bitmap.height > 0) {
-        val w = bitmap.width
-        val h = bitmap.height
-        val step = DeleteAccountHoldMath.computeDustStepPx(w, h)
-        val pixels = runCatching { bitmap.toPixelMap() }.getOrNull()
-        if (pixels != null) {
-            val bgR = (backgroundColor.red * 255f).toInt()
-            val bgG = (backgroundColor.green * 255f).toInt()
-            val bgB = (backgroundColor.blue * 255f).toInt()
-
-            var y = 0
-            while (y < h) {
-                var x = 0
-                while (x < w) {
-                    val sampleX = (x + step / 2).coerceAtMost(w - 1)
-                    val sampleY = (y + step / 2).coerceAtMost(h - 1)
-                    val c = pixels[sampleX, sampleY]
-                    val cr = (c.red * 255f).toInt()
-                    val cg = (c.green * 255f).toInt()
-                    val cb = (c.blue * 255f).toInt()
-                    val diff = abs(cr - bgR) + abs(cg - bgG) + abs(cb - bgB)
-                    if (c.alpha > 0.15f && diff > 14) {
-                        val normX = x.toFloat() / w.toFloat()
-                        val normY = y.toFloat() / h.toFloat()
-                        val waveDelay = (normX * 0.24f + normY * 0.26f + rng.nextFloat() * 0.14f)
-                            .coerceIn(0f, 0.56f)
-                        out.add(
-                            DustParticle(
-                                x = x.toFloat(),
-                                y = y.toFloat(),
-                                size = step.toFloat() * (0.95f + rng.nextFloat() * 0.18f),
-                                color = Color(
-                                    AndroidColor.argb(
-                                        (c.alpha * 255f).toInt().coerceIn(0, 255),
-                                        cr,
-                                        cg,
-                                        cb
-                                    )
-                                ),
-                                vx = 60f + rng.nextFloat() * 290f,
-                                vy = -45f - rng.nextFloat() * 240f,
-                                startAt = waveDelay,
-                                life = (0.36f + rng.nextFloat() * 0.24f).coerceAtMost(1f - waveDelay),
-                                swirlAmp = 10f + rng.nextFloat() * 32f,
-                                swirlFreq = 1.4f + rng.nextFloat() * 2.2f
-                            )
-                        )
-                    }
-                    x += step
+@Composable
+fun DeleteAccountFarewellCurtainContent(
+    title: String,
+    body: String,
+    showProgress: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(DeleteCurtainTop, DeleteCurtainMid, DeleteCurtainDeep)
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 28.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.18f),
+                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.4f)),
+                modifier = Modifier.size(72.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.WavingHand,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(36.dp)
+                    )
                 }
-                y += step
+            }
+            Spacer(modifier = Modifier.height(22.dp))
+            Text(
+                text = title,
+                fontFamily = FredokaFontFamily,
+                fontSize = 29.sp,
+                lineHeight = 35.sp,
+                color = Color.White,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.9f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 360.dp)
+            )
+            if (showProgress) {
+                Spacer(modifier = Modifier.height(26.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.delete_account_deleting),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                }
             }
         }
     }
-
-    // Fallback procedural clay-colored dust specks if bitmap capture was unavailable.
-    if (out.isEmpty()) {
-        val fallbackPalette = listOf(ClayRed, ClayYellow, ClayBlue, ClayWhite, ClayMutedInk)
-        repeat(420) {
-            val px = rng.nextFloat() * 1000f
-            val py = rng.nextFloat() * 1800f
-            val delay = rng.nextFloat() * 0.45f
-            out.add(
-                DustParticle(
-                    x = px,
-                    y = py,
-                    size = 10f + rng.nextFloat() * 10f,
-                    color = fallbackPalette[it % fallbackPalette.size],
-                    vx = 80f + rng.nextFloat() * 240f,
-                    vy = -60f - rng.nextFloat() * 220f,
-                    startAt = delay,
-                    life = 0.5f,
-                    swirlAmp = 14f + rng.nextFloat() * 24f,
-                    swirlFreq = 2f
-                )
-            )
-        }
-    }
-    return out
 }

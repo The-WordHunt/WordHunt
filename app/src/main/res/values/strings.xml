@@ -211,6 +211,12 @@
     <string name="delete_account_reauth_title">Verify Account Before Deleting</string>
     <string name="delete_account_reauth_body">After holding for 5s, Google will open an account chooser. Select %1$s to confirm deletion.</string>
     <string name="delete_account_reauth_mismatch">Please select %1$s in the Google chooser to delete this account.</string>
+    <string name="delete_account_curtain_verify_kicker">ACTION REQUIRED</string>
+    <string name="delete_account_curtain_verify_title">Verify your Google account</string>
+    <string name="delete_account_curtain_verify_body">When the Google chooser opens, select this account to confirm deletion:</string>
+    <string name="delete_account_curtain_opening_chooser">Opening Google account chooser…</string>
+    <string name="delete_account_curtain_farewell_title">Goodbye, %1$s</string>
+    <string name="delete_account_curtain_farewell_body">Thank you for hunting words with us. Your local offline progress stays safe on this device.</string>
     <string name="hunt_dial_title">Pick your Hunt level</string>
     <string name="hunt_dial_info_content_description">Level earnings and difficulty info</string>
     <string name="hunt_dial_subtitle">%1$s</string>

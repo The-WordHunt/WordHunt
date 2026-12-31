@@ -4,10 +4,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,11 +38,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -66,6 +72,8 @@ import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayDialogPill
 import com.example.ui.screens.BatchLevelsScreen
 import com.example.ui.screens.CreateMultiplayerRoomScreen
+import com.example.ui.screens.DeleteAccountCurtainData
+import com.example.ui.screens.DeleteAccountFarewellCurtainContent
 import com.example.ui.screens.DeleteAccountScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.GlobalMultiplayerInviteOverlay
@@ -131,6 +139,7 @@ fun LexiHuntApp(
     val mpActiveRoom by viewModel.mpActiveRoom.collectAsStateWithLifecycle()
     val mpIsBusy by viewModel.mpIsBusy.collectAsStateWithLifecycle()
     var dismissedInviteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var deleteCurtainData by remember { mutableStateOf<DeleteAccountCurtainData?>(null) }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
 
@@ -671,7 +680,8 @@ fun LexiHuntApp(
                 onDeleteCloudAccount = { onResult ->
                     viewModel.deleteAccountAndCloudData(context, onResult)
                 },
-                onDissolveComplete = {
+                onStartCurtainExit = { curtainData ->
+                    deleteCurtainData = curtainData
                     navController.navigate(ROUTE_PROFILE) {
                         popUpTo(ROUTE_HOME) { inclusive = false }
                         launchSingleTop = true
@@ -780,6 +790,38 @@ fun LexiHuntApp(
                 dismissedInviteIds = dismissedInviteIds + inviteId
             }
         )
+    }
+
+    deleteCurtainData?.let { curtain ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(50f)
+        ) {
+            val density = LocalDensity.current
+            val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+            val offsetY = remember(curtain) { Animatable(0f) }
+
+            LaunchedEffect(curtain, heightPx) {
+                // Allow ProfileScreen underneath a couple frames to render before lifting the curtain.
+                delay(90L)
+                offsetY.animateTo(
+                    targetValue = -heightPx,
+                    animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing)
+                )
+                deleteCurtainData = null
+            }
+
+            DeleteAccountFarewellCurtainContent(
+                title = curtain.farewellTitle,
+                body = curtain.farewellBody,
+                showProgress = false,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { translationY = offsetY.value }
+                    .testTag("delete_account_exit_curtain")
+            )
+        }
     }
     }
 
