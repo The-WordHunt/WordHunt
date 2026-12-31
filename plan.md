@@ -391,36 +391,37 @@
     - Replace any slot flagged `FAIL` in the audit report until Batch 2 reaches **100/100 PASS**.
   - **User Action:** Run the Colab dry-run command → paste the short audit output (if any slots fail) → run live push → open **Batch 2** in the app and verify 5–10 levels feel accurate, clean, and fun to read!
 
-- [ ] **Step 23 — Auto-Harvest & Publish Tier 1 (Batches 3–20 | 1,800 Levels)**
+- [ ] **Step 23 — Dual-Engine GitHub Actions Rebuild: Tier 1 (Batches 3–20 | 1,800 Levels)**
   - **Files:**
+    - `tools/cdn_builder/wiki_parquet_harvest.py` *(Engine 1: streaming `wikimedia/wikipedia` `20231101.en` Parquet, `< 1 GB` disk, zero `429`)*
+    - `tools/cdn_builder/auto_curated_levels.py` + `fetch_levels_corpus.py` *(Engine 2: hardened `max_workers=2`, `0.32s` polite rate-limit, `Retry-After` up to `20s`, conservative `byte/11.0` & `wc*0.48` pre-filters)*
     - `tools/cdn_builder/topic_harvest_configs.py` *(98 curated Wikipedia Category + search configs)*
-    - `tools/cdn_builder/auto_curated_levels.py` *(live metadata discovery + strict Quality Gate + 2D maturity sort)*
-    - `tools/cdn_builder/colab_publish_levels.py` (`--auto-harvest` mode)
+    - `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml` *(Option 3: `engine=auto|parquet|api`, audit artifacts, auto jsDelivr purge)*
   - **Agent Work:**
-    - Pre-configured Batches `3–20` with exact Wikipedia Categories & search queries (zero Gutenberg fallback, strict `List of`/stub/disambiguation/duplicate filters, seeds only locked Batch 1–2 fingerprints).
-    - Tune categories/queries only if any batch prints `< 100/100`.
-  - **User Action:** Push latest files to GitHub once, then run **one Colab cell** with `os.environ["GITHUB_TOKEN"] = userdata.get("GITHUB_TOKEN")` and `--auto-harvest --batch-start 3 --batch-end 20 --rebuild`. Spot-check a few levels inside the app.
+    - Built both engines and the GitHub Actions workflow (`auto` runs Engine 1 Parquet first and automatically hands off only incomplete batches to Engine 2 API).
+    - Tune topic configs only if any batch reports `< 100/100` in the uploaded audit artifact.
+  - **User Action:** Sync latest repo changes to GitHub → copy `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml` into `The-WordHunt/wordhunt-cdn-data/.github/workflows/rebuild-curated-levels.yml` → open **Actions → WordHunt Curated Levels Rebuild → Run workflow** (`engine: auto`, `batch_start: 3`, `batch_end: 20`). Spot-check a few levels inside the app.
 
-- [ ] **Step 24 — Auto-Harvest & Publish Tier 2 (Batches 21–40 | 2,000 Levels)**
+- [ ] **Step 24 — Dual-Engine GitHub Actions Rebuild: Tier 2 (Batches 21–40 | 2,000 Levels)**
   - **Files:**
-    - `tools/cdn_builder/topic_harvest_configs.py` *(already configured for Batches 21–40)*
+    - `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml` *(reusable for all ranges)*
   - **Agent Work:**
-    - Monitor any audit shortfalls/category tweaks reported from Colab.
-  - **User Action:** Run one Colab cell with `--auto-harvest --batch-start 21 --batch-end 40 --rebuild` and spot-check inside the app.
+    - Inspect any audit shortfalls reported from GitHub Actions artifacts.
+  - **User Action:** Trigger **Run workflow** with `engine: auto`, `batch_start: 21`, `batch_end: 40`, then spot-check inside the app.
 
-- [ ] **Step 25 — Auto-Harvest & Publish Tier 3 (Batches 41–60 | 2,000 Levels)**
+- [ ] **Step 25 — Dual-Engine GitHub Actions Rebuild: Tier 3 (Batches 41–60 | 2,000 Levels)**
   - **Files:**
-    - `tools/cdn_builder/topic_harvest_configs.py` *(already configured for Batches 41–60)*
+    - `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml`
   - **Agent Work:**
-    - Same-topic multi-article stitching activates automatically where curve targets exceed single Wikipedia article length (Batches `53–60` as needed, zero random books).
-  - **User Action:** Run one Colab cell with `--auto-harvest --batch-start 41 --batch-end 60 --rebuild` and spot-check inside the app.
+    - Same-topic multi-article stitching runs automatically where curve targets exceed single Wikipedia article length (zero random books).
+  - **User Action:** Trigger **Run workflow** with `engine: auto`, `batch_start: 41`, `batch_end: 60`, then spot-check inside the app.
 
-- [ ] **Step 26 — Auto-Harvest & Publish Tier 4 & Tier 5 (Batches 61–100 | 4,000 Levels)**
+- [ ] **Step 26 — Dual-Engine GitHub Actions Rebuild: Tier 4 & Tier 5 (Batches 61–100 | 4,000 Levels)**
   - **Files:**
-    - `tools/cdn_builder/topic_harvest_configs.py` *(already configured for Batches 61–100)*
+    - `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml`
   - **Agent Work:**
-    - Automatic same-topic stitching assembles distinct passing prose articles to hit the fixed `5,105 → 20,000` word curve (`batch_max_target` assembly ensures every maturity-sorted slot passes its exact `[min, max]` window). Tune any category if a batch returns `< 100/100`.
-  - **User Action:** Run Colab in two comfortable chunks (`61–80`, then `81–100`) with `--auto-harvest --rebuild` and spot-check inside the app.
+    - Automatic same-topic stitching hits the fixed `5,105 → 20,000` word curve cleanly (`batch_max_target` assembly ensures every maturity-sorted slot passes its exact `[min, max]` window).
+  - **User Action:** Trigger **Run workflow** in two runs (`61–80`, then `81–100`) with `engine: auto`, then spot-check inside the app.
 
 - [ ] **Step 27 — Final Manifest Audit, Source Attribution & In-App QA**
   - **Files:**
@@ -494,5 +495,6 @@
 - `2026-12-31`: **Completed Step 22** — User verified Batch 2 (`Festivals & Celebrations`, levels `101..200`) passed `100/100` and published cleanly to `The-WordHunt/wordhunt-cdn-data`.
 - `2026-12-31`: **Step 23 Wave 1 (In Progress — Batches `3–7` Ready)** — Created and cross-batch validated `batch_003.json` (`Sports & Athletics`, `WORLD`), `batch_004.json` (`Board Games & Puzzles`, `WORLD`), `batch_005.json` (`Musical Instruments`, `LITERATURE`), `batch_006.json` (`Dance Forms`, `LITERATURE`), and `batch_007.json` (`Fashion & Textiles`, `WORLD`) — 500 new unique English Wikipedia entries (600 unique across Batches `2..7`, zero title/page duplicates; fixed `Suit (clothing)` and `Vogue magazine` before publishing). Awaiting GitHub push + single live Colab command for `--batch-start 3 --batch-end 7`.
 - `2026-12-31`: **Switched Batches `3–100` to Automated Live Wikipedia Harvester (`--auto-harvest`)** — Replaced unscalable blind manual JSON drafting (which produced 25+ `TOO_SHORT`/audit fails on Batches `3–7`) with `tools/cdn_builder/topic_harvest_configs.py` (exact curated Wikipedia Categories + search queries for all 98 batches `3..100`, matching `topics_index.json` verbatim) and `tools/cdn_builder/auto_curated_levels.py` (2-phase metadata pre-screen, strict junk/disambiguation/symbol/alpha/stub/dedup Quality Gate, zero random Gutenberg fallback, automatic same-topic multi-article stitching for long Tier 4–5 curve targets up to `20,000` words assembled around `batch_max_target`, and 2D reading maturity sorting). Wired `--auto-harvest` & `--print-titles` into `fetch_levels_corpus.py` (seeding dedup only from locked Batches `1–2`) and `colab_publish_levels.py`. Updated Steps `23–26` in `plan.md`. Verified `py_compile` clean and `python3 -m unittest tools/cdn_builder/test_build_cdn_packs.py` (`21/21` tests passing, exit `0`). Awaiting GitHub push + Colab run for Batches `3–20`.
+- `2026-12-31`: **Implemented Option 3 Dual-Engine GitHub Actions Pipeline (Engine 1 Parquet + Engine 2 Hardened API)** — Diagnosed `45 NOT FOUND` as Wikimedia `HTTP 429` throttling (`max_workers=8` with short retry) and `24 TOO SHORT` as raw-wikitext inflation. Hardened Engine 2 (`fetch_levels_corpus.py`: global `0.32s` polite Wikimedia rate limiter, `Retry-After` up to `20s`, `retries=3`; `auto_curated_levels.py`: `max_workers=2`, `byte/11.0` & `raw_wc*0.48` conservative pre-filters). Built Engine 1 (`tools/cdn_builder/wiki_parquet_harvest.py`: single-pass streaming of `wikimedia/wikipedia` `20231101.en` Parquet shards deleted after scan for `< 1 GB` disk, inverted-index relevance gate, zero `429`, same-topic stitching, `incomplete_batches.json` handoff). Created `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml` (`workflow_dispatch` with `engine=auto|parquet|api`, audit artifact upload, automatic commit + jsDelivr purge). Added `ParquetHarvestTests` in `tools/cdn_builder/test_build_cdn_packs.py` (`23/23` tests passing, `py_compile` & YAML checks clean). Updated Steps `23–26` in `plan.md`.
 
 

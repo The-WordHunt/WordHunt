@@ -129,8 +129,8 @@ def discover_wiki_candidates(
                 continue
             title = str(page_obj.get("title") or "").strip()
             byte_len = int(page_obj.get("length") or 0)
-            # Cleaned prose is typically ~6.8-8 bytes per prose word on Wikipedia (markup/refs take extra)
-            est_words = int(byte_len / 7.2)
+            # Cleaned prose is typically ~10-12 bytes per clean word on Wikipedia (markup, tables & refs inflate size).
+            est_words = int(byte_len / 11.0)
             _add_candidate(title, est_words, kind, base_rank)
 
     def _fetch_subcats(cat_title: str, limit: int) -> List[str]:
@@ -177,9 +177,9 @@ def discover_wiki_candidates(
             if not isinstance(hit, dict):
                 continue
             title = str(hit.get("title") or "").strip()
-            # `wordcount` includes wikitext/refs so apply ~0.58 factor for conservative clean-prose estimate
+            # `wordcount` includes wikitext/refs/tables so apply ~0.48 factor for conservative clean-prose estimate.
             raw_wc = int(hit.get("wordcount") or 0)
-            est_words = int(raw_wc * 0.62) if raw_wc > 0 else int(int(hit.get("size") or 0) / 7.5)
+            est_words = int(raw_wc * 0.48) if raw_wc > 0 else int(int(hit.get("size") or 0) / 11.5)
             _add_candidate(title, est_words, "search", base_rank + idx)
 
     # 1. Primary curated categories
@@ -334,7 +334,7 @@ def harvest_batch_100(
     fetch_page_fn: Callable[[str, str], Optional[Tuple[str, str, str]]],
     trim_fn: Callable[[str, int, int], str],
     score_maturity_fn: Callable[[str, Dict[str, int], float], float],
-    max_workers: int = 8,
+    max_workers: int = 2,
     min_word_ratio: float = 0.95,
     max_word_ratio: float = 1.25,
 ) -> Tuple[Dict[int, Dict[str, Any]], Dict[str, Any]]:

@@ -502,9 +502,26 @@ def _http_get_json(url: str, timeout: int = 20, retries: int = 2) -> Optional[Di
 
 
 _TLS_HTTP = threading.local()
+_WIKI_RATE_LOCK = threading.Lock()
+_WIKI_LAST_REQ_TS = 0.0
+_WIKI_MIN_INTERVAL_S = 0.32
 
 
-def _http_get_text(url: str, timeout: int = 20, max_bytes: int = 3_500_000, retries: int = 2) -> Optional[str]:
+def _polite_wiki_wait(host: str) -> None:
+    """Keep Wikimedia API requests polite on shared cloud/CI IPs to avoid HTTP 429 blocks."""
+    global _WIKI_LAST_REQ_TS
+    low = host.lower()
+    if not ("wikipedia.org" in low or "wikivoyage.org" in low or "wikisource.org" in low or "wikimedia.org" in low):
+        return
+    with _WIKI_RATE_LOCK:
+        now = time.monotonic()
+        wait = _WIKI_MIN_INTERVAL_S - (now - _WIKI_LAST_REQ_TS)
+        if wait > 0:
+            time.sleep(wait)
+        _WIKI_LAST_REQ_TS = time.monotonic()
+
+
+def _http_get_text(url: str, timeout: int = 20, max_bytes: int = 3_500_000, retries: int = 3) -> Optional[str]:
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme == "https" and parsed.netloc and not parsed.username:
         host = parsed.netloc
@@ -517,6 +534,7 @@ def _http_get_text(url: str, timeout: int = 20, max_bytes: int = 3_500_000, retr
             _TLS_HTTP.conns = conns
 
         for attempt in range(retries + 1):
+            _polite_wiki_wait(host)
             conn = conns.get(host)
             if conn is None:
                 conn = http.client.HTTPSConnection(host, timeout=timeout)
@@ -544,8 +562,8 @@ def _http_get_text(url: str, timeout: int = 20, max_bytes: int = 3_500_000, retr
                 if resp.status in (429, 500, 502, 503, 504):
                     if attempt < retries:
                         ra = resp.getheader("Retry-After")
-                        delay = float(ra) if ra and ra.isdigit() else 0.7 * (2 ** attempt)
-                        time.sleep(min(4.0, delay))
+                        delay = float(ra) if ra and ra.isdigit() else 1.2 * (2 ** attempt)
+                        time.sleep(min(20.0, max(1.0, delay)))
                         continue
                     return None
                 if resp.status != 200:
@@ -565,7 +583,7 @@ def _http_get_text(url: str, timeout: int = 20, max_bytes: int = 3_500_000, retr
                     pass
                 conns.pop(host, None)
                 if attempt < retries:
-                    time.sleep(0.35 * (attempt + 1))
+                    time.sleep(0.8 * (attempt + 1))
                     continue
                 return None
 
@@ -577,6 +595,7 @@ def _http_get_text(url: str, timeout: int = 20, max_bytes: int = 3_500_000, retr
         },
     )
     for attempt in range(retries + 1):
+        _polite_wiki_wait(urllib.parse.urlsplit(url).netloc)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read(max_bytes + 1)
@@ -585,7 +604,9 @@ def _http_get_text(url: str, timeout: int = 20, max_bytes: int = 3_500_000, retr
                 return raw.decode("utf-8", errors="replace")
         except urllib.error.HTTPError as exc:
             if exc.code in (429, 500, 502, 503, 504) and attempt < retries:
-                time.sleep(0.8 * (2 ** attempt))
+                ra = exc.headers.get("Retry-After") if exc.headers else None
+                delay = float(ra) if ra and ra.isdigit() else 1.2 * (2 ** attempt)
+                time.sleep(min(20.0, max(1.0, delay)))
                 continue
             return None
         except Exception:

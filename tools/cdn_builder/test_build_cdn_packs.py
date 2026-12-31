@@ -1132,5 +1132,73 @@ class AutoHarvestLevelsTests(unittest.TestCase):
             self.assertLessEqual(wc, max_ok, f"Level {lvl} too long: {wc} > {max_ok}")
 
 
+class ParquetHarvestTests(unittest.TestCase):
+    def _make_topic_prose(self, lead_phrase: str, unique_id: int, target_words: int = 1100) -> str:
+        lead = (
+            f"{lead_phrase} represents subject entry number {unique_id} studied extensively by scholars. "
+            f"Detailed historical chronicles trace how {lead_phrase} evolved across regions and centuries."
+        )
+        filler = (
+            f"Field surveys documented practical techniques, material adaptations, and structural patterns "
+            f"connected with {lead_phrase} entry {unique_id} while comparing primary archival accounts across traditions."
+        )
+        parts = [lead]
+        wc = len(lead.split())
+        idx = 0
+        while wc < target_words:
+            parts.append(f"{filler} Record {idx}.")
+            wc += len(filler.split()) + 2
+            idx += 1
+        return " ".join(parts)
+
+    def test_parquet_single_pass_dispatches_multiple_batches_with_zero_duplicates(self) -> None:
+        import wiki_parquet_harvest
+
+        rows = []
+        # 120 Sports articles (batch 3) + 120 Musical Instruments articles (batch 5)
+        for i in range(120):
+            rows.append((
+                f"Olympic Sport Discipline {i + 1}",
+                self._make_topic_prose("team sport athletics Olympic sport", i + 1, 1120),
+                f"https://en.wikipedia.org/wiki/Olympic_Sport_Discipline_{i + 1}",
+            ))
+            rows.append((
+                f"Traditional String Instrument {i + 1}",
+                self._make_topic_prose("string instrument musical instrument", i + 1000, 1120),
+                f"https://en.wikipedia.org/wiki/Traditional_String_Instrument_{i + 1}",
+            ))
+        # Noise: junk list + short stub + unrelated topic
+        rows.append(("List of Olympic sports", self._make_topic_prose("Olympic sport", 9999, 1500), "https://example.org/list"))
+        rows.append(("Short Sport", "Olympic sport athletics brief stub.", "https://example.org/short"))
+        rows.append(("Unrelated Coffee Recipe", self._make_topic_prose("espresso roasting bean", 8888, 1200), "https://example.org/coffee"))
+
+        levels, reports, _ = wiki_parquet_harvest.harvest_batches_from_rows(
+            batch_nums=[3, 5],
+            row_iter=rows,
+            seen_dedup_keys=set(),
+            freq_ranks={},
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            score_maturity_fn=lambda text, ranks, w: float(len(text.split()) % 19),
+            clean_prose_fn=lambda text, is_g: text,
+        )
+        self.assertTrue(reports[3]["allPassed"], reports[3])
+        self.assertTrue(reports[5]["allPassed"], reports[5])
+        self.assertEqual(len(levels), 200)
+        b3_titles = {levels[lvl]["title"] for lvl in range(201, 301)}
+        b5_titles = {levels[lvl]["title"] for lvl in range(401, 501)}
+        self.assertTrue(all("Sport" in t for t in b3_titles))
+        self.assertTrue(all("Instrument" in t for t in b5_titles))
+        self.assertEqual(len(b3_titles & b5_titles), 0)
+
+    def test_engine2_defaults_are_rate_limit_safe(self) -> None:
+        import inspect
+        import auto_curated_levels
+        import fetch_levels_corpus as levels_fetcher
+
+        sig = inspect.signature(auto_curated_levels.harvest_batch_100)
+        self.assertLessEqual(sig.parameters["max_workers"].default, 2)
+        self.assertGreaterEqual(levels_fetcher._WIKI_MIN_INTERVAL_S, 0.25)
+
+
 if __name__ == "__main__":
     unittest.main()

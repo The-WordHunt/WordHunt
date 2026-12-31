@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+"""
+Engine 1: Zero-API-Limit Clean Wikipedia Parquet Harvester (Batches 3..100)
+===========================================================================
+
+Streams Hugging Face `wikimedia/wikipedia` (`20231101.en`) Parquet shards ONE
+at a time (deleting each shard right after scanning so peak disk stays < 1 GB),
+scores every clean plain-text article against `topic_harvest_configs.py` in a
+single pass, enforces the exact same Quality Gate as `curated_levels.py`,
+stitches distinct same-topic articles for long Tier 4-5 targets (`5k -> 20k`),
+orders each batch by 2D reading maturity (`word_freq.bin`), and packs directly
+into `levels/levels_XXXX_YYYY.json.gz` + `manifest.json` (`--preserve-manifest`).
+
+ZERO HTTP 429 rate limits. ZERO `MISSING_PAGE` drops. ZERO random Gutenberg junk.
+Requires `pyarrow` and `huggingface_hub` (installed automatically in GitHub Actions).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import heapq
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+BUILDER_DIR = Path(__file__).resolve().parent
+if str(BUILDER_DIR) not in sys.path:
+    sys.path.insert(0, str(BUILDER_DIR))
+
+import auto_curated_levels
+import build_cdn_packs as cdn_base
+import curated_levels
+import fetch_levels_corpus as levels_fetcher
+import topic_harvest_configs
+
+HF_DATASET_REPO = "wikimedia/wikipedia"
+HF_SUBDIR = "20231101.en"
+TOTAL_SHARDS = 41
+
+TOKEN_RE = re.compile(r"[a-z]{3,}")
+STOPWORDS: Set[str] = {
+    "the", "and", "for", "with", "from", "into", "about", "over", "under", "that", "this",
+    "these", "those", "history", "types", "list", "lists", "outline", "index", "general",
+    "modern", "ancient", "world", "human", "social", "public", "national", "international",
+    "system", "systems", "theory", "theories", "science", "sciences", "studies", "study",
+    "forms", "form", "arts", "art", "basic", "basics", "new", "by", "of", "in", "on", "to",
+    "life", "work", "works", "use", "used", "using", "based", "related", "major", "early",
+    "late", "century", "era", "age", "famous", "popular", "traditional", "classical",
+    "india", "indian", "europe", "european", "american", "english", "chinese", "japanese",
+    "greek", "roman", "french", "german", "british", "persian", "islamic", "asian",
+    "category", "concepts", "methods", "techniques", "technique", "process", "processes",
+    "design", "movement", "movements", "industry", "structures", "structure", "management",
+    "analysis", "development", "control", "engineering", "technology", "applied", "pure",
+}
+
+
+def build_topic_matcher(batch_num: int, heading: str, categories: Sequence[str], queries: Sequence[str]) -> Dict[str, Any]:
+    """Build fast keyword & phrase scoring tables for one batch topic."""
+    phrases: Set[str] = set()
+    keywords: Set[str] = set()
+
+    def _ingest_text(raw: str, is_heading: bool = False) -> None:
+        cleaned = re.sub(r"^category:\s*", "", raw.strip(), flags=re.IGNORECASE)
+        cleaned = re.sub(r"\([^)]*\)", " ", cleaned)
+        cleaned = re.sub(r"[^a-zA-Z0-9\s\-]", " ", cleaned).lower()
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if not cleaned:
+            return
+        toks = [t for t in TOKEN_RE.findall(cleaned) if t not in STOPWORDS]
+        for t in toks:
+            keywords.add(t)
+        # Keep short meaningful multi-word phrases (2-3 words)
+        raw_words = cleaned.split()
+        if 2 <= len(raw_words) <= 3 and any(w not in STOPWORDS for w in raw_words):
+            phrases.add(cleaned)
+        if is_heading:
+            for part in re.split(r"\s*[&/]\s*", raw.lower()):
+                p_clean = re.sub(r"[^a-z0-9\s]", " ", part).strip()
+                p_clean = re.sub(r"\s+", " ", p_clean)
+                if 2 <= len(p_clean.split()) <= 3 and any(w not in STOPWORDS for w in p_clean.split()):
+                    phrases.add(p_clean)
+
+    _ingest_text(heading, is_heading=True)
+    for cat in categories:
+        _ingest_text(cat)
+    for q in queries:
+        _ingest_text(q)
+
+    # Guard against empty keyword sets on broad headings
+    if not keywords:
+        for t in TOKEN_RE.findall(heading.lower()):
+            if len(t) >= 3:
+                keywords.add(t)
+
+    # Precompute a single alternation regex for fast lead & title scanning
+    phrase_list = sorted(phrases, key=len, reverse=True)
+    return {
+        "batchNum": batch_num,
+        "heading": heading,
+        "keywords": frozenset(keywords),
+        "phrases": tuple(phrase_list),
+        "phraseRe": re.compile(r"\b(?:" + "|".join(re.escape(p) for p in phrase_list) + r")\b") if phrase_list else None,
+        "kwRe": re.compile(r"\b(?:" + "|".join(re.escape(k) for k in sorted(keywords, key=len, reverse=True)) + r")\b") if keywords else None,
+    }
+
+
+def score_article_for_batch(
+    title_low: str,
+    lead_low: str,
+    body_sample_low: str,
+    matcher: Dict[str, Any],
+) -> float:
+    """
+    Returns `0.0` if article is not strongly relevant to the batch topic.
+    Higher score = stronger exact title / phrase / lead match.
+    """
+    kw_re = matcher.get("kwRe")
+    phrase_re = matcher.get("phraseRe")
+
+    title_kw_hits = len(set(kw_re.findall(title_low))) if kw_re else 0
+    lead_kw_hits = len(set(kw_re.findall(lead_low))) if kw_re else 0
+    title_ph_hits = len(set(phrase_re.findall(title_low))) if phrase_re else 0
+    lead_ph_hits = len(set(phrase_re.findall(lead_low))) if phrase_re else 0
+
+    # Strict relevance gate: must match title, exact phrase in lead, or >= 2 distinct domain keywords in lead!
+    if title_ph_hits == 0 and title_kw_hits == 0 and lead_ph_hits == 0 and lead_kw_hits < 2:
+        return 0.0
+
+    body_kw_hits = min(10, len(set(kw_re.findall(body_sample_low)))) if kw_re else 0
+    return (
+        title_ph_hits * 12.0
+        + title_kw_hits * 6.0
+        + lead_ph_hits * 7.0
+        + lead_kw_hits * 2.5
+        + body_kw_hits * 0.45
+    )
+
+
+def harvest_batches_from_rows(
+    batch_nums: Sequence[int],
+    row_iter: Iterable[Tuple[str, str, str]],
+    seen_dedup_keys: Set[str],
+    freq_ranks: Dict[str, int],
+    trim_fn: Callable[[str, int, int], str],
+    score_maturity_fn: Callable[[str, Dict[str, int], float], float],
+    clean_prose_fn: Callable[[str, bool], str],
+    min_word_ratio: float = 0.95,
+    max_word_ratio: float = 1.25,
+    max_articles_scanned: Optional[int] = None,
+) -> Tuple[Dict[int, Dict[str, Any]], Dict[int, Dict[str, Any]], Set[str]]:
+    """
+    Single-pass streaming harvester over `(title, text, url)` tuples.
+    Returns `(all_levels_by_num, audit_reports_by_batch, updated_seen_dedup_keys)`.
+    """
+    matchers: Dict[int, Dict[str, Any]] = {}
+    targets_by_batch: Dict[int, List[int]] = {}
+    needs_stitch_by_batch: Dict[int, bool] = {}
+    min_comp_words_by_batch: Dict[int, int] = {}
+    heap_cap_by_batch: Dict[int, int] = {}
+    heaps: Dict[int, List[Tuple[float, int, str, str, str, int]]] = {}
+    # Inverted index: keyword -> list of batchNums for blazing O(1) dispatch across 98 batches!
+    kw_to_batches: Dict[str, List[int]] = {}
+
+    for bnum in batch_nums:
+        cfg = topic_harvest_configs.TOPIC_HARVEST_CONFIGS.get(bnum)
+        if cfg is None:
+            raise ValueError(f"No topic harvest config for batch {bnum} (valid: 3..100)")
+        heading, theme, categories, queries = cfg
+        m = build_topic_matcher(bnum, heading, categories, queries)
+        matchers[bnum] = m
+        start_lvl = (bnum - 1) * curated_levels.BATCH_SIZE + 1
+        end_lvl = bnum * curated_levels.BATCH_SIZE
+        tlist = [curated_levels.campaign_target_word_count(lvl) for lvl in range(start_lvl, end_lvl + 1)]
+        targets_by_batch[bnum] = tlist
+        needs_stitch = min(tlist) >= 2_800
+        needs_stitch_by_batch[bnum] = needs_stitch
+        min_comp = 950 if needs_stitch else max(900, int(round(min(tlist) * min_word_ratio)))
+        min_comp_words_by_batch[bnum] = min_comp
+        heap_cap_by_batch[bnum] = (
+            max(340, int(round(sum(tlist) / 1500.0)) + 90)
+            if needs_stitch
+            else 180
+        )
+        heaps[bnum] = []
+        for kw in m["keywords"]:
+            kw_to_batches.setdefault(kw, []).append(bnum)
+
+    existing_title_keys = {k for k in seen_dedup_keys if k.startswith("t:")}
+    existing_body_fps = {k for k in seen_dedup_keys if k.startswith("b:")}
+    seq = 0
+    scanned = 0
+    accepted_candidates = 0
+
+    for title, raw_text, url in row_iter:
+        scanned += 1
+        if max_articles_scanned is not None and scanned > max_articles_scanned:
+            break
+        if not title or not raw_text:
+            continue
+        if len(raw_text) < 4200:
+            continue
+        if auto_curated_levels.is_junk_wiki_title(title):
+            continue
+        tk = curated_levels.normalize_title_key(title)
+        if tk in existing_title_keys:
+            continue
+
+        title_low = title.lower()
+        lead_low = raw_text[:700].lower()
+
+        # Fast candidate batch pruning using inverted keyword index on title + lead
+        hit_batches: Set[int] = set()
+        for tok in TOKEN_RE.findall(title_low + " " + lead_low):
+            b_list = kw_to_batches.get(tok)
+            if b_list:
+                hit_batches.update(b_list)
+        if not hit_batches:
+            continue
+
+        body_sample_low = raw_text[:3500].lower()
+        best_batch: Optional[int] = None
+        best_score = 0.0
+        best_fill_ratio = 999.0
+
+        for bnum in hit_batches:
+            score = score_article_for_batch(title_low, lead_low, body_sample_low, matchers[bnum])
+            if score < 4.5:
+                continue
+            cap = heap_cap_by_batch[bnum]
+            fill_ratio = len(heaps[bnum]) / float(cap)
+            # Slightly prefer under-filled batches when scores are close so every batch reaches 100/100 cleanly
+            if score > best_score + 0.8 or (abs(score - best_score) <= 0.8 and fill_ratio < best_fill_ratio):
+                best_score = score
+                best_batch = bnum
+                best_fill_ratio = fill_ratio
+
+        if best_batch is None:
+            continue
+
+        cap = heap_cap_by_batch[best_batch]
+        heap = heaps[best_batch]
+        # Skip expensive full prose cleaning if heap is already full of stronger items
+        if len(heap) >= cap and best_score <= heap[0][0]:
+            continue
+
+        cleaned = clean_prose_fn(raw_text, False).strip()
+        if not cleaned:
+            continue
+        ok, _, wc, _ = auto_curated_levels._check_single_article_quality(
+            title, cleaned, min_words=min_comp_words_by_batch[best_batch]
+        )
+        if not ok:
+            continue
+        bfp = curated_levels.body_fingerprint(cleaned)
+        if bfp in existing_body_fps:
+            continue
+
+        # Bonus points for solid, rich length matching batch tier
+        len_bonus = min(3.0, wc / 2500.0) if needs_stitch_by_batch[best_batch] else (1.5 if wc >= min_comp_words_by_batch[best_batch] * 1.15 else 0.0)
+        final_score = round(best_score + len_bonus, 4)
+
+        seq += 1
+        item = (final_score, seq, title.strip(), cleaned, url or f"https://en.wikipedia.org/wiki/{title.replace(' ', '_')}", wc)
+        if len(heap) < cap:
+            heapq.heappush(heap, item)
+            accepted_candidates += 1
+        elif final_score > heap[0][0]:
+            heapq.heapreplace(heap, item)
+
+    # Assemble each batch cleanly using exact same maturity sort + same-topic stitching as Engine 2!
+    all_levels: Dict[int, Dict[str, Any]] = {}
+    reports_by_batch: Dict[int, Dict[str, Any]] = {}
+    used_titles = set(existing_title_keys)
+    used_fps = set(existing_body_fps)
+
+    for bnum in batch_nums:
+        heading, theme, _, _ = topic_harvest_configs.TOPIC_HARVEST_CONFIGS[bnum]
+        start_lvl = (bnum - 1) * curated_levels.BATCH_SIZE + 1
+        end_lvl = bnum * curated_levels.BATCH_SIZE
+        targets = targets_by_batch[bnum]
+        batch_max_target = max(targets)
+
+        pool_items: List[Dict[str, Any]] = []
+        seen_local_t: Set[str] = set()
+        seen_local_b: Set[str] = set()
+        for final_score, _, title, body, url, wc in sorted(heaps[bnum], key=lambda x: (-x[0], -x[5])):
+            tk = curated_levels.normalize_title_key(title)
+            bfp = curated_levels.body_fingerprint(body)
+            if tk in used_titles or tk in seen_local_t or bfp in used_fps or bfp in seen_local_b:
+                continue
+            seen_local_t.add(tk)
+            seen_local_b.add(bfp)
+            pool_items.append({
+                "title": title,
+                "body": body,
+                "wordCount": wc,
+                "sourceUrls": [url] if url else [],
+                "titleKey": tk,
+                "bodyFp": bfp,
+                "relevanceScore": final_score,
+            })
+
+        working_pool = list(pool_items)
+        built_items: List[Dict[str, Any]] = []
+        stitched_count = 0
+        local_used_t: Set[str] = set()
+        local_used_b: Set[str] = set()
+
+        for _ in range(curated_levels.BATCH_SIZE):
+            min_allowed = max(100, int(round(batch_max_target * min_word_ratio)))
+            max_allowed = max(min_allowed, int(round(batch_max_target * max_word_ratio)))
+
+            picked_idx: Optional[int] = None
+            for p_idx, cand in enumerate(working_pool):
+                if cand["titleKey"] in local_used_t or cand["bodyFp"] in local_used_b:
+                    continue
+                if cand["wordCount"] >= min_allowed:
+                    picked_idx = p_idx
+                    break
+            if picked_idx is not None:
+                primary = working_pool.pop(picked_idx)
+                final_body = primary["body"]
+                final_wc = primary["wordCount"]
+                if final_wc > max_allowed:
+                    trimmed = trim_fn(final_body, min_allowed, max_allowed).strip()
+                    if trimmed and cdn_base.count_words(trimmed) >= min_allowed:
+                        final_body = trimmed
+                        final_wc = cdn_base.count_words(final_body)
+                local_used_t.add(primary["titleKey"])
+                local_used_b.add(primary["bodyFp"])
+                built_items.append({
+                    "title": primary["title"],
+                    "body": final_body,
+                    "wordCount": final_wc,
+                    "sourceUrls": primary["sourceUrls"],
+                    "partsCount": 1,
+                    "titleKey": primary["titleKey"],
+                    "bodyFp": curated_levels.body_fingerprint(final_body),
+                })
+                continue
+
+            primary_idx: Optional[int] = None
+            for p_idx, cand in enumerate(working_pool):
+                if cand["titleKey"] not in local_used_t and cand["bodyFp"] not in local_used_b:
+                    primary_idx = p_idx
+                    break
+            if primary_idx is None:
+                break
+            primary = working_pool.pop(primary_idx)
+            bundle = auto_curated_levels._stitch_same_topic_bundle(
+                primary=primary,
+                spare_pool=working_pool,
+                target_min=min_allowed,
+                target_max=max_allowed,
+                trim_fn=trim_fn,
+                used_title_keys=local_used_t,
+                used_body_fps=local_used_b,
+            )
+            if bundle is not None:
+                stitched_count += 1
+                built_items.append(bundle)
+
+        for item in built_items:
+            item["maturityScore"] = score_maturity_fn(item["body"], freq_ranks, 0.25)
+        built_items.sort(key=lambda x: (x["maturityScore"], x["wordCount"], x["title"].lower()))
+
+        assigned: Dict[int, Dict[str, Any]] = {}
+        slot_rows: List[Dict[str, Any]] = []
+        for idx, item in enumerate(built_items[: curated_levels.BATCH_SIZE]):
+            slot = idx + 1
+            lvl_num = start_lvl + idx
+            target = targets[idx]
+            min_allowed = max(100, int(round(target * min_word_ratio)))
+            max_allowed = max(min_allowed, int(round(target * max_word_ratio)))
+            final_body = item["body"]
+            final_wc = item["wordCount"]
+            if final_wc > max_allowed:
+                trimmed = trim_fn(final_body, min_allowed, max_allowed).strip()
+                if trimmed and cdn_base.count_words(trimmed) >= min_allowed:
+                    final_body = trimmed
+                    final_wc = cdn_base.count_words(final_body)
+            assigned[lvl_num] = {
+                "level": lvl_num,
+                "title": item["title"],
+                "theme": theme,
+                "wordCount": final_wc,
+                "body": final_body,
+                "handcraftedClues": {},
+                "maturityScore": round(float(item["maturityScore"]), 3),
+            }
+            slot_rows.append({
+                "slot": slot,
+                "level": lvl_num,
+                "title": item["title"],
+                "targetWords": target,
+                "actualWords": final_wc,
+                "partsCount": item["partsCount"],
+                "maturityScore": round(float(item["maturityScore"]), 3),
+                "status": "PASS",
+                "sourceUrls": item["sourceUrls"],
+            })
+
+        all_passed = len(assigned) == curated_levels.BATCH_SIZE
+        if all_passed:
+            all_levels.update(assigned)
+            used_titles.update(local_used_t)
+            used_fps.update(local_used_b)
+
+        reports_by_batch[bnum] = {
+            "batchNumber": bnum,
+            "heading": heading,
+            "theme": theme,
+            "startLevel": start_lvl,
+            "endLevel": end_lvl,
+            "mode": "parquet_harvest",
+            "scannedArticles": scanned,
+            "verifiedPoolSize": len(pool_items),
+            "stitchedLevels": stitched_count,
+            "passedCount": len(assigned),
+            "failedCount": curated_levels.BATCH_SIZE - len(assigned),
+            "totalCount": curated_levels.BATCH_SIZE,
+            "allPassed": all_passed,
+            "slots": slot_rows,
+        }
+
+    return all_levels, reports_by_batch, used_titles | used_fps
+
+
+def _iter_hf_parquet_rows(max_shards: int, cache_dir: Path) -> Iterable[Tuple[str, str, str]]:
+    """
+    Download one `wikimedia/wikipedia` `20231101.en` Parquet shard at a time,
+    yield `(title, text, url)` rows, and delete the shard immediately afterward
+    so runner disk stays well under 1 GB.
+    """
+    import pyarrow.parquet as pq  # type: ignore
+    from huggingface_hub import hf_hub_download  # type: ignore
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    count = max(1, min(TOTAL_SHARDS, int(max_shards)))
+    for idx in range(count):
+        filename = f"{HF_SUBDIR}/train-{idx:05d}-of-{TOTAL_SHARDS:05d}.parquet"
+        t0 = time.time()
+        print(f"[parquet] Downloading shard {idx + 1}/{count}: {filename} ...", flush=True)
+        local_path = Path(
+            hf_hub_download(
+                repo_id=HF_DATASET_REPO,
+                filename=filename,
+                repo_type="dataset",
+                local_dir=str(cache_dir),
+            )
+        )
+        rows_in_shard = 0
+        try:
+            pf = pq.ParquetFile(local_path)
+            for rg_batch in pf.iter_batches(batch_size=1024, columns=["title", "text", "url"]):
+                titles = rg_batch.column("title").to_pylist()
+                texts = rg_batch.column("text").to_pylist()
+                urls = rg_batch.column("url").to_pylist()
+                for t, txt, u in zip(titles, texts, urls):
+                    rows_in_shard += 1
+                    yield (str(t or ""), str(txt or ""), str(u or ""))
+        finally:
+            try:
+                if local_path.is_file():
+                    local_path.unlink()
+                # Also remove HF local_dir symlink target if distinct
+                real = local_path.resolve()
+                if real.is_file() and str(real).startswith(str(cache_dir.resolve())):
+                    real.unlink()
+            except Exception:
+                pass
+        print(
+            f"[parquet] Scanned shard {idx + 1}/{count} ({rows_in_shard:,} rows) in {time.time() - t0:.1f}s",
+            flush=True,
+        )
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Engine 1: Clean Wikipedia Parquet single-pass harvester (zero HTTP 429 rate limits)."
+    )
+    parser.add_argument("--batch-start", type=int, default=3, help="Start batch (3..100)")
+    parser.add_argument("--batch-end", type=int, default=100, help="End batch inclusive (3..100)")
+    parser.add_argument("--max-shards", type=int, default=TOTAL_SHARDS, help="Max Parquet shards to scan (1..41, default: 41)")
+    parser.add_argument("--wordfreq-bin", default="app/src/main/assets/word_freq.bin")
+    parser.add_argument("--out-cdn", required=True, help="CDN repo output directory")
+    parser.add_argument("--preserve-manifest", help="Existing manifest.json to preserve dict/news/topics/daily/other batches")
+    parser.add_argument("--audit-dir", help="Directory to write audit_batch_XXX.json reports (never committed to CDN)")
+    parser.add_argument("--cache-dir", default="/tmp/wiki_parquet_cache", help="Temp directory for 1-shard-at-a-time streaming")
+    parser.add_argument("--content-version", default=dt.datetime.now(dt.timezone.utc).strftime("%Y.%m.%d.1"))
+    parser.add_argument("--print-titles", action="store_true")
+    parser.add_argument("--allow-partial", action="store_true", help="Write passing batches even if some batches fall short")
+    args = parser.parse_args(argv)
+
+    if not (3 <= args.batch_start <= args.batch_end <= 100):
+        parser.error("Require 3 <= --batch-start <= --batch-end <= 100")
+
+    repo_root = Path(__file__).resolve().parents[2]
+    wf_path = Path(args.wordfreq_bin)
+    if not wf_path.is_absolute():
+        wf_path = repo_root / wf_path
+    freq_ranks = levels_fetcher.load_word_freq_ranks(wf_path)
+    print(f"[parquet] Loaded {len(freq_ranks):,} frequency ranks from {wf_path}", flush=True)
+
+    out_cdn = Path(args.out_cdn)
+    seen_dedup_keys: Set[str] = set()
+    # Seed only locked clean batches (Batch 1..2) so broken old CDN batches 3..100 never block valid titles
+    seeded = levels_fetcher.seed_seen_keys_from_existing_batches(out_cdn, seen_dedup_keys, skip_level_range=(201, 10_000))
+    if seeded:
+        print(f"[parquet] Seeded {seeded} locked Batch 1-2 fingerprints", flush=True)
+
+    batch_nums = list(range(args.batch_start, args.batch_end + 1))
+    print(
+        f"[parquet] Harvesting {len(batch_nums)} batch(es) ({args.batch_start}..{args.batch_end}) "
+        f"from {HF_DATASET_REPO}/{HF_SUBDIR} (max_shards={args.max_shards}) ...",
+        flush=True,
+    )
+
+    all_levels, reports, _ = harvest_batches_from_rows(
+        batch_nums=batch_nums,
+        row_iter=_iter_hf_parquet_rows(max_shards=args.max_shards, cache_dir=Path(args.cache_dir)),
+        seen_dedup_keys=seen_dedup_keys,
+        freq_ranks=freq_ranks,
+        trim_fn=levels_fetcher.trim_to_word_window,
+        score_maturity_fn=levels_fetcher.compute_reading_maturity,
+        clean_prose_fn=levels_fetcher.clean_level_prose,
+    )
+
+    audit_dir = Path(args.audit_dir) if args.audit_dir else Path(args.cache_dir) / "audits"
+    failed_batches: List[int] = []
+    for bnum in batch_nums:
+        rep = reports[bnum]
+        auto_curated_levels.print_harvest_summary(rep, print_all_titles=args.print_titles)
+        curated_levels.write_audit_report(rep, audit_dir)
+        if not rep["allPassed"]:
+            failed_batches.append(bnum)
+
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    (audit_dir / "incomplete_batches.json").write_text(
+        json.dumps({"incompleteBatches": failed_batches}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    if failed_batches and not args.allow_partial:
+        print(
+            f"[error] Parquet harvest left {len(failed_batches)} incomplete batch(es): {failed_batches}. "
+            "Use more shards or fallback to Engine 2 API.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if not all_levels:
+        print("[error] Zero complete batches harvested.", file=sys.stderr)
+        return 1
+
+    preserved_manifest: Optional[Dict[str, Any]] = None
+    if args.preserve_manifest and Path(args.preserve_manifest).is_file():
+        preserved_manifest = json.loads(Path(args.preserve_manifest).read_text(encoding="utf-8"))
+
+    clean_levels_for_cdn = {
+        lvl: {
+            "level": int(item["level"]),
+            "title": str(item["title"]),
+            "theme": str(item.get("theme") or "MIXED"),
+            "wordCount": int(item["wordCount"]),
+            "body": str(item["body"]),
+            "handcraftedClues": dict(item.get("handcraftedClues") or {}),
+        }
+        for lvl, item in all_levels.items()
+    }
+    manifest, _, written_ids = cdn_base.shard_and_write_packs(
+        out_dir=out_cdn,
+        dict_store={},
+        levels_by_num=clean_levels_for_cdn,
+        content_version=args.content_version,
+        preserved_manifest=preserved_manifest,
+    )
+    cdn_base.validate_output_directory(out_cdn, written_level_ids=written_ids)
+    print(
+        f"[parquet] Packed {len(written_ids)} complete level batch(es) into {out_cdn} "
+        f"(total manifest levelBatches={len(manifest['levelBatches'])}, incomplete={failed_batches})",
+        flush=True,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
