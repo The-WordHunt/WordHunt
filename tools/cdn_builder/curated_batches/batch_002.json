@@ -275,9 +275,9 @@
     },
     {
       "slot": 46,
-      "title": "Carnival of Oruro",
+      "title": "Carnival",
       "source": "en_wiki",
-      "page": "Carnival of Oruro"
+      "page": "Carnival"
     },
     {
       "slot": 47,
@@ -305,9 +305,9 @@
     },
     {
       "slot": 51,
-      "title": "Seville Fair",
+      "title": "Holy Week",
       "source": "en_wiki",
-      "page": "Seville Fair"
+      "page": "Holy Week"
     },
     {
       "slot": 52,
@@ -317,9 +317,9 @@
     },
     {
       "slot": 53,
-      "title": "Cologne Carnival",
+      "title": "New Year",
       "source": "en_wiki",
-      "page": "Cologne Carnival"
+      "page": "New Year"
     },
     {
       "slot": 54,
@@ -341,21 +341,21 @@
     },
     {
       "slot": 57,
-      "title": "Harbin International Ice and Snow Sculpture Festival",
+      "title": "Winter solstice",
       "source": "en_wiki",
-      "page": "Harbin International Ice and Snow Sculpture Festival"
+      "page": "Winter solstice"
     },
     {
       "slot": 58,
-      "title": "Sapporo Snow Festival",
+      "title": "Samhain",
       "source": "en_wiki",
-      "page": "Sapporo Snow Festival"
+      "page": "Samhain"
     },
     {
       "slot": 59,
-      "title": "Pushkar Fair",
+      "title": "Independence Day (India)",
       "source": "en_wiki",
-      "page": "Pushkar Fair"
+      "page": "Independence Day (India)"
     },
     {
       "slot": 60,
@@ -449,9 +449,9 @@
     },
     {
       "slot": 75,
-      "title": "Nyepi",
+      "title": "Earth Day",
       "source": "en_wiki",
-      "page": "Nyepi"
+      "page": "Earth Day"
     },
     {
       "slot": 76,
@@ -467,21 +467,21 @@
     },
     {
       "slot": 78,
-      "title": "Timkat",
+      "title": "Epiphany (holiday)",
       "source": "en_wiki",
-      "page": "Timkat"
+      "page": "Epiphany (holiday)"
     },
     {
       "slot": 79,
-      "title": "Inti Raymi",
+      "title": "Pentecost",
       "source": "en_wiki",
-      "page": "Inti Raymi"
+      "page": "Pentecost"
     },
     {
       "slot": 80,
-      "title": "Festa Junina",
+      "title": "Independence Day (United States)",
       "source": "en_wiki",
-      "page": "Festa Junina"
+      "page": "Independence Day (United States)"
     },
     {
       "slot": 81,
@@ -587,9 +587,9 @@
     },
     {
       "slot": 98,
-      "title": "Maslenitsa",
+      "title": "Mother's Day",
       "source": "en_wiki",
-      "page": "Maslenitsa"
+      "page": "Mother's Day"
     },
     {
       "slot": 99,
