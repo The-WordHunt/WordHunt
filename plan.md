@@ -335,6 +335,107 @@
 
 ---
 
+## 100×100 Curated Campaign Levels Rebuild (Batches 2–100)
+
+> **Why this rebuild is needed:** Previously, `tools/cdn_builder/fetch_levels_corpus.py` had only `12` seed queries per batch for `100` levels. Once Wikipedia ran out of matches, it fell back to broad Project Gutenberg searches and stuffed random, off-topic book chunks into Batches 2–100.
+>
+> **Core Fix:** **100 locked topics × 100 exact subtopics = 10,000 exact 1-to-1 levels.** Every level maps directly to a curated Wikipedia / Wikivoyage / Wikisource page title (or pre-picked public-domain essay/chapter ID). **Random fallback search is completely removed.**
+>
+> **Division of Work (Zero Confusion):**
+> - **Agent (Me):** Updates `BatchCatalog.kt`, upgrades `fetch_levels_corpus.py` & `colab_publish_levels.py` to strict 1-to-1 mode with audit reports, creates every `batch_XXX.json` (exact 100 titles + source per batch), checks audit reports, replaces any short/missing subtopic titles, and verifies unit tests & builds.
+> - **User (You):** (1) Confirm the 100-topic lineup + word-count curve, (2) Run the ready-made 1–2 line **Google Colab** command per chunk using your `GITHUB_TOKEN` Colab Secret so Colab fetches & pushes the clean `.json.gz` packs + updated `manifest.json` to your public CDN data repo, and (3) Paste back any failed/missing subtopic list from Colab + spot-check batches inside the app.
+>
+> **App Safety:** Replacing CDN `levels/levels_XXXX_YYYY.json.gz` + bumping `sha256` and `contentVersion` in `manifest.json` with `--preserve-manifest` keeps `dict/`, `news/`, `topics/`, and `daily/` untouched. `CdnPackManager.kt` detects the new SHA-256 and updates players automatically with **no APK update required** (only Batch 1 checks `app/src/main/assets/levels/` first — leave Batch 1 alone unless you explicitly want to replace it).
+
+### Target 100-Batch Lineup (Picked from User's 139 Topics)
+- **Tier 1 (Batches 1–20 — Everyday Wonder & Arts):** `1. Geography (locked)`, `2. Festivals & Celebrations`, `3. Sports & Athletics`, `4. Board Games & Puzzles`, `5. Musical Instruments`, `6. Dance Forms`, `7. Fashion & Textiles`, `8. Photography`, `9. Handicrafts & Folk Art`, `10. Painting & Visual Arts`, `11. Sculpture`, `12. Animation & Comics`, `13. Cinema & Filmmaking`, `14. Museums & Libraries`, `15. Tourism & Hospitality`, `16. Culinary Arts & Cuisines`, `17. Culture & Traditions`, `18. Architecture & Landmarks`, `19. Natural Disasters`, `20. Animal Husbandry`
+- **Tier 2 (Batches 21–40 — Nature, History & Heritage):** `21. Forestry & Horticulture`, `22. Agriculture & Agronomy`, `23. Botany`, `24. Zoology`, `25. Transportation & Logistics`, `26. Mythology & Folklore`, `27. World Religions & Beliefs`, `28. Indian History`, `29. World History`, `30. Ancient Civilizations`, `31. Medieval History`, `32. Modern History`, `33. Archaeology`, `34. Anthropology`, `35. Ecology & Ecosystems`, `36. Climate & Meteorology`, `37. Oceanography & Marine Life`, `38. Geology & Earth Science`, `39. Paleontology & Fossils`, `40. Nutrition & Food Science`
+- **Tier 3 (Batches 41–60 — Arts, Media, Society & Space):** `41. Drama & Theatre`, `42. Poetry & Poetics`, `43. World Literature`, `44. Music Theory & Genres`, `45. Graphic Design & Typography`, `46. Journalism & Mass Media`, `47. Advertising & Marketing`, `48. Education & Pedagogy`, `49. Language & Linguistics`, `50. History of Art & Aesthetics`, `51. Civics & Citizenship`, `52. Human Rights`, `53. Rural Development`, `54. Urban Planning & Cities`, `55. Environmental Conservation`, `56. Renewable Energy`, `57. Demography & Population`, `58. Sociology & Social Structures`, `59. Psychology & Human Behavior`, `60. Astronomy & Space Science`
+- **Tier 4 (Batches 61–80 — Civics, Economics & Core Sciences):** `61. Politics & Government`, `62. Public Policy & Administration`, `63. International Relations`, `64. Military History & Strategy`, `65. Law & Legal Systems`, `66. Business & Entrepreneurship`, `67. Economics`, `68. Macroeconomics & Trade`, `69. Ethics & Morality`, `70. Philosophy`, `71. Biology`, `72. Chemistry`, `73. Physics`, `74. Human Anatomy`, `75. Human Physiology`, `76. Microbiology & Viruses`, `77. Medicine & Healthcare`, `78. Pharmacology & Medicines`, `79. Biochemistry`, `80. Genetics & Heredity`
+- **Tier 5 (Batches 81–100 — Engineering, Tech & Frontier Science):** `81. Immunology`, `82. Neuroscience & Brain`, `83. Manufacturing & Materials Science`, `84. Mining & Metallurgy`, `85. Telecommunications & Internet`, `86. Civil Engineering`, `87. Mechanical Engineering`, `88. Electrical Engineering`, `89. Chemical Engineering`, `90. Environmental Engineering`, `91. Aerospace & Aviation`, `92. Computer Science`, `93. Software Engineering`, `94. Cybersecurity & Privacy`, `95. Robotics & Automation`, `96. Data Science & Analytics`, `97. Biotechnology`, `98. Nanotechnology`, `99. Artificial Intelligence`, `100. Quantum Mechanics`
+
+- [ ] **Step 20 — Lock 100 Topics, Word-Count Curve & Update `BatchCatalog.kt`**
+  - **Files:**
+    - `app/src/main/java/com/example/domain/engine/BatchCatalog.kt`
+    - `app/src/main/java/com/example/domain/model/GameModels.kt` *(only if user decides to lower the `1,000 → 20,000` curve, e.g., to `1,000 → 5,000` words so every level fits a single clean article)*
+    - `tools/cdn_builder/curated_batches/topics_index.json` *(new single source of truth mapping Batch 1..100 → heading, theme, tier, min/max words)*
+    - Relevant Batch/Level unit tests (e.g., `PuzzleEngineTest.kt` if any heading/word-count assertion changes)
+  - **Agent Work:**
+    - Keep Batch 1 locked to `"Geography"` (`BATCH_ONE_HEADING`).
+    - Update `headingsByBatch` in `BatchCatalog.kt` for Batches 2–100 to match the approved 100-topic lineup verbatim.
+    - Create `tools/cdn_builder/curated_batches/topics_index.json` recording all 100 batches, themes, and difficulty tiers.
+    - Verify `compile_applet` and unit tests pass.
+  - **User Action:** Confirm whether to apply any topic swaps and whether Tier 4–5 should keep `1,000 → 20,000` words (multi-section/Wikisource/Gutenberg) or switch to a cleaner `1,000 → 4,000–5,000` word range (single Wikipedia article per level).
+
+- [ ] **Step 21 — Upgrade CDN Builder to Strict 1-to-1 Curated Mode + Quality Audit**
+  - **Files:**
+    - `tools/cdn_builder/fetch_levels_corpus.py`
+    - `tools/cdn_builder/colab_publish_levels.py`
+    - `tools/cdn_builder/test_build_cdn_packs.py`
+  - **Agent Work:**
+    - Add `--curated-dir tools/cdn_builder/curated_batches` mode that reads `batch_XXX.json` (exactly 100 entries: `{ "slot": 1..100, "title": "...", "source": "en_wiki|simple_wiki|wikivoyage|wikisource|gutenberg", "page": "Exact Page Title or ID" }`).
+    - **Disable random/broad fallback searches completely** in curated mode (never dump unrelated Gutenberg books).
+    - Keep strict prose cleaning (strip citations `[1]`, URLs, `See also`/`References`/`External links`, bullet lists, tables, Gutenberg boilerplate, wiki headings).
+    - Add **Quality Gate checks** per level: exact minimum/maximum word count, non-stub prose check, duplicate-title/duplicate-passage hash check, formula/symbol density check, and English-letter ratio check.
+    - Output a crisp `audit_batch_XXX.json` / summary table printing `PASS` or `FAIL (reason)` for each of the 100 slots so weak items can be swapped quickly.
+    - Ensure `colab_publish_levels.py` supports `--curated-dir`, `--rebuild`, `--dry-run`, and `--preserve-manifest` (preserving `dict/`, `news/`, `topics/`, `daily/`, and untouched batches).
+    - Write unit tests in `test_build_cdn_packs.py` covering strict curated loading, cleaning, rejection of short/duplicate items, and `--preserve-manifest` safety.
+  - **User Action:** Verify your Colab notebook has the `GITHUB_TOKEN` Secret configured (`repo` write scope for your CDN data repo).
+
+- [ ] **Step 22 — Pilot Batch 2 (`Festivals & Celebrations`) End-to-End Verification**
+  - **Files:**
+    - `tools/cdn_builder/curated_batches/batch_002.json` *(new — 100 exact subtopics ordered easy → rich)*
+  - **Agent Work:**
+    - Author `batch_002.json` with 100 distinct, well-known festivals & celebrations (verified exact English Wikipedia / Wikivoyage titles, zero duplicates).
+    - Provide exact 2-line Colab test command (`--batch-start 2 --batch-end 2 --curated-dir ... --rebuild --dry-run` first, then live publish).
+    - Replace any slot flagged `FAIL` in the audit report until Batch 2 reaches **100/100 PASS**.
+  - **User Action:** Run the Colab dry-run command → paste the short audit output (if any slots fail) → run live push → open **Batch 2** in the app and verify 5–10 levels feel accurate, clean, and fun to read!
+
+- [ ] **Step 23 — Curate, Audit & Publish Tier 1 (Batches 3–20 | 1,800 Levels)**
+  - **Files:**
+    - `tools/cdn_builder/curated_batches/batch_003.json` … `batch_020.json`
+  - **Agent Work:**
+    - Generate verified 100-subtopic JSONs in manageable waves (e.g., **5 batches per turn**: `3–7`, `8–12`, `13–17`, `18–20`).
+    - Fix any failed/short/disambiguation titles reported from Colab until each wave hits **100% PASS**.
+  - **User Action:** After each wave, run the single Colab publish command (`--batch-start X --batch-end Y --curated-dir ... --rebuild`), confirm `PASS`, and spot-check 1–2 levels in the app.
+
+- [ ] **Step 24 — Curate, Audit & Publish Tier 2 (Batches 21–40 | 2,000 Levels)**
+  - **Files:**
+    - `tools/cdn_builder/curated_batches/batch_021.json` … `batch_040.json`
+  - **Agent Work:**
+    - Author 100 exact subtopics per batch (Nature, History, Heritage, Earth Sciences) in 4–5 batch waves (`21–25`, `26–30`, `31–35`, `36–40`), pairing Geography/Heritage with Wikivoyage/Wikipedia as appropriate.
+    - Patch any audit failures until every batch is **100/100 PASS**.
+  - **User Action:** Run the Colab publish command per wave and spot-check inside the app.
+
+- [ ] **Step 25 — Curate, Audit & Publish Tier 3 (Batches 41–60 | 2,000 Levels)**
+  - **Files:**
+    - `tools/cdn_builder/curated_batches/batch_041.json` … `batch_060.json`
+  - **Agent Work:**
+    - Author 100 exact subtopics per batch (Literature, Media, Society, Psychology, Space) in 4–5 batch waves (`41–45`, `46–50`, `51–55`, `56–60`).
+    - For longer Tier 3 levels, prioritize substantial Wikipedia articles or paired companion sub-articles / Wikisource essays (no random text).
+    - Patch any audit failures until every batch is **100/100 PASS**.
+  - **User Action:** Run the Colab publish command per wave and spot-check inside the app.
+
+- [ ] **Step 26 — Curate, Audit & Publish Tier 4 & Tier 5 (Batches 61–100 | 4,000 Levels)**
+  - **Files:**
+    - `tools/cdn_builder/curated_batches/batch_061.json` … `batch_100.json`
+  - **Agent Work:**
+    - Author 100 exact subtopics per batch (Civics, Economics, Core Sciences, Medicine, Engineering, AI, Quantum) in waves (`61–70`, `71–80`, `81–90`, `91–100`, 5 batches/turn).
+    - Ensure prose-first pages (avoid formula-dump pages) and use exact Wikisource/Gutenberg IDs or curated companion merges if keeping the `10k–20k` word ceiling.
+    - Patch any audit failures until all 40 batches reach **100/100 PASS**.
+  - **User Action:** Run the Colab publish command per wave and spot-check inside the app.
+
+- [ ] **Step 27 — Final Manifest Audit, Source Attribution & In-App QA**
+  - **Files:**
+    - `app/src/main/java/com/example/ui/screens/SettingsScreen.kt` *(add clean "Content Attribution" row if not already present)*
+    - `app/src/main/res/values/strings.xml`
+  - **Agent Work:**
+    - Run automated check verifying all `100` entries in `manifest.json` (`levels_0001_0100` … `levels_9901_10000`) have valid `sha256`, `levelCount == 100`, unique titles, zero duplicates across adjacent batches, and untouched `dict/`, `news/`, `topics/`, and `daily/` descriptors.
+    - Add/verify **CC BY-SA 4.0 attribution** note in Settings/About crediting Wikipedia, Wikivoyage, and Wikisource (plus Project Gutenberg for public-domain works) for Google Play compliance.
+  - **User Action:** Force-refresh/open random levels across Batches `2, 10, 25, 45, 65, 85, 100` inside the app to confirm clean, accurate, topic-matched reading passages end-to-end.
+
+---
+
 ## Progress Log
 - `2026-12-27`: Replaced previous completed Topics/RAM `plan.md` with this clean-slate **Firebase `(default)` Rebuild, Google OAuth & Online System Plan (Steps 1–9)** based on the design locked in `onlinetabdiscussion.md`. No code or Firebase config files modified yet.
 - `2026-12-27`: **Completed Step 1** — Switched `firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml` and `database` in `firebase.json` to `(default)`. Updated `FirestoreDatabaseProvider.get(context)` in `FirestoreErrorHandler.kt` to call `FirebaseFirestore.getInstance()` for `(default)`/blank IDs (keeping named fallback otherwise). Added `AuthRepository.mapAuthError` for `NoCredentialException`, `GetCredentialProviderConfigurationException`, offline/network errors, `DEVELOPER_ERROR`/SHA-1 mismatch, and invalid credentials; kept `CredentialManager` + `GetSignInWithGoogleOption` + `default_web_client_id` lookup intact with zero prohibited auth fallbacks. Verified `app/google-services.json` targets `gen-lang-client-0530616075` / `com.english.thewordhunt` (Web OAuth client present; **1** Android SHA-1 currently listed — add Release/Play App Signing SHA-1 in Firebase Console if separate). Verified `compile_applet` and `./gradlew :app:testDebugUnitTest` both passed.
@@ -388,3 +489,5 @@
 - `2026-12-30`: **Create Room Slider Labels & Full-Digit Word Pills (`GameModels.kt`, `CreateMultiplayerRoomScreen.kt`)** — Removed the misaligned milestone number row beneath `ClueCountSliderCard` and updated `VsModeConstants.formatWordCountChipLabel` to return full digits (`"500"`–`"15000"`, no `"k"` suffix) with `SelectableClayChip` tightened (`12.5.sp`, `4.dp` horizontal padding) so 5-digit values fit cleanly in the 4-column grid. Verified `compile_applet` green.
 - `2026-12-30`: **Create Room Floating Action Pill (`CreateMultiplayerRoomScreen.kt`)** — Moved `Create 1v1 Room` / `Create 2v2 Room` `ClayButton` out of `LazyColumn` into a standalone floating pill aligned `BottomCenter` over the scrollable content (no background footer strip) with `bottom = 96.dp` list padding so the final topic row scrolls cleanly above it. Verified `compile_applet` green.
 - `2026-12-30`: **Highlighter Style Popup — Pinned Live Preview & Scroll Clipping (`HighlighterStylePicker.kt`)** — Split the dialog layout inside `ClayCard` into a pinned top Header + Live Reader Preview section, a `.weight(1f, fill = false).clipToBounds().verticalScroll(...)` middle controls section (tabs, color wheel, Hue/Tint/Tone/Shade/Intensity sliders), and a pinned bottom Reset/Done bar with subtle dividers so cards never leak outside the rounded popup and the Live Preview remains visible while adjusting Shade/Intensity sliders. Verified `compile_applet` green.
+- `2026-12-30`: **100×100 Curated Campaign Levels Rebuild Plan Added (`plan.md`, Steps 20–27)** — Diagnosed why CDN Batches 2–100 went off-topic (`fetch_levels_corpus.py` had only `12` seed queries per batch and fell back to broad random Project Gutenberg searches). Documented the complete 100-topic lineup selected from the user's 139 topics (keeping Batch 1 locked to `"Geography"`), clear Agent vs User workflow, strict 1-to-1 curated subtopic builder + audit gate, Batch 2 pilot, Tier 1–5 wave publishing via Colab `--preserve-manifest`, and final CC BY-SA 4.0 attribution / QA checklist. Plan file only — awaiting user confirmation on topic swaps and Tier 4–5 word-count curve before starting Step 20.
+
