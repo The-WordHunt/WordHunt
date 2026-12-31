@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       engine:
-        description: 'Build engine: auto (Parquet first, API fallback for any gap) | parquet | api'
+        description: 'Build engine: auto (Parquet + API gap) | parquet | api | curated (exact JSON, e.g. batch 2)'
         required: true
         default: 'auto'
         type: choice
@@ -12,12 +12,13 @@ on:
           - auto
           - parquet
           - api
+          - curated
       batch_start:
-        description: 'Start batch number (3..100)'
+        description: 'Start batch number (2..100)'
         required: true
         default: '3'
       batch_end:
-        description: 'End batch number inclusive (3..100)'
+        description: 'End batch number inclusive (2..100)'
         required: true
         default: '20'
       max_shards:
@@ -162,6 +163,30 @@ jobs:
                 echo "Warning: batch ${B} stayed incomplete; continuing because allow_partial_push=true."
               }
           done
+
+      - name: Run Curated Mode — Exact 1-to-1 Batch JSON (e.g. Batch 2)
+        if: env.ENGINE == 'curated'
+        shell: bash
+        run: |
+          TOOLS="${{ runner.temp }}/wordhunt_tools"
+          AUDITS="${{ runner.temp }}/level_audits"
+          WF="${TOOLS}/app/src/main/assets/word_freq.bin"
+          CONTENT_VER="$(date -u +%Y.%m.%d.%H%M)"
+          PRESERVE_ARG=""
+          if [ -f "manifest.json" ]; then
+            PRESERVE_ARG="--preserve-manifest manifest.json"
+          fi
+          python3 "${TOOLS}/tools/cdn_builder/fetch_levels_corpus.py" \
+            --batch-start "${BATCH_START}" \
+            --batch-end "${BATCH_END}" \
+            --curated-dir "${TOOLS}/tools/cdn_builder/curated_batches" \
+            --checkpoint "${{ runner.temp }}/curated_checkpoint.json" \
+            --wordfreq-bin "${WF}" \
+            --rebuild \
+            --out-cdn . \
+            ${PRESERVE_ARG} \
+            --audit-dir "${AUDITS}" \
+            --content-version "${CONTENT_VER}"
 
       - name: Upload audit JSON reports as workflow artifact (never committed to CDN)
         if: always()
