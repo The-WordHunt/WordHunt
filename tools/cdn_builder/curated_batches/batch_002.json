@@ -1,0 +1,607 @@
+{
+  "batchNumber": 2,
+  "heading": "Festivals & Celebrations",
+  "theme": "WORLD",
+  "entries": [
+    {
+      "slot": 1,
+      "title": "Diwali",
+      "source": "en_wiki",
+      "page": "Diwali"
+    },
+    {
+      "slot": 2,
+      "title": "Holi",
+      "source": "en_wiki",
+      "page": "Holi"
+    },
+    {
+      "slot": 3,
+      "title": "Christmas",
+      "source": "en_wiki",
+      "page": "Christmas"
+    },
+    {
+      "slot": 4,
+      "title": "Halloween",
+      "source": "en_wiki",
+      "page": "Halloween"
+    },
+    {
+      "slot": 5,
+      "title": "Easter",
+      "source": "en_wiki",
+      "page": "Easter"
+    },
+    {
+      "slot": 6,
+      "title": "New Year's Eve",
+      "source": "en_wiki",
+      "page": "New Year's Eve"
+    },
+    {
+      "slot": 7,
+      "title": "Thanksgiving",
+      "source": "en_wiki",
+      "page": "Thanksgiving"
+    },
+    {
+      "slot": 8,
+      "title": "Valentine's Day",
+      "source": "en_wiki",
+      "page": "Valentine's Day"
+    },
+    {
+      "slot": 9,
+      "title": "Chinese New Year",
+      "source": "en_wiki",
+      "page": "Chinese New Year"
+    },
+    {
+      "slot": 10,
+      "title": "Eid al-Fitr",
+      "source": "en_wiki",
+      "page": "Eid al-Fitr"
+    },
+    {
+      "slot": 11,
+      "title": "Eid al-Adha",
+      "source": "en_wiki",
+      "page": "Eid al-Adha"
+    },
+    {
+      "slot": 12,
+      "title": "Ramadan",
+      "source": "en_wiki",
+      "page": "Ramadan"
+    },
+    {
+      "slot": 13,
+      "title": "Hanukkah",
+      "source": "en_wiki",
+      "page": "Hanukkah"
+    },
+    {
+      "slot": 14,
+      "title": "Passover",
+      "source": "en_wiki",
+      "page": "Passover"
+    },
+    {
+      "slot": 15,
+      "title": "Navaratri",
+      "source": "en_wiki",
+      "page": "Navaratri"
+    },
+    {
+      "slot": 16,
+      "title": "Durga Puja",
+      "source": "en_wiki",
+      "page": "Durga Puja"
+    },
+    {
+      "slot": 17,
+      "title": "Ganesh Chaturthi",
+      "source": "en_wiki",
+      "page": "Ganesh Chaturthi"
+    },
+    {
+      "slot": 18,
+      "title": "Onam",
+      "source": "en_wiki",
+      "page": "Onam"
+    },
+    {
+      "slot": 19,
+      "title": "Pongal",
+      "source": "en_wiki",
+      "page": "Pongal (festival)"
+    },
+    {
+      "slot": 20,
+      "title": "Raksha Bandhan",
+      "source": "en_wiki",
+      "page": "Raksha Bandhan"
+    },
+    {
+      "slot": 21,
+      "title": "Makar Sankranti",
+      "source": "en_wiki",
+      "page": "Makar Sankranti"
+    },
+    {
+      "slot": 22,
+      "title": "Vaisakhi",
+      "source": "en_wiki",
+      "page": "Vaisakhi"
+    },
+    {
+      "slot": 23,
+      "title": "Krishna Janmashtami",
+      "source": "en_wiki",
+      "page": "Krishna Janmashtami"
+    },
+    {
+      "slot": 24,
+      "title": "Kumbh Mela",
+      "source": "en_wiki",
+      "page": "Kumbh Mela"
+    },
+    {
+      "slot": 25,
+      "title": "Ratha Yatra",
+      "source": "en_wiki",
+      "page": "Ratha Yatra"
+    },
+    {
+      "slot": 26,
+      "title": "Lohri",
+      "source": "en_wiki",
+      "page": "Lohri"
+    },
+    {
+      "slot": 27,
+      "title": "Chhath",
+      "source": "en_wiki",
+      "page": "Chhath"
+    },
+    {
+      "slot": 28,
+      "title": "Bihu",
+      "source": "en_wiki",
+      "page": "Bihu"
+    },
+    {
+      "slot": 29,
+      "title": "Ugadi",
+      "source": "en_wiki",
+      "page": "Ugadi"
+    },
+    {
+      "slot": 30,
+      "title": "Nowruz",
+      "source": "en_wiki",
+      "page": "Nowruz"
+    },
+    {
+      "slot": 31,
+      "title": "Vesak",
+      "source": "en_wiki",
+      "page": "Vesak"
+    },
+    {
+      "slot": 32,
+      "title": "Day of the Dead",
+      "source": "en_wiki",
+      "page": "Day of the Dead"
+    },
+    {
+      "slot": 33,
+      "title": "Mardi Gras",
+      "source": "en_wiki",
+      "page": "Mardi Gras"
+    },
+    {
+      "slot": 34,
+      "title": "Oktoberfest",
+      "source": "en_wiki",
+      "page": "Oktoberfest"
+    },
+    {
+      "slot": 35,
+      "title": "Saint Patrick's Day",
+      "source": "en_wiki",
+      "page": "Saint Patrick's Day"
+    },
+    {
+      "slot": 36,
+      "title": "Guy Fawkes Night",
+      "source": "en_wiki",
+      "page": "Guy Fawkes Night"
+    },
+    {
+      "slot": 37,
+      "title": "Mid-Autumn Festival",
+      "source": "en_wiki",
+      "page": "Mid-Autumn Festival"
+    },
+    {
+      "slot": 38,
+      "title": "Lantern Festival",
+      "source": "en_wiki",
+      "page": "Lantern Festival"
+    },
+    {
+      "slot": 39,
+      "title": "Dragon Boat Festival",
+      "source": "en_wiki",
+      "page": "Dragon Boat Festival"
+    },
+    {
+      "slot": 40,
+      "title": "Songkran",
+      "source": "en_wiki",
+      "page": "Songkran (Thailand)"
+    },
+    {
+      "slot": 41,
+      "title": "Rio Carnival",
+      "source": "en_wiki",
+      "page": "Rio Carnival"
+    },
+    {
+      "slot": 42,
+      "title": "Carnival of Venice",
+      "source": "en_wiki",
+      "page": "Carnival of Venice"
+    },
+    {
+      "slot": 43,
+      "title": "Brazilian Carnival",
+      "source": "en_wiki",
+      "page": "Brazilian Carnival"
+    },
+    {
+      "slot": 44,
+      "title": "Trinidad and Tobago Carnival",
+      "source": "en_wiki",
+      "page": "Trinidad and Tobago Carnival"
+    },
+    {
+      "slot": 45,
+      "title": "Notting Hill Carnival",
+      "source": "en_wiki",
+      "page": "Notting Hill Carnival"
+    },
+    {
+      "slot": 46,
+      "title": "Carnival of Oruro",
+      "source": "en_wiki",
+      "page": "Carnival of Oruro"
+    },
+    {
+      "slot": 47,
+      "title": "Junkanoo",
+      "source": "en_wiki",
+      "page": "Junkanoo"
+    },
+    {
+      "slot": 48,
+      "title": "La Tomatina",
+      "source": "en_wiki",
+      "page": "La Tomatina"
+    },
+    {
+      "slot": 49,
+      "title": "Running of the Bulls",
+      "source": "en_wiki",
+      "page": "Running of the Bulls"
+    },
+    {
+      "slot": 50,
+      "title": "Falles",
+      "source": "en_wiki",
+      "page": "Falles"
+    },
+    {
+      "slot": 51,
+      "title": "Seville Fair",
+      "source": "en_wiki",
+      "page": "Seville Fair"
+    },
+    {
+      "slot": 52,
+      "title": "Palio di Siena",
+      "source": "en_wiki",
+      "page": "Palio di Siena"
+    },
+    {
+      "slot": 53,
+      "title": "Cologne Carnival",
+      "source": "en_wiki",
+      "page": "Cologne Carnival"
+    },
+    {
+      "slot": 54,
+      "title": "Macy's Thanksgiving Day Parade",
+      "source": "en_wiki",
+      "page": "Macy's Thanksgiving Day Parade"
+    },
+    {
+      "slot": 55,
+      "title": "Rose Parade",
+      "source": "en_wiki",
+      "page": "Rose Parade"
+    },
+    {
+      "slot": 56,
+      "title": "Albuquerque International Balloon Fiesta",
+      "source": "en_wiki",
+      "page": "Albuquerque International Balloon Fiesta"
+    },
+    {
+      "slot": 57,
+      "title": "Harbin International Ice and Snow Sculpture Festival",
+      "source": "en_wiki",
+      "page": "Harbin International Ice and Snow Sculpture Festival"
+    },
+    {
+      "slot": 58,
+      "title": "Sapporo Snow Festival",
+      "source": "en_wiki",
+      "page": "Sapporo Snow Festival"
+    },
+    {
+      "slot": 59,
+      "title": "Pushkar Fair",
+      "source": "en_wiki",
+      "page": "Pushkar Fair"
+    },
+    {
+      "slot": 60,
+      "title": "Calgary Stampede",
+      "source": "en_wiki",
+      "page": "Calgary Stampede"
+    },
+    {
+      "slot": 61,
+      "title": "Yom Kippur",
+      "source": "en_wiki",
+      "page": "Yom Kippur"
+    },
+    {
+      "slot": 62,
+      "title": "Rosh Hashanah",
+      "source": "en_wiki",
+      "page": "Rosh Hashanah"
+    },
+    {
+      "slot": 63,
+      "title": "Purim",
+      "source": "en_wiki",
+      "page": "Purim"
+    },
+    {
+      "slot": 64,
+      "title": "Sukkot",
+      "source": "en_wiki",
+      "page": "Sukkot"
+    },
+    {
+      "slot": 65,
+      "title": "Shavuot",
+      "source": "en_wiki",
+      "page": "Shavuot"
+    },
+    {
+      "slot": 66,
+      "title": "Mawlid",
+      "source": "en_wiki",
+      "page": "Mawlid"
+    },
+    {
+      "slot": 67,
+      "title": "Ashura",
+      "source": "en_wiki",
+      "page": "Ashura"
+    },
+    {
+      "slot": 68,
+      "title": "Obon",
+      "source": "en_wiki",
+      "page": "Obon"
+    },
+    {
+      "slot": 69,
+      "title": "Gion Matsuri",
+      "source": "en_wiki",
+      "page": "Gion Matsuri"
+    },
+    {
+      "slot": 70,
+      "title": "Chuseok",
+      "source": "en_wiki",
+      "page": "Chuseok"
+    },
+    {
+      "slot": 71,
+      "title": "Korean New Year",
+      "source": "en_wiki",
+      "page": "Korean New Year"
+    },
+    {
+      "slot": 72,
+      "title": "Tết",
+      "source": "en_wiki",
+      "page": "Tết"
+    },
+    {
+      "slot": 73,
+      "title": "Thaipusam",
+      "source": "en_wiki",
+      "page": "Thaipusam"
+    },
+    {
+      "slot": 74,
+      "title": "Loy Krathong",
+      "source": "en_wiki",
+      "page": "Loy Krathong"
+    },
+    {
+      "slot": 75,
+      "title": "Nyepi",
+      "source": "en_wiki",
+      "page": "Nyepi"
+    },
+    {
+      "slot": 76,
+      "title": "Dashain",
+      "source": "en_wiki",
+      "page": "Dashain"
+    },
+    {
+      "slot": 77,
+      "title": "Sinulog",
+      "source": "en_wiki",
+      "page": "Sinulog"
+    },
+    {
+      "slot": 78,
+      "title": "Timkat",
+      "source": "en_wiki",
+      "page": "Timkat"
+    },
+    {
+      "slot": 79,
+      "title": "Inti Raymi",
+      "source": "en_wiki",
+      "page": "Inti Raymi"
+    },
+    {
+      "slot": 80,
+      "title": "Festa Junina",
+      "source": "en_wiki",
+      "page": "Festa Junina"
+    },
+    {
+      "slot": 81,
+      "title": "Burning Man",
+      "source": "en_wiki",
+      "page": "Burning Man"
+    },
+    {
+      "slot": 82,
+      "title": "Coachella Valley Music and Arts Festival",
+      "source": "en_wiki",
+      "page": "Coachella Valley Music and Arts Festival"
+    },
+    {
+      "slot": 83,
+      "title": "Glastonbury Festival",
+      "source": "en_wiki",
+      "page": "Glastonbury Festival"
+    },
+    {
+      "slot": 84,
+      "title": "Woodstock",
+      "source": "en_wiki",
+      "page": "Woodstock"
+    },
+    {
+      "slot": 85,
+      "title": "Edinburgh Festival Fringe",
+      "source": "en_wiki",
+      "page": "Edinburgh Festival Fringe"
+    },
+    {
+      "slot": 86,
+      "title": "Cannes Film Festival",
+      "source": "en_wiki",
+      "page": "Cannes Film Festival"
+    },
+    {
+      "slot": 87,
+      "title": "Sundance Film Festival",
+      "source": "en_wiki",
+      "page": "Sundance Film Festival"
+    },
+    {
+      "slot": 88,
+      "title": "Montreux Jazz Festival",
+      "source": "en_wiki",
+      "page": "Montreux Jazz Festival"
+    },
+    {
+      "slot": 89,
+      "title": "Salzburg Festival",
+      "source": "en_wiki",
+      "page": "Salzburg Festival"
+    },
+    {
+      "slot": 90,
+      "title": "Bayreuth Festival",
+      "source": "en_wiki",
+      "page": "Bayreuth Festival"
+    },
+    {
+      "slot": 91,
+      "title": "Eurovision Song Contest",
+      "source": "en_wiki",
+      "page": "Eurovision Song Contest"
+    },
+    {
+      "slot": 92,
+      "title": "Sanremo Music Festival",
+      "source": "en_wiki",
+      "page": "Sanremo Music Festival"
+    },
+    {
+      "slot": 93,
+      "title": "Tomorrowland",
+      "source": "en_wiki",
+      "page": "Tomorrowland (festival)"
+    },
+    {
+      "slot": 94,
+      "title": "Juneteenth",
+      "source": "en_wiki",
+      "page": "Juneteenth"
+    },
+    {
+      "slot": 95,
+      "title": "Kwanzaa",
+      "source": "en_wiki",
+      "page": "Kwanzaa"
+    },
+    {
+      "slot": 96,
+      "title": "Bastille Day",
+      "source": "en_wiki",
+      "page": "Bastille Day"
+    },
+    {
+      "slot": 97,
+      "title": "Midsummer",
+      "source": "en_wiki",
+      "page": "Midsummer"
+    },
+    {
+      "slot": 98,
+      "title": "Maslenitsa",
+      "source": "en_wiki",
+      "page": "Maslenitsa"
+    },
+    {
+      "slot": 99,
+      "title": "Saturnalia",
+      "source": "en_wiki",
+      "page": "Saturnalia"
+    },
+    {
+      "slot": 100,
+      "title": "May Day",
+      "source": "en_wiki",
+      "page": "May Day"
+    }
+  ]
+}

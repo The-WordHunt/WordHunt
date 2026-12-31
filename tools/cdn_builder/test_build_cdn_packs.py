@@ -17,6 +17,7 @@ if str(BUILDER_DIR) not in sys.path:
 
 import build_cdn_packs as builder
 import colab_publish_dict as colab_pub
+import curated_levels
 import sync_news_topics as feed_sync
 
 
@@ -825,6 +826,173 @@ class BuildCdnPacksTests(unittest.TestCase):
         self.assertIn("--per-topic", wf_text)
         self.assertIn("--max-add-per-topic", wf_text)
         self.assertIn("purge.jsdelivr.net", wf_text)
+
+
+class CuratedLevelsTests(unittest.TestCase):
+    def _make_prose(self, seed_word: str, approx_words: int = 1080) -> str:
+        sentence = (
+            f"During the annual {seed_word} celebration, families gather across bright courtyards "
+            f"to share music, lanterns, traditional recipes, and stories passed down through generations."
+        )
+        words_per_sentence = len(sentence.split())
+        repeats = max(1, (approx_words + words_per_sentence - 1) // words_per_sentence)
+        return " ".join([sentence] * repeats)
+
+    def _build_batch_payload(self, batch_number: int = 2) -> dict:
+        return {
+            "batchNumber": batch_number,
+            "heading": "Festivals & Celebrations",
+            "theme": "WORLD",
+            "startLevel": (batch_number - 1) * 100 + 1,
+            "endLevel": batch_number * 100,
+            "entries": [
+                {
+                    "slot": slot,
+                    "title": f"Festival {slot:03d}",
+                    "source": "en_wiki",
+                    "page": f"Festival_{slot:03d}",
+                }
+                for slot in range(1, 101)
+            ],
+        }
+
+    def test_word_count_curve_matches_android_app(self) -> None:
+        self.assertEqual(curated_levels.campaign_target_word_count(1), 1000)
+        self.assertEqual(curated_levels.campaign_target_word_count(101), 1000)
+        self.assertEqual(curated_levels.campaign_target_word_count(10000), 20000)
+        self.assertGreater(curated_levels.campaign_target_word_count(6000), 4800)
+        self.assertLess(curated_levels.campaign_target_word_count(6000), 5300)
+
+    def test_load_curated_batch_file_enforces_exact_100_and_valid_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "batch_002.json"
+            bad_short = self._build_batch_payload()
+            bad_short["entries"] = bad_short["entries"][:99]
+            p.write_text(json.dumps(bad_short), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                curated_levels.load_curated_batch_file(p, expected_batch_number=2)
+
+            bad_src = self._build_batch_payload()
+            bad_src["entries"][0]["source"] = "random_web"
+            p.write_text(json.dumps(bad_src), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                curated_levels.load_curated_batch_file(p, expected_batch_number=2)
+
+            bad_gut = self._build_batch_payload()
+            bad_gut["entries"][0]["source"] = "gutenberg"
+            bad_gut["entries"][0]["page"] = "not_a_number"
+            p.write_text(json.dumps(bad_gut), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                curated_levels.load_curated_batch_file(p, expected_batch_number=2)
+
+            good = self._build_batch_payload()
+            p.write_text(json.dumps(good), encoding="utf-8")
+            loaded = curated_levels.load_curated_batch_file(p, expected_batch_number=2)
+            self.assertEqual(len(loaded["entries"]), 100)
+            self.assertEqual(loaded["startLevel"], 101)
+            self.assertEqual(loaded["endLevel"], 200)
+
+    def test_quality_gate_rejects_bad_content_and_passes_clean_batch(self) -> None:
+        seen_t: set[str] = set()
+        seen_b: set[str] = set()
+
+        ok, reason, _, _, _ = curated_levels.audit_curated_text("A", "", 1000, seen_t, seen_b)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "MISSING_PAGE")
+
+        ok, reason, _, _, _ = curated_levels.audit_curated_text(
+            "Mercury", "Mercury may refer to: a planet, a metal, or a deity.", 1000, seen_t, seen_b
+        )
+        self.assertFalse(ok)
+        self.assertEqual(reason, "DISAMBIGUATION")
+
+        ok, reason, _, _, _ = curated_levels.audit_curated_text(
+            "Short", self._make_prose("short", 400), 1000, seen_t, seen_b
+        )
+        self.assertFalse(ok)
+        self.assertTrue(reason.startswith("TOO_SHORT"))
+
+        formula_text = (
+            "The classical operator relation satisfies energy balance along every smooth boundary path. "
+            "H = p^2 / 2 + V(x) = ∑ ∫ √ ≈ ≠ ≤ ≥ ∞. "
+        ) * 65
+        ok, reason, _, _, _ = curated_levels.audit_curated_text("Formula", formula_text, 1000, seen_t, seen_b)
+        self.assertFalse(ok)
+        self.assertTrue(reason.startswith("HIGH_SYMBOL_DENSITY"), reason)
+
+        clean = self._make_prose("diwali", 1050)
+        ok, reason, final_body, wc, _ = curated_levels.audit_curated_text("Diwali", clean, 1000, seen_t, seen_b)
+        self.assertTrue(ok, reason)
+        self.assertGreaterEqual(wc, 950)
+        seen_t.add(curated_levels.normalize_title_key("Diwali"))
+        seen_b.add(curated_levels.body_fingerprint(final_body))
+
+        ok_dup, reason_dup, _, _, _ = curated_levels.audit_curated_text("diwali", clean, 1000, seen_t, seen_b)
+        self.assertFalse(ok_dup)
+        self.assertTrue(reason_dup.startswith("DUPLICATE_TITLE"))
+
+    def test_fetch_and_audit_curated_batch_with_companion_stitching(self) -> None:
+        batch_def = self._build_batch_payload(batch_number=2)
+        batch_def["entries"][0]["companions"] = [{"source": "en_wiki", "page": "Festival_001_Companion"}]
+
+        def fake_fetch(source: str, page: str):
+            if page == "Festival_001":
+                return (page, self._make_prose("alpha_part", 550), f"https://en.wikipedia.org/wiki/{page}")
+            if page == "Festival_001_Companion":
+                return (page, self._make_prose("beta_part", 550), f"https://en.wikipedia.org/wiki/{page}")
+            return (page, self._make_prose(page.lower(), 1050), f"https://en.wikipedia.org/wiki/{page}")
+
+        assigned, report = curated_levels.fetch_and_audit_curated_batch(
+            batch_def=batch_def,
+            seen_dedup_keys=set(),
+            fetch_page_fn=fake_fetch,
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            max_workers=1,
+        )
+        self.assertTrue(report["allPassed"], report["failures"][:3])
+        self.assertEqual(len(assigned), 100)
+        self.assertIn("alpha_part", assigned[101]["body"])
+        self.assertIn("beta_part", assigned[101]["body"])
+
+        # One failing slot must mark allPassed=False and leave seen_dedup_keys clean.
+        def failing_fetch(source: str, page: str):
+            if page == "Festival_014":
+                return None
+            return fake_fetch(source, page)
+
+        dedup: set[str] = set()
+        _, fail_report = curated_levels.fetch_and_audit_curated_batch(
+            batch_def=batch_def,
+            seen_dedup_keys=dedup,
+            fetch_page_fn=failing_fetch,
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            max_workers=1,
+        )
+        self.assertFalse(fail_report["allPassed"])
+        self.assertEqual(fail_report["failedCount"], 1)
+        self.assertEqual(fail_report["failures"][0]["slot"], 14)
+        self.assertEqual(len(dedup), 0)
+
+    def test_preserve_manifest_keeps_daily_and_other_sections_intact(self) -> None:
+        preserved = {
+            "schemaVersion": 1,
+            "contentVersion": "2026.12.30.1",
+            "dictionaryPacks": [{"id": "dict_a", "bucket": "a", "path": "dict/dict_a.json.gz", "sha256": "aaa"}],
+            "newsPacks": [{"id": "news_1", "categoryId": "world", "path": "news/news_1.json.gz", "sha256": "bbb"}],
+            "topicPacks": [{"id": "topic_1", "categoryId": "science", "path": "topics/topic_1.json.gz", "sha256": "ccc"}],
+            "dailyPacks": [{"id": "daily_1", "categoryId": "daily", "path": "daily/daily_encyclopedia.json.gz", "sha256": "ddd"}],
+            "levelBatches": [{"id": "levels_0001_0100", "batchIndex": 0, "startLevel": 1, "endLevel": 100, "path": "levels/levels_0001_0100.json.gz", "sha256": "eee", "levelCount": 100}],
+        }
+        merged = builder.merge_preserved_manifest(
+            content_version="2026.12.31.1",
+            preserved_manifest=preserved,
+            level_batches=[{"id": "levels_0101_0200", "batchIndex": 1, "startLevel": 101, "endLevel": 200, "path": "levels/levels_0101_0200.json.gz", "sha256": "fff", "levelCount": 100}],
+        )
+        self.assertEqual(len(merged["dictionaryPacks"]), 1)
+        self.assertEqual(len(merged["newsPacks"]), 1)
+        self.assertEqual(len(merged["topicPacks"]), 1)
+        self.assertEqual(len(merged["dailyPacks"]), 1)
+        self.assertEqual([b["id"] for b in merged["levelBatches"]], ["levels_0001_0100", "levels_0101_0200"])
 
 
 if __name__ == "__main__":

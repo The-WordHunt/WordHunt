@@ -42,6 +42,7 @@ if str(BUILDER_DIR) not in sys.path:
     sys.path.insert(0, str(BUILDER_DIR))
 
 import build_cdn_packs as cdn_base
+import curated_levels
 
 USER_AGENT = "WordHuntCdnBuilder/1.0 (https://github.com/The-WordHunt/WordHunt)"
 MAX_BATCHES = 100
@@ -1877,6 +1878,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--out-cdn", help="Optional CDN directory to write levels/levels_XXXX_YYYY.json.gz + manifest.json")
     parser.add_argument("--preserve-manifest", help="Existing manifest.json path to preserve dictPacks/newsPacks/topicPacks/other batches")
     parser.add_argument(
+        "--curated-dir",
+        help="Directory holding strict 1-to-1 batch_XXX.json files (disables all random fallback searches)",
+    )
+    parser.add_argument(
+        "--audit-dir",
+        help="Optional directory to write audit_batch_XXX.json reports (defaults outside levels/)",
+    )
+    parser.add_argument(
+        "--allow-partial-audit",
+        action="store_true",
+        help="Emit/continue even if some curated slots fail audit (for inspection only; do not use for live publish)",
+    )
+    parser.add_argument(
         "--content-version",
         default=dt.datetime.now(dt.timezone.utc).strftime("%Y.%m.%d.1"),
         help="Manifest contentVersion string",
@@ -1914,20 +1928,69 @@ def main(argv: Optional[List[str]] = None) -> int:
         if removed:
             print(f"[rebuild] Cleared {len(removed)} checkpoint levels in {sel_start}..{sel_end}; kept {len(levels_by_num)} other levels.")
 
-    if args.out_cdn:
+    if args.out_cdn and not args.curated_dir:
         skip_rng = (sel_start, sel_end) if args.rebuild else None
         seeded_cnt = seed_seen_keys_from_existing_batches(Path(args.out_cdn), seen_dedup_keys, skip_level_range=skip_rng)
         if seeded_cnt > 0:
             print(f"[dedup] Seeded {seeded_cnt} existing CDN level fingerprints from {args.out_cdn}")
 
+    curated_dir = Path(args.curated_dir) if args.curated_dir else None
+    if curated_dir is not None and not curated_dir.is_absolute():
+        candidate_curated = repo_root / curated_dir
+        if candidate_curated.is_dir():
+            curated_dir = candidate_curated
+    audit_dir: Optional[Path] = None
+    if args.audit_dir:
+        audit_dir = Path(args.audit_dir)
+    elif curated_dir is not None:
+        audit_dir = (Path(args.checkpoint).parent / "curated_audits") if ckpt_path else (curated_dir / "_audits")
+
+    curated_any_failed = False
     for b_one_based in range(args.batch_start, args.batch_end + 1):
         batch_idx = b_one_based - 1
         spec = build_batch_spec(batch_idx)
         start_lvl = spec["startLevel"]
         end_lvl = spec["endLevel"]
         already_have = all(lvl in levels_by_num for lvl in range(start_lvl, end_lvl + 1))
-        if already_have:
+        if already_have and not (curated_dir is not None and args.rebuild):
             print(f"[batch {b_one_based:03d}] Restored {start_lvl}..{end_lvl} from checkpoint.")
+            continue
+
+        if curated_dir is not None:
+            batch_json = curated_dir / f"batch_{b_one_based:03d}.json"
+            batch_def = curated_levels.load_curated_batch_file(batch_json, expected_batch_number=b_one_based)
+            print(
+                f"[curated {b_one_based:03d}] Fetching exact 100 entries for Levels {start_lvl}..{end_lvl}: "
+                f"{batch_def['heading']} ({batch_def['theme']}) ..."
+            )
+            fetch_fn = lambda src, pg: curated_levels._default_fetch_raw_page(
+                source=src,
+                page=pg,
+                http_get_json=_http_get_json,
+                http_get_text=_http_get_text,
+                clean_prose_fn=clean_level_prose,
+            )
+            batch_levels, report = curated_levels.fetch_and_audit_curated_batch(
+                batch_def=batch_def,
+                seen_dedup_keys=seen_dedup_keys,
+                fetch_page_fn=fetch_fn,
+                trim_fn=trim_to_word_window,
+            )
+            curated_levels.print_audit_summary(report)
+            if audit_dir is not None:
+                report_path = curated_levels.write_audit_report(report, audit_dir)
+                print(f"[audit batch {b_one_based:03d}] Wrote report -> {report_path}")
+            if not report["allPassed"]:
+                curated_any_failed = True
+                if not args.allow_partial_audit:
+                    print(
+                        f"[error] Curated batch {b_one_based:03d} had {report['failedCount']} failing slot(s); "
+                        "skipping pack/push so no broken batch overwrites the CDN.",
+                        file=sys.stderr,
+                    )
+                    continue
+            levels_by_num.update(batch_levels)
+            save_checkpoint(ckpt_path, levels_by_num, seen_dedup_keys)
             continue
 
         print(f"[batch {b_one_based:03d}] Building Levels {start_lvl}..{end_lvl}: {spec['title']} ({spec['theme']}) ...")
@@ -1950,6 +2013,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             f"[batch {b_one_based:03d}] Assigned 100 levels | maturity {first_m:.2f} -> {last_m:.2f} | "
             f"words {batch_levels[start_lvl]['wordCount']} -> {batch_levels[end_lvl]['wordCount']}"
         )
+
+    if curated_any_failed and not args.allow_partial_audit:
+        return 1
 
     # Filter to requested range
     selected_levels = {

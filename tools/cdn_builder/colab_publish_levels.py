@@ -112,6 +112,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--batch-end", type=int, default=100, help="1-based end batch inclusive (1..100, default: 100)")
     parser.add_argument("--rebuild", action="store_true", help="Rebuild [--batch-start..--batch-end] cleanly while preserving other batches")
     parser.add_argument("--sample", action="store_true", help="Use offline sample mode instead of live web scraping")
+    parser.add_argument("--curated-dir", help="Strict 1-to-1 curated batch directory (e.g. /content/WordHunt/tools/cdn_builder/curated_batches)")
+    parser.add_argument("--audit-dir", help="Optional directory to save audit_batch_XXX.json reports (never pushed to CDN repo)")
+    parser.add_argument("--allow-partial-audit", action="store_true", help="Allow partial curated results during dry-run inspection")
     parser.add_argument("--content-version", help="Override manifest contentVersion (default: YYYY.MM.DD.1)")
     parser.add_argument("--dry-run", action="store_true", help="Build & validate locally without git push")
     args = parser.parse_args(argv)
@@ -151,6 +154,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         fetch_argv.append("--rebuild")
     if args.sample:
         fetch_argv.append("--sample")
+    if args.curated_dir:
+        fetch_argv.extend(["--curated-dir", args.curated_dir])
+    if args.audit_dir:
+        fetch_argv.extend(["--audit-dir", args.audit_dir])
+    if args.allow_partial_audit:
+        if not args.dry_run:
+            print("[error] --allow-partial-audit is only permitted with --dry-run.", file=sys.stderr)
+            return 2
+        fetch_argv.append("--allow-partial-audit")
 
     manifest_file = repo_dir / "manifest.json"
     if manifest_file.is_file():
