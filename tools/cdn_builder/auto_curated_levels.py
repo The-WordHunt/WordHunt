@@ -136,6 +136,51 @@ SUBCAT_EXCLUDE_SUBSTRINGS: Tuple[str, ...] = (
     "colleges", "diseases", "pests", "terminology", "occupations", "museums",
 )
 
+# Per-batch allowances so non-Tier-1 topics never prune their own subcategories
+_SUBCAT_ALLOW_BY_BATCH: Dict[int, Set[str]] = {
+    21: {"books", "novels"},
+    22: {"songs", "albums", "singles"},
+    27: {"films", "movies", "awards"},
+    28: {"comics", "manga", "anime", "television", "characters", "fictional", "films"},
+    32: {"people"},
+    33: {"people"},
+    34: {"people"},
+    35: {"television", "books", "organizations"},
+    36: {"companies", "corporations", "brands", "organizations", "television"},
+    37: {"books", "organizations"},
+    38: {"museums"},
+    47: {"universities", "colleges", "high schools", "organizations"},
+    56: {"diseases"},
+    60: {"battles", "wars", "people"},
+    61: {"battles", "wars", "people"},
+    62: {"battles", "wars", "people"},
+    63: {"battles", "wars", "people"},
+    64: {"battles", "wars", "people"},
+    65: {"battles", "wars", "companies", "organizations"},
+    66: {"battles", "wars", "organizations", "people"},
+    67: {"battles", "wars", "people"},
+    68: {"organizations", "people"},
+    70: {"companies", "corporations", "organizations", "brands"},
+    71: {"companies", "corporations", "organizations"},
+    74: {"companies", "corporations", "organizations"},
+    87: {"books", "novels"},
+    88: {"books"},
+    89: {"fictional", "characters"},
+    90: {"books", "people", "organizations"},
+    91: {"people", "books"},
+    93: {"diseases"},
+}
+
+
+def subcat_exclude_for_batch(batch_num: Optional[int]) -> Tuple[str, ...]:
+    """Return subcategory exclusion substrings tailored for `batch_num`."""
+    if batch_num is None:
+        return SUBCAT_EXCLUDE_SUBSTRINGS
+    allowed = _SUBCAT_ALLOW_BY_BATCH.get(batch_num)
+    if not allowed:
+        return SUBCAT_EXCLUDE_SUBSTRINGS
+    return tuple(s for s in SUBCAT_EXCLUDE_SUBSTRINGS if s not in allowed)
+
 
 def is_junk_wiki_title(title: str, batch_num: Optional[int] = None) -> bool:
     t = (title or "").strip()
@@ -244,6 +289,7 @@ def discover_wiki_candidates(
     expand_subcats: bool = True,
     max_subcats_per_cat: int = 4,
     must_have_titles: Optional[Sequence[str]] = None,
+    batch_num: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     """
     Fast metadata-only discovery on English Wikipedia.
@@ -320,7 +366,7 @@ def discover_wiki_candidates(
             if not st:
                 continue
             low = st.lower()
-            if any(bad in low for bad in SUBCAT_EXCLUDE_SUBSTRINGS):
+            if any(bad in low for bad in subcat_exclude_for_batch(batch_num)):
                 continue
             out.append(st)
         return out

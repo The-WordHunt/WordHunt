@@ -173,12 +173,12 @@ def fetch_category_whitelist_for_batches(
     import urllib.parse
 
     whitelist_by_batch: Dict[int, Set[str]] = {}
-    subcat_skip = auto_curated_levels.SUBCAT_EXCLUDE_SUBSTRINGS
 
     for bnum in batch_nums:
         cfg = topic_harvest_configs.TOPIC_HARVEST_CONFIGS.get(bnum)
         if cfg is None:
             continue
+        subcat_skip = auto_curated_levels.subcat_exclude_for_batch(bnum)
         heading, _, categories, _ = cfg
         allowed: Set[str] = {
             curated_levels.normalize_title_key(t)
