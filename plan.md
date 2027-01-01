@@ -434,6 +434,124 @@
 
 ---
 
+## v2 Content & CDN Overhaul — Easy-to-Hard 100 Levels Batches + 268 Extra/Hunt Pool (Steps 28–35)
+
+> **Goal:** Rebuild Campaign Levels (`levels/levels_0001_0100.json.gz` … `levels_9901_10000.json.gz`) and expand the CDN topic library using a **kid-friendly, easy-to-hard 100-topic lineup** plus **268 Extra/Hunt pool topics** stored safely in `wordhunt-cdn-data` for Hunt tab & future Levels expansions.
+>
+> **Non-Negotiable Safety Rules:**
+> - **Dictionary & Word Info untouched:** Always pass `--preserve-manifest manifest.json` so `dict/` (`26` packs), `news/` (`29` packs), and `daily/` (`1` pack) stay 100% intact.
+> - **Archive v1 before overwriting:** Never delete old `levels/` or `topics/` packs — move/copy them to `archive/v1_levels/` and `archive/v1_topics/` + Git tag `v1-archive` in `The-WordHunt/wordhunt-cdn-data` (keep `archive/` outside `manifest.json`).
+> - **Copyright rule for Batch 21 (`Books`):** Include **encyclopedic info/overview essays about famous books only** (e.g., plot summary, history, cultural impact from Wikipedia) — **NO copyrighted full book text.**
+> - **Batch 1 un-hardcoded (defer bundling decision):** Remove the forced `"Geography"` lock (`BATCH_ONE_HEADING` / `lockedAssets: true`) so **Batch 1 = `Animals`**. Do **NOT** permanently hardcode/bundle any new Batch 1 assets until all v2 data is published and reviewed; user will decide later which batch(es) to bundle inside APK `app/src/main/assets/levels/`.
+> - **Keep existing word-count curve & contracts:** `min=1000, max=20000, power=3.0` (`LevelSpec.offlineCampaignWordCount` in `GameModels.kt`), `100` levels/batch, `sha256` manifest verification, and **CC BY-SA 4.0** attribution (`SettingsScreen.kt`).
+> - **Active Firebase project note:** App was migrated to **`thewordhuntonline`** (`724323846728`); online/auth setup is already completed (do not revert `AuthRepository.kt` or workflow secret configs).
+
+### Locked 100 Active Levels Topics (Easy → Hard, `0` Duplicates, `20` per Tier)
+
+- **Tier 1 — Batches 1–20 (`1,000–1,152` words · Everyday Nature, Food & Fun · prioritize readable `simple_wiki` + plain `en_wiki` & iconic curated openers):**
+  1. `Animals` · 2. `Birds` · 3. `Insects` · 4. `Marine Life` · 5. `Trees` · 6. `Flowers` · 7. `Fruits and Vegetables` · 8. `Gardens` · 9. `Forests` · 10. `Mountains` · 11. `Rivers` · 12. `Lakes` · 13. `Oceans` · 14. `Islands` · 15. `Deserts` · 16. `Volcanoes` · 17. `Weather` · 18. `Natural Disasters` · 19. `Everyday Tools` · 20. `Sports and Athletics` *(must-have openers: Cricket, Association football, Field hockey, Basketball, Tennis, Swimming, Athletics, Badminton, Boxing, Cycling, etc.)*
+- **Tier 2 — Batches 21–40 (`1,152–2,215` words · Stories, Arts, People & Places):**
+  21. `Books` *(overview/info essays only — zero copyrighted book text)* · 22. `Music` · 23. `Dance Forms` · 24. `Musical Instruments` · 25. `Painting and Visual Arts` · 26. `Sculptures` · 27. `Cinema and Filmmaking` · 28. `Animation and Comics` · 29. `Festivals and Celebrations` · 30. `Culture and Traditions` · 31. `Handicrafts and Folk Art` · 32. `Biographies` · 33. `Exploration` · 34. `Inventions` · 35. `Journalism and Mass Media` · 36. `Advertising and Marketing` · 37. `Libraries` · 38. `Museums` · 39. `National Parks` · 40. `Cities`
+- **Tier 3 — Batches 41–60 (`2,216–5,103` words · World, Heritage, Society & Body):**
+  41. `Railways` · 42. `Tourism and Hospitality` · 43. `Space` · 44. `Architecture and Landmarks` · 45. `Castles and Fortifications` · 46. `Prehistory and Stone Age` · 47. `Education and Pedagogy` · 48. `Civics and Citizenship` · 49. `Human Rights` · 50. `Ecosystems` · 51. `Environmental Conservation` · 52. `Agriculture and Agronomy` · 53. `Geography` · 54. `Geology and Earth Science` · 55. `Human Anatomy` · 56. `Medicine and Healthcare` · 57. `Neuroscience` · 58. `Psychology and Human Behavior` · 59. `Sociology and Social Structures` · 60. `Indian History`
+- **Tier 4 — Batches 61–80 (`5,105–10,727` words · History, Law, Economy & Engineering):**
+  61. `World History` · 62. `Ancient Civilizations` · 63. `Medieval History` · 64. `Modern History` · 65. `Industrial Revolution and Modernization` · 66. `Cold War and Geopolitics` · 67. `Military History and Strategy` · 68. `Politics and Government` · 69. `Law and Legal Systems` · 70. `Economics` · 71. `Manufacturing and Materials Science` · 72. `Mining and Metallurgy` · 73. `History of Technology and Engineering` · 74. `Telecommunications and Internet` · 75. `Renewable Energy` · 76. `Civil Engineering` · 77. `Mechanical Engineering` · 78. `Electrical Engineering` · 79. `Chemical Engineering` · 80. `Aerospace and Aviation`
+- **Tier 5 — Batches 81–100 (`10,731–20,000` words · Tech, Humanities, Bio, Physics & Math):**
+  81. `Robotics and Automation` · 82. `Computer Science` · 83. `Software Engineering` · 84. `Cybersecurity and Privacy` · 85. `Data Science and Analytics` · 86. `Artificial Intelligence` · 87. `World Literature` · 88. `Poetry and Poetics` · 89. `Mythology` · 90. `World Religions and Beliefs` · 91. `Philosophy` · 92. `Cell Biology and Histology` · 93. `Microbiology and Viruses` · 94. `Genetics and Heredity` · 95. `Biotechnology` · 96. `Fluid Mechanics and Hydraulics` · 97. `Physics` · 98. `Chemistry` · 99. `Calculus` · 100. `Quantum Mechanics`
+
+### Locked 268 Extra / Hunt Pool Topics (Store in CDN Repo Outside Active 100 Batches)
+
+> **From user's 353 list (262 remaining):** `Mammals, Reptiles, Jungles, Glaciers, Storms, Climate, Quakes, Waterworks and Aqueducts, Water Supply, Food, Kitchens, Culinary Arts and Cuisines, Nutrition and Food Science, Vitamins, Toys, Board Games and Puzzles, Music Theory and Genres, Drawing, Photography, Drama and Theatre, Opera, Quilting, Fashion and Textiles, Jewelry, Interior Design, Ceramics, Glassblowing, Woodcarving, Origami, Mosaic, Muralism, Stained Glass, Tapestry, Engraving, Printmaking, Illustration, Calligraphy, Graphic Design and Typography, Fresco, Puppetry, Choreography, Radio Broadcasting, Broadcasting, Newspapers, Zoos, Villages, Rural Development, Urban Planning, Urbanization, Highways, Bridges, Tunnels, Canals, Harbors, Lighthouses, Trains, Ships, Yachts, Boats, Vehicles, Transportation and Logistics, Aviation, Zeppelins, Planets, Orbits, Universe, Stars, Temples, Prisons, Quarries, Hospitals, Universities, Schools, Social Studies, Moral Science and Values, Wetlands, Ecology, Wildlife, Wildlife Conservation, Conservation, Forestry and Horticulture, Animal Husbandry, Soil Science, Natural Resources, Continents, Fossils, Dinosaurs, Paleontology, Origins, Human Body, Human Physiology, Diseases, Nursing, Dentistry, Dermatology, Ophthalmology, Orthopedics, Pediatrics, Surgery, Cardiology, Obstetrics, Psychiatry, Public Health, Pharmacology and Medicines, Epidemiology, Immunology, Neurology, Veterinary Science, History, Biography and Memoir, Queens, Knights, Vikings, Empires, Wars, Diplomacy, Governments, Judiciary, Jurisprudence, Trade and Commerce, Maritime Trade, Silk Road, Caravan Routes, Retail, Real Estate, Construction, Industries, Warehousing and Supply Chains, Postal Systems, Energy, Power Generation, Utilities, Engineering, Environmental Engineering, Shipbuilding, Electronics and Circuits, Electronics and Communication Engineering, Cartography, Navigation, Journeys, Computers, Information Technology Basics, Database Management Systems, Operating Systems and Architecture, Data Structures and Algorithms, Operations Research, Writing Systems, Grammar and Composition, Reading Comprehension and Rhetoric, Languages, Dialects, Linguistics, Literature, Comparative Literature, Classics, Folklore, Oral Traditions, Religious Studies, Monasticism, Ethics and Morality, History of Art and Aesthetics, Logic, Aesthetics, Humanism, Cultural Studies, Media Studies, Design, Fine Arts, Performing Arts, Gastronomy, Printing and Publishing, Communications, Business and Entrepreneurship, Business Administration, Human Resource Management, Accounting and Financial Reporting, Banking and Finance, Macroeconomics, Monetary Systems, Econometrics and Development Economics, Labor, Public Policy and Administration, Social Work, Political Science, Political Theory, International Relations, Constitutionalism, Federalism, Colonialism, Abolitionism, Feminism, Anarchism, Propaganda, Criminology, Forensics, Demography and Population, Genealogy, Heraldry, Historiography, Anthropology, Archaeology, Ethnography, Philology, Semantics, Pragmatism, Stoicism, Existentialism, Epistemology, Chronology, Alchemy, Astrology, Meteorology, Atmospheric Science, Climatology, Hydrology, Oceanography and Marine Life, Biogeography, Environmental Science, Botany, Zoology, Ornithology, Entomology, Mycology, Parasitology, Virology, Epigenetics, Biochemistry, Nanotechnology, Mineralogy, Crystallography, Optics and Light, Acoustics and Sound, Electromagnetism, Thermodynamics and Heat, Kinetic Energy, Aerodynamics, Seismology, Classical Mechanics, Solid State Physics, Nuclear and Particle Physics, Physical Chemistry, Organic Chemistry, Inorganic Chemistry, Analytical Chemistry, Science, X-rays, Photonics, Cryptography, Cybernetics, Toxicology, Arithmetic and Number Systems, Geometry, Algebra, Trigonometry, Statistics and Probability, Linear Algebra, Differential Equations, Discrete Mathematics, Number Theory, Pure Mathematics, Real and Complex Analysis, Topology and Abstract Algebra`
+>
+> **Deferred 6 from user's replacement batch:** `Plant Physiology and Agronomy, Geochemistry and Carbon Cycle, Coastal Geography and Estuaries, Regional Geography and Cultural Landscapes, Urban Geography and Megacities, Paleogeography and Ancient Continents`
+
+*(Note: narrow Extra/Hunt topics do **not** require 100 articles — store 15–100 clean unique passages per topic as available, deduplicated globally across the entire pool.)*
+
+---
+
+### Stepwise Execution Plan (Start ONLY After User Says "Proceed")
+
+- [ ] **Step 28 — Archive Existing v1 `levels/` & `topics/` in `wordhunt-cdn-data` (`dict/` Untouched)**
+  - **Where:** `The-WordHunt/wordhunt-cdn-data` (GitHub Actions helper workflow or manual Git commands).
+  - **Changes:**
+    - Create a reusable workflow (e.g. `tools/cdn_builder/cdn_repo_workflows/archive-v1-content.yml`) or exact commands to tag current `main` as `v1-archive` and copy existing `levels/` → `archive/v1_levels/` and `topics/` → `archive/v1_topics/` (leaving `dict/`, `news/`, `daily/` 100% untouched).
+    - Ensure `manifest.json` stays valid and **does not** index `archive/`.
+  - **Acceptance:** User has confirmed `v1-archive` tag + `archive/v1_levels/` + `archive/v1_topics/` exist safely in `wordhunt-cdn-data`, and `dict/` (`26` packs) is untouched.
+
+- [ ] **Step 29 — Remove Batch 1 `"Geography"` Hardcode Lock & Sync `BatchCatalog.kt` + `topics_index.json` (v2)**
+  - **Files:**
+    - `app/src/main/java/com/example/domain/engine/BatchCatalog.kt`
+    - `app/src/main/java/com/example/ui/screens/NativeLevelsGrid.kt` *(default params at lines `111`, `142`)*
+    - `app/src/main/java/com/example/domain/engine/OfflineLevelsSource.kt` *(confirm clean fallback if bundled Batch 1 assets aren't replaced yet — do NOT permanently hardcode a new Batch 1 topic)*
+    - `app/src/main/java/com/example/data/remote/firebase/MultiplayerModels.kt` *(verify legacy `levels_0001_0100` fallback label stays neutral/consistent)*
+    - `app/src/test/java/com/example/Step11VerificationTest.kt` *(update lines `66–68` asserting `"Geography"` / `BATCH_ONE_HEADING`)*
+    - `tools/cdn_builder/curated_batches/topics_index.json` *(bump `"schemaVersion": 2`, set ALL 100 batches `"lockedAssets": false`, replace headings/themes/tiers with the locked v2 100-topic lineup)*
+  - **Changes:**
+    - Remove/deprecate `BATCH_ONE_HEADING = "Geography"` lock in `BatchCatalog.kt` so Batch 1 is read from `headingsByBatch[0]` (`"Animals"`) just like Batches `2..100` (we will decide which batch(es) to bundle/hardcode later once all v2 data is live).
+    - Update `NativeLevelsGrid.kt` defaults to `BatchCatalog.batchHeadingForNumber(1)`.
+    - Keep `LevelSpec.offlineCampaignWordCount` (`1,000 → 20,000`, `power = 3.0`) and `batchNumberForLevel` math completely untouched.
+    - Check whether `CdnPackManager.kt` should prefer CDN `levels_0001_0100.json.gz` once v2 Batch 1 is published (add clear note/flag so old APK `assets/levels/` Geography files don't silently mask v2 `Animals` when user tests online — without deleting APK assets until user picks the final bundled batch!).
+  - **Acceptance:** `compile_applet` and `./gradlew :app:testDebugUnitTest --tests com.example.Step11VerificationTest` pass; `topics_index.json` validates `100/100` unique entries with `"lockedAssets": false`.
+
+- [ ] **Step 30 — Build v2 Harvest Configs (`100` Active Levels + `268` Extra/Hunt Pool)**
+  - **Files:**
+    - `tools/cdn_builder/topic_harvest_configs.py` *(rewrite for ALL 100 v2 batches `1..100` — note Batch `1` is now included!)*
+    - `tools/cdn_builder/extra_topics_catalog.json` *(new — all 268 Extra/Hunt topics with slug ID, heading, theme, target min/max passages `15..100`, categories, search queries, and `sourcePreference`: `simple_wiki` vs `en_wiki`)*
+    - `tools/cdn_builder/curated_batches/batch_002.json` … `batch_007.json` *(move old v1 curated JSONs into `tools/cdn_builder/curated_batches/archive_v1/` so v1 Festivals/Sports/etc. files don't collide with v2 batch numbering!)*
+  - **Changes:**
+    - Author accurate Wikipedia Categories + search queries + `mustHaveTitles` (iconic curated openers) for all 100 v2 batches (e.g., `Sports and Athletics`: Cricket, Association football, Field hockey, Basketball, Tennis, Swimming, Athletics, Badminton; `Fruits and Vegetables`: Apple, Mango, Banana, Orange, Tomato, Potato, Carrot, Broccoli, etc.; `Books`: famous book **info/overview** articles only, zero copyrighted text).
+    - Enforce global cross-batch deduplication (normalized title + 400-char body fingerprint) so siblings (`Animals`/`Birds`/`Insects`/`Marine Life`, `Everyday Tools`/`Inventions`, `Lakes`/`Rivers`/`Oceans`, etc.) never share the same article.
+    - Keep `268` Extra/Hunt topics cleanly cataloged in `extra_topics_catalog.json` so they can be harvested into `extra_topics/<slug>.json.gz` (or `topics/` for Hunt tab) without bloating the 100 Levels UI.
+  - **Acceptance:** Python validation confirms `100` unique active batches (`1..100`), `268` unique extra topics, zero duplicate headings/slugs across all `368`, and clean `py_compile`.
+
+- [ ] **Step 31 — Upgrade Dual-Engine Pipeline for Kid-Friendly Readability & Iconic Priority**
+  - **Files:**
+    - `tools/cdn_builder/wiki_parquet_harvest.py`
+    - `tools/cdn_builder/auto_curated_levels.py`
+    - `tools/cdn_builder/curated_levels.py`
+    - `tools/cdn_builder/fetch_levels_corpus.py`
+    - `tools/cdn_builder/test_build_cdn_packs.py`
+    - `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml`
+  - **Changes:**
+    - Add **Readability + Popularity ranking** so Tier 1 (`1..20`) avoids dense/obscure academic articles and prioritizes iconic, easy-to-read prose (optional **Simple English Wikipedia** `wikimedia/wikipedia` `20231101.simple` pass or strict readability/common-word score via `word_freq.bin` + `mustHaveTitles` boost).
+    - Support rebuilding **`batch_start: 1`** (previously defaulted to `2..100` / `3..100`) and ensure `--preserve-manifest` keeps `dict/`, `news/`, and `daily/` intact while writing only requested `levels/`.
+    - Add a dedicated mode/script for harvesting the **268 Extra/Hunt topics** (`extra_topics/*.json.gz` + `extra_topics_index.json`, `15..100` clean unique passages per topic, no forced 100-item failure on narrow topics, global dedup against active `levels/`).
+    - Verify unit tests in `tools/cdn_builder/test_build_cdn_packs.py` covering `batch 1` unlocked, `mustHaveTitles` priority, readability ranking, `Books` overview-only rule, extra-topic partial packs, and `--preserve-manifest` safety.
+  - **Acceptance:** `py_compile` clean and full `python3 -m unittest tools/cdn_builder/test_build_cdn_packs.py` green.
+
+- [ ] **Step 32 — Pilot v2 Tier 1 (Batches `1–20` | `2,000` Kid-Friendly Levels) via GitHub Actions**
+  - **Action:**
+    - Push updated tools + workflow (`rebuild-curated-levels.yml`) to GitHub and run `batch_start: 1, batch_end: 20` (`engine: auto`).
+    - Inspect uploaded audit artifacts for `100/100 PASS`, readability score, and iconic coverage (verify `Animals`, `Marine Life`, `Fruits and Vegetables`, `Everyday Tools`, `Sports and Athletics` openers like Cricket/Football/Hockey).
+    - Fix & rerun only any incomplete/weak batches (with `dedup_all_cdn: true`).
+  - **Acceptance:** Batches `1–20` live in `wordhunt-cdn-data` (`2,000/2,000` clean, readable, on-topic levels), jsDelivr purged, `dict/` untouched.
+
+- [ ] **Step 33 — Rebuild v2 Tiers 2–5 (Batches `21–100` | `8,000` Levels) via GitHub Actions**
+  - **Action:**
+    - Run in 4 clean waves: `21–40`, `41–60`, `61–80`, `81–100` (`engine: auto`, `--preserve-manifest`).
+    - Specifically spot-check Batch `21` (`Books` — confirm info/overview essays only, zero copyrighted text), Batch `46` (`Prehistory and Stone Age`), Batch `65` (`Industrial Revolution and Modernization`), Batch `66` (`Cold War and Geopolitics`), Batch `73` (`History of Technology and Engineering`), Batch `92` (`Cell Biology and Histology`), Batch `96` (`Fluid Mechanics and Hydraulics`), and Batch `100` (`Quantum Mechanics`).
+    - Refill any `incompleteBatches` with `dedup_all_cdn: true` and expanded categories/queries.
+  - **Acceptance:** All `100/100` v2 Levels batches (`10,000` levels) live, SHA-256 verified, `0` cross-batch duplicates, `0` Folio/junk hits.
+
+- [ ] **Step 34 — Harvest 268 Extra / Hunt Pool Topics into CDN Data Repo**
+  - **Files:**
+    - `tools/cdn_builder/cdn_repo_workflows/build-extra-topics.yml` *(new reusable workflow)*
+    - `app/src/main/java/com/example/domain/model/HuntTopicsCatalog.kt` & `CdnPackManager.kt` *(wire optional new Hunt topics only after CDN packs are live)*
+  - **Action:**
+    - Harvest all `268` Extra topics in clean waves into `extra_topics/<slug>.json.gz` (plus optional `extra_topics_index.json`), passing `--preserve-manifest` so `dict/`, `news/`, `daily/`, and active `levels/` remain untouched.
+    - Keep Hunt tab UI fast and uncluttered; surface curated new Hunt topics cleanly using the existing CDN cache-first loader.
+  - **Acceptance:** All harvestable Extra topics stored cleanly in `wordhunt-cdn-data`, deduplicated and verified, with `dict/` untouched.
+
+- [ ] **Step 35 — Full v2 Manifest Audit, In-App QA & Final Batch-1 Bundling Decision**
+  - **Verification:**
+    - Audit live `manifest.json`: `100` unique `levelBatches` (`0` invalid SHA-256, `0` `levelCount != 100`), untouched `dict=26`, `news=29`, `daily=1`.
+    - Spot-check random levels across Batches `1, 4, 7, 19, 20, 21, 32, 46, 65, 66, 73, 92, 96, 100` on device.
+    - **Only now discuss & decide with user:** which batch(es) (e.g., new Batch `1` `Animals` or a lightweight starter set) should be bundled/hardcoded offline inside `app/src/main/assets/levels/`.
+    - Run `compile_applet` and `./gradlew :app:testDebugUnitTest`.
+  - **Acceptance:** v2 Levels + Extra/Hunt Pool live and verified end-to-end; user confirms final offline-bundled batch strategy.
+
+---
+
 ## Progress Log
 - `2026-12-27`: Replaced previous completed Topics/RAM `plan.md` with this clean-slate **Firebase `(default)` Rebuild, Google OAuth & Online System Plan (Steps 1–9)** based on the design locked in `onlinetabdiscussion.md`. No code or Firebase config files modified yet.
 - `2026-12-27`: **Completed Step 1** — Switched `firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml` and `database` in `firebase.json` to `(default)`. Updated `FirestoreDatabaseProvider.get(context)` in `FirestoreErrorHandler.kt` to call `FirebaseFirestore.getInstance()` for `(default)`/blank IDs (keeping named fallback otherwise). Added `AuthRepository.mapAuthError` for `NoCredentialException`, `GetCredentialProviderConfigurationException`, offline/network errors, `DEVELOPER_ERROR`/SHA-1 mismatch, and invalid credentials; kept `CredentialManager` + `GetSignInWithGoogleOption` + `default_web_client_id` lookup intact with zero prohibited auth fallbacks. Verified `app/google-services.json` targets `gen-lang-client-0530616075` / `com.english.thewordhunt` (Web OAuth client present; **1** Android SHA-1 currently listed — add Release/Play App Signing SHA-1 in Firebase Console if separate). Verified `compile_applet` and `./gradlew :app:testDebugUnitTest` both passed.
@@ -501,5 +619,7 @@
 - `2026-12-31`: **Full 100-Batch Folio Scan & Batch 2 One-Click `curated` Workflow Mode** — Scanned ALL 100 live CDN batches (95 via jsDelivr + 5 transient-403 batches `51, 52, 54, 60, 62` via `raw.githubusercontent.com`) plus all 100 local APK Batch 1 files (`app/src/main/assets/levels/`). Confirmed: **Batches `3..100` (`9,800` levels) = `0` Folio / Gutenberg hits**, **local APK Batch `1` = `0` Folio hits**, **CDN Batch `2` (`levels_0101_0200`) = `99` Folio titles**, and **CDN Batch `1` (`levels_0001_0100`) = `36` Folio titles** (unused by APK since local assets load first). Added `curated` engine mode (`batch_start: 2, batch_end: 2`) to `tools/cdn_builder/cdn_repo_workflows/rebuild-curated-levels.yml` to publish already-verified `tools/cdn_builder/curated_batches/batch_002.json` cleanly in one click. Pending: user runs `engine: curated` (`2..2`), then Step 27 closes.
 - `2026-12-31`: **Completed Step 27 (100×100 Curated Campaign Levels Rebuild Finished!)** — Verified live `raw.githubusercontent.com` (`contentVersion: 2026.12.31.1240`) after user's curated Batch `2` run: **`levels_0101_0200.json.gz`** now holds `100/100` unique Festivals & Celebrations (`992..1,250w`, `sha_ok=True`, `folio_hits=0`, sample: `Diwali, Holi, Christmas, Halloween, Easter`). Purged jsDelivr edge cache for `manifest.json` and `levels/levels_0101_0200.json.gz` (`status: finished`). Full manifest verification passed: `levelBatches=100` (`0` missing IDs, `0` invalid SHA-256, `0` `levelCount != 100`), untouched `dictionaryPacks=26`, `newsPacks=29`, `topicPacks=50`, `dailyPacks=1`, and **Settings Content Attribution** row + **CC BY-SA 4.0** dialog verified via `compile_applet`. Steps `20–27` are all `[x]` complete. *(Note: CDN Batch 1 still has legacy `36` Folio titles on GitHub, unused on-device since `app/src/main/assets/levels/` loads clean Geography offline.)*
 - `2026-12-31`: **Auth Diagnostics Update (`AuthRepository.kt`)** — After user switched to a new Firebase project with Google Sign-In enabled, OAuth clients created, updated `GOOGLE_SERVICES_JSON`, and no red error appearing (with `Authentication → Users` staying empty), updated `AuthRepository.kt` to stop swallowing non-user-cancel `GetCredentialCancellationException` messages silently and to include exact `FirebaseAuthException.errorCode` / `GetCredentialException.type` / `28444` checks in `mapAuthError`. Verified `compile_applet` green. Pending: user rebuilds APK and shares any surfaced error code/message.
+- `2026-12-31`: **Added v2 Content & CDN Overhaul Plan (`plan.md`, Steps 28–35)** — Online/Firebase migration (`thewordhuntonline`) confirmed complete by user. Locked the new easy-to-hard **100 Active Levels topics** (`Animals` at Batch `1`, `Marine Life` at `4`, `Fruits and Vegetables` at `7`, `Everyday Tools` at `19`, `Books` overview-only at `21`, `Prehistory and Stone Age` at `46`, `Industrial Revolution and Modernization` at `65`, `Cold War and Geopolitics` at `66`, `History of Technology and Engineering` at `73`, `Cell Biology and Histology` at `92`, `Fluid Mechanics and Hydraulics` at `96`, `Quantum Mechanics` at `100`) plus **268 Extra/Hunt pool topics** verbatim (moved `Nutrition and Food Science`, `Statistics and Probability`, and the 6 deferred academic/geography topics to Extra pool). Documented mandatory safety rules: `dict/` untouched (`--preserve-manifest`), v1 archive (`archive/v1_levels/` + `archive/v1_topics/` + `v1-archive` tag), zero copyrighted book content for `Books`, and removing Batch 1 `"Geography"` hardcode lock without bundling a new batch until all v2 data is reviewed. Plan file only — awaiting user's **"Proceed"** to start Step 28.
+
 
 
