@@ -1,0 +1,205 @@
+name: WordHunt Extra Topics Harvester (268 Hunt Pool)
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic_start:
+        description: 'Start extra topic index (1..268; ignored if slugs is set)'
+        required: true
+        default: '1'
+      topic_end:
+        description: 'End extra topic index inclusive (1..268; ignored if slugs is set)'
+        required: true
+        default: '134'
+      slugs:
+        description: 'Optional comma-separated slugs override (e.g. mammals,reptiles,dinosaurs)'
+        required: false
+        default: ''
+      min_passages:
+        description: 'Minimum passages to mark PASS (default 15; smaller packs still saved as PARTIAL)'
+        required: false
+        default: '15'
+      max_passages:
+        description: 'Maximum passages per topic (default 100)'
+        required: false
+        default: '100'
+      min_words:
+        description: 'Minimum words per passage (default 550)'
+        required: false
+        default: '550'
+      max_words:
+        description: 'Maximum words per passage (default 2400)'
+        required: false
+        default: '2400'
+      max_shards:
+        description: 'Parquet shards to scan (1..41, default 41 = full English Wikipedia)'
+        required: false
+        default: '41'
+      include_simple_wiki:
+        description: 'Scan Simple English Wikipedia first for simple_wiki_first topics'
+        required: false
+        default: true
+        type: boolean
+      seed_categories:
+        description: 'Seed Wikipedia Category BFS whitelist before Parquet scan (recommended ON)'
+        required: false
+        default: true
+        type: boolean
+      dedup_against_levels:
+        description: 'Exclude articles already in active levels/ (OFF by default so Mammals/Reptiles keep iconic articles)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wordhunt-extra-topics-harvest
+  cancel-in-progress: false
+
+jobs:
+  harvest-extra-topics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      APP_TOOLS_REPO: ${{ vars.WORDHUNT_TOOLS_REPO || 'The-WordHunt/WordHunt' }}
+      TOPIC_START: ${{ github.event.inputs.topic_start || '1' }}
+      TOPIC_END: ${{ github.event.inputs.topic_end || '134' }}
+      SLUGS: ${{ github.event.inputs.slugs || '' }}
+      MIN_PASSAGES: ${{ github.event.inputs.min_passages || '15' }}
+      MAX_PASSAGES: ${{ github.event.inputs.max_passages || '100' }}
+      MIN_WORDS: ${{ github.event.inputs.min_words || '550' }}
+      MAX_WORDS: ${{ github.event.inputs.max_words || '2400' }}
+      MAX_SHARDS: ${{ github.event.inputs.max_shards || '41' }}
+      INCLUDE_SIMPLE_WIKI: ${{ github.event.inputs.include_simple_wiki }}
+      SEED_CATEGORIES: ${{ github.event.inputs.seed_categories }}
+      DEDUP_AGAINST_LEVELS: ${{ github.event.inputs.dedup_against_levels }}
+
+    steps:
+      - name: Checkout CDN data repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Checkout WordHunt builder tools & word_freq.bin outside repo tree
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.APP_TOOLS_REPO }}
+          path: _tools_checkout
+          sparse-checkout: |
+            tools/cdn_builder
+            app/src/main/assets/word_freq.bin
+          fetch-depth: 1
+
+      - name: Move tools to runner temp directory
+        shell: bash
+        run: |
+          rm -rf "${{ runner.temp }}/wordhunt_tools"
+          mv _tools_checkout "${{ runner.temp }}/wordhunt_tools"
+          mkdir -p "${{ runner.temp }}/extra_topic_audits"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Parquet dependencies (pyarrow + huggingface_hub)
+        shell: bash
+        run: |
+          python3 -m pip install --upgrade --quiet pip pyarrow huggingface_hub
+
+      - name: Harvest Extra / Hunt Pool Topics into extra_topics/
+        shell: bash
+        run: |
+          TOOLS="${{ runner.temp }}/wordhunt_tools"
+          AUDITS="${{ runner.temp }}/extra_topic_audits"
+          WF="${TOOLS}/app/src/main/assets/word_freq.bin"
+          CONTENT_VER="$(date -u +%Y.%m.%d.%H%M)"
+
+          EXTRA_ARGS=()
+          if [ -n "${SLUGS}" ]; then
+            EXTRA_ARGS+=(--slugs "${SLUGS}")
+            AUDIT_NAME="extra_topics_audit_slugs.json"
+          else
+            EXTRA_ARGS+=(--topic-start "${TOPIC_START}" --topic-end "${TOPIC_END}")
+            AUDIT_NAME="extra_topics_audit_${TOPIC_START}_${TOPIC_END}.json"
+          fi
+          if [ "${INCLUDE_SIMPLE_WIKI}" != "false" ]; then
+            EXTRA_ARGS+=(--include-simple-wiki)
+          fi
+          if [ "${SEED_CATEGORIES}" = "false" ]; then
+            EXTRA_ARGS+=(--no-seed-categories)
+          else
+            EXTRA_ARGS+=(--seed-categories)
+          fi
+          if [ "${DEDUP_AGAINST_LEVELS}" = "true" ]; then
+            EXTRA_ARGS+=(--dedup-against-levels)
+          fi
+
+          python3 "${TOOLS}/tools/cdn_builder/harvest_extra_topics.py" \
+            "${EXTRA_ARGS[@]}" \
+            --min-passages "${MIN_PASSAGES}" \
+            --max-passages "${MAX_PASSAGES}" \
+            --min-words "${MIN_WORDS}" \
+            --max-words "${MAX_WORDS}" \
+            --max-shards "${MAX_SHARDS}" \
+            --wordfreq-bin "${WF}" \
+            --out-cdn . \
+            --cache-dir "${{ runner.temp }}/extra_topics_cache" \
+            --audit-path "${AUDITS}/${AUDIT_NAME}" \
+            --content-version "${CONTENT_VER}"
+
+      - name: Upload extra-topics audit JSON artifact (never committed to CDN)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: extra-topics-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/extra_topic_audits/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Commit and push ONLY extra_topics/ (manifest.json, dict/, news/, daily/, levels/ untouched)
+        id: git_push
+        shell: bash
+        run: |
+          git config user.name "wordhunt-extra-topics-bot"
+          git config user.email "wordhunt-extra-topics-bot@users.noreply.github.com"
+          if [ ! -d "extra_topics" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No extra_topics/ directory generated."
+            exit 0
+          fi
+          git add extra_topics/
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No extra topic pack changes to commit."
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          CHANGED_FILES=$(git diff --cached --name-only | tr '\n' ' ')
+          echo "changed_files=${CHANGED_FILES}" >> "$GITHUB_OUTPUT"
+          if [ -n "${SLUGS}" ]; then
+            LABEL="slugs(${SLUGS})"
+          else
+            LABEL="${TOPIC_START}..${TOPIC_END}"
+          fi
+          git commit -m "chore(extra-topics): harvest ${LABEL} into extra_topics/"
+          git push origin HEAD
+
+      - name: Purge jsDelivr CDN edge cache for changed extra_topics/ files
+        if: steps.git_push.outputs.changed == 'true'
+        shell: bash
+        run: |
+          BRANCH="${{ github.ref_name }}"
+          REPO="${{ github.repository }}"
+          for rel_path in ${{ steps.git_push.outputs.changed_files }}; do
+            case "$rel_path" in
+              extra_topics/extra_topics_index.json|extra_topics/*.json.gz)
+                PURGE_URL="https://purge.jsdelivr.net/gh/${REPO}@${BRANCH}/${rel_path}"
+                echo "Purging ${PURGE_URL}"
+                curl -fsS --max-time 15 "${PURGE_URL}" >/dev/null || echo "Warning: purge failed for ${rel_path}"
+                ;;
+            esac
+          done

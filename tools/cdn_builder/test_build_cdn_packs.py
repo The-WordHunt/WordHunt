@@ -1468,7 +1468,12 @@ class V2ReadabilityAndExtraTopicsTests(unittest.TestCase):
                 gzip.compress(json.dumps(active_pack).encode("utf-8"))
             )
 
-            seen = harvest_extra_topics.seed_extra_dedup_keys(cdn_dir)
+            # Default include_levels=False keeps iconic articles from levels/ available in Extra/Hunt topics
+            seen_default = harvest_extra_topics.seed_extra_dedup_keys(cdn_dir)
+            self.assertEqual(len(seen_default), 0)
+
+            # Opt-in include_levels=True blocks overlap with active levels/
+            seen = harvest_extra_topics.seed_extra_dedup_keys(cdn_dir, include_levels=True)
             topics = [{
                 "index": 1,
                 "slug": "dinosaurs",
@@ -1512,6 +1517,73 @@ class V2ReadabilityAndExtraTopicsTests(unittest.TestCase):
             # dict/ and manifest.json MUST remain 100% untouched
             self.assertEqual((cdn_dir / "manifest.json").read_bytes(), manifest_bytes)
             self.assertEqual((cdn_dir / "dict" / "dict_a.json.gz").read_bytes(), b"untouched")
+
+    def test_extra_topics_whitelist_overrides_and_workflow_safety(self) -> None:
+        import curated_levels
+        import harvest_extra_topics
+
+        # Subcategory alias allowances prevent pruning real topic trees
+        self.assertNotIn("diseases", harvest_extra_topics.subcat_exclude_for_extra_topic("Epidemiology", ["Category:Diseases"]))
+        self.assertNotIn("wars", harvest_extra_topics.subcat_exclude_for_extra_topic("Wars", ["Category:Wars"]))
+        self.assertNotIn("universities", harvest_extra_topics.subcat_exclude_for_extra_topic("Universities", ["Category:Universities"]))
+        self.assertNotIn("companies", harvest_extra_topics.subcat_exclude_for_extra_topic("Business Administration", ["Category:Management"]))
+        self.assertIn("diseases", harvest_extra_topics.subcat_exclude_for_extra_topic("Glaciers", ["Category:Glaciers"]))
+
+        # Whitelist blocks non-whitelisted homonyms on BOTH simple_wiki and en_wiki + respects overrides
+        topics = [{
+            "index": 1,
+            "slug": "mammals",
+            "heading": "Mammals",
+            "theme": "BIOLOGY",
+            "targetMinPassages": 15,
+            "targetMaxPassages": 100,
+            "sourcePreference": "simple_wiki_first",
+            "categories": ["Category:Mammals"],
+            "queries": ["mammals"],
+        }]
+        wl = {"mammals": {curated_levels.normalize_title_key(f"Lion Variant {i}") for i in range(1, 10)}}
+        wl["mammals"].add(curated_levels.normalize_title_key("Lion"))
+        simple_rows = [
+            ("Terry Fox", self._make_clean_prose("fox mammal animal species wildlife", 800), "https://simple.wikipedia.org/wiki/Terry_Fox"),
+            ("Lion", self._make_clean_prose("lion large cat mammal species", 800), "https://simple.wikipedia.org/wiki/Lion"),
+        ]
+        en_rows = [
+            ("Big Three television networks", self._make_clean_prose("mammal species animal network", 800), "https://en.wikipedia.org/wiki/Big_Three"),
+            *[
+                (f"Lion Variant {i}", self._make_clean_prose(f"mammal lion species {i}", 800), f"https://en.wikipedia.org/wiki/Lion_Variant_{i}")
+                for i in range(1, 10)
+            ],
+        ]
+        packs, audit = harvest_extra_topics.harvest_extra_topics_from_rows(
+            topics=topics,
+            row_iter=en_rows,
+            simple_row_iter=simple_rows,
+            seen_dedup_keys=set(),
+            freq_ranks={},
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            clean_prose_fn=lambda text, is_g: text,
+            allowed_titles_by_slug=wl,
+            min_passages_override=5,
+            max_passages_override=6,
+        )
+        self.assertEqual(audit["whitelistedTopics"], 1)
+        self.assertEqual(packs["mammals"]["status"], "PASS")
+        self.assertEqual(packs["mammals"]["passageCount"], 6)
+        titles = {p["title"] for p in packs["mammals"]["passages"]}
+        self.assertIn("Lion", titles)
+        self.assertNotIn("Terry Fox", titles)
+        self.assertNotIn("Big Three television networks", titles)
+
+        # Workflow file must exist and commit ONLY extra_topics/
+        wf_path = BUILDER_DIR / "cdn_repo_workflows" / "build-extra-topics.yml"
+        self.assertTrue(wf_path.is_file())
+        wf_text = wf_path.read_text(encoding="utf-8")
+        self.assertIn("git add extra_topics/", wf_text)
+        self.assertNotIn("git add manifest.json", wf_text)
+        self.assertNotIn("git add levels/", wf_text)
+        self.assertIn("--seed-categories", wf_text)
+        self.assertIn("--dedup-against-levels", wf_text)
+        self.assertIn("purge.jsdelivr.net", wf_text)
 
 
 class V2CategoryWhitelistAndJunkFilterTests(unittest.TestCase):
