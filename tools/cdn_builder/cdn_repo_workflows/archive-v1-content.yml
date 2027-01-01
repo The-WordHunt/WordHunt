@@ -1,0 +1,130 @@
+name: Archive WordHunt v1 Levels & Topics (Safe Snapshot)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type ARCHIVE_V1 to copy levels/ and topics/ into archive/ and tag v1-archive (dict/ untouched)'
+        required: true
+        default: ''
+      archive_tag:
+        description: 'Git tag pointing at the untouched pre-v2 snapshot'
+        required: false
+        default: 'v1-archive'
+      overwrite_existing:
+        description: 'Replace existing archive/v1_levels or archive/v1_topics folders if already present'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wordhunt-archive-v1-content
+  cancel-in-progress: false
+
+jobs:
+  archive-v1:
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.confirm == 'ARCHIVE_V1' }}
+    env:
+      ARCHIVE_TAG: ${{ github.event.inputs.archive_tag || 'v1-archive' }}
+      OVERWRITE_EXISTING: ${{ github.event.inputs.overwrite_existing }}
+
+    steps:
+      - name: Checkout CDN data repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Verify manifest.json and create v1 Git tag (never force-overwrites)
+        shell: bash
+        run: |
+          if [ ! -s manifest.json ]; then
+            echo "::error::manifest.json not found in repository root."
+            exit 1
+          fi
+          git config user.name "wordhunt-maintenance-bot"
+          git config user.email "wordhunt-maintenance-bot@users.noreply.github.com"
+
+          git fetch --tags origin >/dev/null 2>&1 || true
+          if git rev-parse "refs/tags/${ARCHIVE_TAG}" >/dev/null 2>&1; then
+            echo "Tag '${ARCHIVE_TAG}' already exists on origin — keeping existing tag untouched."
+          else
+            git tag -a "${ARCHIVE_TAG}" -m "Archive snapshot before v2 levels & topics rebuild (dict/ untouched)"
+            git push origin "refs/tags/${ARCHIVE_TAG}"
+            echo "Created and pushed tag '${ARCHIVE_TAG}'."
+          fi
+
+      - name: Copy levels/, topics/, and manifest.json into archive/ (leave active files & dict/ untouched)
+        shell: bash
+        run: |
+          mkdir -p archive
+
+          if [ -d "levels" ]; then
+            if [ -d "archive/v1_levels" ] && [ "${OVERWRITE_EXISTING}" != "true" ]; then
+              echo "archive/v1_levels already exists and overwrite_existing=false — skipping copy."
+            else
+              rm -rf archive/v1_levels
+              cp -a levels archive/v1_levels
+              echo "Copied levels/ -> archive/v1_levels/"
+            fi
+          else
+            echo "::warning::levels/ folder not found; skipping."
+          fi
+
+          if [ -d "topics" ]; then
+            if [ -d "archive/v1_topics" ] && [ "${OVERWRITE_EXISTING}" != "true" ]; then
+              echo "archive/v1_topics already exists and overwrite_existing=false — skipping copy."
+            else
+              rm -rf archive/v1_topics
+              cp -a topics archive/v1_topics
+              echo "Copied topics/ -> archive/v1_topics/"
+            fi
+          else
+            echo "::warning::topics/ folder not found; skipping."
+          fi
+
+          if [ ! -f "archive/v1_manifest.json" ] || [ "${OVERWRITE_EXISTING}" = "true" ]; then
+            cp -a manifest.json archive/v1_manifest.json
+          fi
+
+          python3 - <<'PY'
+          import datetime as dt
+          import json
+          from pathlib import Path
+
+          manifest = json.loads(Path("manifest.json").read_text(encoding="utf-8"))
+          summary = {
+              "archivedAtUtc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "sourceContentVersion": manifest.get("contentVersion", ""),
+              "dictPacks": len(manifest.get("dictionaryPacks") or []),
+              "levelBatches": len(manifest.get("levelBatches") or []),
+              "topicPacks": len(manifest.get("topicPacks") or []),
+              "newsPacks": len(manifest.get("newsPacks") or []),
+              "dailyPacks": len(manifest.get("dailyPacks") or []),
+              "archivedPaths": [
+                  p for p in ("archive/v1_levels", "archive/v1_topics", "archive/v1_manifest.json")
+                  if Path(p).exists()
+              ],
+              "note": "dict/, news/, daily/, and active manifest.json were left completely untouched.",
+          }
+          Path("archive/v1_ARCHIVE_INFO.json").write_text(
+              json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(summary, indent=2))
+          PY
+
+      - name: Commit and push archive/ only
+        shell: bash
+        run: |
+          # Safety check: stage ONLY archive/ so manifest.json, dict/, news/, daily/, levels/, topics/ stay untouched.
+          git add archive/
+          if git diff --cached --quiet; then
+            echo "No archive changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(archive): preserve v1 levels, topics, and manifest snapshot"
+          git push origin HEAD
