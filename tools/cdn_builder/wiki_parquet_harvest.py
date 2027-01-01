@@ -210,6 +210,7 @@ def harvest_batches_from_rows(
 
     existing_title_keys = {k for k in seen_dedup_keys if k.startswith("t:")}
     existing_body_fps = {k for k in seen_dedup_keys if k.startswith("b:")}
+    simple_accepted_titles_by_batch: Dict[int, Set[str]] = {b: set() for b in batch_nums}
     seq = 0
     scanned = 0
     accepted_candidates = 0
@@ -253,6 +254,8 @@ def harvest_batches_from_rows(
             for bnum in hit_batches:
                 # Simple English Wikipedia pass serves ONLY Tier 1 `simple_wiki_first` batches
                 if is_simple and source_pref_by_batch[bnum] != "simple_wiki_first":
+                    continue
+                if not is_simple and tk in simple_accepted_titles_by_batch[bnum]:
                     continue
                 is_iconic = bnum in iconic_batches
                 score = score_article_for_batch(title_low, lead_low, body_sample_low, matchers[bnum])
@@ -320,8 +323,12 @@ def harvest_batches_from_rows(
             if len(heap) < cap:
                 heapq.heappush(heap, item)
                 accepted_candidates += 1
+                if is_simple:
+                    simple_accepted_titles_by_batch[best_batch].add(tk)
             elif final_score > heap[0][0]:
                 heapq.heapreplace(heap, item)
+                if is_simple:
+                    simple_accepted_titles_by_batch[best_batch].add(tk)
 
     if simple_row_iter is not None:
         _consume_stream(simple_row_iter, "simple_wiki")

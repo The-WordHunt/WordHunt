@@ -764,11 +764,19 @@ def print_harvest_summary(report: Dict[str, Any], print_all_titles: bool = False
     total = int(report["totalCount"])
     slots = report.get("slots", [])
     avg_w = int(round(sum(int(s["actualWords"]) for s in slots) / max(1, len(slots)))) if slots else 0
+    iconic_cnt = int(report.get("iconicSelectedCount", 0))
+    simple_cnt = int(report.get("simpleWikiCount", 0))
+    avg_read = report.get("avgReadabilityScore")
+    extra_meta = ""
+    if iconic_cnt or simple_cnt or avg_read is not None:
+        extra_meta = f" | iconic: {iconic_cnt} | simple_wiki: {simple_cnt}"
+        if avg_read is not None:
+            extra_meta += f" | read: {avg_read:.1f}"
     print(
         f"[harvest {bnum:03d}] {report['heading']} ({report['theme']}) -> "
         f"PASS: {passed}/{total} | avg {avg_w:,}w | stitched: {report.get('stitchedLevels', 0)} | "
-        f"pool: {report.get('verifiedPoolSize', 0)}/{report.get('fetchedCandidates', 0)} fetched | "
-        f"{report.get('elapsedSeconds', 0)}s"
+        f"pool: {report.get('verifiedPoolSize', 0)}/{report.get('fetchedCandidates', 0)} fetched"
+        f"{extra_meta} | {report.get('elapsedSeconds', 0)}s"
     )
     if report.get("rejectedCounts"):
         print(f"  [filtered] {report['rejectedCounts']}")
