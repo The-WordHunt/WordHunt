@@ -38,9 +38,7 @@ class OfflineLevelsSource(
         val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
         val targetWordCount = LevelSpec.offlineCampaignWordCount(safeLevel)
 
-        // Layer 1: Bundled APK assets/levels/
-        // Note: Kept ahead of CDN until v2 Batch 1 ("Animals") is published in Step 32 and
-        // final offline bundling is decided in Step 35 (avoiding v1 legacy CDN fallback today).
+        // Layer 1: Bundled APK assets/levels/ (v2 Batch 1: Animals, finalized in Step 35).
         val assetCandidate = tryReadFromAssetsFolder(safeLevel, targetWordCount)
         if (assetCandidate != null) {
             return@withContext assetCandidate

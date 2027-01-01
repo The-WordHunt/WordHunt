@@ -74,7 +74,7 @@ class Step11VerificationTest {
     }
 
     @Test
-    fun batchOneAssets_hundredGeographyFilesAndLevelOneAtLeast900Words() {
+    fun batchOneAssets_hundredAnimalsFilesAndLevelOneAtLeast900Words() {
         val candidates = listOf(
             File("src/main/assets/levels"),
             File("app/src/main/assets/levels")
@@ -87,7 +87,7 @@ class Step11VerificationTest {
         val level1Text = level1File.readText(Charsets.UTF_8)
         val level1Words = level1Text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         assertTrue("Expected Level 1 >= 900 words, got ${level1Words.size}", level1Words.size >= 900)
-        assertTrue("Expected Level 1 Geography article to mention Grand Canyon", level1Text.contains("Grand Canyon", ignoreCase = true))
+        assertTrue("Expected Level 1 Animals article to mention Wolf", level1Text.contains("Wolf", ignoreCase = true))
 
         var foundCount = 1
         for (level in 2..100) {
