@@ -1971,14 +1971,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         seeded_cnt = seed_seen_keys_from_existing_batches(Path(args.out_cdn), seen_dedup_keys, skip_level_range=skip_rng)
         if seeded_cnt > 0:
             print(f"[dedup] Seeded {seeded_cnt} existing CDN level fingerprints from {args.out_cdn}")
-    elif args.out_cdn and args.auto_harvest:
-        # Default seeds only locked clean batches (Batch 1..2) so broken legacy CDN packs never block rebuilds.
-        # Use --dedup-all-cdn when filling a single gap batch after the other 99 batches are already clean.
-        skip_rng = (sel_start, sel_end) if args.dedup_all_cdn else (201, 10_000)
-        seeded_cnt = seed_seen_keys_from_existing_batches(Path(args.out_cdn), seen_dedup_keys, skip_level_range=skip_rng)
+    elif args.out_cdn and args.auto_harvest and args.dedup_all_cdn:
+        # v2 unlocked Batch 1..2: only seed existing CDN batches when refilling a gap batch (`--dedup-all-cdn`).
+        seeded_cnt = seed_seen_keys_from_existing_batches(Path(args.out_cdn), seen_dedup_keys, skip_level_range=(sel_start, sel_end))
         if seeded_cnt > 0:
-            scope_lbl = f"all CDN batches outside {sel_start}..{sel_end}" if args.dedup_all_cdn else "locked Batch 1-2"
-            print(f"[dedup] Seeded {seeded_cnt} {scope_lbl} fingerprints from {args.out_cdn}")
+            print(f"[dedup] Seeded {seeded_cnt} CDN fingerprints outside {sel_start}..{sel_end} from {args.out_cdn}")
 
     curated_dir = Path(args.curated_dir) if args.curated_dir else None
     if curated_dir is not None and not curated_dir.is_absolute():
@@ -2008,15 +2005,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             cfg = topic_harvest_configs.TOPIC_HARVEST_CONFIGS.get(b_one_based)
             if cfg is None:
                 print(
-                    f"[error] No auto-harvest config for batch {b_one_based:03d} (supported: 3..100).",
+                    f"[error] No auto-harvest config for batch {b_one_based:03d} (supported: 1..100).",
                     file=sys.stderr,
                 )
                 curated_any_failed = True
                 continue
             heading, theme, categories, queries = cfg
+            meta = topic_harvest_configs.get_batch_harvest_meta(b_one_based)
             print(
                 f"[harvest {b_one_based:03d}] Discovering Levels {start_lvl}..{end_lvl}: "
-                f"{heading} ({theme}) ..."
+                f"{heading} ({theme}, source={meta['sourcePreference']}, rule={meta['contentRule']}) ..."
             )
             discover_fn = lambda categories, queries, target_pool_size, min_est_words: auto_curated_levels.discover_wiki_candidates(
                 categories=categories,
@@ -2024,6 +2022,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 http_get_json=_http_get_json,
                 target_pool_size=target_pool_size,
                 min_est_words=min_est_words,
+                must_have_titles=meta["mustHaveTitles"],
             )
             fetch_fn = lambda src, pg: curated_levels._default_fetch_raw_page(
                 source=src,
@@ -2044,6 +2043,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                 fetch_page_fn=fetch_fn,
                 trim_fn=trim_to_word_window,
                 score_maturity_fn=compute_reading_maturity,
+                must_have_titles=meta["mustHaveTitles"],
+                source_preference=str(meta["sourcePreference"]),
+                content_rule=str(meta["contentRule"]),
             )
             auto_curated_levels.print_harvest_summary(report, print_all_titles=args.print_titles)
             if audit_dir is not None:

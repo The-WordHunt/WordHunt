@@ -1298,5 +1298,222 @@ class ParquetHarvestTests(unittest.TestCase):
         self.assertEqual(len(short_spares), 2)
 
 
+class V2ReadabilityAndExtraTopicsTests(unittest.TestCase):
+    def _make_clean_prose(self, prefix: str, target_words: int = 1080) -> str:
+        base = (
+            f"{prefix} is a well known topic that helps young readers learn about the world around them. "
+            f"People see and study {prefix} in daily life, in nature, and at school every single day. "
+            f"It has simple shapes, clear colors, and interesting habits that are easy to remember."
+        )
+        parts = [base]
+        wc = len(base.split())
+        i = 0
+        while wc < target_words:
+            s = f"Fact {i} notes another clear detail about {prefix} for curious readers."
+            parts.append(s)
+            wc += len(s.split())
+            i += 1
+        return " ".join(parts)
+
+    def test_readability_prefers_simple_prose_over_academic_jargon(self) -> None:
+        import auto_curated_levels
+
+        freq = {
+            "dog": 200, "is": 5, "a": 2, "pet": 1200, "that": 12, "lives": 500,
+            "with": 18, "people": 60, "in": 6, "warm": 900, "homes": 450,
+            "and": 3, "likes": 1100, "to": 4, "play": 300,
+        }
+        simple_text = " ".join(["A dog is a pet that lives with people in warm homes and likes to play."] * 15)
+        dense_text = " ".join([
+            "Pharmacokinetic bioavailability perturbations disproportionately exacerbate "
+            "neuroinflammatory pathophysiological manifestations across heterogeneous cohorts."
+        ] * 15)
+        s_easy = auto_curated_levels.compute_kid_readability_score(simple_text, freq)
+        s_hard = auto_curated_levels.compute_kid_readability_score(dense_text, freq)
+        self.assertGreater(s_easy, s_hard + 25.0, f"Expected simple ({s_easy}) >> dense ({s_hard})")
+
+    def test_books_overview_only_rejects_full_text_and_keeps_encyclopedic_essay(self) -> None:
+        import curated_levels
+
+        overview = (
+            "To Kill a Mockingbird is a 1960 novel by American author Harper Lee. "
+            "The story examines themes of justice, compassion, and growing up in a small town. "
+            "Scholars and teachers study the book for its vivid narration and historical context. "
+        ) * 50
+        self.assertFalse(curated_levels.is_book_full_text_risk("To Kill a Mockingbird", overview))
+        ok, reason, _, _, _ = curated_levels.audit_curated_text(
+            title="To Kill a Mockingbird",
+            body=overview,
+            target_words=1000,
+            seen_title_keys=set(),
+            seen_body_fps=set(),
+            content_rule="overview_only_no_copyrighted_book_text",
+        )
+        self.assertTrue(ok, reason)
+
+        gutenberg_dump = "The Project Gutenberg eBook of Classic Novel. All rights reserved. " + overview
+        chapter_dump = "Chapter 1\nIntro text.\nChapter 2\nMore text.\nChapter 3\nEven more text.\n" + overview
+        for bad_title, bad_body in [
+            ("Classic Novel", gutenberg_dump),
+            ("Classic Novel", chapter_dump),
+            ("Classic Novel (full text)", overview),
+        ]:
+            self.assertTrue(curated_levels.is_book_full_text_risk(bad_title, bad_body))
+            ok_bad, reason_bad, _, _, _ = curated_levels.audit_curated_text(
+                title=bad_title,
+                body=bad_body,
+                target_words=1000,
+                seen_title_keys=set(),
+                seen_body_fps=set(),
+                content_rule="overview_only_no_copyrighted_book_text",
+            )
+            self.assertFalse(ok_bad)
+            self.assertEqual(reason_bad, "COPYRIGHT_RISK_FULL_TEXT")
+
+    def test_simple_wiki_first_and_iconic_priority_in_batch_1(self) -> None:
+        import auto_curated_levels
+
+        def fake_discover(categories, queries, target_pool_size, min_est_words):
+            return [{"title": f"Wild Mammal Species {i}", "estWords": 1500, "sourceKind": "cat", "rank": i} for i in range(120)]
+
+        def fake_fetch(source, page):
+            # Only "Dog" exists on simple_wiki; everything else falls back to en_wiki cleanly
+            if source == "simple_wiki":
+                if page == "Dog":
+                    return ("Dog", self._make_clean_prose("simple friendly dog", 1080), "https://simple.wikipedia.org/wiki/Dog")
+                return None
+            return (page, self._make_clean_prose(f"animal topic {page}", 1080), f"https://en.wikipedia.org/wiki/{page}")
+
+        levels, report = auto_curated_levels.harvest_batch_100(
+            batch_num=1,
+            heading="Animals",
+            theme="BIOLOGY",
+            categories=["Category:Mammals"],
+            queries=["mammal"],
+            seen_dedup_keys=set(),
+            freq_ranks={},
+            discover_fn=fake_discover,
+            fetch_page_fn=fake_fetch,
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            score_maturity_fn=lambda text, ranks, w: float(len(text.split()) % 23),
+            max_workers=1,
+            must_have_titles=["Dog", "Lion"],
+            source_preference="simple_wiki_first",
+        )
+        self.assertTrue(report["allPassed"], report)
+        self.assertEqual(len(levels), 100)
+        titles = {s["title"] for s in report["slots"]}
+        self.assertIn("Dog", titles)
+        self.assertIn("Lion", titles)
+        dog_slot = next(s for s in report["slots"] if s["title"] == "Dog")
+        self.assertEqual(dog_slot["source"], "simple_wiki")
+        self.assertTrue(dog_slot["iconic"])
+        self.assertEqual(report["simpleWikiCount"], 1)
+        self.assertGreaterEqual(report["iconicSelectedCount"], 2)
+
+    def test_parquet_batch_1_supports_simple_wiki_and_iconic_boost(self) -> None:
+        import wiki_parquet_harvest
+
+        simple_rows = [
+            ("Dog", self._make_clean_prose("friendly pet dog mammal", 1080), "https://simple.wikipedia.org/wiki/Dog"),
+        ]
+        en_rows = [
+            ("Dog", self._make_clean_prose("dense encyclopedia dog mammal", 1100), "https://en.wikipedia.org/wiki/Dog"),
+        ]
+        for i in range(110):
+            en_rows.append((
+                f"Forest Mammal Species {i + 1}",
+                self._make_clean_prose(f"wild mammal species animal {i + 1}", 1090),
+                f"https://en.wikipedia.org/wiki/Forest_Mammal_Species_{i + 1}",
+            ))
+
+        levels, reports, _ = wiki_parquet_harvest.harvest_batches_from_rows(
+            batch_nums=[1],
+            row_iter=en_rows,
+            simple_row_iter=simple_rows,
+            seen_dedup_keys=set(),
+            freq_ranks={},
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            score_maturity_fn=lambda text, ranks, w: float(len(text.split()) % 17),
+            clean_prose_fn=lambda text, is_g: text,
+        )
+        self.assertTrue(reports[1]["allPassed"], reports[1])
+        self.assertEqual(len(levels), 100)
+        dog_slot = next(s for s in reports[1]["slots"] if s["title"] == "Dog")
+        self.assertEqual(dog_slot["source"], "simple_wiki")
+        self.assertTrue(dog_slot["iconic"])
+
+    def test_extra_topics_harvester_allows_partial_packs_and_dedups_against_levels(self) -> None:
+        import harvest_extra_topics
+        import gzip
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cdn_dir = Path(tmp) / "cdn"
+            (cdn_dir / "levels").mkdir(parents=True)
+            (cdn_dir / "dict").mkdir(parents=True)
+            manifest_bytes = b'{"dictionaryPacks":[{"id":"dict_a"}],"levelBatches":[]}'
+            (cdn_dir / "manifest.json").write_bytes(manifest_bytes)
+            (cdn_dir / "dict" / "dict_a.json.gz").write_bytes(b"untouched")
+
+            # Active Level 1 owns "Dinosaurs" — extra pool MUST skip it!
+            active_pack = {
+                "batchId": "levels_0001_0100",
+                "levels": [{
+                    "level": 1,
+                    "title": "Dinosaurs",
+                    "body": self._make_clean_prose("active level dinosaur entry", 900),
+                }],
+            }
+            (cdn_dir / "levels" / "levels_0001_0100.json.gz").write_bytes(
+                gzip.compress(json.dumps(active_pack).encode("utf-8"))
+            )
+
+            seen = harvest_extra_topics.seed_extra_dedup_keys(cdn_dir)
+            topics = [{
+                "index": 1,
+                "slug": "dinosaurs",
+                "heading": "Dinosaurs",
+                "theme": "BIOLOGY",
+                "targetMinPassages": 15,
+                "targetMaxPassages": 100,
+                "sourcePreference": "simple_wiki_first",
+                "categories": ["Category:Dinosaurs"],
+                "queries": ["dinosaur species"],
+            }]
+            rows = [
+                ("Dinosaurs", self._make_clean_prose("dinosaur prehistoric reptile duplicate", 800), "https://en.wikipedia.org/wiki/Dinosaurs"),
+            ]
+            # Provide only 20 unique dinosaur articles (narrow topic — must PASS without forcing 100!)
+            for i in range(20):
+                rows.append((
+                    f"Dinosaur Fossil Species {i + 1}",
+                    self._make_clean_prose(f"dinosaur species fossil {i + 1}", 780),
+                    f"https://en.wikipedia.org/wiki/Dinosaur_Fossil_Species_{i + 1}",
+                ))
+
+            packs, audit = harvest_extra_topics.harvest_extra_topics_from_rows(
+                topics=topics,
+                row_iter=rows,
+                seen_dedup_keys=seen,
+                freq_ranks={},
+                trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+                clean_prose_fn=lambda text, is_g: text,
+            )
+            self.assertEqual(audit["readyTopics"], 1)
+            self.assertEqual(packs["dinosaurs"]["status"], "PASS")
+            self.assertEqual(packs["dinosaurs"]["passageCount"], 20)
+            titles = {p["title"] for p in packs["dinosaurs"]["passages"]}
+            self.assertNotIn("Dinosaurs", titles)
+
+            res = harvest_extra_topics.write_extra_topic_packs(cdn_dir, packs, "2026.12.31.v2")
+            self.assertEqual(res["writtenPacks"], 1)
+            self.assertTrue((cdn_dir / "extra_topics" / "dinosaurs.json.gz").is_file())
+            self.assertTrue((cdn_dir / "extra_topics" / "extra_topics_index.json").is_file())
+            # dict/ and manifest.json MUST remain 100% untouched
+            self.assertEqual((cdn_dir / "manifest.json").read_bytes(), manifest_bytes)
+            self.assertEqual((cdn_dir / "dict" / "dict_a.json.gz").read_bytes(), b"untouched")
+
+
 if __name__ == "__main__":
     unittest.main()
+

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Automated Topic-Anchored Wikipedia Harvester for WordHunt Batches 3..100
+Automated Topic-Anchored Wikipedia Harvester for WordHunt Batches 1..100
 ========================================================================
 
-Replaces blind manual 100-title JSON guessing with fast, live English
-Wikipedia Category + Search harvesting backed by the exact same strict
-Quality Gate as `curated_levels.py`:
+Replaces blind manual 100-title JSON guessing with fast, live Wikipedia
+Category + Search harvesting (supporting Simple English Wikipedia first for
+Tier 1 readability and iconic `mustHaveTitles` priority) backed by the exact
+same strict Quality Gate as `curated_levels.py`:
 
   1. Phase 1 (fast metadata discovery): fetches 300-600 candidate titles +
      live article byte-lengths / word counts via MediaWiki `categorymembers`
@@ -69,6 +70,56 @@ def is_junk_wiki_title(title: str) -> bool:
     return False
 
 
+_WORD_TOKEN_RE = re.compile(r"[A-Za-z]+")
+_SENT_SPLIT_RE = re.compile(r"[.!?]+(?:\s+|$)")
+
+
+def compute_kid_readability_score(text: str, freq_ranks: Optional[Dict[str, int]] = None) -> float:
+    """
+    Estimate how accessible & kid-friendly a passage is on a `0.0..100.0` scale
+    (higher = easier, clearer everyday English prose).
+
+    Uses `word_freq.bin` ranks (top-3,500 common word coverage) when available,
+    blended with average sentence length and long-word (`>= 10` chars) ratio.
+    """
+    clean = (text or "").strip()
+    if not clean:
+        return 0.0
+    words = _WORD_TOKEN_RE.findall(clean.lower())
+    if not words:
+        return 0.0
+    sample = words[:600]
+    n = len(sample)
+    avg_word_len = sum(len(w) for w in sample) / float(n)
+    long_word_ratio = sum(1 for w in sample if len(w) >= 10) / float(n)
+
+    sentences = [s for s in _SENT_SPLIT_RE.split(clean[:4500]) if len(s.strip()) >= 8]
+    sent_words = n if not sentences else max(1.0, len(_WORD_TOKEN_RE.findall(clean[:4500])) / float(len(sentences)))
+
+    # Penalize overly long academic sentences (> 26 words avg) and heavy jargon words
+    sent_score = max(0.0, min(1.0, 1.0 - max(0.0, sent_words - 13.0) / 22.0))
+    word_len_score = max(0.0, min(1.0, 1.0 - max(0.0, avg_word_len - 4.3) / 3.2))
+    long_score = max(0.0, min(1.0, 1.0 - long_word_ratio * 4.5))
+
+    if freq_ranks:
+        common_hits = 0
+        rare_hits = 0
+        for w in sample:
+            r = freq_ranks.get(w)
+            if r is not None and r <= 3500:
+                common_hits += 1
+            elif r is None or r > 20000:
+                rare_hits += 1
+        common_ratio = common_hits / float(n)
+        rare_ratio = rare_hits / float(n)
+        freq_score = max(0.0, min(1.0, common_ratio * 0.9 + (1.0 - rare_ratio) * 0.4 - 0.15))
+        raw = freq_score * 0.50 + sent_score * 0.25 + word_len_score * 0.15 + long_score * 0.10
+    else:
+        raw = sent_score * 0.45 + word_len_score * 0.35 + long_score * 0.20
+
+    return round(max(0.0, min(100.0, raw * 100.0)), 2)
+
+
 def discover_wiki_candidates(
     categories: Sequence[str],
     queries: Sequence[str],
@@ -77,11 +128,12 @@ def discover_wiki_candidates(
     min_est_words: int = 850,
     expand_subcats: bool = True,
     max_subcats_per_cat: int = 4,
+    must_have_titles: Optional[Sequence[str]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Fast metadata-only discovery on English Wikipedia.
-    Returns candidate dicts sorted by (relevance priority, rich length):
-      `{"title": str, "estWords": int, "sourceKind": "cat"|"subcat"|"search", "rank": int}`
+    Returns candidate dicts sorted by (iconic priority, relevance, rich length):
+      `{"title": str, "estWords": int, "sourceKind": "must_have"|"cat"|"subcat"|"search", "rank": int}`
     """
     candidates_by_key: Dict[str, Dict[str, Any]] = {}
     discovered_subcats: List[str] = []
@@ -208,7 +260,20 @@ def discover_wiki_candidates(
                 break
             _fetch_search_candidates(query, 300 + idx * 20, limit=50, offset=50)
 
-    kind_weight = {"cat": 0, "search": 1, "subcat": 2}
+    # 0. Curated iconic openers get top priority regardless of discovery rank
+    for idx, iconic in enumerate(must_have_titles or []):
+        t = str(iconic or "").strip()
+        if t and not is_junk_wiki_title(t):
+            key = curated_levels.normalize_title_key(t)
+            candidates_by_key[key] = {
+                "title": t,
+                "estWords": max(min_est_words, 2500),
+                "sourceKind": "must_have",
+                "rank": -1000 + idx,
+                "iconic": True,
+            }
+
+    kind_weight = {"must_have": -1, "cat": 0, "search": 1, "subcat": 2}
     ordered = sorted(
         candidates_by_key.values(),
         key=lambda c: (
@@ -228,12 +293,15 @@ def _check_single_article_quality(
     min_words: int,
     max_symbol_ratio: float = 0.025,
     min_alpha_ratio: float = 0.72,
+    content_rule: str = "clean_prose",
 ) -> Tuple[bool, str, int, Dict[str, Any]]:
     clean = (body or "").strip()
     if not clean:
         return False, "EMPTY", 0, {}
     if DISAMBIG_RE.search(clean[:260]):
         return False, "DISAMBIGUATION", cdn_base.count_words(clean), {}
+    if content_rule == "overview_only_no_copyrighted_book_text" and curated_levels.is_book_full_text_risk(title, clean):
+        return False, "COPYRIGHT_RISK_FULL_TEXT", cdn_base.count_words(clean), {}
     wc = cdn_base.count_words(clean)
     if wc < min_words:
         return False, f"TOO_SHORT ({wc} < {min_words})", wc, {}
@@ -342,6 +410,9 @@ def harvest_batch_100(
     max_workers: int = 2,
     min_word_ratio: float = 0.95,
     max_word_ratio: float = 1.25,
+    must_have_titles: Optional[Sequence[str]] = None,
+    source_preference: str = "en_wiki",
+    content_rule: str = "clean_prose",
 ) -> Tuple[Dict[int, Dict[str, Any]], Dict[str, Any]]:
     """
     Fully automated strict 100-level harvest for one campaign batch.
@@ -384,9 +455,34 @@ def harvest_batch_100(
     existing_title_keys = {k for k in seen_dedup_keys if k.startswith("t:")}
     existing_body_fps = {k for k in seen_dedup_keys if k.startswith("b:")}
 
+    must_have_keys = {curated_levels.normalize_title_key(t) for t in (must_have_titles or []) if t}
+    # Prepend iconic curated titles if discover_fn didn't return them at the front
+    raw_by_key = {curated_levels.normalize_title_key(str(c.get("title") or "")): c for c in raw_candidates}
+    merged_candidates: List[Dict[str, Any]] = []
+    for t in (must_have_titles or []):
+        t_clean = str(t or "").strip()
+        tk = curated_levels.normalize_title_key(t_clean)
+        if not t_clean or tk in raw_by_key:
+            if tk in raw_by_key:
+                c = dict(raw_by_key[tk])
+                c["iconic"] = True
+                merged_candidates.append(c)
+            continue
+        merged_candidates.append({
+            "title": t_clean,
+            "estWords": max(min_component_words, 2000),
+            "sourceKind": "must_have",
+            "rank": -1000,
+            "iconic": True,
+        })
+    for c in raw_candidates:
+        tk = curated_levels.normalize_title_key(str(c.get("title") or ""))
+        if tk not in must_have_keys:
+            merged_candidates.append(c)
+
     filtered_cands: List[Dict[str, Any]] = []
     seen_cand_keys: Set[str] = set()
-    for c in raw_candidates:
+    for c in merged_candidates:
         title = str(c.get("title") or "").strip()
         if not title or is_junk_wiki_title(title):
             continue
@@ -403,11 +499,20 @@ def harvest_batch_100(
     rejected_counts: Dict[str, int] = {}
     fetched_total = 0
 
-    def _fetch_one(cand_title: str) -> Tuple[str, Optional[Tuple[str, str, str]]]:
+    def _fetch_one(cand_title: str) -> Tuple[str, Optional[Tuple[str, str, str]], str]:
         try:
-            return cand_title, fetch_page_fn("en_wiki", cand_title)
+            if source_preference == "simple_wiki_first":
+                simple_res = fetch_page_fn("simple_wiki", cand_title)
+                if simple_res is not None:
+                    s_title, s_body, _ = simple_res
+                    s_ok, _, _, _ = _check_single_article_quality(
+                        s_title, s_body, min_words=min_component_words, content_rule=content_rule
+                    )
+                    if s_ok:
+                        return cand_title, simple_res, "simple_wiki"
+            return cand_title, fetch_page_fn("en_wiki", cand_title), "en_wiki"
         except Exception:
-            return cand_title, None
+            return cand_title, None, "en_wiki"
 
     total_words_in_pool = 0
     needed_total_words = int(sum(targets) * 1.18)
@@ -432,7 +537,7 @@ def harvest_batch_100(
             with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
                 results = list(pool.map(lambda c: _fetch_one(c["title"]), wave))
 
-        for orig_title, res in results:
+        for orig_title, res, used_source in results:
             if res is None:
                 rejected_counts["MISSING_PAGE"] = rejected_counts.get("MISSING_PAGE", 0) + 1
                 continue
@@ -445,7 +550,7 @@ def harvest_batch_100(
                 rejected_counts["DUPLICATE_TITLE"] = rejected_counts.get("DUPLICATE_TITLE", 0) + 1
                 continue
             passed, reason, wc, metrics = _check_single_article_quality(
-                resolved_title, cleaned_body, min_words=min_component_words
+                resolved_title, cleaned_body, min_words=min_component_words, content_rule=content_rule
             )
             if not passed:
                 tag = reason.split(" ", 1)[0]
@@ -455,6 +560,10 @@ def harvest_batch_100(
             if bfp in existing_body_fps or bfp in pool_body_fps:
                 rejected_counts["DUPLICATE_BODY"] = rejected_counts.get("DUPLICATE_BODY", 0) + 1
                 continue
+
+            orig_tk = curated_levels.normalize_title_key(orig_title)
+            iconic_hit = (tk in must_have_keys) or (orig_tk in must_have_keys)
+            readability = compute_kid_readability_score(cleaned_body, freq_ranks)
 
             pool_title_keys.add(tk)
             pool_body_fps.add(bfp)
@@ -466,6 +575,9 @@ def harvest_batch_100(
                 "titleKey": tk,
                 "bodyFp": bfp,
                 "metrics": metrics,
+                "iconic": iconic_hit,
+                "readabilityScore": readability,
+                "source": used_source,
             })
             total_words_in_pool += wc
 
@@ -474,11 +586,27 @@ def harvest_batch_100(
     used_body_fps: Set[str] = set()
 
     # Build 100 exact curve-matched bundles
-    # Sort pool by largest first for long targets (fewer stitches!), or closest-to-target for normal targets
+    # Iconic `mustHaveTitles` and high-readability Tier 1 articles are always picked first.
     if needs_stitching:
-        verified_pool.sort(key=lambda x: -x["wordCount"])
+        verified_pool.sort(key=lambda x: (0 if x.get("iconic") else 1, -x["wordCount"]))
+    elif source_preference == "simple_wiki_first":
+        verified_pool.sort(
+            key=lambda x: (
+                0 if x.get("iconic") else 1,
+                0 if x.get("source") == "simple_wiki" else 1,
+                0 if x["wordCount"] >= int(batch_max_target * min_word_ratio) else 1,
+                -float(x.get("readabilityScore", 0.0)),
+                -x["wordCount"],
+            )
+        )
     else:
-        verified_pool.sort(key=lambda x: (0 if x["wordCount"] >= int(batch_max_target * min_word_ratio) else 1, -x["wordCount"]))
+        verified_pool.sort(
+            key=lambda x: (
+                0 if x.get("iconic") else 1,
+                0 if x["wordCount"] >= int(batch_max_target * min_word_ratio) else 1,
+                -x["wordCount"],
+            )
+        )
 
     working_pool = list(verified_pool)
     built_items: List[Dict[str, Any]] = []
@@ -521,6 +649,9 @@ def harvest_batch_100(
                 "partsCount": 1,
                 "titleKey": primary["titleKey"],
                 "bodyFp": curated_levels.body_fingerprint(final_body),
+                "iconic": bool(primary.get("iconic", False)),
+                "readabilityScore": float(primary.get("readabilityScore", 0.0)),
+                "source": str(primary.get("source", "en_wiki")),
             })
             continue
 
@@ -583,6 +714,9 @@ def harvest_batch_100(
             "actualWords": final_wc,
             "partsCount": item["partsCount"],
             "maturityScore": round(float(item["maturityScore"]), 3),
+            "readabilityScore": round(float(item.get("readabilityScore", compute_kid_readability_score(final_body, freq_ranks))), 2),
+            "iconic": bool(item.get("iconic", False)),
+            "source": str(item.get("source", "en_wiki")),
             "status": "PASS",
             "sourceUrls": item["sourceUrls"],
         })
@@ -593,6 +727,10 @@ def harvest_batch_100(
         seen_dedup_keys.update(used_title_keys)
         seen_dedup_keys.update(used_body_fps)
 
+    iconic_selected = sum(1 for s in slot_rows if s.get("iconic"))
+    avg_readability = round(sum(float(s.get("readabilityScore", 0.0)) for s in slot_rows) / max(1, len(slot_rows)), 2) if slot_rows else 0.0
+    simple_count = sum(1 for s in slot_rows if s.get("source") == "simple_wiki")
+
     audit_report = {
         "batchNumber": batch_num,
         "heading": heading,
@@ -600,10 +738,15 @@ def harvest_batch_100(
         "startLevel": start_lvl,
         "endLevel": end_lvl,
         "mode": "auto_harvest",
+        "sourcePreference": source_preference,
+        "contentRule": content_rule,
         "discoveredCandidates": len(raw_candidates),
         "fetchedCandidates": fetched_total,
         "verifiedPoolSize": len(verified_pool),
         "stitchedLevels": stitched_count,
+        "iconicSelectedCount": iconic_selected,
+        "simpleWikiCount": simple_count,
+        "avgReadabilityScore": avg_readability,
         "rejectedCounts": rejected_counts,
         "passedCount": len(assigned),
         "failedCount": curated_levels.BATCH_SIZE - len(assigned),

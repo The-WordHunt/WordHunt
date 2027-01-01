@@ -3,7 +3,7 @@
 Strict 1-to-1 Curated Batch Builder & Quality Audit Gate for WordHunt Levels
 ============================================================================
 
-Reads exact 100-entry batch definitions (`batch_002.json` .. `batch_100.json`)
+Reads exact 100-entry batch definitions (`batch_001.json` .. `batch_100.json`)
 from a curated directory (e.g. `tools/cdn_builder/curated_batches/`).
 
 Key guarantees:
@@ -49,6 +49,29 @@ STD_PUNCT = set(".,;:'\"?!-()[]/\n\r\t ")
 MATH_SYMBOL_CHARS = set("=+*/^~<>|\\{}∑∫√≈≠≤≥∞∂Δπθλμσφω")
 ALPHA_RE = re.compile(r"[A-Za-z]")
 NORM_TITLE_RE = re.compile(r"[^a-z0-9]+")
+BOOK_FULL_TEXT_TITLE_RE = re.compile(r"\b(?:full text|unabridged|complete text|gutenberg\s*#)\b", re.IGNORECASE)
+BOOK_COPYRIGHT_BOILERPLATE_RE = re.compile(
+    r"(?:project gutenberg|all rights reserved|transcribed from|printed in the united states|"
+    r"permission to reproduce|no part of this book may be reproduced|copyright\s*(?:\(c\)|©)\s*\d{4})",
+    re.IGNORECASE,
+)
+BOOK_CHAPTER_HEADING_RE = re.compile(r"(?im)^\s*(?:chapter|act|book|part)\s+(?:\d+|[ivxlcdm]+)\b")
+
+
+def is_book_full_text_risk(title: str, body: str) -> bool:
+    """
+    Returns True if a candidate looks like raw/full book text rather than an
+    encyclopedic overview/info essay (used for Batch 21 "Books" copyright rule).
+    """
+    if BOOK_FULL_TEXT_TITLE_RE.search(title or ""):
+        return True
+    sample = (body or "")[:6000]
+    if BOOK_COPYRIGHT_BOILERPLATE_RE.search(sample):
+        return True
+    # Multiple standalone chapter headings signify a full-text dump instead of a plot/info overview.
+    if len(BOOK_CHAPTER_HEADING_RE.findall(body or "")) >= 3:
+        return True
+    return False
 
 
 def campaign_target_word_count(level: int) -> int:
@@ -185,6 +208,7 @@ def audit_curated_text(
     max_symbol_ratio: float = 0.025,
     min_alpha_ratio: float = 0.72,
     trim_fn: Optional[Callable[[str, int, int], str]] = None,
+    content_rule: str = "clean_prose",
 ) -> Tuple[bool, str, str, int, Dict[str, Any]]:
     """
     Validate & optionally trim one curated passage against the Quality Gate.
@@ -198,6 +222,9 @@ def audit_curated_text(
     lead = clean_body[:260]
     if DISAMBIG_RE.search(lead):
         return False, "DISAMBIGUATION", clean_body, cdn_base.count_words(clean_body), {}
+
+    if content_rule == "overview_only_no_copyrighted_book_text" and is_book_full_text_risk(title, clean_body):
+        return False, "COPYRIGHT_RISK_FULL_TEXT", clean_body, cdn_base.count_words(clean_body), {}
 
     t_key = normalize_title_key(title)
     if t_key in seen_title_keys:

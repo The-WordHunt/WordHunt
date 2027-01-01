@@ -14,24 +14,29 @@ on:
           - api
           - curated
       batch_start:
-        description: 'Start batch number (2..100)'
+        description: 'Start batch number (1..100)'
         required: true
-        default: '3'
+        default: '1'
       batch_end:
-        description: 'End batch number inclusive (2..100)'
+        description: 'End batch number inclusive (1..100)'
         required: true
         default: '20'
       max_shards:
         description: 'Engine 1 Parquet shards to scan (1..41, default 41 = full English Wikipedia)'
         required: false
         default: '41'
+      include_simple_wiki:
+        description: 'Scan Simple English Wikipedia first for Tier 1 (Batches 1..20) kid-friendly readability'
+        required: false
+        default: true
+        type: boolean
       allow_partial_push:
         description: 'Commit completed 100/100 batches even if a few batches stay incomplete'
         required: false
         default: true
         type: boolean
       dedup_all_cdn:
-        description: 'Seed dedup from all existing CDN batches outside batch_start..batch_end (use when refilling 1 gap batch)'
+        description: 'Seed dedup from all existing CDN batches outside batch_start..batch_end (use when refilling gap batch)'
         required: false
         default: false
         type: boolean
@@ -50,9 +55,10 @@ jobs:
     env:
       APP_TOOLS_REPO: ${{ vars.WORDHUNT_TOOLS_REPO || 'The-WordHunt/WordHunt' }}
       ENGINE: ${{ github.event.inputs.engine || 'auto' }}
-      BATCH_START: ${{ github.event.inputs.batch_start || '3' }}
+      BATCH_START: ${{ github.event.inputs.batch_start || '1' }}
       BATCH_END: ${{ github.event.inputs.batch_end || '20' }}
       MAX_SHARDS: ${{ github.event.inputs.max_shards || '41' }}
+      INCLUDE_SIMPLE_WIKI: ${{ github.event.inputs.include_simple_wiki }}
       ALLOW_PARTIAL_PUSH: ${{ github.event.inputs.allow_partial_push }}
       DEDUP_ALL_CDN: ${{ github.event.inputs.dedup_all_cdn }}
 
@@ -101,11 +107,21 @@ jobs:
           if [ -f "manifest.json" ]; then
             PRESERVE_ARG="--preserve-manifest manifest.json"
           fi
+          SIMPLE_ARG=""
+          if [ "${INCLUDE_SIMPLE_WIKI}" != "false" ]; then
+            SIMPLE_ARG="--include-simple-wiki"
+          fi
+          DEDUP_ARG=""
+          if [ "${DEDUP_ALL_CDN}" = "true" ]; then
+            DEDUP_ARG="--dedup-all-cdn"
+          fi
           CONTENT_VER="$(date -u +%Y.%m.%d.%H%M)"
           python3 "${{ runner.temp }}/wordhunt_tools/tools/cdn_builder/wiki_parquet_harvest.py" \
             --batch-start "${{ env.BATCH_START }}" \
             --batch-end "${{ env.BATCH_END }}" \
             --max-shards "${{ env.MAX_SHARDS }}" \
+            ${SIMPLE_ARG} \
+            ${DEDUP_ARG} \
             --wordfreq-bin "${{ runner.temp }}/wordhunt_tools/app/src/main/assets/word_freq.bin" \
             --out-cdn . \
             ${PRESERVE_ARG} \
