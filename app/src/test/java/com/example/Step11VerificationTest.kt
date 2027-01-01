@@ -47,7 +47,7 @@ class Step11VerificationTest {
     }
 
     @Test
-    fun batchCatalog_firstLevelFlagAndGeographyHeading() {
+    fun batchCatalog_firstLevelFlagAndV2Headings() {
         // First level of each 100-level batch -> true
         assertTrue(BatchCatalog.isFirstLevelOfBatch(1))
         assertTrue(BatchCatalog.isFirstLevelOfBatch(101))
@@ -59,13 +59,18 @@ class Step11VerificationTest {
             assertFalse("Expected isFirstLevelOfBatch($lvl) == false", BatchCatalog.isFirstLevelOfBatch(lvl))
         }
 
-        // Batch 1 is locked to Geography for levels 1..100
+        // Batch 1 is no longer hardcoded to Geography; follows the v2 easy-to-hard lineup
         assertEquals(1, BatchCatalog.batchNumberForLevel(1))
         assertEquals(1, BatchCatalog.batchNumberForLevel(100))
         assertEquals(2, BatchCatalog.batchNumberForLevel(101))
-        assertEquals("Geography", BatchCatalog.batchHeadingForLevel(1))
-        assertEquals("Geography", BatchCatalog.batchHeadingForLevel(100))
-        assertEquals(BatchCatalog.BATCH_ONE_HEADING, BatchCatalog.infoForBatch(1).heading)
+        assertEquals("Animals", BatchCatalog.batchHeadingForLevel(1))
+        assertEquals("Animals", BatchCatalog.batchHeadingForLevel(100))
+        assertEquals("Animals", BatchCatalog.infoForBatch(1).heading)
+        assertEquals("Fruits and Vegetables", BatchCatalog.infoForBatch(7).heading)
+        assertEquals("Books", BatchCatalog.infoForBatch(21).heading)
+        assertEquals("Geography", BatchCatalog.infoForBatch(53).heading)
+        assertEquals("Quantum Mechanics", BatchCatalog.infoForBatch(100).heading)
+        assertEquals(100, BatchCatalog.allBatches().map { it.heading }.toSet().size)
     }
 
     @Test

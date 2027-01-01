@@ -108,7 +108,7 @@ private const val GRID_SPAN_COUNT = 4
 @Immutable
 internal data class LevelsHeaderUiState(
     val batchNumber: Int = 1,
-    val batchHeading: String = BatchCatalog.BATCH_ONE_HEADING,
+    val batchHeading: String = BatchCatalog.batchHeadingForNumber(1),
     val batchStartLevel: Int = 1,
     val batchEndLevel: Int = LevelSpec.BATCH_SIZE,
     val clearedInBatch: Int = 0,
@@ -139,7 +139,7 @@ internal fun NativeLevelsGrid(
     clearedInBatch: Int,
     starsInBatch: Int = 0,
     batchNumber: Int = 1,
-    batchHeading: String = BatchCatalog.BATCH_ONE_HEADING,
+    batchHeading: String = BatchCatalog.batchHeadingForNumber(1),
     completedLevels: Set<Int>,
     levelStars: Map<Int, Int> = emptyMap(),
     onBackToBatches: (() -> Unit)? = null,
