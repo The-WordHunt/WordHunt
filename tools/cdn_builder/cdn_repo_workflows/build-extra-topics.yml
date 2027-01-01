@@ -177,16 +177,74 @@ jobs:
             echo "No extra topic pack changes to commit."
             exit 0
           fi
-          echo "changed=true" >> "$GITHUB_OUTPUT"
           CHANGED_FILES=$(git diff --cached --name-only | tr '\n' ' ')
-          echo "changed_files=${CHANGED_FILES}" >> "$GITHUB_OUTPUT"
           if [ -n "${SLUGS}" ]; then
             LABEL="slugs(${SLUGS})"
           else
             LABEL="${TOPIC_START}..${TOPIC_END}"
           fi
+          BRANCH="${{ github.ref_name }}"
+          # Save our newly written index before merging any concurrent remote commits
+          cp extra_topics/extra_topics_index.json "${{ runner.temp }}/local_extra_topics_index.json"
           git commit -m "chore(extra-topics): harvest ${LABEL} into extra_topics/"
-          git push origin HEAD
+
+          PUSHED=0
+          for ATTEMPT in 1 2 3; do
+            if git push origin "HEAD:${BRANCH}"; then
+              PUSHED=1
+              break
+            fi
+            echo "[git] Push rejected (attempt ${ATTEMPT}/3); fetching & merging origin/${BRANCH} ..."
+            git fetch --depth=50 origin "${BRANCH}"
+            git merge --no-edit -X ours "origin/${BRANCH}"
+            # Union-merge remote + local extra_topics_index.json by slug (local newly built packs win)
+            TARGET_BRANCH="${BRANCH}" python3 - <<'PYEOF'
+          import json, os, pathlib, subprocess
+          idx_path = pathlib.Path("extra_topics/extra_topics_index.json")
+          local_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "local_extra_topics_index.json"
+          branch = os.environ["TARGET_BRANCH"]
+          merged = {}
+          content_ver = ""
+          try:
+              raw_remote = subprocess.check_output(
+                  ["git", "show", f"origin/{branch}:extra_topics/extra_topics_index.json"],
+                  stderr=subprocess.DEVNULL,
+              ).decode("utf-8")
+              remote_idx = json.loads(raw_remote)
+              content_ver = str(remote_idx.get("contentVersion") or "")
+              for row in remote_idx.get("topics") or []:
+                  if isinstance(row, dict) and row.get("slug"):
+                      merged[str(row["slug"])] = row
+          except Exception:
+              pass
+          local_idx = json.loads(local_path.read_text(encoding="utf-8"))
+          content_ver = str(local_idx.get("contentVersion") or content_ver)
+          for row in local_idx.get("topics") or []:
+              if isinstance(row, dict) and row.get("slug"):
+                  merged[str(row["slug"])] = row
+          topics_sorted = sorted(merged.values(), key=lambda x: str(x["slug"]))
+          out = {
+              "schemaVersion": 2,
+              "contentVersion": content_ver,
+              "topicCount": len(topics_sorted),
+              "totalPassages": sum(int(t.get("passageCount", 0)) for t in topics_sorted),
+              "topics": topics_sorted,
+          }
+          idx_path.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print(f"[git] Merged extra_topics_index.json: {len(topics_sorted)} topics, {out['totalPassages']} passages")
+          PYEOF
+            git add extra_topics/extra_topics_index.json
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(extra-topics): merge index for ${LABEL}"
+            fi
+          done
+
+          if [ "${PUSHED}" != "1" ]; then
+            echo "Failed to push after 3 attempts."
+            exit 1
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "changed_files=${CHANGED_FILES}" >> "$GITHUB_OUTPUT"
 
       - name: Purge jsDelivr CDN edge cache for changed extra_topics/ files
         if: steps.git_push.outputs.changed == 'true'
