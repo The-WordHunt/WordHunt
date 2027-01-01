@@ -1,0 +1,5800 @@
+{
+  "schemaVersion": 2,
+  "poolName": "extra_hunt_topics",
+  "topicCount": 268,
+  "targetMinPassagesDefault": 15,
+  "targetMaxPassagesDefault": 100,
+  "topics": [
+    {
+      "index": 1,
+      "slug": "mammals",
+      "heading": "Mammals",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Mammals",
+        "Category:Placental mammals",
+        "Category:Mammal orders"
+      ],
+      "queries": [
+        "Mammals",
+        "Mammals overview history",
+        "Mammals concepts fundamentals",
+        "types of mammals"
+      ]
+    },
+    {
+      "index": 2,
+      "slug": "reptiles",
+      "heading": "Reptiles",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Reptiles",
+        "Category:Squamata",
+        "Category:Crocodilians"
+      ],
+      "queries": [
+        "Reptiles",
+        "Reptiles overview history",
+        "Reptiles concepts fundamentals",
+        "types of reptiles"
+      ]
+    },
+    {
+      "index": 3,
+      "slug": "jungles",
+      "heading": "Jungles",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Tropical rainforests",
+        "Category:Jungles",
+        "Category:Ecosystems"
+      ],
+      "queries": [
+        "Jungles",
+        "Jungles overview history",
+        "Jungles concepts fundamentals",
+        "types of jungles"
+      ]
+    },
+    {
+      "index": 4,
+      "slug": "glaciers",
+      "heading": "Glaciers",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Glaciers",
+        "Category:Glaciology",
+        "Category:Ice sheets"
+      ],
+      "queries": [
+        "Glaciers",
+        "Glaciers overview history",
+        "Glaciers concepts fundamentals",
+        "types of glaciers"
+      ]
+    },
+    {
+      "index": 5,
+      "slug": "storms",
+      "heading": "Storms",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Storms",
+        "Category:Thunderstorms",
+        "Category:Tropical cyclones"
+      ],
+      "queries": [
+        "Storms",
+        "Storms overview history",
+        "Storms concepts fundamentals",
+        "types of storms"
+      ]
+    },
+    {
+      "index": 6,
+      "slug": "climate",
+      "heading": "Climate",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Climate",
+        "Category:Climate classification",
+        "Category:Climatology"
+      ],
+      "queries": [
+        "Climate",
+        "Climate overview history",
+        "Climate concepts fundamentals",
+        "types of climate"
+      ]
+    },
+    {
+      "index": 7,
+      "slug": "quakes",
+      "heading": "Quakes",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Earthquakes",
+        "Category:Seismology",
+        "Category:Tectonics"
+      ],
+      "queries": [
+        "Quakes",
+        "Quakes overview history",
+        "Quakes concepts fundamentals",
+        "types of quakes"
+      ]
+    },
+    {
+      "index": 8,
+      "slug": "waterworks_and_aqueducts",
+      "heading": "Waterworks and Aqueducts",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Aqueducts",
+        "Category:Water infrastructure",
+        "Category:Hydraulic engineering"
+      ],
+      "queries": [
+        "Waterworks Aqueducts",
+        "Waterworks Aqueducts overview history",
+        "Waterworks Aqueducts concepts fundamentals",
+        "types of waterworks aqueducts"
+      ]
+    },
+    {
+      "index": 9,
+      "slug": "water_supply",
+      "heading": "Water Supply",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Water supply",
+        "Category:Water treatment",
+        "Category:Hydrology"
+      ],
+      "queries": [
+        "Water Supply",
+        "Water Supply overview history",
+        "Water Supply concepts fundamentals",
+        "types of water supply"
+      ]
+    },
+    {
+      "index": 10,
+      "slug": "food",
+      "heading": "Food",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Food and drink",
+        "Category:Foods",
+        "Category:Nutrition"
+      ],
+      "queries": [
+        "Food",
+        "Food overview history",
+        "Food concepts fundamentals",
+        "types of food"
+      ]
+    },
+    {
+      "index": 11,
+      "slug": "kitchens",
+      "heading": "Kitchens",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Kitchens",
+        "Category:Kitchen utensils",
+        "Category:Cooking"
+      ],
+      "queries": [
+        "Kitchens",
+        "Kitchens overview history",
+        "Kitchens concepts fundamentals",
+        "types of kitchens"
+      ]
+    },
+    {
+      "index": 12,
+      "slug": "culinary_arts_and_cuisines",
+      "heading": "Culinary Arts and Cuisines",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Cuisines",
+        "Category:Cooking techniques",
+        "Category:Culinary arts"
+      ],
+      "queries": [
+        "Culinary Arts Cuisines",
+        "Culinary Arts Cuisines overview history",
+        "Culinary Arts Cuisines concepts fundamentals",
+        "types of culinary arts cuisines"
+      ]
+    },
+    {
+      "index": 13,
+      "slug": "nutrition_and_food_science",
+      "heading": "Nutrition and Food Science",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Nutrition",
+        "Category:Food science",
+        "Category:Macronutrients"
+      ],
+      "queries": [
+        "Nutrition Food Science",
+        "Nutrition Food Science overview history",
+        "Nutrition Food Science concepts fundamentals",
+        "types of nutrition food science"
+      ]
+    },
+    {
+      "index": 14,
+      "slug": "vitamins",
+      "heading": "Vitamins",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Vitamins",
+        "Category:Micronutrients",
+        "Category:Biochemistry"
+      ],
+      "queries": [
+        "Vitamins",
+        "Vitamins overview history",
+        "Vitamins concepts fundamentals",
+        "types of vitamins"
+      ]
+    },
+    {
+      "index": 15,
+      "slug": "toys",
+      "heading": "Toys",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Toys",
+        "Category:Traditional toys",
+        "Category:Games"
+      ],
+      "queries": [
+        "Toys",
+        "Toys overview history",
+        "Toys concepts fundamentals",
+        "types of toys"
+      ]
+    },
+    {
+      "index": 16,
+      "slug": "board_games_and_puzzles",
+      "heading": "Board Games and Puzzles",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Board games",
+        "Category:Puzzles",
+        "Category:Abstract strategy games"
+      ],
+      "queries": [
+        "Board Games Puzzles",
+        "Board Games Puzzles overview history",
+        "Board Games Puzzles concepts fundamentals",
+        "types of board games puzzles"
+      ]
+    },
+    {
+      "index": 17,
+      "slug": "music_theory_and_genres",
+      "heading": "Music Theory and Genres",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Music theory",
+        "Category:Musical genres",
+        "Category:Harmony"
+      ],
+      "queries": [
+        "Music Theory Genres",
+        "Music Theory Genres overview history",
+        "Music Theory Genres concepts fundamentals",
+        "types of music theory genres"
+      ]
+    },
+    {
+      "index": 18,
+      "slug": "drawing",
+      "heading": "Drawing",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Drawing",
+        "Category:Drawing techniques",
+        "Category:Sketching"
+      ],
+      "queries": [
+        "Drawing",
+        "Drawing overview history",
+        "Drawing concepts fundamentals",
+        "types of drawing"
+      ]
+    },
+    {
+      "index": 19,
+      "slug": "photography",
+      "heading": "Photography",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Photography",
+        "Category:Cameras",
+        "Category:Photographic techniques"
+      ],
+      "queries": [
+        "Photography",
+        "Photography overview history",
+        "Photography concepts fundamentals",
+        "types of photography"
+      ]
+    },
+    {
+      "index": 20,
+      "slug": "drama_and_theatre",
+      "heading": "Drama and Theatre",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Theatre",
+        "Category:Drama",
+        "Category:Acting"
+      ],
+      "queries": [
+        "Drama Theatre",
+        "Drama Theatre overview history",
+        "Drama Theatre concepts fundamentals",
+        "types of drama theatre"
+      ]
+    },
+    {
+      "index": 21,
+      "slug": "opera",
+      "heading": "Opera",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Opera",
+        "Category:Opera genres",
+        "Category:Operas"
+      ],
+      "queries": [
+        "Opera",
+        "Opera overview history",
+        "Opera concepts fundamentals",
+        "types of opera"
+      ]
+    },
+    {
+      "index": 22,
+      "slug": "quilting",
+      "heading": "Quilting",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Quilting",
+        "Category:Textile arts",
+        "Category:Needlework"
+      ],
+      "queries": [
+        "Quilting",
+        "Quilting overview history",
+        "Quilting concepts fundamentals",
+        "types of quilting"
+      ]
+    },
+    {
+      "index": 23,
+      "slug": "fashion_and_textiles",
+      "heading": "Fashion and Textiles",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Fashion",
+        "Category:Textiles",
+        "Category:Clothing"
+      ],
+      "queries": [
+        "Fashion Textiles",
+        "Fashion Textiles overview history",
+        "Fashion Textiles concepts fundamentals",
+        "types of fashion textiles"
+      ]
+    },
+    {
+      "index": 24,
+      "slug": "jewelry",
+      "heading": "Jewelry",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Jewellery",
+        "Category:Gemstones",
+        "Category:Goldsmithing"
+      ],
+      "queries": [
+        "Jewelry",
+        "Jewelry overview history",
+        "Jewelry concepts fundamentals",
+        "types of jewelry"
+      ]
+    },
+    {
+      "index": 25,
+      "slug": "interior_design",
+      "heading": "Interior Design",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Interior design",
+        "Category:Furniture",
+        "Category:Decorative arts"
+      ],
+      "queries": [
+        "Interior Design",
+        "Interior Design overview history",
+        "Interior Design concepts fundamentals",
+        "types of interior design"
+      ]
+    },
+    {
+      "index": 26,
+      "slug": "ceramics",
+      "heading": "Ceramics",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Ceramics",
+        "Category:Pottery",
+        "Category:Porcelain"
+      ],
+      "queries": [
+        "Ceramics",
+        "Ceramics overview history",
+        "Ceramics concepts fundamentals",
+        "types of ceramics"
+      ]
+    },
+    {
+      "index": 27,
+      "slug": "glassblowing",
+      "heading": "Glassblowing",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Glassblowing",
+        "Category:Glass art",
+        "Category:Glassmaking"
+      ],
+      "queries": [
+        "Glassblowing",
+        "Glassblowing overview history",
+        "Glassblowing concepts fundamentals",
+        "types of glassblowing"
+      ]
+    },
+    {
+      "index": 28,
+      "slug": "woodcarving",
+      "heading": "Woodcarving",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Woodcarving",
+        "Category:Woodworking",
+        "Category:Carving"
+      ],
+      "queries": [
+        "Woodcarving",
+        "Woodcarving overview history",
+        "Woodcarving concepts fundamentals",
+        "types of woodcarving"
+      ]
+    },
+    {
+      "index": 29,
+      "slug": "origami",
+      "heading": "Origami",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Origami",
+        "Category:Paper folding",
+        "Category:Paper art"
+      ],
+      "queries": [
+        "Origami",
+        "Origami overview history",
+        "Origami concepts fundamentals",
+        "types of origami"
+      ]
+    },
+    {
+      "index": 30,
+      "slug": "mosaic",
+      "heading": "Mosaic",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Mosaics",
+        "Category:Decorative arts",
+        "Category:Ancient art"
+      ],
+      "queries": [
+        "Mosaic",
+        "Mosaic overview history",
+        "Mosaic concepts fundamentals",
+        "types of mosaic"
+      ]
+    },
+    {
+      "index": 31,
+      "slug": "muralism",
+      "heading": "Muralism",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Murals",
+        "Category:Fresco",
+        "Category:Public art"
+      ],
+      "queries": [
+        "Muralism",
+        "Muralism overview history",
+        "Muralism concepts fundamentals",
+        "types of muralism"
+      ]
+    },
+    {
+      "index": 32,
+      "slug": "stained_glass",
+      "heading": "Stained Glass",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Stained glass",
+        "Category:Glass art",
+        "Category:Architectural elements"
+      ],
+      "queries": [
+        "Stained Glass",
+        "Stained Glass overview history",
+        "Stained Glass concepts fundamentals",
+        "types of stained glass"
+      ]
+    },
+    {
+      "index": 33,
+      "slug": "tapestry",
+      "heading": "Tapestry",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Tapestry",
+        "Category:Weaving",
+        "Category:Textile arts"
+      ],
+      "queries": [
+        "Tapestry",
+        "Tapestry overview history",
+        "Tapestry concepts fundamentals",
+        "types of tapestry"
+      ]
+    },
+    {
+      "index": 34,
+      "slug": "engraving",
+      "heading": "Engraving",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Engraving",
+        "Category:Printmaking",
+        "Category:Intaglio"
+      ],
+      "queries": [
+        "Engraving",
+        "Engraving overview history",
+        "Engraving concepts fundamentals",
+        "types of engraving"
+      ]
+    },
+    {
+      "index": 35,
+      "slug": "printmaking",
+      "heading": "Printmaking",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Printmaking",
+        "Category:Lithography",
+        "Category:Woodcut"
+      ],
+      "queries": [
+        "Printmaking",
+        "Printmaking overview history",
+        "Printmaking concepts fundamentals",
+        "types of printmaking"
+      ]
+    },
+    {
+      "index": 36,
+      "slug": "illustration",
+      "heading": "Illustration",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Illustration",
+        "Category:Book illustration",
+        "Category:Visual arts"
+      ],
+      "queries": [
+        "Illustration",
+        "Illustration overview history",
+        "Illustration concepts fundamentals",
+        "types of illustration"
+      ]
+    },
+    {
+      "index": 37,
+      "slug": "calligraphy",
+      "heading": "Calligraphy",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Calligraphy",
+        "Category:Writing systems",
+        "Category:Typography"
+      ],
+      "queries": [
+        "Calligraphy",
+        "Calligraphy overview history",
+        "Calligraphy concepts fundamentals",
+        "types of calligraphy"
+      ]
+    },
+    {
+      "index": 38,
+      "slug": "graphic_design_and_typography",
+      "heading": "Graphic Design and Typography",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Graphic design",
+        "Category:Typography",
+        "Category:Typefaces"
+      ],
+      "queries": [
+        "Graphic Design Typography",
+        "Graphic Design Typography overview history",
+        "Graphic Design Typography concepts fundamentals",
+        "types of graphic design typography"
+      ]
+    },
+    {
+      "index": 39,
+      "slug": "fresco",
+      "heading": "Fresco",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Fresco",
+        "Category:Painting techniques",
+        "Category:Murals"
+      ],
+      "queries": [
+        "Fresco",
+        "Fresco overview history",
+        "Fresco concepts fundamentals",
+        "types of fresco"
+      ]
+    },
+    {
+      "index": 40,
+      "slug": "puppetry",
+      "heading": "Puppetry",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Puppetry",
+        "Category:Puppets",
+        "Category:Performing arts"
+      ],
+      "queries": [
+        "Puppetry",
+        "Puppetry overview history",
+        "Puppetry concepts fundamentals",
+        "types of puppetry"
+      ]
+    },
+    {
+      "index": 41,
+      "slug": "choreography",
+      "heading": "Choreography",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Choreography",
+        "Category:Dance",
+        "Category:Dance technique"
+      ],
+      "queries": [
+        "Choreography",
+        "Choreography overview history",
+        "Choreography concepts fundamentals",
+        "types of choreography"
+      ]
+    },
+    {
+      "index": 42,
+      "slug": "radio_broadcasting",
+      "heading": "Radio Broadcasting",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Radio broadcasting",
+        "Category:Radio",
+        "Category:Broadcasting"
+      ],
+      "queries": [
+        "Radio Broadcasting",
+        "Radio Broadcasting overview history",
+        "Radio Broadcasting concepts fundamentals",
+        "types of radio broadcasting"
+      ]
+    },
+    {
+      "index": 43,
+      "slug": "broadcasting",
+      "heading": "Broadcasting",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Broadcasting",
+        "Category:Television broadcasting",
+        "Category:Radio broadcasting"
+      ],
+      "queries": [
+        "Broadcasting",
+        "Broadcasting overview history",
+        "Broadcasting concepts fundamentals",
+        "types of broadcasting"
+      ]
+    },
+    {
+      "index": 44,
+      "slug": "newspapers",
+      "heading": "Newspapers",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Newspapers",
+        "Category:Journalism",
+        "Category:Print media"
+      ],
+      "queries": [
+        "Newspapers",
+        "Newspapers overview history",
+        "Newspapers concepts fundamentals",
+        "types of newspapers"
+      ]
+    },
+    {
+      "index": 45,
+      "slug": "zoos",
+      "heading": "Zoos",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Zoos",
+        "Category:Animal welfare",
+        "Category:Wildlife conservation"
+      ],
+      "queries": [
+        "Zoos",
+        "Zoos overview history",
+        "Zoos concepts fundamentals",
+        "types of zoos"
+      ]
+    },
+    {
+      "index": 46,
+      "slug": "villages",
+      "heading": "Villages",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Villages",
+        "Category:Rural settlements",
+        "Category:Rural geography"
+      ],
+      "queries": [
+        "Villages",
+        "Villages overview history",
+        "Villages concepts fundamentals",
+        "types of villages"
+      ]
+    },
+    {
+      "index": 47,
+      "slug": "rural_development",
+      "heading": "Rural Development",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Rural development",
+        "Category:Rural economics",
+        "Category:Community development"
+      ],
+      "queries": [
+        "Rural Development",
+        "Rural Development overview history",
+        "Rural Development concepts fundamentals",
+        "types of rural development"
+      ]
+    },
+    {
+      "index": 48,
+      "slug": "urban_planning",
+      "heading": "Urban Planning",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Urban planning",
+        "Category:Urban design",
+        "Category:Cities"
+      ],
+      "queries": [
+        "Urban Planning",
+        "Urban Planning overview history",
+        "Urban Planning concepts fundamentals",
+        "types of urban planning"
+      ]
+    },
+    {
+      "index": 49,
+      "slug": "urbanization",
+      "heading": "Urbanization",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Urbanization",
+        "Category:Urban studies",
+        "Category:Cities"
+      ],
+      "queries": [
+        "Urbanization",
+        "Urbanization overview history",
+        "Urbanization concepts fundamentals",
+        "types of urbanization"
+      ]
+    },
+    {
+      "index": 50,
+      "slug": "highways",
+      "heading": "Highways",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Highways",
+        "Category:Roads",
+        "Category:Road transport"
+      ],
+      "queries": [
+        "Highways",
+        "Highways overview history",
+        "Highways concepts fundamentals",
+        "types of highways"
+      ]
+    },
+    {
+      "index": 51,
+      "slug": "bridges",
+      "heading": "Bridges",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Bridges",
+        "Category:Bridge types",
+        "Category:Structural engineering"
+      ],
+      "queries": [
+        "Bridges",
+        "Bridges overview history",
+        "Bridges concepts fundamentals",
+        "types of bridges"
+      ]
+    },
+    {
+      "index": 52,
+      "slug": "tunnels",
+      "heading": "Tunnels",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Tunnels",
+        "Category:Tunneling",
+        "Category:Civil engineering"
+      ],
+      "queries": [
+        "Tunnels",
+        "Tunnels overview history",
+        "Tunnels concepts fundamentals",
+        "types of tunnels"
+      ]
+    },
+    {
+      "index": 53,
+      "slug": "canals",
+      "heading": "Canals",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Canals",
+        "Category:Water transport",
+        "Category:Hydraulic engineering"
+      ],
+      "queries": [
+        "Canals",
+        "Canals overview history",
+        "Canals concepts fundamentals",
+        "types of canals"
+      ]
+    },
+    {
+      "index": 54,
+      "slug": "harbors",
+      "heading": "Harbors",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Ports and harbours",
+        "Category:Maritime transport",
+        "Category:Coastal engineering"
+      ],
+      "queries": [
+        "Harbors",
+        "Harbors overview history",
+        "Harbors concepts fundamentals",
+        "types of harbors"
+      ]
+    },
+    {
+      "index": 55,
+      "slug": "lighthouses",
+      "heading": "Lighthouses",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Lighthouses",
+        "Category:Maritime safety",
+        "Category:Coastal structures"
+      ],
+      "queries": [
+        "Lighthouses",
+        "Lighthouses overview history",
+        "Lighthouses concepts fundamentals",
+        "types of lighthouses"
+      ]
+    },
+    {
+      "index": 56,
+      "slug": "trains",
+      "heading": "Trains",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Trains",
+        "Category:Locomotives",
+        "Category:Rail transport"
+      ],
+      "queries": [
+        "Trains",
+        "Trains overview history",
+        "Trains concepts fundamentals",
+        "types of trains"
+      ]
+    },
+    {
+      "index": 57,
+      "slug": "ships",
+      "heading": "Ships",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Ships",
+        "Category:Ship types",
+        "Category:Naval architecture"
+      ],
+      "queries": [
+        "Ships",
+        "Ships overview history",
+        "Ships concepts fundamentals",
+        "types of ships"
+      ]
+    },
+    {
+      "index": 58,
+      "slug": "yachts",
+      "heading": "Yachts",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Yachts",
+        "Category:Sailing",
+        "Category:Boats"
+      ],
+      "queries": [
+        "Yachts",
+        "Yachts overview history",
+        "Yachts concepts fundamentals",
+        "types of yachts"
+      ]
+    },
+    {
+      "index": 59,
+      "slug": "boats",
+      "heading": "Boats",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Boats",
+        "Category:Watercraft",
+        "Category:Boat types"
+      ],
+      "queries": [
+        "Boats",
+        "Boats overview history",
+        "Boats concepts fundamentals",
+        "types of boats"
+      ]
+    },
+    {
+      "index": 60,
+      "slug": "vehicles",
+      "heading": "Vehicles",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Vehicles",
+        "Category:Automobiles",
+        "Category:Road transport"
+      ],
+      "queries": [
+        "Vehicles",
+        "Vehicles overview history",
+        "Vehicles concepts fundamentals",
+        "types of vehicles"
+      ]
+    },
+    {
+      "index": 61,
+      "slug": "transportation_and_logistics",
+      "heading": "Transportation and Logistics",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Transport",
+        "Category:Logistics",
+        "Category:Supply chain management"
+      ],
+      "queries": [
+        "Transportation Logistics",
+        "Transportation Logistics overview history",
+        "Transportation Logistics concepts fundamentals",
+        "types of transportation logistics"
+      ]
+    },
+    {
+      "index": 62,
+      "slug": "aviation",
+      "heading": "Aviation",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Aviation",
+        "Category:Aircraft",
+        "Category:Flight"
+      ],
+      "queries": [
+        "Aviation",
+        "Aviation overview history",
+        "Aviation concepts fundamentals",
+        "types of aviation"
+      ]
+    },
+    {
+      "index": 63,
+      "slug": "zeppelins",
+      "heading": "Zeppelins",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Airships",
+        "Category:Zeppelins",
+        "Category:Aviation history"
+      ],
+      "queries": [
+        "Zeppelins",
+        "Zeppelins overview history",
+        "Zeppelins concepts fundamentals",
+        "types of zeppelins"
+      ]
+    },
+    {
+      "index": 64,
+      "slug": "planets",
+      "heading": "Planets",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Planets",
+        "Category:Solar System",
+        "Category:Exoplanets"
+      ],
+      "queries": [
+        "Planets",
+        "Planets overview history",
+        "Planets concepts fundamentals",
+        "types of planets"
+      ]
+    },
+    {
+      "index": 65,
+      "slug": "orbits",
+      "heading": "Orbits",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Orbits",
+        "Category:Celestial mechanics",
+        "Category:Astrodynamics"
+      ],
+      "queries": [
+        "Orbits",
+        "Orbits overview history",
+        "Orbits concepts fundamentals",
+        "types of orbits"
+      ]
+    },
+    {
+      "index": 66,
+      "slug": "universe",
+      "heading": "Universe",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Universe",
+        "Category:Physical cosmology",
+        "Category:Astronomy"
+      ],
+      "queries": [
+        "Universe",
+        "Universe overview history",
+        "Universe concepts fundamentals",
+        "types of universe"
+      ]
+    },
+    {
+      "index": 67,
+      "slug": "stars",
+      "heading": "Stars",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Stars",
+        "Category:Stellar astronomy",
+        "Category:Astrophysics"
+      ],
+      "queries": [
+        "Stars",
+        "Stars overview history",
+        "Stars concepts fundamentals",
+        "types of stars"
+      ]
+    },
+    {
+      "index": 68,
+      "slug": "temples",
+      "heading": "Temples",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Temples",
+        "Category:Religious buildings and structures",
+        "Category:Ancient architecture"
+      ],
+      "queries": [
+        "Temples",
+        "Temples overview history",
+        "Temples concepts fundamentals",
+        "types of temples"
+      ]
+    },
+    {
+      "index": 69,
+      "slug": "prisons",
+      "heading": "Prisons",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Prisons",
+        "Category:Penology",
+        "Category:Criminal justice"
+      ],
+      "queries": [
+        "Prisons",
+        "Prisons overview history",
+        "Prisons concepts fundamentals",
+        "types of prisons"
+      ]
+    },
+    {
+      "index": 70,
+      "slug": "quarries",
+      "heading": "Quarries",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Quarries",
+        "Category:Mining",
+        "Category:Stone"
+      ],
+      "queries": [
+        "Quarries",
+        "Quarries overview history",
+        "Quarries concepts fundamentals",
+        "types of quarries"
+      ]
+    },
+    {
+      "index": 71,
+      "slug": "hospitals",
+      "heading": "Hospitals",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Hospitals",
+        "Category:Health care",
+        "Category:Medical facilities"
+      ],
+      "queries": [
+        "Hospitals",
+        "Hospitals overview history",
+        "Hospitals concepts fundamentals",
+        "types of hospitals"
+      ]
+    },
+    {
+      "index": 72,
+      "slug": "universities",
+      "heading": "Universities",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Universities",
+        "Category:Higher education",
+        "Category:Academic institutions"
+      ],
+      "queries": [
+        "Universities",
+        "Universities overview history",
+        "Universities concepts fundamentals",
+        "types of universities"
+      ]
+    },
+    {
+      "index": 73,
+      "slug": "schools",
+      "heading": "Schools",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Schools",
+        "Category:Education",
+        "Category:Secondary education"
+      ],
+      "queries": [
+        "Schools",
+        "Schools overview history",
+        "Schools concepts fundamentals",
+        "types of schools"
+      ]
+    },
+    {
+      "index": 74,
+      "slug": "social_studies",
+      "heading": "Social Studies",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Social sciences",
+        "Category:Civics",
+        "Category:Sociology"
+      ],
+      "queries": [
+        "Social Studies",
+        "Social Studies overview history",
+        "Social Studies concepts fundamentals",
+        "types of social studies"
+      ]
+    },
+    {
+      "index": 75,
+      "slug": "moral_science_and_values",
+      "heading": "Moral Science and Values",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Ethics",
+        "Category:Virtue",
+        "Category:Moral philosophy"
+      ],
+      "queries": [
+        "Moral Science Values",
+        "Moral Science Values overview history",
+        "Moral Science Values concepts fundamentals",
+        "types of moral science values"
+      ]
+    },
+    {
+      "index": 76,
+      "slug": "wetlands",
+      "heading": "Wetlands",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Wetlands",
+        "Category:Marshes",
+        "Category:Swamps"
+      ],
+      "queries": [
+        "Wetlands",
+        "Wetlands overview history",
+        "Wetlands concepts fundamentals",
+        "types of wetlands"
+      ]
+    },
+    {
+      "index": 77,
+      "slug": "ecology",
+      "heading": "Ecology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Ecology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Ecology",
+        "Ecology overview history",
+        "Ecology concepts fundamentals",
+        "types of ecology"
+      ]
+    },
+    {
+      "index": 78,
+      "slug": "wildlife",
+      "heading": "Wildlife",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Wildlife",
+        "Category:Biodiversity",
+        "Category:Habitats"
+      ],
+      "queries": [
+        "Wildlife",
+        "Wildlife overview history",
+        "Wildlife concepts fundamentals",
+        "types of wildlife"
+      ]
+    },
+    {
+      "index": 79,
+      "slug": "wildlife_conservation",
+      "heading": "Wildlife Conservation",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Wildlife conservation",
+        "Category:Endangered species",
+        "Category:Protected areas"
+      ],
+      "queries": [
+        "Wildlife Conservation",
+        "Wildlife Conservation overview history",
+        "Wildlife Conservation concepts fundamentals",
+        "types of wildlife conservation"
+      ]
+    },
+    {
+      "index": 80,
+      "slug": "conservation",
+      "heading": "Conservation",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Conservation",
+        "Category:Environmental conservation",
+        "Category:Sustainability"
+      ],
+      "queries": [
+        "Conservation",
+        "Conservation overview history",
+        "Conservation concepts fundamentals",
+        "types of conservation"
+      ]
+    },
+    {
+      "index": 81,
+      "slug": "forestry_and_horticulture",
+      "heading": "Forestry and Horticulture",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Forestry",
+        "Category:Horticulture",
+        "Category:Silviculture"
+      ],
+      "queries": [
+        "Forestry Horticulture",
+        "Forestry Horticulture overview history",
+        "Forestry Horticulture concepts fundamentals",
+        "types of forestry horticulture"
+      ]
+    },
+    {
+      "index": 82,
+      "slug": "animal_husbandry",
+      "heading": "Animal Husbandry",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Animal Husbandry",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Animal Husbandry",
+        "Animal Husbandry overview history",
+        "Animal Husbandry concepts fundamentals",
+        "types of animal husbandry"
+      ]
+    },
+    {
+      "index": 83,
+      "slug": "soil_science",
+      "heading": "Soil Science",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Soil Science",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Soil Science",
+        "Soil Science overview history",
+        "Soil Science concepts fundamentals",
+        "types of soil science"
+      ]
+    },
+    {
+      "index": 84,
+      "slug": "natural_resources",
+      "heading": "Natural Resources",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Natural Resources",
+        "Category:Geography"
+      ],
+      "queries": [
+        "Natural Resources",
+        "Natural Resources overview history",
+        "Natural Resources concepts fundamentals",
+        "types of natural resources"
+      ]
+    },
+    {
+      "index": 85,
+      "slug": "continents",
+      "heading": "Continents",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Continents",
+        "Category:Geography"
+      ],
+      "queries": [
+        "Continents",
+        "Continents overview history",
+        "Continents concepts fundamentals",
+        "types of continents"
+      ]
+    },
+    {
+      "index": 86,
+      "slug": "fossils",
+      "heading": "Fossils",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Fossils",
+        "Category:Paleontology",
+        "Category:Trace fossils"
+      ],
+      "queries": [
+        "Fossils",
+        "Fossils overview history",
+        "Fossils concepts fundamentals",
+        "types of fossils"
+      ]
+    },
+    {
+      "index": 87,
+      "slug": "dinosaurs",
+      "heading": "Dinosaurs",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Dinosaurs",
+        "Category:Theropods",
+        "Category:Mesozoic reptiles"
+      ],
+      "queries": [
+        "Dinosaurs",
+        "Dinosaurs overview history",
+        "Dinosaurs concepts fundamentals",
+        "types of dinosaurs"
+      ]
+    },
+    {
+      "index": 88,
+      "slug": "paleontology",
+      "heading": "Paleontology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Paleontology",
+        "Category:Prehistoric life",
+        "Category:Fossils"
+      ],
+      "queries": [
+        "Paleontology",
+        "Paleontology overview history",
+        "Paleontology concepts fundamentals",
+        "types of paleontology"
+      ]
+    },
+    {
+      "index": 89,
+      "slug": "origins",
+      "heading": "Origins",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Human evolution",
+        "Category:Abiogenesis",
+        "Category:Cosmogony"
+      ],
+      "queries": [
+        "Origins",
+        "Origins overview history",
+        "Origins concepts fundamentals",
+        "types of origins"
+      ]
+    },
+    {
+      "index": 90,
+      "slug": "human_body",
+      "heading": "Human Body",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Human body",
+        "Category:Human anatomy",
+        "Category:Human physiology"
+      ],
+      "queries": [
+        "Human Body",
+        "Human Body overview history",
+        "Human Body concepts fundamentals",
+        "types of human body"
+      ]
+    },
+    {
+      "index": 91,
+      "slug": "human_physiology",
+      "heading": "Human Physiology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Human physiology",
+        "Category:Physiology",
+        "Category:Homeostasis"
+      ],
+      "queries": [
+        "Human Physiology",
+        "Human Physiology overview history",
+        "Human Physiology concepts fundamentals",
+        "types of human physiology"
+      ]
+    },
+    {
+      "index": 92,
+      "slug": "diseases",
+      "heading": "Diseases",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Diseases and disorders",
+        "Category:Pathology",
+        "Category:Infectious diseases"
+      ],
+      "queries": [
+        "Diseases",
+        "Diseases overview history",
+        "Diseases concepts fundamentals",
+        "types of diseases"
+      ]
+    },
+    {
+      "index": 93,
+      "slug": "nursing",
+      "heading": "Nursing",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Nursing",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Nursing",
+        "Nursing overview history",
+        "Nursing concepts fundamentals",
+        "types of nursing"
+      ]
+    },
+    {
+      "index": 94,
+      "slug": "dentistry",
+      "heading": "Dentistry",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Dentistry",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Dentistry",
+        "Dentistry overview history",
+        "Dentistry concepts fundamentals",
+        "types of dentistry"
+      ]
+    },
+    {
+      "index": 95,
+      "slug": "dermatology",
+      "heading": "Dermatology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Dermatology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Dermatology",
+        "Dermatology overview history",
+        "Dermatology concepts fundamentals",
+        "types of dermatology"
+      ]
+    },
+    {
+      "index": 96,
+      "slug": "ophthalmology",
+      "heading": "Ophthalmology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Ophthalmology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Ophthalmology",
+        "Ophthalmology overview history",
+        "Ophthalmology concepts fundamentals",
+        "types of ophthalmology"
+      ]
+    },
+    {
+      "index": 97,
+      "slug": "orthopedics",
+      "heading": "Orthopedics",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Orthopedics",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Orthopedics",
+        "Orthopedics overview history",
+        "Orthopedics concepts fundamentals",
+        "types of orthopedics"
+      ]
+    },
+    {
+      "index": 98,
+      "slug": "pediatrics",
+      "heading": "Pediatrics",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Pediatrics",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Pediatrics",
+        "Pediatrics overview history",
+        "Pediatrics concepts fundamentals",
+        "types of pediatrics"
+      ]
+    },
+    {
+      "index": 99,
+      "slug": "surgery",
+      "heading": "Surgery",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Surgery",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Surgery",
+        "Surgery overview history",
+        "Surgery concepts fundamentals",
+        "types of surgery"
+      ]
+    },
+    {
+      "index": 100,
+      "slug": "cardiology",
+      "heading": "Cardiology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Cardiology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Cardiology",
+        "Cardiology overview history",
+        "Cardiology concepts fundamentals",
+        "types of cardiology"
+      ]
+    },
+    {
+      "index": 101,
+      "slug": "obstetrics",
+      "heading": "Obstetrics",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Obstetrics",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Obstetrics",
+        "Obstetrics overview history",
+        "Obstetrics concepts fundamentals",
+        "types of obstetrics"
+      ]
+    },
+    {
+      "index": 102,
+      "slug": "psychiatry",
+      "heading": "Psychiatry",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Psychiatry",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Psychiatry",
+        "Psychiatry overview history",
+        "Psychiatry concepts fundamentals",
+        "types of psychiatry"
+      ]
+    },
+    {
+      "index": 103,
+      "slug": "public_health",
+      "heading": "Public Health",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Public Health",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Public Health",
+        "Public Health overview history",
+        "Public Health concepts fundamentals",
+        "types of public health"
+      ]
+    },
+    {
+      "index": 104,
+      "slug": "pharmacology_and_medicines",
+      "heading": "Pharmacology and Medicines",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Pharmacology and Medicines",
+        "Category:Pharmacology",
+        "Category:Medicines",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Pharmacology Medicines",
+        "Pharmacology Medicines overview history",
+        "Pharmacology Medicines concepts fundamentals",
+        "types of pharmacology medicines"
+      ]
+    },
+    {
+      "index": 105,
+      "slug": "epidemiology",
+      "heading": "Epidemiology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Epidemiology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Epidemiology",
+        "Epidemiology overview history",
+        "Epidemiology concepts fundamentals",
+        "types of epidemiology"
+      ]
+    },
+    {
+      "index": 106,
+      "slug": "immunology",
+      "heading": "Immunology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Immunology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Immunology",
+        "Immunology overview history",
+        "Immunology concepts fundamentals",
+        "types of immunology"
+      ]
+    },
+    {
+      "index": 107,
+      "slug": "neurology",
+      "heading": "Neurology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Neurology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Neurology",
+        "Neurology overview history",
+        "Neurology concepts fundamentals",
+        "types of neurology"
+      ]
+    },
+    {
+      "index": 108,
+      "slug": "veterinary_science",
+      "heading": "Veterinary Science",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Veterinary Science",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Veterinary Science",
+        "Veterinary Science overview history",
+        "Veterinary Science concepts fundamentals",
+        "types of veterinary science"
+      ]
+    },
+    {
+      "index": 109,
+      "slug": "history",
+      "heading": "History",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:History",
+        "Category:Historical eras",
+        "Category:Historiography"
+      ],
+      "queries": [
+        "History",
+        "History overview history",
+        "History concepts fundamentals",
+        "types of history"
+      ]
+    },
+    {
+      "index": 110,
+      "slug": "biography_and_memoir",
+      "heading": "Biography and Memoir",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Biography",
+        "Category:Autobiography",
+        "Category:Memoirs"
+      ],
+      "queries": [
+        "Biography Memoir",
+        "Biography Memoir overview history",
+        "Biography Memoir concepts fundamentals",
+        "types of biography memoir"
+      ]
+    },
+    {
+      "index": 111,
+      "slug": "queens",
+      "heading": "Queens",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Queens",
+        "Category:Monarchs",
+        "Category:Royalty"
+      ],
+      "queries": [
+        "Queens",
+        "Queens overview history",
+        "Queens concepts fundamentals",
+        "types of queens"
+      ]
+    },
+    {
+      "index": 112,
+      "slug": "knights",
+      "heading": "Knights",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Knights",
+        "Category:Chivalry",
+        "Category:Medieval warfare"
+      ],
+      "queries": [
+        "Knights",
+        "Knights overview history",
+        "Knights concepts fundamentals",
+        "types of knights"
+      ]
+    },
+    {
+      "index": 113,
+      "slug": "vikings",
+      "heading": "Vikings",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Vikings",
+        "Category:Norse history and culture",
+        "Category:Early Middle Ages"
+      ],
+      "queries": [
+        "Vikings",
+        "Vikings overview history",
+        "Vikings concepts fundamentals",
+        "types of vikings"
+      ]
+    },
+    {
+      "index": 114,
+      "slug": "empires",
+      "heading": "Empires",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Empires",
+        "Category:Former empires",
+        "Category:Imperialism"
+      ],
+      "queries": [
+        "Empires",
+        "Empires overview history",
+        "Empires concepts fundamentals",
+        "types of empires"
+      ]
+    },
+    {
+      "index": 115,
+      "slug": "wars",
+      "heading": "Wars",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Wars",
+        "Category:Military history",
+        "Category:Military conflicts"
+      ],
+      "queries": [
+        "Wars",
+        "Wars overview history",
+        "Wars concepts fundamentals",
+        "types of wars"
+      ]
+    },
+    {
+      "index": 116,
+      "slug": "diplomacy",
+      "heading": "Diplomacy",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Diplomacy",
+        "Category:International relations",
+        "Category:Treaties"
+      ],
+      "queries": [
+        "Diplomacy",
+        "Diplomacy overview history",
+        "Diplomacy concepts fundamentals",
+        "types of diplomacy"
+      ]
+    },
+    {
+      "index": 117,
+      "slug": "governments",
+      "heading": "Governments",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Forms of government",
+        "Category:Governance",
+        "Category:Political systems"
+      ],
+      "queries": [
+        "Governments",
+        "Governments overview history",
+        "Governments concepts fundamentals",
+        "types of governments"
+      ]
+    },
+    {
+      "index": 118,
+      "slug": "judiciary",
+      "heading": "Judiciary",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Judiciary",
+        "Category:Courts",
+        "Category:Constitutional law"
+      ],
+      "queries": [
+        "Judiciary",
+        "Judiciary overview history",
+        "Judiciary concepts fundamentals",
+        "types of judiciary"
+      ]
+    },
+    {
+      "index": 119,
+      "slug": "jurisprudence",
+      "heading": "Jurisprudence",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Jurisprudence",
+        "Category:Philosophy of law",
+        "Category:Legal theory"
+      ],
+      "queries": [
+        "Jurisprudence",
+        "Jurisprudence overview history",
+        "Jurisprudence concepts fundamentals",
+        "types of jurisprudence"
+      ]
+    },
+    {
+      "index": 120,
+      "slug": "trade_and_commerce",
+      "heading": "Trade and Commerce",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Trade",
+        "Category:Commerce",
+        "Category:International trade"
+      ],
+      "queries": [
+        "Trade Commerce",
+        "Trade Commerce overview history",
+        "Trade Commerce concepts fundamentals",
+        "types of trade commerce"
+      ]
+    },
+    {
+      "index": 121,
+      "slug": "maritime_trade",
+      "heading": "Maritime Trade",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Maritime history",
+        "Category:Trade routes",
+        "Category:Shipping"
+      ],
+      "queries": [
+        "Maritime Trade",
+        "Maritime Trade overview history",
+        "Maritime Trade concepts fundamentals",
+        "types of maritime trade"
+      ]
+    },
+    {
+      "index": 122,
+      "slug": "silk_road",
+      "heading": "Silk Road",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Silk Road",
+        "Category:Trade routes",
+        "Category:Central Asia history"
+      ],
+      "queries": [
+        "Silk Road",
+        "Silk Road overview history",
+        "Silk Road concepts fundamentals",
+        "types of silk road"
+      ]
+    },
+    {
+      "index": 123,
+      "slug": "caravan_routes",
+      "heading": "Caravan Routes",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Trade routes",
+        "Category:Caravans",
+        "Category:Ancient trade"
+      ],
+      "queries": [
+        "Caravan Routes",
+        "Caravan Routes overview history",
+        "Caravan Routes concepts fundamentals",
+        "types of caravan routes"
+      ]
+    },
+    {
+      "index": 124,
+      "slug": "retail",
+      "heading": "Retail",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Retail",
+        "Category:Commerce",
+        "Category:Distribution"
+      ],
+      "queries": [
+        "Retail",
+        "Retail overview history",
+        "Retail concepts fundamentals",
+        "types of retail"
+      ]
+    },
+    {
+      "index": 125,
+      "slug": "real_estate",
+      "heading": "Real Estate",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Real estate",
+        "Category:Property",
+        "Category:Housing"
+      ],
+      "queries": [
+        "Real Estate",
+        "Real Estate overview history",
+        "Real Estate concepts fundamentals",
+        "types of real estate"
+      ]
+    },
+    {
+      "index": 126,
+      "slug": "construction",
+      "heading": "Construction",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Construction",
+        "Category:Building construction",
+        "Category:Civil engineering"
+      ],
+      "queries": [
+        "Construction",
+        "Construction overview history",
+        "Construction concepts fundamentals",
+        "types of construction"
+      ]
+    },
+    {
+      "index": 127,
+      "slug": "industries",
+      "heading": "Industries",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Industries",
+        "Category:Manufacturing",
+        "Category:Industrial economics"
+      ],
+      "queries": [
+        "Industries",
+        "Industries overview history",
+        "Industries concepts fundamentals",
+        "types of industries"
+      ]
+    },
+    {
+      "index": 128,
+      "slug": "warehousing_and_supply_chains",
+      "heading": "Warehousing and Supply Chains",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Supply chain management",
+        "Category:Warehousing",
+        "Category:Logistics"
+      ],
+      "queries": [
+        "Warehousing Supply Chains",
+        "Warehousing Supply Chains overview history",
+        "Warehousing Supply Chains concepts fundamentals",
+        "types of warehousing supply chains"
+      ]
+    },
+    {
+      "index": 129,
+      "slug": "postal_systems",
+      "heading": "Postal Systems",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Postal systems",
+        "Category:Post",
+        "Category:Mail"
+      ],
+      "queries": [
+        "Postal Systems",
+        "Postal Systems overview history",
+        "Postal Systems concepts fundamentals",
+        "types of postal systems"
+      ]
+    },
+    {
+      "index": 130,
+      "slug": "energy",
+      "heading": "Energy",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Energy",
+        "Category:Energy sources",
+        "Category:Thermodynamics"
+      ],
+      "queries": [
+        "Energy",
+        "Energy overview history",
+        "Energy concepts fundamentals",
+        "types of energy"
+      ]
+    },
+    {
+      "index": 131,
+      "slug": "power_generation",
+      "heading": "Power Generation",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Electric power generation",
+        "Category:Power stations",
+        "Category:Energy"
+      ],
+      "queries": [
+        "Power Generation",
+        "Power Generation overview history",
+        "Power Generation concepts fundamentals",
+        "types of power generation"
+      ]
+    },
+    {
+      "index": 132,
+      "slug": "utilities",
+      "heading": "Utilities",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Public utilities",
+        "Category:Infrastructure",
+        "Category:Municipal services"
+      ],
+      "queries": [
+        "Utilities",
+        "Utilities overview history",
+        "Utilities concepts fundamentals",
+        "types of utilities"
+      ]
+    },
+    {
+      "index": 133,
+      "slug": "engineering",
+      "heading": "Engineering",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Engineering",
+        "Category:Technology"
+      ],
+      "queries": [
+        "Engineering",
+        "Engineering overview history",
+        "Engineering concepts fundamentals",
+        "types of engineering"
+      ]
+    },
+    {
+      "index": 134,
+      "slug": "environmental_engineering",
+      "heading": "Environmental Engineering",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Environmental Engineering",
+        "Category:Technology"
+      ],
+      "queries": [
+        "Environmental Engineering",
+        "Environmental Engineering overview history",
+        "Environmental Engineering concepts fundamentals",
+        "types of environmental engineering"
+      ]
+    },
+    {
+      "index": 135,
+      "slug": "shipbuilding",
+      "heading": "Shipbuilding",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Shipbuilding",
+        "Category:Technology"
+      ],
+      "queries": [
+        "Shipbuilding",
+        "Shipbuilding overview history",
+        "Shipbuilding concepts fundamentals",
+        "types of shipbuilding"
+      ]
+    },
+    {
+      "index": 136,
+      "slug": "electronics_and_circuits",
+      "heading": "Electronics and Circuits",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Electronics",
+        "Category:Electronic circuits",
+        "Category:Semiconductor devices"
+      ],
+      "queries": [
+        "Electronics Circuits",
+        "Electronics Circuits overview history",
+        "Electronics Circuits concepts fundamentals",
+        "types of electronics circuits"
+      ]
+    },
+    {
+      "index": 137,
+      "slug": "electronics_and_communication_engineering",
+      "heading": "Electronics and Communication Engineering",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Telecommunications engineering",
+        "Category:Electronics",
+        "Category:Signal processing"
+      ],
+      "queries": [
+        "Electronics Communication Engineering",
+        "Electronics Communication Engineering overview history",
+        "Electronics Communication Engineering concepts fundamentals",
+        "types of electronics communication engineering"
+      ]
+    },
+    {
+      "index": 138,
+      "slug": "cartography",
+      "heading": "Cartography",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Cartography",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Cartography",
+        "Cartography overview history",
+        "Cartography concepts fundamentals",
+        "types of cartography"
+      ]
+    },
+    {
+      "index": 139,
+      "slug": "navigation",
+      "heading": "Navigation",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Navigation",
+        "Category:Technology"
+      ],
+      "queries": [
+        "Navigation",
+        "Navigation overview history",
+        "Navigation concepts fundamentals",
+        "types of navigation"
+      ]
+    },
+    {
+      "index": 140,
+      "slug": "journeys",
+      "heading": "Journeys",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Travel",
+        "Category:Expeditions",
+        "Category:Pilgrimages"
+      ],
+      "queries": [
+        "Journeys",
+        "Journeys overview history",
+        "Journeys concepts fundamentals",
+        "types of journeys"
+      ]
+    },
+    {
+      "index": 141,
+      "slug": "computers",
+      "heading": "Computers",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Computers",
+        "Category:Computer hardware",
+        "Category:Computing"
+      ],
+      "queries": [
+        "Computers",
+        "Computers overview history",
+        "Computers concepts fundamentals",
+        "types of computers"
+      ]
+    },
+    {
+      "index": 142,
+      "slug": "information_technology_basics",
+      "heading": "Information Technology Basics",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Information technology",
+        "Category:Computing",
+        "Category:Computer networks"
+      ],
+      "queries": [
+        "Information Technology Basics",
+        "Information Technology Basics overview history",
+        "Information Technology Basics concepts fundamentals",
+        "types of information technology basics"
+      ]
+    },
+    {
+      "index": 143,
+      "slug": "database_management_systems",
+      "heading": "Database Management Systems",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Databases",
+        "Category:Database management systems",
+        "Category:SQL"
+      ],
+      "queries": [
+        "Database Management Systems",
+        "Database Management Systems overview history",
+        "Database Management Systems concepts fundamentals",
+        "types of database management systems"
+      ]
+    },
+    {
+      "index": 144,
+      "slug": "operating_systems_and_architecture",
+      "heading": "Operating Systems and Architecture",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Operating systems",
+        "Category:Computer architecture",
+        "Category:Kernels"
+      ],
+      "queries": [
+        "Operating Systems Architecture",
+        "Operating Systems Architecture overview history",
+        "Operating Systems Architecture concepts fundamentals",
+        "types of operating systems architecture"
+      ]
+    },
+    {
+      "index": 145,
+      "slug": "data_structures_and_algorithms",
+      "heading": "Data Structures and Algorithms",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Data structures",
+        "Category:Algorithms",
+        "Category:Graph algorithms"
+      ],
+      "queries": [
+        "Data Structures Algorithms",
+        "Data Structures Algorithms overview history",
+        "Data Structures Algorithms concepts fundamentals",
+        "types of data structures algorithms"
+      ]
+    },
+    {
+      "index": 146,
+      "slug": "operations_research",
+      "heading": "Operations Research",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Operations research",
+        "Category:Mathematical optimization",
+        "Category:Decision theory"
+      ],
+      "queries": [
+        "Operations Research",
+        "Operations Research overview history",
+        "Operations Research concepts fundamentals",
+        "types of operations research"
+      ]
+    },
+    {
+      "index": 147,
+      "slug": "writing_systems",
+      "heading": "Writing Systems",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Writing systems",
+        "Category:Alphabets",
+        "Category:Scripts"
+      ],
+      "queries": [
+        "Writing Systems",
+        "Writing Systems overview history",
+        "Writing Systems concepts fundamentals",
+        "types of writing systems"
+      ]
+    },
+    {
+      "index": 148,
+      "slug": "grammar_and_composition",
+      "heading": "Grammar and Composition",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Grammar",
+        "Category:Syntax",
+        "Category:Composition (language)"
+      ],
+      "queries": [
+        "Grammar Composition",
+        "Grammar Composition overview history",
+        "Grammar Composition concepts fundamentals",
+        "types of grammar composition"
+      ]
+    },
+    {
+      "index": 149,
+      "slug": "reading_comprehension_and_rhetoric",
+      "heading": "Reading Comprehension and Rhetoric",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Rhetoric",
+        "Category:Reading (process)",
+        "Category:Literacy"
+      ],
+      "queries": [
+        "Reading Comprehension Rhetoric",
+        "Reading Comprehension Rhetoric overview history",
+        "Reading Comprehension Rhetoric concepts fundamentals",
+        "types of reading comprehension rhetoric"
+      ]
+    },
+    {
+      "index": 150,
+      "slug": "languages",
+      "heading": "Languages",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Languages",
+        "Category:Language families",
+        "Category:Natural languages"
+      ],
+      "queries": [
+        "Languages",
+        "Languages overview history",
+        "Languages concepts fundamentals",
+        "types of languages"
+      ]
+    },
+    {
+      "index": 151,
+      "slug": "dialects",
+      "heading": "Dialects",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Dialects",
+        "Category:Sociolinguistics",
+        "Category:Language varieties"
+      ],
+      "queries": [
+        "Dialects",
+        "Dialects overview history",
+        "Dialects concepts fundamentals",
+        "types of dialects"
+      ]
+    },
+    {
+      "index": 152,
+      "slug": "linguistics",
+      "heading": "Linguistics",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Linguistics",
+        "Category:Phonology",
+        "Category:Semantics"
+      ],
+      "queries": [
+        "Linguistics",
+        "Linguistics overview history",
+        "Linguistics concepts fundamentals",
+        "types of linguistics"
+      ]
+    },
+    {
+      "index": 153,
+      "slug": "literature",
+      "heading": "Literature",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Literature",
+        "Category:Literary genres",
+        "Category:Literary movements"
+      ],
+      "queries": [
+        "Literature",
+        "Literature overview history",
+        "Literature concepts fundamentals",
+        "types of literature"
+      ]
+    },
+    {
+      "index": 154,
+      "slug": "comparative_literature",
+      "heading": "Comparative Literature",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Comparative literature",
+        "Category:Literary criticism",
+        "Category:World literature"
+      ],
+      "queries": [
+        "Comparative Literature",
+        "Comparative Literature overview history",
+        "Comparative Literature concepts fundamentals",
+        "types of comparative literature"
+      ]
+    },
+    {
+      "index": 155,
+      "slug": "classics",
+      "heading": "Classics",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Classical studies",
+        "Category:Classical literature",
+        "Category:Ancient Greece"
+      ],
+      "queries": [
+        "Classics",
+        "Classics overview history",
+        "Classics concepts fundamentals",
+        "types of classics"
+      ]
+    },
+    {
+      "index": 156,
+      "slug": "folklore",
+      "heading": "Folklore",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "simple_wiki_first",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Folklore",
+        "Category:Folk tales",
+        "Category:Mythology"
+      ],
+      "queries": [
+        "Folklore",
+        "Folklore overview history",
+        "Folklore concepts fundamentals",
+        "types of folklore"
+      ]
+    },
+    {
+      "index": 157,
+      "slug": "oral_traditions",
+      "heading": "Oral Traditions",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Oral tradition",
+        "Category:Storytelling",
+        "Category:Folklore"
+      ],
+      "queries": [
+        "Oral Traditions",
+        "Oral Traditions overview history",
+        "Oral Traditions concepts fundamentals",
+        "types of oral traditions"
+      ]
+    },
+    {
+      "index": 158,
+      "slug": "religious_studies",
+      "heading": "Religious Studies",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Religious Studies",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Religious Studies",
+        "Religious Studies overview history",
+        "Religious Studies concepts fundamentals",
+        "types of religious studies"
+      ]
+    },
+    {
+      "index": 159,
+      "slug": "monasticism",
+      "heading": "Monasticism",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Monasticism",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Monasticism",
+        "Monasticism overview history",
+        "Monasticism concepts fundamentals",
+        "types of monasticism"
+      ]
+    },
+    {
+      "index": 160,
+      "slug": "ethics_and_morality",
+      "heading": "Ethics and Morality",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Ethics",
+        "Category:Morality",
+        "Category:Moral philosophy"
+      ],
+      "queries": [
+        "Ethics Morality",
+        "Ethics Morality overview history",
+        "Ethics Morality concepts fundamentals",
+        "types of ethics morality"
+      ]
+    },
+    {
+      "index": 161,
+      "slug": "history_of_art_and_aesthetics",
+      "heading": "History of Art and Aesthetics",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Art history",
+        "Category:Aesthetics",
+        "Category:Art movements"
+      ],
+      "queries": [
+        "History of Art Aesthetics",
+        "History of Art Aesthetics overview history",
+        "History of Art Aesthetics concepts fundamentals",
+        "types of history of art aesthetics"
+      ]
+    },
+    {
+      "index": 162,
+      "slug": "logic",
+      "heading": "Logic",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Logic",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Logic",
+        "Logic overview history",
+        "Logic concepts fundamentals",
+        "types of logic"
+      ]
+    },
+    {
+      "index": 163,
+      "slug": "aesthetics",
+      "heading": "Aesthetics",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Aesthetics",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Aesthetics",
+        "Aesthetics overview history",
+        "Aesthetics concepts fundamentals",
+        "types of aesthetics"
+      ]
+    },
+    {
+      "index": 164,
+      "slug": "humanism",
+      "heading": "Humanism",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Humanism",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Humanism",
+        "Humanism overview history",
+        "Humanism concepts fundamentals",
+        "types of humanism"
+      ]
+    },
+    {
+      "index": 165,
+      "slug": "cultural_studies",
+      "heading": "Cultural Studies",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Cultural Studies",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Cultural Studies",
+        "Cultural Studies overview history",
+        "Cultural Studies concepts fundamentals",
+        "types of cultural studies"
+      ]
+    },
+    {
+      "index": 166,
+      "slug": "media_studies",
+      "heading": "Media Studies",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Media Studies",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Media Studies",
+        "Media Studies overview history",
+        "Media Studies concepts fundamentals",
+        "types of media studies"
+      ]
+    },
+    {
+      "index": 167,
+      "slug": "design",
+      "heading": "Design",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Design",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Design",
+        "Design overview history",
+        "Design concepts fundamentals",
+        "types of design"
+      ]
+    },
+    {
+      "index": 168,
+      "slug": "fine_arts",
+      "heading": "Fine Arts",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Fine Arts",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Fine Arts",
+        "Fine Arts overview history",
+        "Fine Arts concepts fundamentals",
+        "types of fine arts"
+      ]
+    },
+    {
+      "index": 169,
+      "slug": "performing_arts",
+      "heading": "Performing Arts",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Performing Arts",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Performing Arts",
+        "Performing Arts overview history",
+        "Performing Arts concepts fundamentals",
+        "types of performing arts"
+      ]
+    },
+    {
+      "index": 170,
+      "slug": "gastronomy",
+      "heading": "Gastronomy",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Gastronomy",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Gastronomy",
+        "Gastronomy overview history",
+        "Gastronomy concepts fundamentals",
+        "types of gastronomy"
+      ]
+    },
+    {
+      "index": 171,
+      "slug": "printing_and_publishing",
+      "heading": "Printing and Publishing",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Publishing",
+        "Category:Printing",
+        "Category:Typography"
+      ],
+      "queries": [
+        "Printing Publishing",
+        "Printing Publishing overview history",
+        "Printing Publishing concepts fundamentals",
+        "types of printing publishing"
+      ]
+    },
+    {
+      "index": 172,
+      "slug": "communications",
+      "heading": "Communications",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Communications",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Communications",
+        "Communications overview history",
+        "Communications concepts fundamentals",
+        "types of communications"
+      ]
+    },
+    {
+      "index": 173,
+      "slug": "business_and_entrepreneurship",
+      "heading": "Business and Entrepreneurship",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Business",
+        "Category:Entrepreneurship",
+        "Category:Management"
+      ],
+      "queries": [
+        "Business Entrepreneurship",
+        "Business Entrepreneurship overview history",
+        "Business Entrepreneurship concepts fundamentals",
+        "types of business entrepreneurship"
+      ]
+    },
+    {
+      "index": 174,
+      "slug": "business_administration",
+      "heading": "Business Administration",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Business administration",
+        "Category:Management",
+        "Category:Corporate governance"
+      ],
+      "queries": [
+        "Business Administration",
+        "Business Administration overview history",
+        "Business Administration concepts fundamentals",
+        "types of business administration"
+      ]
+    },
+    {
+      "index": 175,
+      "slug": "human_resource_management",
+      "heading": "Human Resource Management",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Human resource management",
+        "Category:Organizational behavior",
+        "Category:Labor"
+      ],
+      "queries": [
+        "Human Resource Management",
+        "Human Resource Management overview history",
+        "Human Resource Management concepts fundamentals",
+        "types of human resource management"
+      ]
+    },
+    {
+      "index": 176,
+      "slug": "accounting_and_financial_reporting",
+      "heading": "Accounting and Financial Reporting",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Accounting",
+        "Category:Financial statements",
+        "Category:Auditing"
+      ],
+      "queries": [
+        "Accounting Financial Reporting",
+        "Accounting Financial Reporting overview history",
+        "Accounting Financial Reporting concepts fundamentals",
+        "types of accounting financial reporting"
+      ]
+    },
+    {
+      "index": 177,
+      "slug": "banking_and_finance",
+      "heading": "Banking and Finance",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Banking",
+        "Category:Finance",
+        "Category:Financial markets"
+      ],
+      "queries": [
+        "Banking Finance",
+        "Banking Finance overview history",
+        "Banking Finance concepts fundamentals",
+        "types of banking finance"
+      ]
+    },
+    {
+      "index": 178,
+      "slug": "macroeconomics",
+      "heading": "Macroeconomics",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Macroeconomics",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Macroeconomics",
+        "Macroeconomics overview history",
+        "Macroeconomics concepts fundamentals",
+        "types of macroeconomics"
+      ]
+    },
+    {
+      "index": 179,
+      "slug": "monetary_systems",
+      "heading": "Monetary Systems",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Monetary economics",
+        "Category:Currencies",
+        "Category:Central banks"
+      ],
+      "queries": [
+        "Monetary Systems",
+        "Monetary Systems overview history",
+        "Monetary Systems concepts fundamentals",
+        "types of monetary systems"
+      ]
+    },
+    {
+      "index": 180,
+      "slug": "econometrics_and_development_economics",
+      "heading": "Econometrics and Development Economics",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Econometrics",
+        "Category:Development economics",
+        "Category:Macroeconomics"
+      ],
+      "queries": [
+        "Econometrics Development Economics",
+        "Econometrics Development Economics overview history",
+        "Econometrics Development Economics concepts fundamentals",
+        "types of econometrics development economics"
+      ]
+    },
+    {
+      "index": 181,
+      "slug": "labor",
+      "heading": "Labor",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Labor",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Labor",
+        "Labor overview history",
+        "Labor concepts fundamentals",
+        "types of labor"
+      ]
+    },
+    {
+      "index": 182,
+      "slug": "public_policy_and_administration",
+      "heading": "Public Policy and Administration",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Public policy",
+        "Category:Public administration",
+        "Category:Governance"
+      ],
+      "queries": [
+        "Public Policy Administration",
+        "Public Policy Administration overview history",
+        "Public Policy Administration concepts fundamentals",
+        "types of public policy administration"
+      ]
+    },
+    {
+      "index": 183,
+      "slug": "social_work",
+      "heading": "Social Work",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Social Work",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Social Work",
+        "Social Work overview history",
+        "Social Work concepts fundamentals",
+        "types of social work"
+      ]
+    },
+    {
+      "index": 184,
+      "slug": "political_science",
+      "heading": "Political Science",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Political Science",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Political Science",
+        "Political Science overview history",
+        "Political Science concepts fundamentals",
+        "types of political science"
+      ]
+    },
+    {
+      "index": 185,
+      "slug": "political_theory",
+      "heading": "Political Theory",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Political Theory",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Political Theory",
+        "Political Theory overview history",
+        "Political Theory concepts fundamentals",
+        "types of political theory"
+      ]
+    },
+    {
+      "index": 186,
+      "slug": "international_relations",
+      "heading": "International Relations",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:International Relations",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "International Relations",
+        "International Relations overview history",
+        "International Relations concepts fundamentals",
+        "types of international relations"
+      ]
+    },
+    {
+      "index": 187,
+      "slug": "constitutionalism",
+      "heading": "Constitutionalism",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Constitutionalism",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Constitutionalism",
+        "Constitutionalism overview history",
+        "Constitutionalism concepts fundamentals",
+        "types of constitutionalism"
+      ]
+    },
+    {
+      "index": 188,
+      "slug": "federalism",
+      "heading": "Federalism",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Federalism",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Federalism",
+        "Federalism overview history",
+        "Federalism concepts fundamentals",
+        "types of federalism"
+      ]
+    },
+    {
+      "index": 189,
+      "slug": "colonialism",
+      "heading": "Colonialism",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Colonialism",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Colonialism",
+        "Colonialism overview history",
+        "Colonialism concepts fundamentals",
+        "types of colonialism"
+      ]
+    },
+    {
+      "index": 190,
+      "slug": "abolitionism",
+      "heading": "Abolitionism",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Abolitionism",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Abolitionism",
+        "Abolitionism overview history",
+        "Abolitionism concepts fundamentals",
+        "types of abolitionism"
+      ]
+    },
+    {
+      "index": 191,
+      "slug": "feminism",
+      "heading": "Feminism",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Feminism",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Feminism",
+        "Feminism overview history",
+        "Feminism concepts fundamentals",
+        "types of feminism"
+      ]
+    },
+    {
+      "index": 192,
+      "slug": "anarchism",
+      "heading": "Anarchism",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Anarchism",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Anarchism",
+        "Anarchism overview history",
+        "Anarchism concepts fundamentals",
+        "types of anarchism"
+      ]
+    },
+    {
+      "index": 193,
+      "slug": "propaganda",
+      "heading": "Propaganda",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Propaganda",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Propaganda",
+        "Propaganda overview history",
+        "Propaganda concepts fundamentals",
+        "types of propaganda"
+      ]
+    },
+    {
+      "index": 194,
+      "slug": "criminology",
+      "heading": "Criminology",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Criminology",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Criminology",
+        "Criminology overview history",
+        "Criminology concepts fundamentals",
+        "types of criminology"
+      ]
+    },
+    {
+      "index": 195,
+      "slug": "forensics",
+      "heading": "Forensics",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Forensics",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Forensics",
+        "Forensics overview history",
+        "Forensics concepts fundamentals",
+        "types of forensics"
+      ]
+    },
+    {
+      "index": 196,
+      "slug": "demography_and_population",
+      "heading": "Demography and Population",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Demography",
+        "Category:Human population",
+        "Category:Census"
+      ],
+      "queries": [
+        "Demography Population",
+        "Demography Population overview history",
+        "Demography Population concepts fundamentals",
+        "types of demography population"
+      ]
+    },
+    {
+      "index": 197,
+      "slug": "genealogy",
+      "heading": "Genealogy",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Genealogy",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Genealogy",
+        "Genealogy overview history",
+        "Genealogy concepts fundamentals",
+        "types of genealogy"
+      ]
+    },
+    {
+      "index": 198,
+      "slug": "heraldry",
+      "heading": "Heraldry",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Heraldry",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Heraldry",
+        "Heraldry overview history",
+        "Heraldry concepts fundamentals",
+        "types of heraldry"
+      ]
+    },
+    {
+      "index": 199,
+      "slug": "historiography",
+      "heading": "Historiography",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Historiography",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Historiography",
+        "Historiography overview history",
+        "Historiography concepts fundamentals",
+        "types of historiography"
+      ]
+    },
+    {
+      "index": 200,
+      "slug": "anthropology",
+      "heading": "Anthropology",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Anthropology",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Anthropology",
+        "Anthropology overview history",
+        "Anthropology concepts fundamentals",
+        "types of anthropology"
+      ]
+    },
+    {
+      "index": 201,
+      "slug": "archaeology",
+      "heading": "Archaeology",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Archaeology",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Archaeology",
+        "Archaeology overview history",
+        "Archaeology concepts fundamentals",
+        "types of archaeology"
+      ]
+    },
+    {
+      "index": 202,
+      "slug": "ethnography",
+      "heading": "Ethnography",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Ethnography",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Ethnography",
+        "Ethnography overview history",
+        "Ethnography concepts fundamentals",
+        "types of ethnography"
+      ]
+    },
+    {
+      "index": 203,
+      "slug": "philology",
+      "heading": "Philology",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Philology",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Philology",
+        "Philology overview history",
+        "Philology concepts fundamentals",
+        "types of philology"
+      ]
+    },
+    {
+      "index": 204,
+      "slug": "semantics",
+      "heading": "Semantics",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Semantics",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Semantics",
+        "Semantics overview history",
+        "Semantics concepts fundamentals",
+        "types of semantics"
+      ]
+    },
+    {
+      "index": 205,
+      "slug": "pragmatism",
+      "heading": "Pragmatism",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Pragmatism",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Pragmatism",
+        "Pragmatism overview history",
+        "Pragmatism concepts fundamentals",
+        "types of pragmatism"
+      ]
+    },
+    {
+      "index": 206,
+      "slug": "stoicism",
+      "heading": "Stoicism",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Stoicism",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Stoicism",
+        "Stoicism overview history",
+        "Stoicism concepts fundamentals",
+        "types of stoicism"
+      ]
+    },
+    {
+      "index": 207,
+      "slug": "existentialism",
+      "heading": "Existentialism",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Existentialism",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Existentialism",
+        "Existentialism overview history",
+        "Existentialism concepts fundamentals",
+        "types of existentialism"
+      ]
+    },
+    {
+      "index": 208,
+      "slug": "epistemology",
+      "heading": "Epistemology",
+      "theme": "LITERATURE",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Epistemology",
+        "Category:Humanities"
+      ],
+      "queries": [
+        "Epistemology",
+        "Epistemology overview history",
+        "Epistemology concepts fundamentals",
+        "types of epistemology"
+      ]
+    },
+    {
+      "index": 209,
+      "slug": "chronology",
+      "heading": "Chronology",
+      "theme": "HISTORY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Chronology",
+        "Category:Social sciences"
+      ],
+      "queries": [
+        "Chronology",
+        "Chronology overview history",
+        "Chronology concepts fundamentals",
+        "types of chronology"
+      ]
+    },
+    {
+      "index": 210,
+      "slug": "alchemy",
+      "heading": "Alchemy",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Alchemy",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Alchemy",
+        "Alchemy overview history",
+        "Alchemy concepts fundamentals",
+        "types of alchemy"
+      ]
+    },
+    {
+      "index": 211,
+      "slug": "astrology",
+      "heading": "Astrology",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Astrology",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Astrology",
+        "Astrology overview history",
+        "Astrology concepts fundamentals",
+        "types of astrology"
+      ]
+    },
+    {
+      "index": 212,
+      "slug": "meteorology",
+      "heading": "Meteorology",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Meteorology",
+        "Category:Geography"
+      ],
+      "queries": [
+        "Meteorology",
+        "Meteorology overview history",
+        "Meteorology concepts fundamentals",
+        "types of meteorology"
+      ]
+    },
+    {
+      "index": 213,
+      "slug": "atmospheric_science",
+      "heading": "Atmospheric Science",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Atmospheric Science",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Atmospheric Science",
+        "Atmospheric Science overview history",
+        "Atmospheric Science concepts fundamentals",
+        "types of atmospheric science"
+      ]
+    },
+    {
+      "index": 214,
+      "slug": "climatology",
+      "heading": "Climatology",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Climatology",
+        "Category:Geography"
+      ],
+      "queries": [
+        "Climatology",
+        "Climatology overview history",
+        "Climatology concepts fundamentals",
+        "types of climatology"
+      ]
+    },
+    {
+      "index": 215,
+      "slug": "hydrology",
+      "heading": "Hydrology",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Hydrology",
+        "Category:Geography"
+      ],
+      "queries": [
+        "Hydrology",
+        "Hydrology overview history",
+        "Hydrology concepts fundamentals",
+        "types of hydrology"
+      ]
+    },
+    {
+      "index": 216,
+      "slug": "oceanography_and_marine_life",
+      "heading": "Oceanography and Marine Life",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Oceanography",
+        "Category:Marine biology",
+        "Category:Oceans"
+      ],
+      "queries": [
+        "Oceanography Marine Life",
+        "Oceanography Marine Life overview history",
+        "Oceanography Marine Life concepts fundamentals",
+        "types of oceanography marine life"
+      ]
+    },
+    {
+      "index": 217,
+      "slug": "biogeography",
+      "heading": "Biogeography",
+      "theme": "WORLD",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Biogeography",
+        "Category:Geography"
+      ],
+      "queries": [
+        "Biogeography",
+        "Biogeography overview history",
+        "Biogeography concepts fundamentals",
+        "types of biogeography"
+      ]
+    },
+    {
+      "index": 218,
+      "slug": "environmental_science",
+      "heading": "Environmental Science",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Environmental Science",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Environmental Science",
+        "Environmental Science overview history",
+        "Environmental Science concepts fundamentals",
+        "types of environmental science"
+      ]
+    },
+    {
+      "index": 219,
+      "slug": "botany",
+      "heading": "Botany",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Botany",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Botany",
+        "Botany overview history",
+        "Botany concepts fundamentals",
+        "types of botany"
+      ]
+    },
+    {
+      "index": 220,
+      "slug": "zoology",
+      "heading": "Zoology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Zoology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Zoology",
+        "Zoology overview history",
+        "Zoology concepts fundamentals",
+        "types of zoology"
+      ]
+    },
+    {
+      "index": 221,
+      "slug": "ornithology",
+      "heading": "Ornithology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Ornithology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Ornithology",
+        "Ornithology overview history",
+        "Ornithology concepts fundamentals",
+        "types of ornithology"
+      ]
+    },
+    {
+      "index": 222,
+      "slug": "entomology",
+      "heading": "Entomology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Entomology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Entomology",
+        "Entomology overview history",
+        "Entomology concepts fundamentals",
+        "types of entomology"
+      ]
+    },
+    {
+      "index": 223,
+      "slug": "mycology",
+      "heading": "Mycology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Mycology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Mycology",
+        "Mycology overview history",
+        "Mycology concepts fundamentals",
+        "types of mycology"
+      ]
+    },
+    {
+      "index": 224,
+      "slug": "parasitology",
+      "heading": "Parasitology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Parasitology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Parasitology",
+        "Parasitology overview history",
+        "Parasitology concepts fundamentals",
+        "types of parasitology"
+      ]
+    },
+    {
+      "index": 225,
+      "slug": "virology",
+      "heading": "Virology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Virology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Virology",
+        "Virology overview history",
+        "Virology concepts fundamentals",
+        "types of virology"
+      ]
+    },
+    {
+      "index": 226,
+      "slug": "epigenetics",
+      "heading": "Epigenetics",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Epigenetics",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Epigenetics",
+        "Epigenetics overview history",
+        "Epigenetics concepts fundamentals",
+        "types of epigenetics"
+      ]
+    },
+    {
+      "index": 227,
+      "slug": "biochemistry",
+      "heading": "Biochemistry",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Biochemistry",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Biochemistry",
+        "Biochemistry overview history",
+        "Biochemistry concepts fundamentals",
+        "types of biochemistry"
+      ]
+    },
+    {
+      "index": 228,
+      "slug": "nanotechnology",
+      "heading": "Nanotechnology",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Nanotechnology",
+        "Category:Technology"
+      ],
+      "queries": [
+        "Nanotechnology",
+        "Nanotechnology overview history",
+        "Nanotechnology concepts fundamentals",
+        "types of nanotechnology"
+      ]
+    },
+    {
+      "index": 229,
+      "slug": "mineralogy",
+      "heading": "Mineralogy",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Mineralogy",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Mineralogy",
+        "Mineralogy overview history",
+        "Mineralogy concepts fundamentals",
+        "types of mineralogy"
+      ]
+    },
+    {
+      "index": 230,
+      "slug": "crystallography",
+      "heading": "Crystallography",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Crystallography",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Crystallography",
+        "Crystallography overview history",
+        "Crystallography concepts fundamentals",
+        "types of crystallography"
+      ]
+    },
+    {
+      "index": 231,
+      "slug": "optics_and_light",
+      "heading": "Optics and Light",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Optics",
+        "Category:Light",
+        "Category:Optical phenomena"
+      ],
+      "queries": [
+        "Optics Light",
+        "Optics Light overview history",
+        "Optics Light concepts fundamentals",
+        "types of optics light"
+      ]
+    },
+    {
+      "index": 232,
+      "slug": "acoustics_and_sound",
+      "heading": "Acoustics and Sound",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Acoustics",
+        "Category:Sound",
+        "Category:Wave mechanics"
+      ],
+      "queries": [
+        "Acoustics Sound",
+        "Acoustics Sound overview history",
+        "Acoustics Sound concepts fundamentals",
+        "types of acoustics sound"
+      ]
+    },
+    {
+      "index": 233,
+      "slug": "electromagnetism",
+      "heading": "Electromagnetism",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Electromagnetism",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Electromagnetism",
+        "Electromagnetism overview history",
+        "Electromagnetism concepts fundamentals",
+        "types of electromagnetism"
+      ]
+    },
+    {
+      "index": 234,
+      "slug": "thermodynamics_and_heat",
+      "heading": "Thermodynamics and Heat",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Thermodynamics",
+        "Category:Heat transfer",
+        "Category:Statistical mechanics"
+      ],
+      "queries": [
+        "Thermodynamics Heat",
+        "Thermodynamics Heat overview history",
+        "Thermodynamics Heat concepts fundamentals",
+        "types of thermodynamics heat"
+      ]
+    },
+    {
+      "index": 235,
+      "slug": "kinetic_energy",
+      "heading": "Kinetic Energy",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Energy (physics)",
+        "Category:Classical mechanics",
+        "Category:Momentum"
+      ],
+      "queries": [
+        "Kinetic Energy",
+        "Kinetic Energy overview history",
+        "Kinetic Energy concepts fundamentals",
+        "types of kinetic energy"
+      ]
+    },
+    {
+      "index": 236,
+      "slug": "aerodynamics",
+      "heading": "Aerodynamics",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Aerodynamics",
+        "Category:Technology"
+      ],
+      "queries": [
+        "Aerodynamics",
+        "Aerodynamics overview history",
+        "Aerodynamics concepts fundamentals",
+        "types of aerodynamics"
+      ]
+    },
+    {
+      "index": 237,
+      "slug": "seismology",
+      "heading": "Seismology",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Seismology",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Seismology",
+        "Seismology overview history",
+        "Seismology concepts fundamentals",
+        "types of seismology"
+      ]
+    },
+    {
+      "index": 238,
+      "slug": "classical_mechanics",
+      "heading": "Classical Mechanics",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Classical Mechanics",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Classical Mechanics",
+        "Classical Mechanics overview history",
+        "Classical Mechanics concepts fundamentals",
+        "types of classical mechanics"
+      ]
+    },
+    {
+      "index": 239,
+      "slug": "solid_state_physics",
+      "heading": "Solid State Physics",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Solid State Physics",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Solid State Physics",
+        "Solid State Physics overview history",
+        "Solid State Physics concepts fundamentals",
+        "types of solid state physics"
+      ]
+    },
+    {
+      "index": 240,
+      "slug": "nuclear_and_particle_physics",
+      "heading": "Nuclear and Particle Physics",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Nuclear physics",
+        "Category:Particle physics",
+        "Category:Standard Model"
+      ],
+      "queries": [
+        "Nuclear Particle Physics",
+        "Nuclear Particle Physics overview history",
+        "Nuclear Particle Physics concepts fundamentals",
+        "types of nuclear particle physics"
+      ]
+    },
+    {
+      "index": 241,
+      "slug": "physical_chemistry",
+      "heading": "Physical Chemistry",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Physical Chemistry",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Physical Chemistry",
+        "Physical Chemistry overview history",
+        "Physical Chemistry concepts fundamentals",
+        "types of physical chemistry"
+      ]
+    },
+    {
+      "index": 242,
+      "slug": "organic_chemistry",
+      "heading": "Organic Chemistry",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Organic Chemistry",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Organic Chemistry",
+        "Organic Chemistry overview history",
+        "Organic Chemistry concepts fundamentals",
+        "types of organic chemistry"
+      ]
+    },
+    {
+      "index": 243,
+      "slug": "inorganic_chemistry",
+      "heading": "Inorganic Chemistry",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Inorganic Chemistry",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Inorganic Chemistry",
+        "Inorganic Chemistry overview history",
+        "Inorganic Chemistry concepts fundamentals",
+        "types of inorganic chemistry"
+      ]
+    },
+    {
+      "index": 244,
+      "slug": "analytical_chemistry",
+      "heading": "Analytical Chemistry",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Analytical Chemistry",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Analytical Chemistry",
+        "Analytical Chemistry overview history",
+        "Analytical Chemistry concepts fundamentals",
+        "types of analytical chemistry"
+      ]
+    },
+    {
+      "index": 245,
+      "slug": "science",
+      "heading": "Science",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Science",
+        "Category:Scientific method",
+        "Category:History of science"
+      ],
+      "queries": [
+        "Science",
+        "Science overview history",
+        "Science concepts fundamentals",
+        "types of science"
+      ]
+    },
+    {
+      "index": 246,
+      "slug": "x_rays",
+      "heading": "X-rays",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:X-rays",
+        "Category:Radiography",
+        "Category:Electromagnetic radiation"
+      ],
+      "queries": [
+        "X-rays",
+        "X-rays overview history",
+        "X-rays concepts fundamentals",
+        "types of x-rays"
+      ]
+    },
+    {
+      "index": 247,
+      "slug": "photonics",
+      "heading": "Photonics",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Photonics",
+        "Category:Technology"
+      ],
+      "queries": [
+        "Photonics",
+        "Photonics overview history",
+        "Photonics concepts fundamentals",
+        "types of photonics"
+      ]
+    },
+    {
+      "index": 248,
+      "slug": "cryptography",
+      "heading": "Cryptography",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Cryptography",
+        "Category:Technology"
+      ],
+      "queries": [
+        "Cryptography",
+        "Cryptography overview history",
+        "Cryptography concepts fundamentals",
+        "types of cryptography"
+      ]
+    },
+    {
+      "index": 249,
+      "slug": "cybernetics",
+      "heading": "Cybernetics",
+      "theme": "TECHNOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Cybernetics",
+        "Category:Technology"
+      ],
+      "queries": [
+        "Cybernetics",
+        "Cybernetics overview history",
+        "Cybernetics concepts fundamentals",
+        "types of cybernetics"
+      ]
+    },
+    {
+      "index": 250,
+      "slug": "toxicology",
+      "heading": "Toxicology",
+      "theme": "BIOLOGY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Toxicology",
+        "Category:Biology"
+      ],
+      "queries": [
+        "Toxicology",
+        "Toxicology overview history",
+        "Toxicology concepts fundamentals",
+        "types of toxicology"
+      ]
+    },
+    {
+      "index": 251,
+      "slug": "arithmetic_and_number_systems",
+      "heading": "Arithmetic and Number Systems",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Arithmetic",
+        "Category:Numeral systems",
+        "Category:Elementary mathematics"
+      ],
+      "queries": [
+        "Arithmetic Number Systems",
+        "Arithmetic Number Systems overview history",
+        "Arithmetic Number Systems concepts fundamentals",
+        "types of arithmetic number systems"
+      ]
+    },
+    {
+      "index": 252,
+      "slug": "geometry",
+      "heading": "Geometry",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Geometry",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Geometry",
+        "Geometry overview history",
+        "Geometry concepts fundamentals",
+        "types of geometry"
+      ]
+    },
+    {
+      "index": 253,
+      "slug": "algebra",
+      "heading": "Algebra",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Algebra",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Algebra",
+        "Algebra overview history",
+        "Algebra concepts fundamentals",
+        "types of algebra"
+      ]
+    },
+    {
+      "index": 254,
+      "slug": "trigonometry",
+      "heading": "Trigonometry",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Trigonometry",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Trigonometry",
+        "Trigonometry overview history",
+        "Trigonometry concepts fundamentals",
+        "types of trigonometry"
+      ]
+    },
+    {
+      "index": 255,
+      "slug": "statistics_and_probability",
+      "heading": "Statistics and Probability",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Statistics",
+        "Category:Probability theory",
+        "Category:Statistical inference"
+      ],
+      "queries": [
+        "Statistics Probability",
+        "Statistics Probability overview history",
+        "Statistics Probability concepts fundamentals",
+        "types of statistics probability"
+      ]
+    },
+    {
+      "index": 256,
+      "slug": "linear_algebra",
+      "heading": "Linear Algebra",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Linear Algebra",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Linear Algebra",
+        "Linear Algebra overview history",
+        "Linear Algebra concepts fundamentals",
+        "types of linear algebra"
+      ]
+    },
+    {
+      "index": 257,
+      "slug": "differential_equations",
+      "heading": "Differential Equations",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Differential Equations",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Differential Equations",
+        "Differential Equations overview history",
+        "Differential Equations concepts fundamentals",
+        "types of differential equations"
+      ]
+    },
+    {
+      "index": 258,
+      "slug": "discrete_mathematics",
+      "heading": "Discrete Mathematics",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Discrete Mathematics",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Discrete Mathematics",
+        "Discrete Mathematics overview history",
+        "Discrete Mathematics concepts fundamentals",
+        "types of discrete mathematics"
+      ]
+    },
+    {
+      "index": 259,
+      "slug": "number_theory",
+      "heading": "Number Theory",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Number Theory",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Number Theory",
+        "Number Theory overview history",
+        "Number Theory concepts fundamentals",
+        "types of number theory"
+      ]
+    },
+    {
+      "index": 260,
+      "slug": "pure_mathematics",
+      "heading": "Pure Mathematics",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Pure Mathematics",
+        "Category:Physical sciences"
+      ],
+      "queries": [
+        "Pure Mathematics",
+        "Pure Mathematics overview history",
+        "Pure Mathematics concepts fundamentals",
+        "types of pure mathematics"
+      ]
+    },
+    {
+      "index": 261,
+      "slug": "real_and_complex_analysis",
+      "heading": "Real and Complex Analysis",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Real analysis",
+        "Category:Complex analysis",
+        "Category:Mathematical analysis"
+      ],
+      "queries": [
+        "Real Complex Analysis",
+        "Real Complex Analysis overview history",
+        "Real Complex Analysis concepts fundamentals",
+        "types of real complex analysis"
+      ]
+    },
+    {
+      "index": 262,
+      "slug": "topology_and_abstract_algebra",
+      "heading": "Topology and Abstract Algebra",
+      "theme": "ASTRONOMY",
+      "poolGroup": "user_353_remaining",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Topology",
+        "Category:Abstract algebra",
+        "Category:Group theory"
+      ],
+      "queries": [
+        "Topology Abstract Algebra",
+        "Topology Abstract Algebra overview history",
+        "Topology Abstract Algebra concepts fundamentals",
+        "types of topology abstract algebra"
+      ]
+    },
+    {
+      "index": 263,
+      "slug": "plant_physiology_and_agronomy",
+      "heading": "Plant Physiology and Agronomy",
+      "theme": "BIOLOGY",
+      "poolGroup": "deferred_replacement",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Plant physiology",
+        "Category:Agronomy",
+        "Category:Photosynthesis"
+      ],
+      "queries": [
+        "Plant Physiology Agronomy",
+        "Plant Physiology Agronomy overview history",
+        "Plant Physiology Agronomy concepts fundamentals",
+        "types of plant physiology agronomy"
+      ]
+    },
+    {
+      "index": 264,
+      "slug": "geochemistry_and_carbon_cycle",
+      "heading": "Geochemistry and Carbon Cycle",
+      "theme": "WORLD",
+      "poolGroup": "deferred_replacement",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Geochemistry",
+        "Category:Carbon cycle",
+        "Category:Biogeochemical cycles"
+      ],
+      "queries": [
+        "Geochemistry Carbon Cycle",
+        "Geochemistry Carbon Cycle overview history",
+        "Geochemistry Carbon Cycle concepts fundamentals",
+        "types of geochemistry carbon cycle"
+      ]
+    },
+    {
+      "index": 265,
+      "slug": "coastal_geography_and_estuaries",
+      "heading": "Coastal Geography and Estuaries",
+      "theme": "WORLD",
+      "poolGroup": "deferred_replacement",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Coastal geography",
+        "Category:Estuaries",
+        "Category:Coastal landforms"
+      ],
+      "queries": [
+        "Coastal Geography Estuaries",
+        "Coastal Geography Estuaries overview history",
+        "Coastal Geography Estuaries concepts fundamentals",
+        "types of coastal geography estuaries"
+      ]
+    },
+    {
+      "index": 266,
+      "slug": "regional_geography_and_cultural_landscapes",
+      "heading": "Regional Geography and Cultural Landscapes",
+      "theme": "WORLD",
+      "poolGroup": "deferred_replacement",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Regional geography",
+        "Category:Cultural landscapes",
+        "Category:Human geography"
+      ],
+      "queries": [
+        "Regional Geography Cultural Landscapes",
+        "Regional Geography Cultural Landscapes overview history",
+        "Regional Geography Cultural Landscapes concepts fundamentals",
+        "types of regional geography cultural landscapes"
+      ]
+    },
+    {
+      "index": 267,
+      "slug": "urban_geography_and_megacities",
+      "heading": "Urban Geography and Megacities",
+      "theme": "WORLD",
+      "poolGroup": "deferred_replacement",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Urban geography",
+        "Category:Megacities",
+        "Category:Urban studies"
+      ],
+      "queries": [
+        "Urban Geography Megacities",
+        "Urban Geography Megacities overview history",
+        "Urban Geography Megacities concepts fundamentals",
+        "types of urban geography megacities"
+      ]
+    },
+    {
+      "index": 268,
+      "slug": "paleogeography_and_ancient_continents",
+      "heading": "Paleogeography and Ancient Continents",
+      "theme": "WORLD",
+      "poolGroup": "deferred_replacement",
+      "targetMinPassages": 15,
+      "targetMaxPassages": 100,
+      "sourcePreference": "en_wiki",
+      "contentRule": "clean_prose",
+      "categories": [
+        "Category:Paleogeography",
+        "Category:Supercontinents",
+        "Category:Plate tectonics"
+      ],
+      "queries": [
+        "Paleogeography Ancient Continents",
+        "Paleogeography Ancient Continents overview history",
+        "Paleogeography Ancient Continents concepts fundamentals",
+        "types of paleogeography ancient continents"
+      ]
+    }
+  ]
+}

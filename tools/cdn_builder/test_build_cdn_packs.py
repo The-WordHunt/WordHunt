@@ -1015,21 +1015,68 @@ class AutoHarvestLevelsTests(unittest.TestCase):
             idx += 1
         return " ".join(out)
 
-    def test_all_98_configs_match_topics_index_verbatim(self) -> None:
+    def test_all_100_configs_match_topics_index_verbatim(self) -> None:
         import topic_harvest_configs
 
         idx_path = Path(__file__).resolve().parent / "curated_batches" / "topics_index.json"
         data = json.loads(idx_path.read_text(encoding="utf-8"))
         by_num = {int(b["batchNumber"]): b for b in data["batches"]}
 
-        self.assertEqual(sorted(topic_harvest_configs.TOPIC_HARVEST_CONFIGS.keys()), list(range(3, 101)))
+        self.assertEqual(sorted(topic_harvest_configs.TOPIC_HARVEST_CONFIGS.keys()), list(range(1, 101)))
+        active_headings: set[str] = set()
         for bnum, (heading, theme, categories, queries) in topic_harvest_configs.TOPIC_HARVEST_CONFIGS.items():
             ref = by_num[bnum]
             self.assertEqual(heading, ref["heading"], f"Heading mismatch at batch {bnum}")
             self.assertEqual(theme, ref["theme"], f"Theme mismatch at batch {bnum}")
-            self.assertGreaterEqual(len(categories), 4, f"Too few categories at batch {bnum}")
-            self.assertGreaterEqual(len(queries), 6, f"Too few queries at batch {bnum}")
+            self.assertGreaterEqual(len(categories), 6, f"Too few categories at batch {bnum}")
+            self.assertGreaterEqual(len(queries), 7, f"Too few queries at batch {bnum}")
             self.assertTrue(all(c.startswith("Category:") for c in categories), f"Bad category prefix at batch {bnum}")
+            low = heading.lower().strip()
+            self.assertNotIn(low, active_headings, f"Duplicate active heading: {heading}")
+            active_headings.add(low)
+
+        # Tier 1 readability & Batch 21 Books copyright safety metadata
+        self.assertEqual(topic_harvest_configs.SOURCE_PREFERENCES[1], "simple_wiki_first")
+        self.assertEqual(topic_harvest_configs.SOURCE_PREFERENCES[20], "simple_wiki_first")
+        self.assertEqual(topic_harvest_configs.SOURCE_PREFERENCES[21], "en_wiki")
+        self.assertEqual(topic_harvest_configs.CONTENT_RULES[21], "overview_only_no_copyrighted_book_text")
+        for bnum in (1, 4, 7, 19, 20, 21):
+            self.assertGreaterEqual(len(topic_harvest_configs.MUST_HAVE_TITLES.get(bnum, [])), 15)
+        self.assertIn("Cricket", topic_harvest_configs.MUST_HAVE_TITLES[20])
+        self.assertIn("Apple", topic_harvest_configs.MUST_HAVE_TITLES[7])
+        self.assertIn("Hammer", topic_harvest_configs.MUST_HAVE_TITLES[19])
+        seen_must: dict[str, int] = {}
+        for bnum, titles in topic_harvest_configs.MUST_HAVE_TITLES.items():
+            for title in titles:
+                key = topic_harvest_configs.normalize_title_key(title)
+                self.assertNotIn(key, seen_must, f"Duplicate mustHaveTitle '{title}' in batches {seen_must.get(key)} and {bnum}")
+                seen_must[key] = bnum
+
+        # Global dedup helper consistency
+        k1 = topic_harvest_configs.article_dedup_keys("Blue Whale!", "Large marine mammal living across oceans.")
+        k2 = topic_harvest_configs.article_dedup_keys("blue   whale", "Large marine mammal living across oceans!")
+        self.assertEqual(k1, k2)
+
+        # Extra/Hunt pool catalog parity & zero collisions across all 368 topics
+        extra_path = Path(__file__).resolve().parent / "extra_topics_catalog.json"
+        extra_data = json.loads(extra_path.read_text(encoding="utf-8"))
+        self.assertEqual(extra_data["topicCount"], 268)
+        self.assertEqual(len(extra_data["topics"]), 268)
+        extra_headings: set[str] = set()
+        extra_slugs: set[str] = set()
+        for entry in extra_data["topics"]:
+            hlow = entry["heading"].lower().strip()
+            slug = entry["slug"]
+            self.assertNotIn(hlow, active_headings, f"Extra collides with active: {entry['heading']}")
+            self.assertNotIn(hlow, extra_headings, f"Duplicate extra heading: {entry['heading']}")
+            self.assertNotIn(slug, extra_slugs, f"Duplicate extra slug: {slug}")
+            self.assertGreaterEqual(len(entry["categories"]), 2)
+            self.assertGreaterEqual(len(entry["queries"]), 3)
+            self.assertEqual(entry["targetMinPassages"], 15)
+            self.assertEqual(entry["targetMaxPassages"], 100)
+            extra_headings.add(hlow)
+            extra_slugs.add(slug)
+        self.assertEqual(len(active_headings) + len(extra_headings), 368)
 
     def test_junk_title_filter_blocks_lists_years_and_disambig(self) -> None:
         import auto_curated_levels
@@ -1155,16 +1202,16 @@ class ParquetHarvestTests(unittest.TestCase):
         import wiki_parquet_harvest
 
         rows = []
-        # 120 Sports articles (batch 3) + 120 Musical Instruments articles (batch 5)
+        # 120 Sports articles (v2 batch 20) + 120 Musical Instruments articles (v2 batch 24)
         for i in range(120):
             rows.append((
                 f"Olympic Sport Discipline {i + 1}",
-                self._make_topic_prose("team sport athletics Olympic sport", i + 1, 1120),
+                self._make_topic_prose("team sport athletics Olympic sport", i + 1, 1180),
                 f"https://en.wikipedia.org/wiki/Olympic_Sport_Discipline_{i + 1}",
             ))
             rows.append((
                 f"Traditional String Instrument {i + 1}",
-                self._make_topic_prose("string instrument musical instrument", i + 1000, 1120),
+                self._make_topic_prose("string instrument musical instrument", i + 1000, 1280),
                 f"https://en.wikipedia.org/wiki/Traditional_String_Instrument_{i + 1}",
             ))
         # Noise: junk list + short stub + unrelated topic
@@ -1173,7 +1220,7 @@ class ParquetHarvestTests(unittest.TestCase):
         rows.append(("Unrelated Coffee Recipe", self._make_topic_prose("espresso roasting bean", 8888, 1200), "https://example.org/coffee"))
 
         levels, reports, _ = wiki_parquet_harvest.harvest_batches_from_rows(
-            batch_nums=[3, 5],
+            batch_nums=[20, 24],
             row_iter=rows,
             seen_dedup_keys=set(),
             freq_ranks={},
@@ -1181,14 +1228,14 @@ class ParquetHarvestTests(unittest.TestCase):
             score_maturity_fn=lambda text, ranks, w: float(len(text.split()) % 19),
             clean_prose_fn=lambda text, is_g: text,
         )
-        self.assertTrue(reports[3]["allPassed"], reports[3])
-        self.assertTrue(reports[5]["allPassed"], reports[5])
+        self.assertTrue(reports[20]["allPassed"], reports[20])
+        self.assertTrue(reports[24]["allPassed"], reports[24])
         self.assertEqual(len(levels), 200)
-        b3_titles = {levels[lvl]["title"] for lvl in range(201, 301)}
-        b5_titles = {levels[lvl]["title"] for lvl in range(401, 501)}
-        self.assertTrue(all("Sport" in t for t in b3_titles))
-        self.assertTrue(all("Instrument" in t for t in b5_titles))
-        self.assertEqual(len(b3_titles & b5_titles), 0)
+        b20_titles = {levels[lvl]["title"] for lvl in range(1901, 2001)}
+        b24_titles = {levels[lvl]["title"] for lvl in range(2301, 2401)}
+        self.assertTrue(all("Sport" in t for t in b20_titles))
+        self.assertTrue(all("Instrument" in t for t in b24_titles))
+        self.assertEqual(len(b20_titles & b24_titles), 0)
 
     def test_engine2_defaults_are_rate_limit_safe(self) -> None:
         import inspect
@@ -1203,9 +1250,9 @@ class ParquetHarvestTests(unittest.TestCase):
         import auto_curated_levels
         import topic_harvest_configs
 
-        # Batch 98 Nanotechnology config should now have broad on-topic coverage
+        # Tier 5 Batch 98 (v2: Chemistry) config should have broad on-topic coverage
         heading, _, cats, queries = topic_harvest_configs.TOPIC_HARVEST_CONFIGS[98]
-        self.assertEqual(heading, "Nanotechnology")
+        self.assertEqual(heading, "Chemistry")
         self.assertGreaterEqual(len(cats), 12)
         self.assertGreaterEqual(len(queries), 12)
 
