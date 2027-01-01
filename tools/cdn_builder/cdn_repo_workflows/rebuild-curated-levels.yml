@@ -120,6 +120,7 @@ jobs:
             --batch-start "${{ env.BATCH_START }}" \
             --batch-end "${{ env.BATCH_END }}" \
             --max-shards "${{ env.MAX_SHARDS }}" \
+            --seed-categories \
             ${SIMPLE_ARG} \
             ${DEDUP_ARG} \
             --wordfreq-bin "${{ runner.temp }}/wordhunt_tools/app/src/main/assets/word_freq.bin" \

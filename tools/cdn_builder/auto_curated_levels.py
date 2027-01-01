@@ -45,14 +45,99 @@ BAD_TITLE_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 BAD_TITLE_SUBSTR_RE = re.compile(
-    r"(?:\(disambiguation\)|\(list\)|\bseason\b|\bchampionships\s+\d{4}\b|\b\d{4}\s+in\b)",
+    r"(?:\(disambiguation\)|\(list\)|\bseason\b|\bchampionships\s+\d{4}\b|\b\d{4}\s+in\b|"
+    r"\bat the \d{4}\s+(?:summer|winter)\s+olympics\b|\bairlines\s+flight\s+\d+\b|\bflight\s+\d{2,4}\b)",
+    re.IGNORECASE,
+)
+MEDIA_PAREN_RE = re.compile(
+    r"\((?:[^)]*\b(?:film|movie|tv series|television series|tv show|television|miniseries|animated series|"
+    r"sitcom|soap opera|song|album|single|ep|soundtrack|band|musician|singer|rapper|composer|actor|actress|"
+    r"wrestler|footballer|opera|musical|play|novel|book|short story|poem|video game|board game|card game|"
+    r"role-playing game|comics?|manga|anime|episode|character|doctor who|middle-earth|star wars|marvel|"
+    r"dc comics|franchise|company|corporation|brand|record label|magazine|newspaper|radio station|tv channel|"
+    r"website|software|app|classification|sports club|club|high school|school|university|college|conf)\b[^)]*)\)$",
+    re.IGNORECASE,
+)
+CORP_NOISE_RE = re.compile(
+    r"(?:\b(?:inc\.|ltd\.|corp\.|llc\b|corporation\b|recording company\b|group limited\b|holdings\b|broadcasting\b|"
+    r"television networks?\b|high school\b|intercollegiate conference\b|athletic conference\b|video game\b))(?=\s|$|[),:])",
+    re.IGNORECASE,
+)
+WAR_BATTLE_PREFIX_RE = re.compile(
+    r"^(?:battle of|siege of|wars of|war of|treaty of|massacre of|bombing of|shooting of|murder of|assassination of)\s+",
     re.IGNORECASE,
 )
 YEAR_ONLY_RE = re.compile(r"^\d{3,4}s?(?:\s+(?:BC|AD|BCE|CE))?$", re.IGNORECASE)
 DISAMBIG_RE = re.compile(r"\b(?:may refer to|can refer to|commonly refers to)\s*:", re.IGNORECASE)
 
+# Batches where media/corporate/history titles are legitimately part of the topic
+_MEDIA_ALLOWED_BATCHES: Set[int] = {21, 22, 27, 28, 35, 36, 87, 88}
+_CORP_ALLOWED_BATCHES: Set[int] = {35, 36, 70, 71, 74}
+_WAR_ALLOWED_BATCHES: Set[int] = {60, 61, 62, 63, 64, 65, 66, 67}
 
-def is_junk_wiki_title(title: str) -> bool:
+# Kid-safety blocklist for Tier 1 (Batches 1..20)
+_TIER1_SENSITIVE_RE = re.compile(
+    r"\b(?:genital mutilation|sexual abuse|sexual assault|rape|torture|suicide|homicide|murder|"
+    r"massacre|genocide|slavery|slave power|slave trade|abortion|terrorism|terrorist|pornography|"
+    r"prostitution|drug trafficking|assault rifle|submachine gun|machine gun|battle rifle|"
+    r"nuclear weapon|execution|beheading|lynching|pedophil|incest|holocaust)\b",
+    re.IGNORECASE,
+)
+
+# Off-topic lead descriptions that disqualify an article from Tier 1 (1..20)
+_TIER1_OFFTOPIC_LEAD_RE = re.compile(
+    r"\b(?:is an? (?:19|20)\d{2}\s+(?:\w+\s+){0,4}(?:film|movie|novel|video game|song|album|book|opera|musical|play|television|tv)|"
+    r"is an? (?:\w+\s+){0,3}(?:television series|tv series|animated series|sitcom|reality television|rock band|pop band|hip hop group|"
+    r"video game|action-adventure game|first-person shooter|role-playing game|rhythm game|fictional character|"
+    r"multinational technology company|automotive company|car manufacturer|company|corporation|portable media player|"
+    r"record label|recording company|comic book|manga series|anime series|athletic conference|intercollegiate|public research university|"
+    r"high school|sports club|athletics program|college football|airline flight|scheduled passenger flight|weapon|battle rifle|assault rifle|"
+    r"military conflict|naval battle|armed conflict)|"
+    r"was an? (?:\w+\s+){0,4}(?:film|movie|television series|tv series|rock band|fictional character|canadian athlete|english king|"
+    r"king of england|queen of england|monarch|roman emperor|politician|prime minister|president|dictator|actor|actress|singer|rapper|"
+    r"songwriter|musician|wrestler|serial killer|general|commander|scheduled passenger flight|naval battle|military operation))\b",
+    re.IGNORECASE,
+)
+
+# Positive domain lead cues for homonym-heavy Tier 1 batches
+_TIER1_DOMAIN_LEAD_PATTERNS: Dict[int, re.Pattern[str]] = {
+    1: re.compile(r"\b(?:species|mammal|animal|vertebrate|carnivore|herbivore|omnivore|amphibian|reptile|marsupial|primate|rodent|feline|canine|predator|wildlife|domesticated|genus|fauna|zoo|pet)\b", re.IGNORECASE),
+    2: re.compile(r"\b(?:bird|avian|species of bird|passerine|raptor|waterfowl|plumage|wingspan|feathers?|flightless|ornitholog|parrot|eagle|hawk|owl|penguin|duck|swan|goose|songbird|seabird)\b", re.IGNORECASE),
+    3: re.compile(r"\b(?:insect|arthropod|beetle|butterfly|moth|ant|bee|wasp|hornet|dragonfly|damselfly|grasshopper|cricket|locust|cicada|mosquito|larva|pollinator|entomolog|colony|hexapod)\b", re.IGNORECASE),
+    4: re.compile(r"\b(?:marine|oceanic|aquatic|pelagic|species|fish|shark|whale|dolphin|cetacean|coral|reef|octopus|squid|cephalopod|crustacean|crab|lobster|shrimp|jellyfish|starfish|mollus[ck]|sea turtle|seal|walrus|kelp|sea)\b", re.IGNORECASE),
+    5: re.compile(r"\b(?:tree|woody plant|conifer|deciduous|evergreen|shrub|bark|canopy|timber|forestry|oak|pine|maple|palm|birch|spruce|cedar|willow|redwood|sequoia|eucalyptus|bamboo|genus)\b", re.IGNORECASE),
+    6: re.compile(r"\b(?:flower|flowering plant|blossom|petal|ornamental plant|perennial|annual plant|bulb|herbaceous|orchid|rose|lily|tulip|daisy|sunflower|iris|lotus|pollinat|botan|garden plant)\b", re.IGNORECASE),
+    7: re.compile(r"\b(?:fruit|vegetable|edible|cultivar|berry|citrus|legume|tuber|root vegetable|leafy|melon|gourd|banana|apple|mango|orange|tomato|potato|carrot|onion|garlic|spinach|broccoli|cabbage|lettuce|cucumber|pea|bean|lentil|harvest|vitamin)\b", re.IGNORECASE),
+    8: re.compile(r"\b(?:garden|gardening|horticultur|botanical|landscape|arboretum|bonsai|flowerbed|orchard|greenhouse|soil|compost|lawn|park|planter|shrub)\b", re.IGNORECASE),
+    9: re.compile(r"\b(?:forest|rainforest|woodland|jungle|taiga|savanna|canopy|biodiversity|national forest|old-growth|deforestation|ecosystem|trees|timber|biome)\b", re.IGNORECASE),
+    10: re.compile(r"\b(?:mountain|peak|summit|elevation|range|alps|himalaya|andes|volcanic|alpine|ridge|slope|glacier|terrain|metres|meters|feet above sea level)\b", re.IGNORECASE),
+    11: re.compile(r"\b(?:river|tributary|drainage basin|watershed|estuary|delta|waterway|stream|flows|flowing|bank|confluence|hydropower|channel)\b", re.IGNORECASE),
+    12: re.compile(r"\b(?:lake|freshwater|saltwater lake|reservoir|lagoon|basin|shoreline|surface area|depth|watershed|tributary|glacial lake|crater lake|inland)\b", re.IGNORECASE),
+    13: re.compile(r"\b(?:ocean|sea|marine|current|tide|salinity|trench|abyssal|continental shelf|arctic|pacific|atlantic|indian ocean|southern ocean|gulf|strait|reef|sea ice)\b", re.IGNORECASE),
+    14: re.compile(r"\b(?:island|archipelago|islet|atoll|coastline|surrounded by water|off the coast|volcanic island|coral island|isle|peninsula)\b", re.IGNORECASE),
+    15: re.compile(r"\b(?:desert|arid|semi-arid|dunes?|sand|sahara|gobi|oasis|precipitation|rainfall|dry region|steppe|scrub|xerophyte|cactus)\b", re.IGNORECASE),
+    16: re.compile(r"\b(?:volcano|volcanic|eruption|lava|magma|crater|caldera|pyroclastic|ash|stratovolcano|shield volcano|geyser|tectonic|seismic|geotherm)\b", re.IGNORECASE),
+    17: re.compile(r"\b(?:weather|meteorolog|atmosphere|atmospheric|cloud|rain|rainfall|snow|wind|storm|thunderstorm|lightning|fog|humidity|temperature|front|pressure|forecast|precipitation|monsoon|breeze)\b", re.IGNORECASE),
+    18: re.compile(r"\b(?:natural disaster|earthquake|tsunami|hurricane|typhoon|cyclone|tornado|flood|wildfire|drought|landslide|avalanche|blizzard|heat wave|eruption|famine|storm|tropical storm|magnitude)\b", re.IGNORECASE),
+    19: re.compile(r"\b(?:hand tool|power tool|cutting tool|measuring tool|tool used|fastener|implement|utensil|hardware|workshop|carpentry|woodworking|wrench|hammer|screwdriver|pliers|chisel|saw|drill|scissors|ruler|tape measure|knife|broom|shovel|rake|axe|ladder|clamp|lever|plane)\b", re.IGNORECASE),
+    20: re.compile(r"\b(?:sport|team sport|individual sport|olympic|athletic|track and field|martial art|racket|bat-and-ball|players|team|scoring|rules|ball|swimming|running|jumping|cycling|boxing|tennis|cricket|football|basketball|baseball|volleyball|hockey|golf|badminton|chess)\b", re.IGNORECASE),
+}
+
+# Subcategory exclusion keywords so BFS expansion stays clean across all 100 batches
+SUBCAT_EXCLUDE_SUBSTRINGS: Tuple[str, ...] = (
+    "by country", "by year", "by century", "by decade", "by city", "by state",
+    "by region", "by continent", "lists of", "stubs", "templates", "wikipedia",
+    "organizations", "people", "associations", "federations", "films", "movies",
+    "video games", "songs", "albums", "singles", "novels", "books", "comics",
+    "manga", "anime", "television", "fictional", "characters", "in popular culture",
+    "companies", "corporations", "brands", "teams", "clubs", "conferences",
+    "seasons", "championships", "tournaments", "battles", "wars", "awards",
+    "competitions", "venues", "stadiums", "high schools", "universities",
+    "colleges", "diseases", "pests", "terminology", "occupations", "museums",
+)
+
+
+def is_junk_wiki_title(title: str, batch_num: Optional[int] = None) -> bool:
     t = (title or "").strip()
     if not t or len(t) < 2 or len(t) > 100:
         return True
@@ -65,9 +150,39 @@ def is_junk_wiki_title(title: str) -> bool:
     # Drop pure season/tournament-year titles like "2018 FIFA World Cup" or "1994 NBA Finals"
     if re.match(r"^(?:19|20)\d{2}[–\-]\d{2,4}\s+", t):
         return True
-    if re.match(r"^(?:19|20)\d{2}\s+.{0,40}(?:tour|season|cup|games|election|olympics|championship|series|award|open|grand prix)$", t, re.IGNORECASE):
+    if re.match(r"^(?:19|20)\d{2}\s+.{0,40}(?:tour|season|cup|games|election|olympics|championship|series|award|open|grand prix|eruption)$", t, re.IGNORECASE):
+        return True
+    if batch_num is not None and 1 <= batch_num <= 20:
+        if re.match(r"^(?:18|19|20)\d{2}\s+(?!met(?:re|er)s\b)", t, re.IGNORECASE):
+            return True
+    if batch_num not in _MEDIA_ALLOWED_BATCHES and MEDIA_PAREN_RE.search(t):
+        return True
+    if batch_num not in _CORP_ALLOWED_BATCHES and CORP_NOISE_RE.search(t):
+        return True
+    if batch_num not in _WAR_ALLOWED_BATCHES and WAR_BATTLE_PREFIX_RE.search(t):
+        return True
+    if batch_num == 20 and re.search(r"\b(?:conference|gryphons|vikings|hokies|monarchs|hurricanes|jaspers|tigers)\b", t, re.IGNORECASE):
         return True
     return False
+
+
+def is_off_topic_for_batch(title: str, lead_text: str, batch_num: Optional[int]) -> Tuple[bool, str]:
+    """
+    Secondary safety net catching homonyms, adult/sensitive topics, and media/
+    biography/corporate leaks inside Tier 1 (Batches 1..20) kid-friendly packs.
+    Returns `(is_off_topic, reason_tag)`.
+    """
+    if batch_num is None or not (1 <= batch_num <= 20):
+        return False, ""
+    head = f"{title or ''}\n{(lead_text or '')[:900]}"
+    if _TIER1_SENSITIVE_RE.search(head):
+        return True, "SENSITIVE_TIER1"
+    if _TIER1_OFFTOPIC_LEAD_RE.search((lead_text or "")[:700]):
+        return True, "OFFTOPIC_LEAD"
+    pos_re = _TIER1_DOMAIN_LEAD_PATTERNS.get(batch_num)
+    if pos_re is not None and not pos_re.search((lead_text or "")[:1200]):
+        return True, "OFFTOPIC_DOMAIN"
+    return False, ""
 
 
 _WORD_TOKEN_RE = re.compile(r"[A-Za-z]+")
@@ -205,7 +320,7 @@ def discover_wiki_candidates(
             if not st:
                 continue
             low = st.lower()
-            if any(bad in low for bad in ("by country", "by year", "by century", "by decade", "lists of", "stubs", "templates", "wikipedia", "organizations", "people", "associations", "federations")):
+            if any(bad in low for bad in SUBCAT_EXCLUDE_SUBSTRINGS):
                 continue
             out.append(st)
         return out
@@ -484,7 +599,7 @@ def harvest_batch_100(
     seen_cand_keys: Set[str] = set()
     for c in merged_candidates:
         title = str(c.get("title") or "").strip()
-        if not title or is_junk_wiki_title(title):
+        if not title or is_junk_wiki_title(title, batch_num=batch_num):
             continue
         tk = curated_levels.normalize_title_key(title)
         if tk in existing_title_keys or tk in seen_cand_keys:
@@ -542,8 +657,12 @@ def harvest_batch_100(
                 rejected_counts["MISSING_PAGE"] = rejected_counts.get("MISSING_PAGE", 0) + 1
                 continue
             resolved_title, cleaned_body, src_url = res
-            if is_junk_wiki_title(resolved_title):
+            if is_junk_wiki_title(resolved_title, batch_num=batch_num):
                 rejected_counts["JUNK_TITLE"] = rejected_counts.get("JUNK_TITLE", 0) + 1
+                continue
+            off_topic, off_reason = is_off_topic_for_batch(resolved_title, cleaned_body, batch_num)
+            if off_topic:
+                rejected_counts[off_reason] = rejected_counts.get(off_reason, 0) + 1
                 continue
             tk = curated_levels.normalize_title_key(resolved_title)
             if tk in existing_title_keys or tk in pool_title_keys:

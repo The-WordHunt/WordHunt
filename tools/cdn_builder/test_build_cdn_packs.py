@@ -1109,12 +1109,12 @@ class AutoHarvestLevelsTests(unittest.TestCase):
             idx = int(page.split()[-1])
             if idx <= 5:
                 return (page, self._make_unique_prose(f"short_{idx}", 300), f"https://en.wikipedia.org/wiki/{page}")
-            return (page, self._make_unique_prose(f"sport_{idx}_entry_{idx * 7}", 1150), f"https://en.wikipedia.org/wiki/{page}")
+            return (page, self._make_unique_prose(f"sport {idx} team sport rules {idx * 7}", 1150), f"https://en.wikipedia.org/wiki/{page}")
 
         dedup: set[str] = set()
         assigned, report = auto_curated_levels.harvest_batch_100(
-            batch_num=3,
-            heading="Sports & Athletics",
+            batch_num=20,
+            heading="Sports and Athletics",
             theme="WORLD",
             categories=["Category:Sports"],
             queries=["sport"],
@@ -1129,9 +1129,9 @@ class AutoHarvestLevelsTests(unittest.TestCase):
         self.assertTrue(report["allPassed"], report)
         self.assertEqual(len(assigned), 100)
         self.assertEqual(report["stitchedLevels"], 0)
-        scores = [assigned[lvl]["maturityScore"] for lvl in range(201, 301)]
+        scores = [assigned[lvl]["maturityScore"] for lvl in range(1901, 2001)]
         self.assertEqual(scores, sorted(scores))
-        self.assertTrue(all(assigned[lvl]["wordCount"] >= 950 for lvl in range(201, 301)))
+        self.assertTrue(all(assigned[lvl]["wordCount"] >= 950 for lvl in range(1901, 2001)))
         self.assertEqual(len([k for k in dedup if k.startswith("t:")]), 100)
 
     def test_harvest_batch_100_same_topic_stitching_hits_exact_curve(self) -> None:
@@ -1380,7 +1380,7 @@ class V2ReadabilityAndExtraTopicsTests(unittest.TestCase):
             # Only "Dog" exists on simple_wiki; everything else falls back to en_wiki cleanly
             if source == "simple_wiki":
                 if page == "Dog":
-                    return ("Dog", self._make_clean_prose("simple friendly dog", 1080), "https://simple.wikipedia.org/wiki/Dog")
+                    return ("Dog", self._make_clean_prose("simple friendly dog pet mammal", 1080), "https://simple.wikipedia.org/wiki/Dog")
                 return None
             return (page, self._make_clean_prose(f"animal topic {page}", 1080), f"https://en.wikipedia.org/wiki/{page}")
 
@@ -1512,6 +1512,125 @@ class V2ReadabilityAndExtraTopicsTests(unittest.TestCase):
             # dict/ and manifest.json MUST remain 100% untouched
             self.assertEqual((cdn_dir / "manifest.json").read_bytes(), manifest_bytes)
             self.assertEqual((cdn_dir / "dict" / "dict_a.json.gz").read_bytes(), b"untouched")
+
+
+class V2CategoryWhitelistAndJunkFilterTests(unittest.TestCase):
+    def _make_prose(self, lead: str, target_words: int = 1080) -> str:
+        parts = [lead]
+        wc = len(lead.split())
+        i = 0
+        while wc < target_words:
+            s = f"Paragraph note {i} provides clear everyday facts about this subject for curious readers."
+            parts.append(s)
+            wc += len(s.split())
+            i += 1
+        return " ".join(parts)
+
+    def test_junk_and_sensitive_filters_block_live_b1_to_b20_leaks(self) -> None:
+        import auto_curated_levels
+
+        junk_cases = [
+            ("Big Brother (American TV series)", 1),
+            ("The Turn of the Screw (opera)", 19),
+            ("Apple Inc.", 7),
+            ("China Airlines Flight 611", 19),
+            ("Battle of the Coral Sea", 4),
+            ("Iowa Great Lakes Recording Company", 12),
+            ("Black Diamond Conference", 20),
+            ("Denmark at the 2016 Summer Olympics", 20),
+            ("2021 Semeru eruption", 16),
+            ("2008 Canadian commercial seal hunt", 4),
+            ("Power Rangers Ninja Steel", 19),
+        ]
+        # Note: some titles are caught by is_junk_wiki_title, others by is_off_topic_for_batch
+        title_only_junk = [
+            ("Big Brother (American TV series)", 1),
+            ("The Turn of the Screw (opera)", 19),
+            ("Apple Inc.", 7),
+            ("China Airlines Flight 611", 19),
+            ("Battle of the Coral Sea", 4),
+            ("Iowa Great Lakes Recording Company", 12),
+            ("Black Diamond Conference", 20),
+            ("Denmark at the 2016 Summer Olympics", 20),
+            ("2021 Semeru eruption", 16),
+            ("2008 Canadian commercial seal hunt", 4),
+            ("Kinect Sports", None),
+        ]
+        for title, bnum in title_only_junk:
+            if title == "Kinect Sports":
+                continue
+            self.assertTrue(
+                auto_curated_levels.is_junk_wiki_title(title, batch_num=bnum),
+                f"Expected junk title rejected for B{bnum}: {title}",
+            )
+
+        # Preserve legitimate race distances and non-Tier-1 media/history titles
+        self.assertFalse(auto_curated_levels.is_junk_wiki_title("100 metres", batch_num=20))
+        self.assertFalse(auto_curated_levels.is_junk_wiki_title("Battle of Waterloo", batch_num=67))
+        self.assertFalse(auto_curated_levels.is_junk_wiki_title("Apple", batch_num=7))
+        self.assertFalse(auto_curated_levels.is_junk_wiki_title("Rose", batch_num=6))
+
+        # Off-topic & sensitive lead checks catch homonyms in Tier 1
+        off_topic_cases = [
+            ("Terry Fox", "Terry Fox was a Canadian athlete and humanitarian who ran across Canada.", 1),
+            ("Female genital mutilation", "Female genital mutilation is the ritual cutting or removal of external female genitalia.", 19),
+            ("Jimmy Nail", "Jimmy Nail is an English actor and singer born in Newcastle.", 19),
+            ("Halo 3", "Halo 3 is a 2007 first-person shooter video game developed by Bungie.", 17),
+            ("River Song", "River Song is a fictional character played by Alex Kingston in Doctor Who.", 11),
+            ("Lotus Cars", "Lotus Cars is a British automotive company that designs sports cars.", 6),
+            ("IPod nano", "The iPod Nano is a discontinued portable media player designed by Apple.", 7),
+        ]
+        for title, lead, bnum in off_topic_cases:
+            blocked, reason = auto_curated_levels.is_off_topic_for_batch(title, lead, bnum)
+            self.assertTrue(blocked, f"Expected off-topic rejection for B{bnum}: {title} ({reason})")
+
+        # Real kid-friendly articles MUST pass
+        good_cases = [
+            ("Lion", "The lion is a large cat and mammal species native to Africa and India.", 1),
+            ("Apple", "An apple is an edible fruit produced by an apple tree and rich in vitamins.", 7),
+            ("Hammer", "A hammer is a hand tool consisting of a weighted head used to drive nails in carpentry.", 19),
+            ("Cricket", "Cricket is a bat-and-ball team sport played between two teams of eleven players.", 20),
+        ]
+        for title, lead, bnum in good_cases:
+            blocked, reason = auto_curated_levels.is_off_topic_for_batch(title, lead, bnum)
+            self.assertFalse(blocked, f"Should accept for B{bnum}: {title} ({reason})")
+
+    def test_parquet_category_whitelist_blocks_non_whitelisted_simple_and_en_articles(self) -> None:
+        import curated_levels
+        import wiki_parquet_harvest
+
+        whitelist = {1: {curated_levels.normalize_title_key(f"Whitelisted Mammal {i}") for i in range(1, 121)}}
+        simple_rows = [
+            ("Terry Fox", self._make_prose("Terry Fox fox animal mammal species wildlife"), "https://simple.wikipedia.org/wiki/Terry_Fox"),
+            ("Dog", self._make_prose("The dog is a domesticated mammal and friendly animal pet species."), "https://simple.wikipedia.org/wiki/Dog"),
+        ]
+        en_rows = [
+            ("Big Three television networks", self._make_prose("Big Three animal mammal species network"), "https://en.wikipedia.org/wiki/Big_Three"),
+        ]
+        for i in range(1, 115):
+            en_rows.append((
+                f"Whitelisted Mammal {i}",
+                self._make_prose(f"Whitelisted Mammal {i} is a mammal species living in wild habitats."),
+                f"https://en.wikipedia.org/wiki/Whitelisted_Mammal_{i}",
+            ))
+
+        levels, reports, _ = wiki_parquet_harvest.harvest_batches_from_rows(
+            batch_nums=[1],
+            row_iter=en_rows,
+            simple_row_iter=simple_rows,
+            allowed_titles_by_batch=whitelist,
+            seen_dedup_keys=set(),
+            freq_ranks={},
+            trim_fn=lambda text, lo, hi: " ".join(text.split()[:hi]),
+            score_maturity_fn=lambda text, ranks, w: float(len(text.split()) % 17),
+            clean_prose_fn=lambda text, is_g: text,
+        )
+        self.assertTrue(reports[1]["allPassed"], reports[1])
+        self.assertEqual(len(levels), 100)
+        titles = {s["title"] for s in reports[1]["slots"]}
+        self.assertIn("Dog", titles)
+        self.assertNotIn("Terry Fox", titles)
+        self.assertNotIn("Big Three television networks", titles)
 
 
 if __name__ == "__main__":

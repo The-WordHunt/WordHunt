@@ -60,6 +60,16 @@ STOPWORDS: Set[str] = {
     "category", "concepts", "methods", "techniques", "technique", "process", "processes",
     "design", "movement", "movements", "industry", "structures", "structure", "management",
     "analysis", "development", "control", "engineering", "technology", "applied", "pure",
+    # Ambiguous generic adjectives & homonym-magnet words
+    "big", "small", "great", "good", "bad", "green", "blue", "red", "black", "white",
+    "brown", "gold", "silver", "long", "short", "high", "low", "deep", "wide", "dry",
+    "wet", "hot", "cold", "fast", "slow", "hard", "soft", "light", "dark", "open",
+    "everyday", "hand", "foot", "head", "body", "home", "house", "household", "room",
+    "farm", "wild", "field", "games", "game", "play", "ball", "line", "point", "area",
+    "zone", "site", "place", "part", "unit", "item", "piece", "file", "level", "power",
+    "time", "year", "day", "night", "cut", "cutting", "measure", "measuring",
+    "instruments", "domestic", "domesticated", "common", "minor", "fasteners",
+    "tropical", "edible", "natural", "physical", "chemical", "biological",
 }
 
 
@@ -131,8 +141,9 @@ def score_article_for_batch(
     title_ph_hits = len(set(phrase_re.findall(title_low))) if phrase_re else 0
     lead_ph_hits = len(set(phrase_re.findall(lead_low))) if phrase_re else 0
 
-    # Strict relevance gate: must match title, exact phrase in lead, or >= 2 distinct domain keywords in lead!
-    if title_ph_hits == 0 and title_kw_hits == 0 and lead_ph_hits == 0 and lead_kw_hits < 2:
+    # Strict relevance gate (used only when Category whitelist is unavailable for a batch):
+    # must match exact phrase in title/lead, a keyword in title, or >= 3 distinct domain keywords in lead!
+    if title_ph_hits == 0 and title_kw_hits == 0 and lead_ph_hits == 0 and lead_kw_hits < 3:
         return 0.0
 
     body_kw_hits = min(10, len(set(kw_re.findall(body_sample_low)))) if kw_re else 0
@@ -143,6 +154,115 @@ def score_article_for_batch(
         + lead_kw_hits * 2.5
         + body_kw_hits * 0.45
     )
+
+
+def fetch_category_whitelist_for_batches(
+    batch_nums: Sequence[int],
+    http_get_json: Callable[..., Optional[Dict[str, Any]]],
+    max_titles_per_batch: int = 4500,
+    max_depth: int = 2,
+    max_subcats_per_cat: int = 10,
+    max_visited_cats_per_batch: int = 70,
+) -> Dict[int, Set[str]]:
+    """
+    Fetch real English Wikipedia Category member titles via lightweight metadata-only
+    `list=categorymembers` calls (`cmlimit=500`, ZERO article-text fetches!).
+    Returns `{batchNum: set_of_normalized_title_keys}` so Engine 1 Parquet can
+    strictly accept genuinely on-topic Wikipedia articles (no homonym/media leaks).
+    """
+    import urllib.parse
+
+    whitelist_by_batch: Dict[int, Set[str]] = {}
+    subcat_skip = auto_curated_levels.SUBCAT_EXCLUDE_SUBSTRINGS
+
+    for bnum in batch_nums:
+        cfg = topic_harvest_configs.TOPIC_HARVEST_CONFIGS.get(bnum)
+        if cfg is None:
+            continue
+        heading, _, categories, _ = cfg
+        allowed: Set[str] = {
+            curated_levels.normalize_title_key(t)
+            for t in topic_harvest_configs.MUST_HAVE_TITLES.get(bnum, [])
+            if t
+        }
+        queue: List[Tuple[str, int]] = [(c, 0) for c in categories]
+        visited: Set[str] = set()
+
+        while queue and len(visited) < max_visited_cats_per_batch and len(allowed) < max_titles_per_batch:
+            cat_title, depth = queue.pop(0)
+            cat_key = cat_title.strip().lower()
+            if not cat_key or cat_key in visited:
+                continue
+            visited.add(cat_key)
+
+            # 1. Fetch direct article pages (namespace 0)
+            cont: Optional[str] = None
+            pages_added_here = 0
+            while len(allowed) < max_titles_per_batch:
+                params_dict = {
+                    "action": "query",
+                    "list": "categorymembers",
+                    "cmtitle": cat_title,
+                    "cmnamespace": "0",
+                    "cmtype": "page",
+                    "cmlimit": "500",
+                    "format": "json",
+                }
+                if cont:
+                    params_dict["cmcontinue"] = cont
+                url = f"https://en.wikipedia.org/w/api.php?{urllib.parse.urlencode(params_dict)}"
+                data = http_get_json(url, timeout=15, retries=2)
+                if not data:
+                    break
+                members = data.get("query", {}).get("categorymembers", [])
+                for m in members:
+                    t = str(m.get("title") or "").strip()
+                    if not t or auto_curated_levels.is_junk_wiki_title(t, batch_num=bnum):
+                        continue
+                    tk = curated_levels.normalize_title_key(t)
+                    if tk:
+                        allowed.add(tk)
+                        pages_added_here += 1
+                cont = data.get("continue", {}).get("cmcontinue")
+                if not cont or pages_added_here >= 500:
+                    break
+
+            # 2. Expand clean subcategories up to max_depth (crucial for umbrella categories like Category:Mammals)
+            if depth < max_depth and len(visited) < max_visited_cats_per_batch and len(allowed) < max_titles_per_batch:
+                sub_url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
+                    "action": "query",
+                    "list": "categorymembers",
+                    "cmtitle": cat_title,
+                    "cmnamespace": "14",
+                    "cmtype": "subcat",
+                    "cmlimit": str(min(50, max(6, max_subcats_per_cat * 2))),
+                    "format": "json",
+                })
+                sub_data = http_get_json(sub_url, timeout=12, retries=2)
+                if sub_data:
+                    added_sub = 0
+                    for m in sub_data.get("query", {}).get("categorymembers", []):
+                        st = str(m.get("title") or "").strip()
+                        if not st:
+                            continue
+                        low = st.lower()
+                        if any(bad in low for bad in subcat_skip):
+                            continue
+                        if low in visited:
+                            continue
+                        queue.append((st, depth + 1))
+                        added_sub += 1
+                        if added_sub >= max_subcats_per_cat:
+                            break
+
+        whitelist_by_batch[bnum] = allowed
+        print(
+            f"[cats] B{bnum:02d} [{heading}]: {len(allowed):,} whitelisted titles "
+            f"(from {len(visited)} categories)",
+            flush=True,
+        )
+
+    return whitelist_by_batch
 
 
 def harvest_batches_from_rows(
@@ -157,11 +277,13 @@ def harvest_batches_from_rows(
     max_word_ratio: float = 1.25,
     max_articles_scanned: Optional[int] = None,
     simple_row_iter: Optional[Iterable[Tuple[str, str, str]]] = None,
+    allowed_titles_by_batch: Optional[Dict[int, Set[str]]] = None,
 ) -> Tuple[Dict[int, Dict[str, Any]], Dict[int, Dict[str, Any]], Set[str]]:
     """
     Single-pass streaming harvester over `(title, text, url)` tuples.
-    When `simple_row_iter` is supplied, Simple English Wikipedia rows are
-    scanned first for `simple_wiki_first` batches (Tier 1 readability).
+    When `allowed_titles_by_batch` is supplied (from `fetch_category_whitelist_for_batches`),
+    batches with a populated whitelist STRICTLY accept only Category-verified titles
+    or `mustHaveTitles` (in both Simple Wiki and English Wiki).
     Returns `(all_levels_by_num, audit_reports_by_batch, updated_seen_dedup_keys)`.
     """
     matchers: Dict[int, Dict[str, Any]] = {}
@@ -210,6 +332,17 @@ def harvest_batches_from_rows(
 
     existing_title_keys = {k for k in seen_dedup_keys if k.startswith("t:")}
     existing_body_fps = {k for k in seen_dedup_keys if k.startswith("b:")}
+    whitelist_active_batches: Set[int] = set()
+    allowed_title_to_batches: Dict[str, List[int]] = {}
+    fallback_kw_batches: Set[int] = set()
+    for bnum in batch_nums:
+        wl = (allowed_titles_by_batch or {}).get(bnum)
+        if wl and len(wl) >= 20:
+            whitelist_active_batches.add(bnum)
+            for wt in wl:
+                allowed_title_to_batches.setdefault(wt, []).append(bnum)
+        else:
+            fallback_kw_batches.add(bnum)
     simple_accepted_titles_by_batch: Dict[int, Set[str]] = {b: set() for b in batch_nums}
     seq = 0
     scanned = 0
@@ -233,15 +366,22 @@ def harvest_batches_from_rows(
                 continue
 
             iconic_batches = must_have_title_to_batches.get(tk) or []
+            whitelisted_batches = allowed_title_to_batches.get(tk) or []
             title_low = title.lower()
             lead_low = raw_text[:700].lower()
 
-            # Fast candidate batch pruning using iconic index + inverted keyword index on title + lead
+            # Fast candidate batch pruning:
+            # - Whitelisted batches accept ONLY exact Category-verified or iconic titles (ZERO homonym leaks!)
+            # - Fallback batches (only when --no-seed-categories or < 20 titles) use inverted keyword index
             hit_batches: Set[int] = set(iconic_batches)
-            for tok in TOKEN_RE.findall(title_low + " " + lead_low):
-                b_list = kw_to_batches.get(tok)
-                if b_list:
-                    hit_batches.update(b_list)
+            hit_batches.update(whitelisted_batches)
+            if fallback_kw_batches:
+                for tok in TOKEN_RE.findall(title_low + " " + lead_low):
+                    b_list = kw_to_batches.get(tok)
+                    if b_list:
+                        for b in b_list:
+                            if b in fallback_kw_batches:
+                                hit_batches.add(b)
             if not hit_batches:
                 continue
 
@@ -257,14 +397,26 @@ def harvest_batches_from_rows(
                     continue
                 if not is_simple and tk in simple_accepted_titles_by_batch[bnum]:
                     continue
+                if auto_curated_levels.is_junk_wiki_title(title, batch_num=bnum):
+                    continue
                 is_iconic = bnum in iconic_batches
+                is_whitelisted = bnum in whitelisted_batches
+                if bnum in whitelist_active_batches and not (is_iconic or is_whitelisted):
+                    continue
+                off_topic, _ = auto_curated_levels.is_off_topic_for_batch(title, raw_text[:1200], bnum)
+                if off_topic:
+                    continue
                 score = score_article_for_batch(title_low, lead_low, body_sample_low, matchers[bnum])
                 if is_iconic:
-                    score = max(score, 10.0) + 40.0
-                elif score < 4.5:
+                    score = max(score, 12.0) + 40.0
+                elif is_whitelisted:
+                    # Category-verified articles start with a clean solid base score
+                    score = max(score, 10.0) + 12.0
+                elif score < 5.5:
                     continue
                 if is_simple:
-                    score += 10.0
+                    # Gentle tiebreaker (NOT +10.0!) so Simple Wiki wins for the same on-topic article
+                    score += 3.0
                 cap = heap_cap_by_batch[bnum]
                 fill_ratio = len(heaps[bnum]) / float(cap)
                 if (is_iconic and not best_is_iconic) or score > best_score + 0.8 or (
@@ -285,6 +437,9 @@ def harvest_batches_from_rows(
 
             cleaned = clean_prose_fn(raw_text, False).strip()
             if not cleaned:
+                continue
+            off_topic_clean, _ = auto_curated_levels.is_off_topic_for_batch(title, cleaned[:1200], best_batch)
+            if off_topic_clean:
                 continue
             ok, _, wc, _ = auto_curated_levels._check_single_article_quality(
                 title,
@@ -578,6 +733,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--batch-end", type=int, default=100, help="End batch inclusive (1..100)")
     parser.add_argument("--max-shards", type=int, default=TOTAL_SHARDS, help="Max Parquet shards to scan (1..41, default: 41)")
     parser.add_argument("--include-simple-wiki", action="store_true", help="Scan Simple English Wikipedia first for Tier 1 readability")
+    parser.add_argument("--seed-categories", action="store_true", default=True, help="Fetch exact Wikipedia Category title whitelists before Parquet scan (default: on)")
+    parser.add_argument("--no-seed-categories", action="store_true", help="Disable Category title whitelisting (use keyword fallback only)")
     parser.add_argument("--dedup-all-cdn", action="store_true", help="Seed dedup from all existing CDN batches outside batch_start..batch_end")
     parser.add_argument("--wordfreq-bin", default="app/src/main/assets/word_freq.bin")
     parser.add_argument("--out-cdn", required=True, help="CDN repo output directory")
@@ -632,6 +789,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         else None
     )
 
+    allowed_titles_by_batch: Optional[Dict[int, Set[str]]] = None
+    if args.seed_categories and not args.no_seed_categories:
+        print(
+            f"[cats] Building Wikipedia Category title whitelists for batches {args.batch_start}..{args.batch_end} "
+            "(metadata only, zero article-text fetches) ...",
+            flush=True,
+        )
+        allowed_titles_by_batch = fetch_category_whitelist_for_batches(
+            batch_nums=batch_nums,
+            http_get_json=levels_fetcher._http_get_json,
+        )
+
     all_levels, reports, _ = harvest_batches_from_rows(
         batch_nums=batch_nums,
         row_iter=_iter_hf_parquet_rows(max_shards=args.max_shards, cache_dir=Path(args.cache_dir)),
@@ -641,6 +810,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         score_maturity_fn=levels_fetcher.compute_reading_maturity,
         clean_prose_fn=levels_fetcher.clean_level_prose,
         simple_row_iter=simple_iter,
+        allowed_titles_by_batch=allowed_titles_by_batch,
     )
 
     audit_dir = Path(args.audit_dir) if args.audit_dir else Path(args.cache_dir) / "audits"
