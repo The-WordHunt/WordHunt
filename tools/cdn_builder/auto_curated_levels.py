@@ -46,7 +46,8 @@ BAD_TITLE_PREFIX_RE = re.compile(
 )
 BAD_TITLE_SUBSTR_RE = re.compile(
     r"(?:\(disambiguation\)|\(list\)|\bseason\b|\bchampionships\s+\d{4}\b|\b\d{4}\s+in\b|"
-    r"\bat the \d{4}\s+(?:summer|winter)\s+olympics\b|\bairlines\s+flight\s+\d+\b|\bflight\s+\d{2,4}\b)",
+    r"\bat the \d{4}\s+(?:summer|winter)\s+olympics\b|\bairlines\s+flight\s+\d+\b|\bflight\s+\d{2,4}\b|"
+    r"\bnew year honours\b|\bbirthday honours\b|\bhonours list\b)",
     re.IGNORECASE,
 )
 MEDIA_PAREN_RE = re.compile(

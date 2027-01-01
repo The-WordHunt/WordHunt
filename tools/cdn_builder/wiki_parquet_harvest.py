@@ -179,6 +179,10 @@ def fetch_category_whitelist_for_batches(
         if cfg is None:
             continue
         subcat_skip = auto_curated_levels.subcat_exclude_for_batch(bnum)
+        # Tier 5 batches (10.7k -> 20k words/level) need much larger verified pools
+        eff_max_titles = max(max_titles_per_batch, 9000) if bnum >= 81 else max_titles_per_batch
+        eff_max_depth = max(max_depth, 3) if bnum >= 81 else max_depth
+        eff_max_visited = max(max_visited_cats_per_batch, 130) if bnum >= 81 else max_visited_cats_per_batch
         heading, _, categories, _ = cfg
         allowed: Set[str] = {
             curated_levels.normalize_title_key(t)
@@ -188,7 +192,7 @@ def fetch_category_whitelist_for_batches(
         queue: List[Tuple[str, int]] = [(c, 0) for c in categories]
         visited: Set[str] = set()
 
-        while queue and len(visited) < max_visited_cats_per_batch and len(allowed) < max_titles_per_batch:
+        while queue and len(visited) < eff_max_visited and len(allowed) < eff_max_titles:
             cat_title, depth = queue.pop(0)
             cat_key = cat_title.strip().lower()
             if not cat_key or cat_key in visited:
@@ -198,7 +202,7 @@ def fetch_category_whitelist_for_batches(
             # 1. Fetch direct article pages (namespace 0)
             cont: Optional[str] = None
             pages_added_here = 0
-            while len(allowed) < max_titles_per_batch:
+            while len(allowed) < eff_max_titles:
                 params_dict = {
                     "action": "query",
                     "list": "categorymembers",
@@ -228,7 +232,7 @@ def fetch_category_whitelist_for_batches(
                     break
 
             # 2. Expand clean subcategories up to max_depth (crucial for umbrella categories like Category:Mammals)
-            if depth < max_depth and len(visited) < max_visited_cats_per_batch and len(allowed) < max_titles_per_batch:
+            if depth < eff_max_depth and len(visited) < eff_max_visited and len(allowed) < eff_max_titles:
                 sub_url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
                     "action": "query",
                     "list": "categorymembers",
