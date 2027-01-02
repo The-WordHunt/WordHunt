@@ -62,7 +62,6 @@ import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.SectionKicker
 import com.example.ui.theme.ClayBorder
-import com.example.ui.theme.ClayCardBorder
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
 import com.example.ui.theme.ClayGreenLip

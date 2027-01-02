@@ -388,6 +388,15 @@ fun ClayCard(
     }
 }
 
+private fun isNeutralSurfaceButton(color: Color, enabled: Boolean): Boolean {
+    return !enabled ||
+        color == ClayWhite ||
+        color == ClaySoftTray ||
+        color == ClayCardBottom ||
+        color == ClayCanvas ||
+        (color.red + color.green + color.blue) / 3f > 0.72f
+}
+
 /**
  * Duolingo-style Tactile Flat Button: solid flat face with a stationary darker bottom lip
  * that the face presses cleanly down into on tap. Zero gradients, zero shadow halos.
@@ -415,10 +424,16 @@ fun ClayButton(
     )
 
     val actualBase = if (enabled) baseColor else ClaySoftTray
-    val actualLip = if (enabled) lipColor else ClayBorder
+    val actualLip = if (enabled) {
+        lipColor
+    } else if (activeClayPalette.isDark) {
+        ClayWhiteLip
+    } else {
+        ClayBorder
+    }
     val tactileLip = lipHeight.coerceIn(2.dp, 4.dp)
-    val isLightButton = !enabled || (actualBase.red + actualBase.green + actualBase.blue) / 3f > 0.72f
-    val buttonBorderColor = if (isLightButton) ClayBorder else Color.Transparent
+    val showBorder = isNeutralSurfaceButton(actualBase, enabled)
+    val buttonBorderColor = if (showBorder) ClayBorder else Color.Transparent
     val density = LocalDensity.current
     val lipPx = with(density) { tactileLip.toPx() }
     val pressProvider = remember { { pressProgress } }
@@ -439,8 +454,8 @@ fun ClayButton(
                 shadowAlpha = 0f,
                 bottomShadeAlpha = 0f,
                 topHighlightAlpha = 0f,
-                isLightFill = isLightButton,
-                borderWidth = if (isLightButton) 1.dp else 0.dp,
+                isLightFill = showBorder,
+                borderWidth = if (showBorder) 1.dp else 0.dp,
                 lipHeight = tactileLip,
                 pressProgressProvider = pressProvider
             )
@@ -488,10 +503,16 @@ fun ClayIconButton(
     )
 
     val actualBase = if (enabled) baseColor else ClaySoftTray
-    val actualLip = if (enabled) lipColor else ClayBorder
+    val actualLip = if (enabled) {
+        lipColor
+    } else if (activeClayPalette.isDark) {
+        ClayWhiteLip
+    } else {
+        ClayBorder
+    }
     val tactileLip = lipHeight.coerceIn(2.dp, 3.5.dp)
-    val isLightButton = !enabled || (actualBase.red + actualBase.green + actualBase.blue) / 3f > 0.72f
-    val buttonBorderColor = if (isLightButton) ClayBorder else Color.Transparent
+    val showBorder = isNeutralSurfaceButton(actualBase, enabled)
+    val buttonBorderColor = if (showBorder) ClayBorder else Color.Transparent
     val density = LocalDensity.current
     val lipPx = with(density) { tactileLip.toPx() }
     val pressProvider = remember { { pressProgress } }
@@ -512,8 +533,8 @@ fun ClayIconButton(
                 shadowAlpha = 0f,
                 bottomShadeAlpha = 0f,
                 topHighlightAlpha = 0f,
-                isLightFill = isLightButton,
-                borderWidth = if (isLightButton) 1.dp else 0.dp,
+                isLightFill = showBorder,
+                borderWidth = if (showBorder) 1.dp else 0.dp,
                 lipHeight = tactileLip,
                 pressProgressProvider = pressProvider
             )

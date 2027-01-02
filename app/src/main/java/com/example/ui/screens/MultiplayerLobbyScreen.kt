@@ -995,7 +995,7 @@ private fun LobbyPlayerRow(
                         .size(42.dp)
                         .clip(CircleShape)
                         .background(if (onSlotClick != null) teamAccent.copy(alpha = 0.14f) else ClayBorder.copy(alpha = 0.7f))
-                        .border(1.5.dp, if (onSlotClick != null) teamAccent.copy(alpha = 0.5f) else Color.White, CircleShape),
+                        .border(1.5.dp, if (onSlotClick != null) teamAccent.copy(alpha = 0.5f) else ClayBorder, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     if (onSlotClick != null) {

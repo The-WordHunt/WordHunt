@@ -148,7 +148,6 @@ import com.example.ui.theme.ClayBlueLip
 import com.example.ui.theme.ClayBlueTop
 import com.example.ui.theme.ClayBorder
 import com.example.ui.theme.ClayCanvas
-import com.example.ui.theme.ClayCardBorder
 import com.example.ui.theme.ClayCoinPillTop
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer

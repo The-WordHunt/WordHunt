@@ -373,15 +373,7 @@ private fun SplashBadgeBackdrop(modifier: Modifier = Modifier) {
         val corner = w * 0.22f
         val lipDepth = h * 0.042f
 
-        // Soft ambient drop shadow beneath the clay badge
-        drawRoundRect(
-            color = Color(0x361E4EA8),
-            topLeft = Offset(w * 0.06f, h * 0.09f),
-            size = Size(w * 0.88f, h * 0.88f),
-            cornerRadius = CornerRadius(corner, corner)
-        )
-
-        // Extruded bottom clay lip
+        // Extruded flat bottom lip
         drawRoundRect(
             color = SplashBadgeBlueLip,
             topLeft = Offset(0f, lipDepth),
@@ -389,13 +381,9 @@ private fun SplashBadgeBackdrop(modifier: Modifier = Modifier) {
             cornerRadius = CornerRadius(corner, corner)
         )
 
-        // Main puffy #2B6EDF clay face
+        // Flat solid #2B6EDF badge face
         drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(SplashBadgeBlueTop, SplashBadgeBlue, Color(0xFF2460CC)),
-                startY = 0f,
-                endY = h - lipDepth
-            ),
+            color = SplashBadgeBlue,
             topLeft = Offset.Zero,
             size = Size(w, h - lipDepth * 0.72f),
             cornerRadius = CornerRadius(corner, corner)
@@ -505,39 +493,20 @@ private fun SplashTileRow(
                         val corner = size.width * 0.27f
                         val lip = size.height * 0.13f
                         val faceHeight = size.height - lip
-                        val faceBrush = Brush.verticalGradient(
-                            colors = listOf(spec.topColor, spec.baseColor),
-                            startY = 0f,
-                            endY = faceHeight
-                        )
                         onDrawBehind {
-                            // Subtle contact shadow on blue clay base
-                            drawRoundRect(
-                                color = Color(0x4012316B),
-                                topLeft = Offset(0f, lip * 1.15f),
-                                size = Size(size.width, size.height - lip * 0.45f),
-                                cornerRadius = CornerRadius(corner, corner)
-                            )
-                            // Thick 3D clay lip
+                            // Flat solid bottom lip
                             drawRoundRect(
                                 color = spec.lipColor,
                                 topLeft = Offset(0f, lip),
                                 size = Size(size.width, size.height - lip),
                                 cornerRadius = CornerRadius(corner, corner)
                             )
-                            // Plump upper tile face
+                            // Flat solid upper tile face
                             drawRoundRect(
-                                brush = faceBrush,
+                                color = spec.baseColor,
                                 topLeft = Offset.Zero,
                                 size = Size(size.width, faceHeight),
                                 cornerRadius = CornerRadius(corner, corner)
-                            )
-                            // Glossy top-edge specular highlight
-                            drawRoundRect(
-                                color = Color(0x52FFFFFF),
-                                topLeft = Offset(size.width * 0.14f, size.height * 0.06f),
-                                size = Size(size.width * 0.72f, size.height * 0.14f),
-                                cornerRadius = CornerRadius(size.height * 0.07f, size.height * 0.07f)
                             )
                         }
                     },
