@@ -617,10 +617,12 @@ fun LexiHuntApp(
 
         composable(ROUTE_SETTINGS) { settingsEntry ->
             val offlineDictStatus by viewModel.offlineDictStatus.collectAsStateWithLifecycle()
+            val cdnRefreshState by viewModel.cdnRefreshState.collectAsStateWithLifecycle()
             val authUser by viewModel.authUser.collectAsStateWithLifecycle()
             val isDeletingAccount by viewModel.isDeletingAccount.collectAsStateWithLifecycle()
             LaunchedEffect(Unit) {
                 viewModel.refreshOfflineDictStatus(allowManifestRefresh = true)
+                viewModel.refreshCachedCdnVersion()
             }
             SettingsScreen(
                 isDarkTheme = preferences.darkThemeEnabled,
@@ -631,6 +633,8 @@ fun LexiHuntApp(
                 onDownloadOfflineDict = viewModel::startOfflineDictionaryDownload,
                 onStopOfflineDict = viewModel::stopOfflineDictionaryDownload,
                 onCancelOfflineDict = viewModel::cancelOfflineDictionaryDownload,
+                cdnRefreshState = cdnRefreshState,
+                onRefreshCdnData = viewModel::refreshCdnDataFromSettings,
                 onToggleDarkTheme = viewModel::setDarkThemeEnabled,
                 onSelectReadingTheme = viewModel::selectReadingTheme,
                 onSelectReadingFont = viewModel::selectReadingFont,

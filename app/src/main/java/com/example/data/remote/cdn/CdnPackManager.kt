@@ -146,6 +146,56 @@ class CdnPackManager(
     suspend fun refreshManifestForNews(force: Boolean = false): CdnManifest? =
         refreshManifestInternal(force = force, ttlMs = NEWS_MANIFEST_TTL_MS)
 
+    suspend fun getCachedManifestVersion(): String? =
+        runCatching { cdnStateStore.getCachedManifestJson() }
+            .getOrNull()
+            ?.let(::parseManifestJson)
+            ?.contentVersion
+            ?.takeIf { it.isNotBlank() }
+
+    /**
+     * Strictly fetches a fresh `manifest.json` from the network (bypassing TTL, ETag, and HTTP
+     * caches), clears parsed in-memory pack caches on success, and returns a [Result] so Settings
+     * can report success vs. offline/error explicitly instead of silently serving stale cache.
+     */
+    suspend fun forceRefreshManifestFromNetwork(): Result<CdnManifest> = manifestMutex.withLock {
+        val baseUrl = resolveBaseUrl()
+        if (baseUrl.isBlank()) {
+            return@withLock Result.failure(IllegalStateException("CDN URL is not configured."))
+        }
+
+        val nowMs = clockMs()
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url("$baseUrl/manifest.json?t=$nowMs")
+                .header("Cache-Control", "no-cache")
+                .get()
+                .build()
+
+            runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        error("HTTP ${resp.code}")
+                    }
+                    val bodyJson = resp.body?.string().orEmpty()
+                    val parsed = parseManifestJson(bodyJson)
+                        ?: error("Invalid manifest response")
+                    if (parsed.schemaVersion != SUPPORTED_SCHEMA_VERSION) {
+                        error("Unsupported manifest schema v${parsed.schemaVersion}")
+                    }
+                    val newEtag = resp.header("ETag")
+                    cdnStateStore.saveManifest(
+                        manifestJson = bodyJson,
+                        etag = newEtag,
+                        checkedAtMs = nowMs
+                    )
+                    clearMemoryCaches()
+                    parsed
+                }
+            }
+        }
+    }
+
     private suspend fun refreshManifestInternal(
         force: Boolean,
         ttlMs: Long
@@ -164,23 +214,30 @@ class CdnPackManager(
             return@withLock cachedManifest
         }
 
-        val cachedEtag = if (cachedManifest != null) {
+        val cachedEtag = if (!force && cachedManifest != null) {
             runCatching { cdnStateStore.getManifestEtag() }.getOrNull()
         } else {
             null
         }
 
         return@withLock withContext(Dispatchers.IO) {
+            val manifestUrl = if (force) {
+                "$baseUrl/manifest.json?t=$nowMs"
+            } else {
+                "$baseUrl/manifest.json"
+            }
             val reqBuilder = Request.Builder()
-                .url("$baseUrl/manifest.json")
+                .url(manifestUrl)
                 .get()
-            if (!cachedEtag.isNullOrBlank()) {
+            if (force) {
+                reqBuilder.header("Cache-Control", "no-cache")
+            } else if (!cachedEtag.isNullOrBlank()) {
                 reqBuilder.header("If-None-Match", cachedEtag)
             }
 
             runCatching {
                 client.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (resp.code == 304 && cachedManifest != null) {
+                    if (!force && resp.code == 304 && cachedManifest != null) {
                         cdnStateStore.updateManifestLastChecked(nowMs)
                         return@use cachedManifest
                     }
@@ -198,6 +255,9 @@ class CdnPackManager(
                         etag = newEtag,
                         checkedAtMs = nowMs
                     )
+                    if (force) {
+                        clearMemoryCaches()
+                    }
                     parsed
                 }
             }.getOrElse {

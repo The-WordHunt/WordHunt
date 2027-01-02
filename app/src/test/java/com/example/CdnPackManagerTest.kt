@@ -1139,6 +1139,107 @@ class CdnPackManagerTest {
         }
     }
 
+    @Test
+    fun forceRefreshManifestFromNetwork_bypassesEtagAndCacheAndReportsErrors() = runBlocking {
+        val tempDir = Files.createTempDirectory("cdn_force_refresh_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+            val bodyText = (1..140).joinToString(" ") { "word$it" }
+            val topicJson = """{"articles":[{"id":"t1","title":"Cached Topic","body":"$bodyText","wordCount":140,"source":"WIKIPEDIA"}]}"""
+            val topicGz = gzipUtf8(topicJson)
+            val topicSha = sha256Hex(topicGz)
+
+            fun manifestJson(version: String) = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "$version",
+                  "generatedAtUtc": "2027-01-01T12:00:00Z",
+                  "dictionaryPacks": [],
+                  "levelBatches": [],
+                  "newsPacks": [],
+                  "topicPacks": [
+                    {"id":"topic_animals","categoryId":"animals","path":"topics/topic_animals.json.gz","sha256":"$topicSha","compressedBytes":${topicGz.size},"entryCount":1}
+                  ]
+                }
+            """.trimIndent()
+
+            var serverVersion = "2027.01.01.1000"
+            var serverStatus = 200
+            val capturedIfNoneMatch = mutableListOf<String?>()
+            val capturedCacheControl = mutableListOf<String?>()
+            val capturedHasTimestamp = mutableListOf<Boolean>()
+
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    val path = req.url.encodedPath
+                    if (path.endsWith("/manifest.json")) {
+                        capturedIfNoneMatch.add(req.header("If-None-Match"))
+                        capturedCacheControl.add(req.header("Cache-Control"))
+                        capturedHasTimestamp.add(!req.url.queryParameter("t").isNullOrBlank())
+                        val body = if (serverStatus == 200) {
+                            manifestJson(serverVersion).toByteArray(Charsets.UTF_8)
+                        } else {
+                            ByteArray(0)
+                        }
+                        return@addInterceptor Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(serverStatus)
+                            .message(if (serverStatus == 200) "OK" else "Server Error")
+                            .header("ETag", "\"etag-$serverVersion\"")
+                            .body(body.toResponseBody("application/json".toMediaType()))
+                            .build()
+                    }
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(topicGz.toResponseBody("application/gzip".toMediaType()))
+                        .build()
+                }
+                .build()
+
+            var now = 1_700_000_000_000L
+            val manager = CdnPackManager(
+                context = null,
+                client = client,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.example.invalid" },
+                cacheRootDir = cacheDir,
+                clockMs = { now }
+            )
+
+            // Warm manifest cache and parsed in-memory topic cache
+            assertEquals("2027.01.01.1000", manager.refreshManifest(force = false)?.contentVersion)
+            assertNotNull(manager.getOrFetchTopicPassage("animals", allowNetwork = true))
+            assertEquals(1, manager.cachedPackCounts().third)
+
+            // Simulate remote repo update within TTL window
+            now += 5_000L
+            serverVersion = "2027.01.01.2000"
+            val forced = manager.forceRefreshManifestFromNetwork()
+            assertTrue(forced.isSuccess)
+            assertEquals("2027.01.01.2000", forced.getOrNull()?.contentVersion)
+            assertEquals("2027.01.01.2000", manager.getCachedManifestVersion())
+            assertNull(capturedIfNoneMatch.last())
+            assertEquals("no-cache", capturedCacheControl.last())
+            assertTrue(capturedHasTimestamp.last())
+            // Memory caches cleared on forced refresh
+            assertEquals(Triple(0, 0, 0), manager.cachedPackCounts())
+
+            // HTTP error fails explicitly instead of silently returning stale cached manifest
+            now += 5_000L
+            serverStatus = 503
+            val failed = manager.forceRefreshManifestFromNetwork()
+            assertTrue(failed.isFailure)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
     private fun createStateStore(dir: File): CdnStateStore {
         val ds = PreferenceDataStoreFactory.create(
             produceFile = { File(dir, "wordhunt_cdn_prefs.preferences_pb") }

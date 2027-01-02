@@ -184,6 +184,14 @@
     <string name="settings_test_ad_status_loading">Loading…</string>
     <string name="settings_test_ad_status_ready">Ready</string>
     <string name="settings_test_ad_status_showing">Showing…</string>
+    <string name="settings_cdn_refresh_title">Refresh Content Data</string>
+    <string name="settings_cdn_refresh_desc">Check for the latest levels, topics, and dictionary updates from the online data repo.</string>
+    <string name="settings_cdn_refresh_desc_version">Current version: v%1$s. Tap to check for the latest updates from the online data repo.</string>
+    <string name="settings_cdn_refresh_button">Refresh Content</string>
+    <string name="settings_cdn_refresh_checking">Checking updates…</string>
+    <string name="settings_cdn_refresh_success">Content updated · v%1$s</string>
+    <string name="settings_cdn_refresh_offline">No internet connection. Connect and try again.</string>
+    <string name="settings_cdn_refresh_failed">Could not refresh content (%1$s). Try again.</string>
     <string name="settings_placeholder_title">More settings coming soon</string>
     <string name="settings_placeholder_desc">Audio, notifications, and gameplay preferences will be added here in an upcoming update.</string>
     <string name="settings_delete_account_title">Delete Cloud Account</string>

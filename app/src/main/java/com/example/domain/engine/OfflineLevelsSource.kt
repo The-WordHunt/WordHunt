@@ -15,17 +15,21 @@ import java.util.Random
 import java.util.zip.GZIPInputStream
 
 /**
- * Offline loader for Campaign Levels (1..10,000).
+ * Loader for Campaign Levels (1..10,000).
  *
- * 1) Checks `app/src/main/assets/levels/` for a user-supplied file:
+ * 1) Checks the live CDN batch pack ([CdnPackManager]) first so published data-repo updates
+ *    take effect immediately (local SHA-verified `.json.gz` cache or online download).
+ *
+ * 2) Falls back to bundled `app/src/main/assets/levels/` (v2 Batch 1: Animals) when offline
+ *    or if the CDN pack is unavailable:
  *      - `level_0001.txt` (or `level_1.txt`)
  *      - `level_0001.txt.gz` (or `level_1.txt.gz`)
- *    Line 1 is treated as the Headline/Title if it is <= 12 words without a trailing period;
+ *    Line 1 is treated as the Headline/Title if it is <= 14 words without terminal punctuation;
  *    all remaining lines form the body paragraphs.
  *
- * 2) Until you populate `assets/levels/` with all 10,000 texts, deterministically generates
- *    unique, non-repeating offline dummy editorial passages matching the exact power-curve word
- *    count for that level (1,000 words at Level 1 -> 20,000 words at Level 10,000).
+ * 3) Final guaranteed fallback: deterministically generates unique, non-repeating offline dummy
+ *    editorial passages matching the exact power-curve word count for that level
+ *    (1,000 words at Level 1 -> 20,000 words at Level 10,000).
  */
 class OfflineLevelsSource(
     private val context: Context?,
@@ -38,13 +42,7 @@ class OfflineLevelsSource(
         val safeLevel = level.coerceIn(1, LevelSpec.MAX_CAMPAIGN_LEVEL)
         val targetWordCount = LevelSpec.offlineCampaignWordCount(safeLevel)
 
-        // Layer 1: Bundled APK assets/levels/ (v2 Batch 1: Animals, finalized in Step 35).
-        val assetCandidate = tryReadFromAssetsFolder(safeLevel, targetWordCount)
-        if (assetCandidate != null) {
-            return@withContext assetCandidate
-        }
-
-        // Layer 2: CDN batch pack (local cache or online batch download)
+        // Layer 1: CDN batch pack (SHA-verified local cache or live download).
         val cdnCandidate = runCatching {
             cdnPackManager?.getOrFetchCampaignLevel(safeLevel)
         }.getOrNull()
@@ -52,7 +50,13 @@ class OfflineLevelsSource(
             return@withContext cdnCandidate
         }
 
-        // Layer 1 guaranteed fallback
+        // Layer 2: Bundled APK assets/levels/ offline fallback (v2 Batch 1: Animals).
+        val assetCandidate = tryReadFromAssetsFolder(safeLevel, targetWordCount)
+        if (assetCandidate != null) {
+            return@withContext assetCandidate
+        }
+
+        // Layer 3: guaranteed deterministic fallback.
         generateDummyOfflinePassage(safeLevel, targetWordCount)
     }
 

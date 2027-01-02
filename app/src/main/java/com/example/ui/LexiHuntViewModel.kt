@@ -112,6 +112,16 @@ sealed interface GlobalLeaderboardUiState {
     data class Error(val message: String) : GlobalLeaderboardUiState
 }
 
+enum class CdnRefreshStatus { IDLE, REFRESHING, UPDATED, OFFLINE, ERROR }
+
+data class CdnRefreshUiState(
+    val status: CdnRefreshStatus = CdnRefreshStatus.IDLE,
+    val contentVersion: String? = null,
+    val errorDetail: String? = null
+) {
+    val isRefreshing: Boolean get() = status == CdnRefreshStatus.REFRESHING
+}
+
 data class GameUiState(
     val session: PuzzleSession? = null,
     val score: Int = 0,
@@ -452,6 +462,9 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
 
     private val _offlineDictStatus = MutableStateFlow(OfflineDictStatus())
     val offlineDictStatus: StateFlow<OfflineDictStatus> = _offlineDictStatus.asStateFlow()
+
+    private val _cdnRefreshState = MutableStateFlow(CdnRefreshUiState())
+    val cdnRefreshState: StateFlow<CdnRefreshUiState> = _cdnRefreshState.asStateFlow()
 
     private val _globalLeaderboardState = MutableStateFlow<GlobalLeaderboardUiState>(GlobalLeaderboardUiState.Idle)
     val globalLeaderboardState: StateFlow<GlobalLeaderboardUiState> = _globalLeaderboardState.asStateFlow()
@@ -3587,6 +3600,55 @@ class LexiHuntViewModel(application: Application) : AndroidViewModel(application
             val status = passageRepository.getOfflineDictStatus(allowManifestRefresh = allowManifestRefresh)
             if (offlineDictJob?.isActive != true) {
                 _offlineDictStatus.value = status
+            }
+        }
+    }
+
+    fun refreshCachedCdnVersion() {
+        viewModelScope.launch {
+            val version = cdnPackManager.getCachedManifestVersion()
+            _cdnRefreshState.update { current ->
+                if (current.contentVersion == version) current else current.copy(contentVersion = version)
+            }
+        }
+    }
+
+    fun refreshCdnDataFromSettings(onFeedback: (String) -> Unit = {}) {
+        if (_cdnRefreshState.value.isRefreshing) return
+        val app = getApplication<Application>()
+        if (!isOnline()) {
+            val msg = app.getString(com.example.R.string.settings_cdn_refresh_offline)
+            _cdnRefreshState.update {
+                it.copy(status = CdnRefreshStatus.OFFLINE, errorDetail = null)
+            }
+            onFeedback(msg)
+            return
+        }
+
+        _cdnRefreshState.update {
+            it.copy(status = CdnRefreshStatus.REFRESHING, errorDetail = null)
+        }
+        viewModelScope.launch {
+            val result = cdnPackManager.forceRefreshManifestFromNetwork()
+            result.onSuccess { manifest ->
+                _cdnRefreshState.value = CdnRefreshUiState(
+                    status = CdnRefreshStatus.UPDATED,
+                    contentVersion = manifest.contentVersion,
+                    errorDetail = null
+                )
+                refreshOfflineDictStatus(allowManifestRefresh = false)
+                onFeedback(app.getString(com.example.R.string.settings_cdn_refresh_success, manifest.contentVersion))
+            }.onFailure { err ->
+                val detail = err.message?.takeIf { it.isNotBlank() } ?: "network error"
+                val latestCached = cdnPackManager.getCachedManifestVersion()
+                _cdnRefreshState.update {
+                    it.copy(
+                        status = CdnRefreshStatus.ERROR,
+                        contentVersion = latestCached ?: it.contentVersion,
+                        errorDetail = detail
+                    )
+                }
+                onFeedback(app.getString(com.example.R.string.settings_cdn_refresh_failed, detail))
             }
         }
     }

@@ -107,6 +107,8 @@ import com.example.data.remote.cdn.OfflineDictStatus
 import com.example.domain.model.HighlighterPreferences
 import com.example.domain.model.ReadingFontOption
 import com.example.domain.model.ReadingPaperTheme
+import com.example.ui.CdnRefreshStatus
+import com.example.ui.CdnRefreshUiState
 import com.example.ui.components.ClayButton
 import com.example.ui.components.ClayCard
 import com.example.ui.components.ClayIconButton
@@ -158,6 +160,8 @@ fun SettingsScreen(
     onDownloadOfflineDict: () -> Unit = {},
     onStopOfflineDict: () -> Unit = {},
     onCancelOfflineDict: () -> Unit = {},
+    cdnRefreshState: CdnRefreshUiState = CdnRefreshUiState(),
+    onRefreshCdnData: (onFeedback: (String) -> Unit) -> Unit = {},
     onToggleDarkTheme: (Boolean) -> Unit,
     onSelectReadingTheme: (ReadingPaperTheme) -> Unit = {},
     onSelectReadingFont: (ReadingFontOption) -> Unit = {},
@@ -295,6 +299,22 @@ fun SettingsScreen(
                             onDownload = onDownloadOfflineDict,
                             onStop = onStopOfflineDict,
                             onCancel = onCancelOfflineDict
+                        )
+
+                        // Manual CDN content refresh (checks latest manifest bypassing cache TTL)
+                        CdnRefreshCard(
+                            state = cdnRefreshState,
+                            onRefresh = {
+                                onRefreshCdnData { message ->
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar(
+                                            message = message,
+                                            duration = SnackbarDuration.Short
+                                        )
+                                    }
+                                }
+                            }
                         )
 
                         // Test Rewarded Ad card (official Google test unit only)
@@ -1149,6 +1169,191 @@ private fun FullWidthHighlighterStyleButton(
                 tint = ClayMutedInk,
                 modifier = Modifier.size(24.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun CdnRefreshCard(
+    state: CdnRefreshUiState,
+    onRefresh: () -> Unit
+) {
+    val isRefreshing = state.isRefreshing
+    val isUpdated = state.status == CdnRefreshStatus.UPDATED
+    val isError = state.status == CdnRefreshStatus.OFFLINE || state.status == CdnRefreshStatus.ERROR
+
+    val badgeBg = when {
+        isUpdated -> ClayGreenContainer
+        isError -> ClayRedContainer
+        else -> ClayBlueContainer
+    }
+    val badgeBorder = when {
+        isUpdated -> ClayGreen.copy(alpha = 0.4f)
+        isError -> ClayRed.copy(alpha = 0.4f)
+        else -> ClayBlue.copy(alpha = 0.4f)
+    }
+    val badgeTint = when {
+        isUpdated -> OnClayGreenContainer
+        isError -> OnClayRedContainer
+        else -> OnClayBlueContainer
+    }
+    val cardBottomColor = when {
+        isUpdated -> ClayGreenContainer.copy(alpha = 0.4f)
+        isError -> ClayRedContainer.copy(alpha = 0.35f)
+        else -> ClayCardBottom
+    }
+
+    val descriptionText = if (!state.contentVersion.isNullOrBlank()) {
+        stringResource(R.string.settings_cdn_refresh_desc_version, state.contentVersion)
+    } else {
+        stringResource(R.string.settings_cdn_refresh_desc)
+    }
+
+    val statusLine = when (state.status) {
+        CdnRefreshStatus.REFRESHING -> stringResource(R.string.settings_cdn_refresh_checking)
+        CdnRefreshStatus.UPDATED -> stringResource(
+            R.string.settings_cdn_refresh_success,
+            state.contentVersion.orEmpty()
+        )
+        CdnRefreshStatus.OFFLINE -> stringResource(R.string.settings_cdn_refresh_offline)
+        CdnRefreshStatus.ERROR -> stringResource(
+            R.string.settings_cdn_refresh_failed,
+            state.errorDetail ?: "network error"
+        )
+        CdnRefreshStatus.IDLE -> null
+    }
+    val statusLineColor = when {
+        isUpdated -> OnClayGreenContainer
+        isError -> ClayRed
+        else -> OnClayBlueContainer
+    }
+
+    ClayCard(
+        topColor = ClayWhite,
+        bottomColor = cardBottomColor,
+        lipColor = ClayWhiteLip,
+        cornerRadius = 22.dp,
+        lipHeight = 5.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_cdn_refresh_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = badgeBg,
+                    border = BorderStroke(1.dp, badgeBorder),
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        when {
+                            isRefreshing -> CircularProgressIndicator(
+                                color = badgeTint,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            isUpdated -> Icon(
+                                imageVector = Icons.Rounded.CloudDone,
+                                contentDescription = null,
+                                tint = badgeTint,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = badgeTint,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_cdn_refresh_title),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 18.sp,
+                        color = ClayInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = descriptionText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClayMutedInk,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!statusLine.isNullOrBlank()) {
+                        Text(
+                            text = statusLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusLineColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("settings_cdn_refresh_status")
+                        )
+                    }
+                }
+            }
+
+            ClayButton(
+                onClick = onRefresh,
+                enabled = !isRefreshing,
+                topColor = ClayBlueTop,
+                baseColor = ClayBlue,
+                lipColor = ClayBlueLip,
+                cornerRadius = 16.dp,
+                lipHeight = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .testTag("settings_cdn_refresh_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Text(
+                        text = stringResource(
+                            if (isRefreshing) R.string.settings_cdn_refresh_checking
+                            else R.string.settings_cdn_refresh_button
+                        ),
+                        fontFamily = FredokaFontFamily,
+                        fontSize = 15.5.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
