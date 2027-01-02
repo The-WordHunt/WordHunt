@@ -38,7 +38,7 @@ data class GlobalLeaderboardResult(
 /**
  * Lean one-shot Firestore repository for `dailyChallenges/{utcDateKey}/entries/{uid}`.
  * Matches `firestore.rules` and `firestore.indexes.json` 1:1 (immutable first-completion entry,
- * default Top 20 / expandable Top 50 query ordered by score DESC, accuracyPct DESC, elapsedSeconds ASC).
+ * Top 50 query ordered by score DESC, accuracyPct DESC, elapsedSeconds ASC).
  */
 class DailyChallengeRepository(
     private val db: FirebaseFirestore,
@@ -119,7 +119,7 @@ class DailyChallengeRepository(
     }
 
     /**
-     * Fetches the day's top leaderboard (default Top 20, expandable to Top 50) with a single Spark-friendly `get()` query.
+     * Fetches the UTC day's Top 50 leaderboard with a single Spark-friendly `get()` query.
      */
     suspend fun fetchTopLeaderboard(
         utcDateKey: String,
@@ -149,7 +149,7 @@ class DailyChallengeRepository(
                 myEntry = entries[myIdx]
                 myRank = myIdx + 1
             } else if (snapshot.size().toLong() < safeLimit) {
-                // Entire day's leaderboard was already returned; no extra doc read needed.
+                // Full leaderboard fits on this page, so absence means user hasn't submitted yet.
                 myEntry = null
                 myRank = null
             } else {
@@ -196,32 +196,35 @@ class DailyChallengeRepository(
 
         fun encodeCacheJson(result: GlobalLeaderboardResult): String {
             val root = JSONObject()
-            root.put("dateKey", result.utcDateKey)
-            val entriesArr = JSONArray()
-            result.topEntries.forEach { entriesArr.put(encodeEntry(it)) }
-            root.put("entries", entriesArr)
-            result.myEntry?.let { root.put("myEntry", encodeEntry(it)) }
-            result.myRank?.let { root.put("myRank", it) }
+            root.put("utcDateKey", result.utcDateKey)
+            val arr = JSONArray()
+            result.topEntries.forEach { arr.put(entryToJson(it)) }
+            root.put("topEntries", arr)
+            if (result.myEntry != null) {
+                root.put("myEntry", entryToJson(result.myEntry))
+            }
+            if (result.myRank != null) {
+                root.put("myRank", result.myRank)
+            }
             return root.toString()
         }
 
-        fun decodeCacheJson(json: String): GlobalLeaderboardResult? {
+        fun decodeCacheJson(rawJson: String): GlobalLeaderboardResult? {
+            if (rawJson.isBlank()) return null
             return runCatching {
-                val root = JSONObject(json)
-                val dateKey = root.optString("dateKey", "").trim()
-                if (!DATE_KEY_REGEX.matches(dateKey)) return null
-                val arr = root.optJSONArray("entries") ?: JSONArray()
-                val entries = buildList(arr.length()) {
-                    for (i in 0 until arr.length()) {
-                        arr.optJSONObject(i)?.let(::decodeEntry)?.let(::add)
-                    }
+                val root = JSONObject(rawJson)
+                val dateKey = root.optString("utcDateKey").trim()
+                if (!DATE_KEY_REGEX.matches(dateKey)) return@runCatching null
+                val arr = root.optJSONArray("topEntries") ?: JSONArray()
+                val entries = ArrayList<GlobalLeaderboardEntry>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    jsonToEntry(obj)?.let { entries.add(it) }
                 }
-                val myEntry = root.optJSONObject("myEntry")?.let(::decodeEntry)
+                val myEntry = root.optJSONObject("myEntry")?.let(::jsonToEntry)
                 val myRank = if (root.has("myRank") && !root.isNull("myRank")) {
                     root.optInt("myRank").takeIf { it > 0 }
-                } else {
-                    null
-                }
+                } else null
                 GlobalLeaderboardResult(
                     utcDateKey = dateKey,
                     topEntries = entries,
@@ -231,7 +234,7 @@ class DailyChallengeRepository(
             }.getOrNull()
         }
 
-        private fun encodeEntry(entry: GlobalLeaderboardEntry): JSONObject = JSONObject().apply {
+        private fun entryToJson(entry: GlobalLeaderboardEntry): JSONObject = JSONObject().apply {
             put("uid", entry.uid)
             put("username", entry.username)
             put("displayName", entry.displayName)
@@ -244,16 +247,16 @@ class DailyChallengeRepository(
             put("submittedAtMs", entry.submittedAtMs)
         }
 
-        private fun decodeEntry(obj: JSONObject): GlobalLeaderboardEntry? {
-            val uid = obj.optString("uid", "").trim()
-            val username = obj.optString("username", "").trim()
-            if (uid.isEmpty() || username.isEmpty()) return null
+        private fun jsonToEntry(obj: JSONObject): GlobalLeaderboardEntry? {
+            val uid = obj.optString("uid").trim()
+            val username = obj.optString("username").trim()
+            if (uid.isBlank() || username.isBlank()) return null
             return GlobalLeaderboardEntry(
                 uid = uid,
                 username = username,
-                displayName = AvatarCatalog.sanitizeDisplayName(obj.optString("displayName", "")).ifBlank { username },
-                avatarId = AvatarCatalog.sanitizeId(obj.optString("avatarId", "")),
-                rankTier = AvatarCatalog.sanitizeRankTier(obj.optString("rankTier", "")),
+                displayName = AvatarCatalog.sanitizeDisplayName(obj.optString("displayName")).ifBlank { username },
+                avatarId = AvatarCatalog.sanitizeId(obj.optString("avatarId")),
+                rankTier = AvatarCatalog.sanitizeRankTier(obj.optString("rankTier")),
                 score = obj.optInt("score", 0).coerceIn(0, GlobalChallengeSpec.MAX_SCORE),
                 accuracyPct = obj.optInt("accuracyPct", 0).coerceIn(0, 100),
                 hintsUsed = obj.optInt("hintsUsed", 0).coerceIn(0, 500),

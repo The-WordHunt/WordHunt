@@ -1,21 +1,20 @@
 package com.example.ui.screens
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.animation.OvershootInterpolator
+import android.view.animation.DecelerateInterpolator
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -71,34 +70,22 @@ import com.example.ui.components.SectionKicker
 import com.example.ui.components.createSpringBounceEdgeEffectFactory
 import com.example.ui.theme.ClayBlue
 import com.example.ui.theme.ClayBlueLip
-import com.example.ui.theme.ClayBlueTop
 import com.example.ui.theme.ClayBorder
-import com.example.ui.theme.ClayCardBorder
-import com.example.ui.theme.ClayDefaultShadowTint
 import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
-import com.example.ui.theme.ClayGreenLip
-import com.example.ui.theme.ClayGreenTileBottom
 import com.example.ui.theme.ClayGreenTileLip
-import com.example.ui.theme.ClayGreenTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClayWhite
-import com.example.ui.theme.ClayYellow
-import com.example.ui.theme.ClayYellowContainer
+import com.example.ui.theme.ClayWhiteLip
 import com.example.ui.theme.ClayYellowLip
-import com.example.ui.theme.ClayYellowTileBottom
-import com.example.ui.theme.ClayYellowTop
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.LexiHuntTheme
 import com.example.ui.theme.LocalClayDarkTheme
 import com.example.ui.theme.OnClayGreenContainer
-import com.example.ui.theme.OnClayYellowContainer
 import com.example.ui.theme.activeClayPalette
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private const val VIEW_TYPE_HEADER = 0
 private const val VIEW_TYPE_LEVEL = 1
@@ -698,12 +685,13 @@ private fun LevelsFooterNote(state: LevelsFooterUiState) {
 }
 
 /**
- * Caches pure GPU Paint/shader styles for the 3 puffy clay button states (Default, Cleared, Current).
- * Zero BlurMaskFilter, zero software Bitmap baking, and zero per-frame allocations during 120Hz flings.
+ * Caches flat GPU Paint styles for the 3 Duolingo-style level tile states (Default, Cleared, Current).
+ * Renders 2 flat passes (stationary bottom lip + solid flat face) plus an optional crisp 1.dp border
+ * on neutral/cleared tiles. Zero shadows, zero gradients, zero blur, and zero per-frame allocations.
  */
 private class LevelCellStyleCache(
     context: Context,
-    val fredokaTypeface: Typeface
+    fredokaTypeface: Typeface
 ) {
     private val metrics = context.resources.displayMetrics
     private val density = metrics.density
@@ -711,10 +699,11 @@ private class LevelCellStyleCache(
 
     val bleedXPx: Float = 2.5f * density
     val bleedTopPx: Float = 1.5f * density
-    val bleedBottomPx: Float = 7.5f * density
+    val lipHeightPx: Float = 3.5f * density
+    val bleedBottomPx: Float = 6.5f * density
+    val borderWidthPx: Float = 1f * density
     val pillCornerPx: Float = 19f * density
     val cellTotalHeightPx: Int = (76f * density).roundToInt()
-    val pressTranslatePx: Float = 2.2f * density
 
     val badgeRadiusPx: Float = 6.2f * density
     val rowGapPx: Float = 2f * density
@@ -739,11 +728,6 @@ private class LevelCellStyleCache(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    val badgeLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create(fredokaTypeface, Typeface.BOLD)
-        textSize = 10.5f * scaledDensity
-        textAlign = Paint.Align.LEFT
-    }
     val levelNumberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create(fredokaTypeface, Typeface.BOLD)
         textSize = 19f * scaledDensity
@@ -767,21 +751,22 @@ private class LevelCellStyleCache(
     }
 
     private data class CellDrawStyle(
+        val lipPaint: Paint,
         val fillPaint: Paint,
-        val cushionPaint: Paint,
-        val rimPaint: Paint,
-        val haloShadowPaint: Paint,
-        val coreShadowPaint: Paint
+        val borderPaint: Paint?
     )
 
     private var cachedWidth: Int = 0
     private var cachedHeight: Int = 0
     private val styleByState = arrayOfNulls<CellDrawStyle>(LevelCellVisualState.entries.size)
 
-    private val haloRect = RectF()
-    private val coreRect = RectF()
-    private val pillRect = RectF()
-    private val rimRect = RectF()
+    private val lipRect = RectF()
+    private val faceRect = RectF()
+    private val borderRect = RectF()
+    private var baseLeft = 0f
+    private var baseTop = 0f
+    private var baseRight = 0f
+    private var baseBottom = 0f
 
     fun clear() {
         cachedWidth = 0
@@ -795,153 +780,106 @@ private class LevelCellStyleCache(
         canvas: Canvas,
         state: LevelCellVisualState,
         widthPx: Int,
-        heightPx: Int
+        heightPx: Int,
+        pressOffsetPx: Float
     ) {
         if (widthPx <= 0 || heightPx <= 0) return
         if (widthPx != cachedWidth || heightPx != cachedHeight) {
             cachedWidth = widthPx
             cachedHeight = heightPx
-            val left = bleedXPx
-            val top = bleedTopPx
-            val right = (widthPx - bleedXPx).coerceAtLeast(left + 4f)
-            val bottom = (heightPx - bleedBottomPx).coerceAtLeast(top + 4f)
-            pillRect.set(left, top, right, bottom)
-
-            val rimWidth = 2.4f * density
-            val rimInset = rimWidth * 0.5f
-            rimRect.set(left + rimInset, top + rimInset, right - rimInset, bottom - rimInset)
-
-            val haloDy = 4.2f * density
-            val haloPad = 1.6f * density
-            haloRect.set(left - haloPad, top + haloDy, right + haloPad, bottom + haloDy + 0.8f * density)
-
-            val coreDy = 2.8f * density
-            val coreInset = 0.4f * density
-            coreRect.set(left + coreInset, top + coreDy, right - coreInset, bottom + coreDy)
-
+            baseLeft = bleedXPx
+            baseTop = bleedTopPx
+            baseRight = (widthPx - bleedXPx).coerceAtLeast(baseLeft + 4f)
+            baseBottom = (heightPx - bleedBottomPx).coerceAtLeast(baseTop + 4f)
+            // Stationary Duolingo-style bottom lip stays anchored at +lipHeightPx
+            lipRect.set(baseLeft, baseTop + lipHeightPx, baseRight, baseBottom + lipHeightPx)
             for (i in styleByState.indices) {
                 styleByState[i] = null
             }
         }
 
         val style = styleByState[state.ordinal]
-            ?: buildDrawStyle(state, pillRect.top, pillRect.bottom).also {
+            ?: buildDrawStyle(state).also {
                 styleByState[state.ordinal] = it
             }
 
-        val pillH = pillRect.height()
-        val pillW = pillRect.width()
+        val clampedOffset = pressOffsetPx.coerceIn(0f, lipHeightPx)
+        faceRect.set(baseLeft, baseTop + clampedOffset, baseRight, baseBottom + clampedOffset)
+
+        val pillW = faceRect.width()
+        val pillH = faceRect.height()
         val r = pillCornerPx.coerceAtMost(minOf(pillW, pillH) * 0.5f)
-        val haloR = r + 1.2f * density
-        val rimR = (r - 1.2f * density).coerceAtLeast(0f)
 
-        // 1. Two lightweight GPU outer drop-shadow layers (soft halo + tight lip shadow)
-        canvas.drawRoundRect(haloRect, haloR, haloR, style.haloShadowPaint)
-        canvas.drawRoundRect(coreRect, r, r, style.coreShadowPaint)
+        // 1. Stationary solid darker bottom lip
+        canvas.drawRoundRect(lipRect, r, r, style.lipPaint)
 
-        // 2. Vertical gradient pill surface fill
-        canvas.drawRoundRect(pillRect, r, r, style.fillPaint)
+        // 2. Flat solid top face translating smoothly onto the lip on press
+        canvas.drawRoundRect(faceRect, r, r, style.fillPaint)
 
-        // 3. Combined top milky highlight + bottom inner clay cushion
-        canvas.drawRoundRect(pillRect, r, r, style.cushionPaint)
-
-        // 4. Unified crisp clay rim gradient stroke
-        canvas.drawRoundRect(rimRect, rimR, rimR, style.rimPaint)
+        // Crisp 1.dp flat border on neutral/cleared tiles (zero gradient, zero bevel)
+        val borderPaint = style.borderPaint
+        if (borderPaint != null) {
+            val inset = borderWidthPx * 0.5f
+            borderRect.set(
+                faceRect.left + inset,
+                faceRect.top + inset,
+                faceRect.right - inset,
+                faceRect.bottom - inset
+            )
+            val borderR = (r - inset).coerceAtLeast(0f)
+            canvas.drawRoundRect(borderRect, borderR, borderR, borderPaint)
+        }
     }
 
-    private fun buildDrawStyle(
-        state: LevelCellVisualState,
-        top: Float,
-        bottom: Float
-    ): CellDrawStyle {
+    private fun buildDrawStyle(state: LevelCellVisualState): CellDrawStyle {
         val isDark = cachedIsDark
-        val highlightScale = activeClayPalette.highlightAlphaScale
-        val skyTint = ClayDefaultShadowTint.toArgb()
-        val topFillColor: Int
-        val bottomFillColor: Int
-        val outerGlowColor: Int
-        val outerGlowAlpha: Float
-        val bottomShadeColor: Int
-        val bottomShadeAlpha: Float
-        val topHighlightAlpha: Float
+        val fillColor: Int
+        val lipColor: Int
+        val borderColor: Int?
 
         when (state) {
             LevelCellVisualState.CURRENT -> {
-                topFillColor = ClayBlueTop.toArgb()
-                bottomFillColor = ClayBlue.toArgb()
-                outerGlowColor = if (isDark) Color.rgb(0x04, 0x07, 0x0D) else ClayBlueLip.toArgb()
-                outerGlowAlpha = 0.42f
-                bottomShadeColor = ClayBlueLip.toArgb()
-                bottomShadeAlpha = 0.65f
-                topHighlightAlpha = 0.48f * highlightScale.coerceAtLeast(0.45f)
+                fillColor = ClayBlue.toArgb()
+                lipColor = ClayBlueLip.toArgb()
+                borderColor = null
             }
             LevelCellVisualState.CLEARED -> {
-                topFillColor = withAlpha(ClayGreenContainer.toArgb(), 0.96f)
-                bottomFillColor = withAlpha(ClayGreenTileBottom.toArgb(), 0.96f)
-                outerGlowColor = if (isDark) Color.rgb(0x04, 0x07, 0x0D) else ClayGreenLip.toArgb()
-                outerGlowAlpha = 0.34f
-                bottomShadeColor = if (isDark) Color.rgb(0x1A, 0x52, 0x33) else Color.rgb(0x74, 0xC6, 0x8C)
-                bottomShadeAlpha = 0.46f
-                topHighlightAlpha = 0.88f * highlightScale
+                fillColor = ClayGreenContainer.toArgb()
+                lipColor = if (isDark) darkenColor(fillColor, 0.34f) else ClayGreenTileLip.toArgb()
+                borderColor = ClayGreenTileLip.toArgb()
             }
             LevelCellVisualState.DEFAULT -> {
-                topFillColor = withAlpha(ClayWhite.toArgb(), 0.97f)
-                bottomFillColor = withAlpha(if (isDark) Color.rgb(0x15, 0x1D, 0x2B) else Color.rgb(0xF2, 0xF7, 0xFF), 0.96f)
-                outerGlowColor = skyTint
-                outerGlowAlpha = 0.36f
-                bottomShadeColor = if (isDark) Color.rgb(0x0A, 0x10, 0x1A) else skyTint
-                bottomShadeAlpha = 0.44f
-                topHighlightAlpha = 0.92f * highlightScale
+                fillColor = ClayWhite.toArgb()
+                lipColor = ClayWhiteLip.toArgb()
+                borderColor = ClayBorder.toArgb()
             }
         }
 
+        val lipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = lipColor
+            style = Paint.Style.FILL
+        }
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, top, 0f, bottom, topFillColor, bottomFillColor, Shader.TileMode.CLAMP)
+            color = fillColor
+            style = Paint.Style.FILL
         }
-        val cushionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, top, 0f, bottom,
-                intArrayOf(
-                    withAlpha(Color.WHITE, topHighlightAlpha * 0.54f),
-                    withAlpha(Color.WHITE, topHighlightAlpha * 0.12f),
-                    Color.TRANSPARENT,
-                    Color.TRANSPARENT,
-                    withAlpha(bottomShadeColor, bottomShadeAlpha * 0.34f),
-                    withAlpha(bottomShadeColor, bottomShadeAlpha * 0.72f)
-                ),
-                floatArrayOf(0f, 0.20f, 0.38f, 0.72f, 0.90f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        val rimHighlightColor = if (isDark && state != LevelCellVisualState.CURRENT) ClayCardBorder.toArgb() else Color.WHITE
-        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2.4f * density
-            shader = LinearGradient(
-                0f, top, 0f, bottom,
-                intArrayOf(
-                    withAlpha(rimHighlightColor, if (isDark && state != LevelCellVisualState.CURRENT) 0.85f else topHighlightAlpha * 0.82f),
-                    Color.TRANSPARENT,
-                    Color.TRANSPARENT,
-                    withAlpha(bottomShadeColor, bottomShadeAlpha * 0.62f)
-                ),
-                floatArrayOf(0f, 0.34f, 0.68f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        val haloShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = withAlpha(outerGlowColor, outerGlowAlpha * 0.28f)
-        }
-        val coreShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = withAlpha(outerGlowColor, outerGlowAlpha * 0.52f)
+        val borderPaint = borderColor?.let { outline ->
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = outline
+                style = Paint.Style.STROKE
+                strokeWidth = borderWidthPx
+            }
         }
 
-        return CellDrawStyle(fillPaint, cushionPaint, rimPaint, haloShadowPaint, coreShadowPaint)
+        return CellDrawStyle(lipPaint, fillPaint, borderPaint)
     }
 
-    private fun withAlpha(argb: Int, alphaFraction: Float): Int {
-        val alphaByte = (alphaFraction.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
-        return (argb and 0x00FFFFFF) or (alphaByte shl 24)
+    private fun darkenColor(argb: Int, factor: Float): Int {
+        val mult = (1f - factor).coerceIn(0f, 1f)
+        val r = (Color.red(argb) * mult).roundToInt().coerceIn(0, 255)
+        val g = (Color.green(argb) * mult).roundToInt().coerceIn(0, 255)
+        val b = (Color.blue(argb) * mult).roundToInt().coerceIn(0, 255)
+        return Color.argb(Color.alpha(argb), r, g, b)
     }
 }
 
@@ -959,6 +897,8 @@ private class ClayLevelCellView(
     private var levelText: String = "1"
     private var showBadgeRow: Boolean = false
     private var starsText: String = ""
+    private var pressProgress: Float = 0f
+    private var pressAnimator: ValueAnimator? = null
 
     private val starTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -966,7 +906,7 @@ private class ClayLevelCellView(
         typeface = Typeface.DEFAULT_BOLD
     }
 
-    private val bounceOutInterpolator = OvershootInterpolator(1.5f)
+    private val pressInterpolator = DecelerateInterpolator()
 
     init {
         isClickable = true
@@ -979,10 +919,9 @@ private class ClayLevelCellView(
         isCurrent: Boolean,
         stars: Int
     ) {
-        animate().cancel()
-        scaleX = 1f
-        scaleY = 1f
-        translationY = 0f
+        pressAnimator?.cancel()
+        pressAnimator = null
+        pressProgress = 0f
 
         this.level = level
         this.isCleared = isCleared
@@ -1009,33 +948,36 @@ private class ClayLevelCellView(
         invalidate()
     }
 
+    override fun onDetachedFromWindow() {
+        pressAnimator?.cancel()
+        pressAnimator = null
+        pressProgress = 0f
+        super.onDetachedFromWindow()
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val exactHeightSpec = MeasureSpec.makeMeasureSpec(styleCache.cellTotalHeightPx, MeasureSpec.EXACTLY)
         super.onMeasure(widthMeasureSpec, exactHeightSpec)
     }
 
+    private fun animatePressTo(target: Float, durationMs: Long) {
+        pressAnimator?.cancel()
+        if (pressProgress == target) return
+        pressAnimator = ValueAnimator.ofFloat(pressProgress, target).apply {
+            duration = durationMs
+            interpolator = pressInterpolator
+            addUpdateListener { anim ->
+                pressProgress = anim.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                animate().cancel()
-                animate()
-                    .scaleX(0.94f)
-                    .scaleY(0.94f)
-                    .translationY(styleCache.pressTranslatePx)
-                    .setDuration(75L)
-                    .setInterpolator(null)
-                    .start()
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                animate().cancel()
-                animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .translationY(0f)
-                    .setDuration(150L)
-                    .setInterpolator(bounceOutInterpolator)
-                    .start()
-            }
+            MotionEvent.ACTION_DOWN -> animatePressTo(1f, 55L)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> animatePressTo(0f, 85L)
         }
         return super.onTouchEvent(event)
     }
@@ -1045,12 +987,13 @@ private class ClayLevelCellView(
         val h = height
         if (w <= 0 || h <= 0) return
 
-        styleCache.drawCellBackground(canvas, visualState, w, h)
+        val pressOffsetPx = styleCache.lipHeightPx * pressProgress
+        styleCache.drawCellBackground(canvas, visualState, w, h, pressOffsetPx)
 
         val pillTop = styleCache.bleedTopPx
         val pillBottom = h - styleCache.bleedBottomPx
         val centerX = w * 0.5f
-        val pillCenterY = (pillTop + pillBottom) * 0.5f
+        val pillCenterY = (pillTop + pillBottom) * 0.5f + pressOffsetPx
 
         val textColor = when (visualState) {
             LevelCellVisualState.CURRENT -> styleCache.inkCurrentColor

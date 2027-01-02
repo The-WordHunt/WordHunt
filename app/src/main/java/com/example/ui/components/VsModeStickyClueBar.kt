@@ -121,7 +121,7 @@ internal fun VsModeStickyClueHeader(
                 shape = CircleShape,
                 color = ClayWhite,
                 border = BorderStroke(1.dp, ClayBorder),
-                shadowElevation = 2.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier.size(48.dp)
             ) {
                 IconButton(
@@ -146,7 +146,7 @@ internal fun VsModeStickyClueHeader(
                     1.2.dp,
                     if (hud.isTvT) ClayRed.copy(alpha = 0.45f) else ClayBlue.copy(alpha = 0.45f)
                 ),
-                shadowElevation = 3.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
@@ -226,7 +226,7 @@ internal fun VsModeStickyClueHeader(
                 shape = CircleShape,
                 color = ClayWhite,
                 border = BorderStroke(1.dp, ClayBorder),
-                shadowElevation = 2.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier.size(48.dp)
             ) {
                 IconButton(
@@ -249,8 +249,8 @@ internal fun VsModeStickyClueHeader(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = ClayWhite,
-            border = BorderStroke(1.5.dp, ClayWhiteLip),
-            shadowElevation = 4.dp,
+            border = BorderStroke(1.dp, ClayBorder),
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("game_mp_sticky_clue_card")

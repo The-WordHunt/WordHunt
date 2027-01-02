@@ -233,7 +233,7 @@ service cloud.firestore {
                'memberUids', 'invitedUids', 'teamA', 'teamB',
                'passage', 'passageHash', 'totalRounds', 'currentRoundIndex',
                'roundStartedAtMs', 'roundGraceEndsAtMs', 'roundFirstTeam',
-               'teamAPoints', 'teamBPoints', 'rounds', 'winnerTeam',
+               'teamAPoints', 'teamBPoints', 'winnerTeam',
                'startsAtMs', 'endedAtMs', 'createdAt', 'updatedAt'
              ]) &&
              isValidRoomCode(d.roomCode) &&
@@ -259,26 +259,11 @@ service cloud.firestore {
              d.get('roundFirstTeam', 'A') in ['A', 'B', null] &&
              d.teamAPoints is int && d.teamAPoints >= 0 && d.teamAPoints <= 1000000 &&
              d.teamBPoints is int && d.teamBPoints >= 0 && d.teamBPoints <= 1000000 &&
-             (d.get('rounds', {}) is map && d.get('rounds', {}).size() <= 60) &&
              d.get('winnerTeam', 'DRAW') in ['A', 'B', 'DRAW', null] &&
              d.get('startsAtMs', 0) is int &&
              d.get('endedAtMs', 0) is int &&
              d.createdAt is timestamp && d.createdAt <= request.time &&
              d.updatedAt is timestamp && d.updatedAt <= request.time;
-    }
-
-    function isValidRoomMutable(d) {
-      return d.updatedAt is timestamp && d.updatedAt <= request.time &&
-             d.status in ['LOBBY', 'LOADING', 'COUNTDOWN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] &&
-             d.memberUids is list && d.memberUids.size() >= 1 && d.memberUids.size() <= (d.mode == 'PVP_1V1' ? 2 : 4) &&
-             d.invitedUids is list && d.invitedUids.size() <= 3 &&
-             d.teamA is list && d.teamA.size() <= (d.mode == 'PVP_1V1' ? 1 : 2) &&
-             d.teamB is list && d.teamB.size() <= (d.mode == 'PVP_1V1' ? 1 : 2) &&
-             (d.teamA.size() + d.teamB.size() == d.memberUids.size()) &&
-             d.totalRounds is int && d.totalRounds >= 0 && d.totalRounds <= 60 &&
-             d.currentRoundIndex is int && d.currentRoundIndex >= 0 && d.currentRoundIndex <= 60 &&
-             d.teamAPoints is int && d.teamAPoints >= 0 && d.teamAPoints <= 1000000 &&
-             d.teamBPoints is int && d.teamBPoints >= 0 && d.teamBPoints <= 1000000;
     }
 
     function isValidRoomPlayer(data, uid) {
@@ -315,124 +300,87 @@ service cloud.firestore {
              isPastOrNowTs(data.updatedAt);
     }
 
-    function isValidTeamASlot(d, teamA) {
-      return d.teamALocked is bool && (d.teamALocked ? (
-               d.teamAFinderUid is string &&
-               d.teamAFinderUid in teamA &&
-               d.teamAPoints is int && d.teamAPoints >= 0 && d.teamAPoints <= 5000 &&
-               d.teamAWrongTaps is int && d.teamAWrongTaps >= 0 && d.teamAWrongTaps <= 500 &&
-               d.teamAAssistsUsed is int && d.teamAAssistsUsed >= 0 && d.teamAAssistsUsed <= 100 &&
-               d.teamAElapsedMs is int && d.teamAElapsedMs >= 0 && d.teamAElapsedMs <= 600000 &&
-               d.teamAClaimedAtMs is int && d.teamAClaimedAtMs >= 1 && d.teamAClaimedAtMs <= 9999999999999
-             ) : (
-               d.teamAFinderUid == null &&
-               d.teamAPoints == 0 &&
-               d.teamAWrongTaps == 0 &&
-               d.teamAAssistsUsed == 0 &&
-               d.teamAElapsedMs == 0 &&
-               d.teamAClaimedAtMs == null
-             ));
+    function isValidTeamALockState(data) {
+      return (data.teamALocked == false &&
+              data.teamAFinderUid == null &&
+              data.teamAPoints == 0 &&
+              data.teamAWrongTaps == 0 &&
+              data.teamAAssistsUsed == 0 &&
+              data.teamAElapsedMs == 0 &&
+              data.teamAClaimedAtMs == null) ||
+             (data.teamALocked == true &&
+              data.teamAFinderUid is string &&
+              data.teamAFinderUid in data.memberUids &&
+              isValidInt(data.teamAPoints, 0, 5000) &&
+              isValidInt(data.teamAWrongTaps, 0, 500) &&
+              isValidInt(data.teamAAssistsUsed, 0, 100) &&
+              isValidInt(data.teamAElapsedMs, 0, 600000) &&
+              isValidInt(data.teamAClaimedAtMs, 1, 9999999999999));
     }
 
-    function isValidTeamBSlot(d, teamB) {
-      return d.teamBLocked is bool && (d.teamBLocked ? (
-               d.teamBFinderUid is string &&
-               d.teamBFinderUid in teamB &&
-               d.teamBPoints is int && d.teamBPoints >= 0 && d.teamBPoints <= 5000 &&
-               d.teamBWrongTaps is int && d.teamBWrongTaps >= 0 && d.teamBWrongTaps <= 500 &&
-               d.teamBAssistsUsed is int && d.teamBAssistsUsed >= 0 && d.teamBAssistsUsed <= 100 &&
-               d.teamBElapsedMs is int && d.teamBElapsedMs >= 0 && d.teamBElapsedMs <= 600000 &&
-               d.teamBClaimedAtMs is int && d.teamBClaimedAtMs >= 1 && d.teamBClaimedAtMs <= 9999999999999
-             ) : (
-               d.teamBFinderUid == null &&
-               d.teamBPoints == 0 &&
-               d.teamBWrongTaps == 0 &&
-               d.teamBAssistsUsed == 0 &&
-               d.teamBElapsedMs == 0 &&
-               d.teamBClaimedAtMs == null
-             ));
+    function isValidTeamBLockState(data) {
+      return (data.teamBLocked == false &&
+              data.teamBFinderUid == null &&
+              data.teamBPoints == 0 &&
+              data.teamBWrongTaps == 0 &&
+              data.teamBAssistsUsed == 0 &&
+              data.teamBElapsedMs == 0 &&
+              data.teamBClaimedAtMs == null) ||
+             (data.teamBLocked == true &&
+              data.teamBFinderUid is string &&
+              data.teamBFinderUid in data.memberUids &&
+              isValidInt(data.teamBPoints, 0, 5000) &&
+              isValidInt(data.teamBWrongTaps, 0, 500) &&
+              isValidInt(data.teamBAssistsUsed, 0, 100) &&
+              isValidInt(data.teamBElapsedMs, 0, 600000) &&
+              isValidInt(data.teamBClaimedAtMs, 1, 9999999999999));
     }
 
-    function isValidRoundBase(d, expectedIdx) {
-      return d is map &&
-             d.size() == 18 &&
-             d.keys().hasOnly([
-               'roundIndex',
+    function isValidRound(data, roundIndexStr) {
+      return data.keys().hasAll([
+               'roundIndex', 'memberUids',
                'teamALocked', 'teamAFinderUid', 'teamAPoints', 'teamAWrongTaps', 'teamAAssistsUsed', 'teamAElapsedMs', 'teamAClaimedAtMs',
                'teamBLocked', 'teamBFinderUid', 'teamBPoints', 'teamBWrongTaps', 'teamBAssistsUsed', 'teamBElapsedMs', 'teamBClaimedAtMs',
-               'graceSecondsGranted', 'rivalTeamWithGrace', 'closed'
+               'graceSecondsGranted', 'rivalTeamWithGrace', 'closed', 'createdAt', 'updatedAt'
              ]) &&
-             d.roundIndex is int && d.roundIndex == expectedIdx &&
-             expectedIdx >= 0 && expectedIdx <= 59 &&
-             d.graceSecondsGranted is int && d.graceSecondsGranted >= 0 && d.graceSecondsGranted <= 15 &&
-             d.rivalTeamWithGrace in ['A', 'B', null] &&
-             d.closed is bool;
+             data.keys().hasOnly([
+               'roundIndex', 'memberUids',
+               'teamALocked', 'teamAFinderUid', 'teamAPoints', 'teamAWrongTaps', 'teamAAssistsUsed', 'teamAElapsedMs', 'teamAClaimedAtMs',
+               'teamBLocked', 'teamBFinderUid', 'teamBPoints', 'teamBWrongTaps', 'teamBAssistsUsed', 'teamBElapsedMs', 'teamBClaimedAtMs',
+               'graceSecondsGranted', 'rivalTeamWithGrace', 'closed', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidInt(data.roundIndex, 0, 59) &&
+             string(data.roundIndex) == roundIndexStr &&
+             isValidUidList(data.memberUids, 1, 4) &&
+             data.teamALocked is bool &&
+             data.teamBLocked is bool &&
+             isValidTeamALockState(data) &&
+             isValidTeamBLockState(data) &&
+             isValidInt(data.graceSecondsGranted, 0, 15) &&
+             (data.rivalTeamWithGrace == null || isValidTeam(data.rivalTeamWithGrace)) &&
+             data.closed is bool &&
+             isPastOrNowTs(data.createdAt) &&
+             isPastOrNowTs(data.updatedAt);
     }
 
-    function isTeamASame(a, b) {
-      return a.teamALocked == b.teamALocked &&
-             a.teamAFinderUid == b.teamAFinderUid &&
-             a.teamAPoints == b.teamAPoints &&
-             a.teamAWrongTaps == b.teamAWrongTaps &&
-             a.teamAAssistsUsed == b.teamAAssistsUsed &&
-             a.teamAElapsedMs == b.teamAElapsedMs &&
-             a.teamAClaimedAtMs == b.teamAClaimedAtMs;
+    function isTeamAUnchanged(next, prev) {
+      return next.teamALocked == prev.teamALocked &&
+             next.teamAFinderUid == prev.teamAFinderUid &&
+             next.teamAPoints == prev.teamAPoints &&
+             next.teamAWrongTaps == prev.teamAWrongTaps &&
+             next.teamAAssistsUsed == prev.teamAAssistsUsed &&
+             next.teamAElapsedMs == prev.teamAElapsedMs &&
+             next.teamAClaimedAtMs == prev.teamAClaimedAtMs;
     }
 
-    function isTeamBSame(a, b) {
-      return a.teamBLocked == b.teamBLocked &&
-             a.teamBFinderUid == b.teamBFinderUid &&
-             a.teamBPoints == b.teamBPoints &&
-             a.teamBWrongTaps == b.teamBWrongTaps &&
-             a.teamBAssistsUsed == b.teamBAssistsUsed &&
-             a.teamBElapsedMs == b.teamBElapsedMs &&
-             a.teamBClaimedAtMs == b.teamBClaimedAtMs;
-    }
-
-    function isValidRoundCreate(r, expectedIdx, teamA, teamB, uid) {
-      return isValidRoundBase(r, expectedIdx) &&
-             isValidTeamASlot(r, teamA) &&
-             isValidTeamBSlot(r, teamB) &&
-             (
-               (!r.teamALocked && !r.teamBLocked &&
-                r.closed == true &&
-                r.graceSecondsGranted == 0 &&
-                r.rivalTeamWithGrace == null) ||
-               (!(r.teamALocked && r.teamBLocked) &&
-                (!r.teamALocked || (r.teamAFinderUid == uid && uid in teamA)) &&
-                (!r.teamBLocked || (r.teamBFinderUid == uid && uid in teamB)))
-             );
-    }
-
-    function isValidRoundMutate(r, p, expectedIdx, teamA, teamB, uid) {
-      return p.closed == false &&
-             isValidRoundBase(r, expectedIdx) &&
-             (p.teamALocked ? isTeamASame(r, p) : (
-               isValidTeamASlot(r, teamA) &&
-               (!r.teamALocked || (r.teamAFinderUid == uid && uid in teamA))
-             )) &&
-             (p.teamBLocked ? isTeamBSame(r, p) : (
-               isValidTeamBSlot(r, teamB) &&
-               (!r.teamBLocked || (r.teamBFinderUid == uid && uid in teamB))
-             )) &&
-             ((!p.teamALocked && !p.teamBLocked) ||
-              (r.graceSecondsGranted == p.graceSecondsGranted &&
-               r.rivalTeamWithGrace == p.rivalTeamWithGrace));
-    }
-
-    function isValidRoundsUpdate(next, prev, uid) {
-      let pr = prev.get('rounds', {});
-      let nr = next.rounds;
-      let k = string(prev.currentRoundIndex);
-      let rd = nr.diff(pr);
-      return nr is map &&
-             nr.size() <= 60 &&
-             rd.removedKeys().size() == 0 &&
-             rd.affectedKeys().size() == 1 &&
-             rd.affectedKeys().hasOnly([k]) &&
-             (k in pr
-               ? isValidRoundMutate(nr[k], pr[k], prev.currentRoundIndex, prev.teamA, prev.teamB, uid)
-               : isValidRoundCreate(nr[k], prev.currentRoundIndex, prev.teamA, prev.teamB, uid));
+    function isTeamBUnchanged(next, prev) {
+      return next.teamBLocked == prev.teamBLocked &&
+             next.teamBFinderUid == prev.teamBFinderUid &&
+             next.teamBPoints == prev.teamBPoints &&
+             next.teamBWrongTaps == prev.teamBWrongTaps &&
+             next.teamBAssistsUsed == prev.teamBAssistsUsed &&
+             next.teamBElapsedMs == prev.teamBElapsedMs &&
+             next.teamBClaimedAtMs == prev.teamBClaimedAtMs;
     }
 
     function isValidDailyChallengeEntry(data) {
@@ -478,8 +426,7 @@ service cloud.firestore {
              );
     }
 
-    function isAllowedRoomUpdate(next, prev, uid) {
-      let affected = next.diff(prev).affectedKeys();
+    function isAllowedRoomUpdate(next, prev, affected, uid) {
       return !(prev.status in ['COMPLETED', 'CANCELLED']) &&
              next.hostUid == prev.hostUid &&
              next.roomCode == prev.roomCode &&
@@ -487,23 +434,14 @@ service cloud.firestore {
              next.difficultyLevel == prev.difficultyLevel &&
              next.topicId == prev.topicId &&
              next.createdAt == prev.createdAt &&
-             (!('passageHash' in affected) || next.get('passageHash', '').size() <= 128) &&
-             (!('roundStartedAtMs' in affected) || next.get('roundStartedAtMs', 0) is int) &&
-             (!('roundGraceEndsAtMs' in affected) || next.get('roundGraceEndsAtMs', 0) is int) &&
-             (!('roundFirstTeam' in affected) || next.get('roundFirstTeam', 'A') in ['A', 'B', null]) &&
-             (!('winnerTeam' in affected) || next.get('winnerTeam', 'DRAW') in ['A', 'B', 'DRAW', null]) &&
-             (!('startsAtMs' in affected) || next.get('startsAtMs', 0) is int) &&
-             (!('endedAtMs' in affected) || next.get('endedAtMs', 0) is int) &&
              (
-               (!('rounds' in affected) &&
-                prev.hostUid == uid &&
+               (prev.hostUid == uid &&
                 affected.hasOnly([
                   'status', 'invitedUids', 'teamA', 'teamB', 'passage', 'passageHash',
                   'totalRounds', 'currentRoundIndex', 'roundStartedAtMs', 'roundGraceEndsAtMs',
                   'roundFirstTeam', 'teamAPoints', 'teamBPoints', 'winnerTeam',
                   'startsAtMs', 'endedAtMs', 'updatedAt'
-                ]) &&
-                (next.get('passage', null) == null || isValidPassageSpec(next.passage))) ||
+                ])) ||
                (uid in prev.memberUids &&
                 (
                   (prev.status in ['LOBBY', 'LOADING'] &&
@@ -513,10 +451,9 @@ service cloud.firestore {
                    next.status in ['IN_PROGRESS', 'COMPLETED'] &&
                    affected.hasOnly([
                      'status', 'currentRoundIndex', 'roundStartedAtMs', 'roundGraceEndsAtMs',
-                     'roundFirstTeam', 'teamAPoints', 'teamBPoints', 'rounds', 'winnerTeam',
+                     'roundFirstTeam', 'teamAPoints', 'teamBPoints', 'winnerTeam',
                      'endedAtMs', 'updatedAt'
-                   ]) &&
-                   (!('rounds' in affected) || isValidRoundsUpdate(next, prev, uid)))
+                   ]))
                 )) ||
                (prev.status == 'LOBBY' &&
                 !(uid in prev.memberUids) &&
@@ -583,8 +520,6 @@ service cloud.firestore {
                     (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
 
       allow list: if isSignedIn() &&
-                     request.query.limit != null &&
-                     request.query.limit <= 100 &&
                      (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
 
       allow create: if isSignedIn() &&
@@ -647,8 +582,6 @@ service cloud.firestore {
                     (request.auth.uid in existing().memberUids || request.auth.uid in existing().invitedUids);
 
       allow list: if isSignedIn() &&
-                     request.query.limit != null &&
-                     request.query.limit <= 20 &&
                      (request.auth.uid in resource.data.memberUids || request.auth.uid in resource.data.invitedUids);
 
       allow create: if isSignedIn() &&
@@ -663,14 +596,18 @@ service cloud.firestore {
                        incoming().teamB.size() == 0 &&
                        incoming().currentRoundIndex == 0 &&
                        incoming().teamAPoints == 0 &&
-                       incoming().teamBPoints == 0 &&
-                       incoming().get('rounds', {}).size() == 0;
+                       incoming().teamBPoints == 0;
 
       allow update: if isSignedIn() &&
                        isValidId(roomId) &&
                        !(existing().status in ['COMPLETED', 'CANCELLED']) &&
-                       isAllowedRoomUpdate(incoming(), existing(), request.auth.uid) &&
-                       isValidRoomMutable(incoming());
+                       isAllowedRoomUpdate(
+                         incoming(),
+                         existing(),
+                         incoming().diff(existing()).affectedKeys(),
+                         request.auth.uid
+                       ) &&
+                       isValidRoom(incoming());
 
       allow delete: if isSignedIn() &&
                        isValidId(roomId) &&
@@ -723,6 +660,54 @@ service cloud.firestore {
         allow delete: if isSignedIn() &&
                          isValidId(roomId) &&
                          isValidId(uid) &&
+                         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+                         get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid &&
+                         get(/databases/$(database)/documents/rooms/$(roomId)).data.status in ['COMPLETED', 'CANCELLED'];
+      }
+
+      // 7. Sticky Single-Clue Rounds (write-once per team via transaction)
+      match /rounds/{roundIndex} {
+        allow get: if isSignedIn() &&
+                      isValidId(roomId) &&
+                      request.auth.uid in existing().memberUids;
+
+        allow list: if isSignedIn() &&
+                       request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidRound(incoming(), roundIndex) &&
+                         request.auth.uid in incoming().memberUids &&
+                         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+                         get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'IN_PROGRESS' &&
+                         request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids &&
+                         incoming().memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids &&
+                         (!incoming().teamALocked || (incoming().teamAFinderUid == request.auth.uid && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.teamA)) &&
+                         (!incoming().teamBLocked || (incoming().teamBFinderUid == request.auth.uid && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.teamB)) &&
+                         !(incoming().teamALocked && incoming().teamBLocked);
+
+        allow update: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         existing().closed == false &&
+                         request.auth.uid in existing().memberUids &&
+                         isValidRound(incoming(), roundIndex) &&
+                         incoming().roundIndex == existing().roundIndex &&
+                         incoming().memberUids == existing().memberUids &&
+                         incoming().createdAt == existing().createdAt &&
+                         (!existing().teamALocked || isTeamAUnchanged(incoming(), existing())) &&
+                         (!existing().teamBLocked || isTeamBUnchanged(incoming(), existing())) &&
+                         ((existing().teamALocked || !incoming().teamALocked) ||
+                          (incoming().teamAFinderUid == request.auth.uid && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.teamA)) &&
+                         ((existing().teamBLocked || !incoming().teamBLocked) ||
+                          (incoming().teamBFinderUid == request.auth.uid && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.teamB)) &&
+                         (
+                           (!existing().teamALocked && !existing().teamBLocked) ||
+                           (incoming().graceSecondsGranted == existing().graceSecondsGranted &&
+                            incoming().rivalTeamWithGrace == existing().rivalTeamWithGrace)
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
                          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
                          get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid &&
                          get(/databases/$(database)/documents/rooms/$(roomId)).data.status in ['COMPLETED', 'CANCELLED'];

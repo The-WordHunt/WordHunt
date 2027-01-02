@@ -178,7 +178,7 @@ fun LexiHuntApp(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> viewModel.onAppForegrounded()
-                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+                Lifecycle.Event.ON_STOP -> viewModel.flushPendingCloudSync()
                 else -> Unit
             }
         }

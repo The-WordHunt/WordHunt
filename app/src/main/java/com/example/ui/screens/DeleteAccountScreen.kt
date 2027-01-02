@@ -68,7 +68,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -114,7 +113,6 @@ import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClayRed
 import com.example.ui.theme.ClayRedContainer
 import com.example.ui.theme.ClayRedLip
-import com.example.ui.theme.ClayRedTop
 import com.example.ui.theme.ClaySoftTray
 import com.example.ui.theme.ClayWhite
 import com.example.ui.theme.ClayWhiteLip
@@ -188,9 +186,7 @@ data class DeleteAccountCurtainData(
     val farewellBody: String
 )
 
-private val DeleteCurtainTop = ClayRedTop
 private val DeleteCurtainMid = ClayRed
-private val DeleteCurtainDeep = Color(0xFF9F161D)
 
 private const val REAUTH_PROMPT_READ_MS = 1_500L
 private const val FAREWELL_MIN_DISPLAY_MS = 1_500L
@@ -554,11 +550,7 @@ fun DeleteAccountScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(DeleteCurtainTop, DeleteCurtainMid, DeleteCurtainDeep)
-                                )
-                            )
+                            .background(DeleteCurtainMid)
                     )
                 } else {
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -573,11 +565,7 @@ fun DeleteAccountScreen(
                         val minStartRadius = (buttonSizePx.height / 2f).coerceAtLeast(24f)
                         val radius = minStartRadius + (maxRadius - minStartRadius) * currentFlood.coerceIn(0f, 1f)
                         drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(DeleteCurtainTop, DeleteCurtainMid, DeleteCurtainDeep),
-                                center = origin,
-                                radius = radius.coerceAtLeast(1f)
-                            ),
+                            color = DeleteCurtainMid,
                             radius = radius,
                             center = origin
                         )
@@ -1075,9 +1063,7 @@ private fun HoldToDeleteButton(
                 )
                 .padding(bottom = if (isHolding) 2.dp else 5.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(
-                    Brush.verticalGradient(listOf(ClayRedTop, ClayRed))
-                )
+                .background(ClayRed)
                 .border(
                     width = if (isHolding) 2.dp else 1.dp,
                     color = if (isHolding) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.35f),
@@ -1242,11 +1228,7 @@ fun DeleteAccountFarewellCurtainContent(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(DeleteCurtainTop, DeleteCurtainMid, DeleteCurtainDeep)
-                )
-            )
+            .background(DeleteCurtainMid)
     ) {
         Column(
             modifier = Modifier

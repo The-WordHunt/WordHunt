@@ -58,11 +58,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -169,8 +167,8 @@ private fun clayPressSpec(isPressed: Boolean): FiniteAnimationSpec<Float> =
     if (isPressed) ClayPressDownSpec else ClayPressReleaseSpec
 
 /**
- * Draws soft tinted outer bloom drop-shadow using 2 hardware-accelerated layered round-rects
- * (no BlurMaskFilter software stall) cached inside drawWithCache.
+ * Kept as a lightweight no-op so existing callers stay compatible after switching
+ * from soft clay halo shadows to Hybrid Tactile Flat UI.
  */
 fun Modifier.puffyOuterShadow(
     cornerRadius: Dp,
@@ -178,95 +176,25 @@ fun Modifier.puffyOuterShadow(
     blurRadius: Dp = 14.dp,
     offsetY: Dp = 6.dp,
     alpha: Float = 0.34f
-): Modifier = this.drawWithCache {
-    val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
-    val dy = offsetY.toPx()
-    val blurScale = (blurRadius.toPx() / 14.dp.toPx()).coerceIn(0.6f, 1.4f)
-    val haloColor = shadowColor.copy(alpha = (alpha * 0.28f).coerceIn(0f, 1f))
-    val coreColor = shadowColor.copy(alpha = (alpha * 0.50f).coerceIn(0f, 1f))
-    val haloPad = 4.dp.toPx() * blurScale
-    val coreInset = 0.5.dp.toPx() * blurScale
-    val haloTopLeft = Offset(-haloPad * 0.3f, dy * 0.95f)
-    val haloSize = Size(size.width + haloPad * 0.6f, size.height + haloPad * 0.3f)
-    val haloRadius = CornerRadius(radiusPx + haloPad * 0.3f)
-    val coreTopLeft = Offset(coreInset, dy * 0.65f)
-    val coreSize = Size((size.width - coreInset * 2f).coerceAtLeast(1f), size.height)
-    val coreRadius = CornerRadius(radiusPx)
-
-    onDrawBehind {
-        drawRoundRect(
-            color = haloColor,
-            topLeft = haloTopLeft,
-            size = haloSize,
-            cornerRadius = haloRadius
-        )
-        drawRoundRect(
-            color = coreColor,
-            topLeft = coreTopLeft,
-            size = coreSize,
-            cornerRadius = coreRadius
-        )
-    }
-}
+): Modifier = this
 
 /**
- * Draws inset top-left milky highlight + bottom tinted clay cushion using 2 pure GPU passes
- * (combined cushion gradient + unified rim gradient stroke) cached inside drawWithCache.
+ * Kept as a lightweight no-op so existing callers stay compatible after removing
+ * post-content alpha cushion/rim overdraw passes in Hybrid Tactile Flat UI.
  */
 fun Modifier.puffyInnerClayShading(
     cornerRadius: Dp,
     bottomShadeColor: Color = DefaultClaySkyTint,
     bottomShadeAlpha: Float = 0.42f,
     topHighlightAlpha: Float = 0.85f
-): Modifier = this.drawWithCache {
-    val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
-    val pillCorner = CornerRadius(radiusPx, radiusPx)
-    val highlightScale = activeClayPalette.highlightAlphaScale
-    val effectiveTopHighlight = topHighlightAlpha * highlightScale
-    val verticalCushionBrush = Brush.verticalGradient(
-        0.0f to Color.White.copy(alpha = (effectiveTopHighlight * 0.58f).coerceIn(0f, 1f)),
-        0.18f to Color.White.copy(alpha = (effectiveTopHighlight * 0.14f).coerceIn(0f, 1f)),
-        0.34f to Color.Transparent,
-        0.74f to Color.Transparent,
-        0.92f to bottomShadeColor.copy(alpha = (bottomShadeAlpha * 0.36f).coerceIn(0f, 1f)),
-        1.0f to bottomShadeColor.copy(alpha = (bottomShadeAlpha * 0.72f).coerceIn(0f, 1f))
-    )
-    val rimWidth = 3.2.dp.toPx()
-    val rimInset = rimWidth * 0.5f
-    val rimStroke = Stroke(width = rimWidth)
-    val rimTopLeft = Offset(rimInset, rimInset)
-    val rimSize = Size(
-        (size.width - rimInset * 2f).coerceAtLeast(1f),
-        (size.height - rimInset * 2f).coerceAtLeast(1f)
-    )
-    val rimCorner = CornerRadius((radiusPx - rimInset).coerceAtLeast(0f))
-    val rimBrush = Brush.verticalGradient(
-        0.0f to Color.White.copy(alpha = (effectiveTopHighlight * 0.76f).coerceIn(0f, 1f)),
-        0.32f to Color.Transparent,
-        0.68f to Color.Transparent,
-        1.0f to bottomShadeColor.copy(alpha = (bottomShadeAlpha * 0.66f).coerceIn(0f, 1f))
-    )
-
-    onDrawWithContent {
-        drawContent()
-        drawRoundRect(
-            brush = verticalCushionBrush,
-            cornerRadius = pillCorner
-        )
-        drawRoundRect(
-            brush = rimBrush,
-            topLeft = rimTopLeft,
-            size = rimSize,
-            cornerRadius = rimCorner,
-            style = rimStroke
-        )
-    }
-}
+): Modifier = this
 
 /**
- * Single-pass GPU clay surface combining outer soft bloom, vertical gradient fill,
- * inner top-left highlight + bottom cushion, rim highlight, and border stroke inside
- * ONE drawWithCache node with NO expensive rounded-rect clip stencil layer.
+ * Flat GPU surface supporting two Hybrid Tactile Flat modes (zero outer halo, zero gradient,
+ * zero blur, zero inner bevel overdraw):
+ * 1) Pure Flat (lipHeight <= 0.dp): Google/GitHub-style 1 solid fill + crisp 1.dp border.
+ * 2) Tactile Lip (lipHeight > 0.dp): Duolingo-style stationary solid bottom lip + solid flat
+ *    face that translates smoothly onto the lip on press.
  */
 internal fun Modifier.claySurface(
     cornerRadius: Dp,
@@ -280,94 +208,90 @@ internal fun Modifier.claySurface(
     bottomShadeAlpha: Float,
     topHighlightAlpha: Float,
     isLightFill: Boolean = true,
-    borderWidth: Dp = 1.1.dp
+    borderWidth: Dp = 1.dp,
+    lipHeight: Dp = 0.dp,
+    pressProgressProvider: (() -> Float)? = null
 ): Modifier = this.drawWithCache {
-    val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+    val lipPx = lipHeight.toPx().coerceAtLeast(0f)
+    val faceHeight = (size.height - lipPx).coerceAtLeast(1f)
+    val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, faceHeight) / 2f)
     val cardCorner = CornerRadius(radiusPx, radiusPx)
-    val dy = shadowOffsetY.toPx()
-    val blurScale = (shadowBlurRadius.toPx() / 14.dp.toPx()).coerceIn(0.6f, 1.4f)
-    val haloColor = shadowColor.copy(alpha = (shadowAlpha * 0.28f).coerceIn(0f, 1f))
-    val coreColor = shadowColor.copy(alpha = (shadowAlpha * 0.50f).coerceIn(0f, 1f))
-    val haloPad = 4.dp.toPx() * blurScale
-    val coreInset = 0.5.dp.toPx() * blurScale
-    val haloTopLeft = Offset(-haloPad * 0.3f, dy * 0.95f)
-    val haloSize = Size(size.width + haloPad * 0.6f, size.height + haloPad * 0.3f)
-    val haloCorner = CornerRadius(radiusPx + haloPad * 0.3f)
-    val coreTopLeft = Offset(coreInset, dy * 0.65f)
-    val coreSize = Size((size.width - coreInset * 2f).coerceAtLeast(1f), size.height)
 
-    // Pre-blend milky top highlight & bottom clay cushion directly into the opaque fill gradient
-    // so zero extra full-card alpha shader overdraw is painted on top of child text/icons.
-    val baseTop = if (topColor.alpha >= 0.99f) topColor else topColor.compositeOver(ClayWhite)
-    val baseBottom = if (bottomColor.alpha >= 0.99f) bottomColor else bottomColor.compositeOver(baseTop)
-    val highlightScale = activeClayPalette.highlightAlphaScale
-    val effectiveTopHighlight = topHighlightAlpha * highlightScale
+    val solidFill = when {
+        topColor == ClayWhite && bottomColor == ClayCardBottom -> ClayWhite
+        bottomColor.alpha >= 0.99f -> bottomColor
+        topColor.alpha >= 0.99f -> bottomColor.compositeOver(topColor)
+        else -> bottomColor.compositeOver(topColor.compositeOver(ClayWhite))
+    }
 
-    val topMilky = Color.White.copy(alpha = (effectiveTopHighlight * 0.52f).coerceIn(0f, 1f))
-    val topSoft = Color.White.copy(alpha = (effectiveTopHighlight * 0.14f).coerceIn(0f, 1f))
-    val botSoft = shadowColor.copy(alpha = (bottomShadeAlpha * 0.26f).coerceIn(0f, 1f))
-    val botDeep = shadowColor.copy(alpha = (bottomShadeAlpha * 0.52f).coerceIn(0f, 1f))
+    val resolvedBorder = when {
+        borderColor == Color.White -> ClayBorder
+        borderColor == ClayCardBorder && !activeClayPalette.isDark -> ClayBorder
+        else -> borderColor
+    }
 
-    val fillBrush = Brush.verticalGradient(
-        0.0f to topMilky.compositeOver(baseTop),
-        0.18f to topSoft.compositeOver(lerp(baseTop, baseBottom, 0.18f)),
-        0.34f to lerp(baseTop, baseBottom, 0.34f),
-        0.74f to lerp(baseTop, baseBottom, 0.74f),
-        0.92f to botSoft.compositeOver(lerp(baseTop, baseBottom, 0.92f)),
-        1.0f to botDeep.compositeOver(baseBottom)
+    val lipSolidColor = if (shadowColor.alpha >= 0.99f) shadowColor else shadowColor.compositeOver(ClayCanvas)
+    val strokePx = borderWidth.toPx().coerceAtLeast(0f)
+    val drawBorder = strokePx > 0f && resolvedBorder.alpha > 0.01f &&
+        (isLightFill || lipPx <= 0f || resolvedBorder != Color.White.copy(alpha = 0.55f))
+    val borderStroke = if (drawBorder) Stroke(width = strokePx) else null
+    val borderInset = strokePx * 0.5f
+    val borderSize = Size(
+        (size.width - strokePx).coerceAtLeast(1f),
+        (faceHeight - strokePx).coerceAtLeast(1f)
     )
-
-    // Single unified bevel/border stroke behind content (replaces 2 separate overdraw strokes).
-    val rimWidth = (borderWidth + 0.9.dp).toPx()
-    val rimInset = rimWidth * 0.5f
-    val rimStroke = Stroke(width = rimWidth)
-    val rimTopLeft = Offset(rimInset, rimInset)
-    val rimSize = Size(
-        (size.width - rimWidth).coerceAtLeast(1f),
-        (size.height - rimWidth).coerceAtLeast(1f)
-    )
-    val rimCorner = CornerRadius((radiusPx - rimInset).coerceAtLeast(0f))
-    val rimTopColor = Color.White.copy(alpha = (effectiveTopHighlight * 0.74f).coerceIn(0f, 1f))
-        .compositeOver(borderColor)
-    val rimBottomColor = shadowColor.copy(alpha = (bottomShadeAlpha * 0.52f).coerceIn(0f, 1f))
-        .compositeOver(borderColor)
-    val rimBrush = Brush.verticalGradient(
-        0.0f to rimTopColor,
-        0.36f to borderColor,
-        0.72f to borderColor,
-        1.0f to rimBottomColor
-    )
+    val borderCorner = CornerRadius((radiusPx - borderInset).coerceAtLeast(0f))
+    val faceSize = Size(size.width, faceHeight)
 
     onDrawBehind {
-        drawRoundRect(
-            color = haloColor,
-            topLeft = haloTopLeft,
-            size = haloSize,
-            cornerRadius = haloCorner
-        )
-        drawRoundRect(
-            color = coreColor,
-            topLeft = coreTopLeft,
-            size = coreSize,
-            cornerRadius = cardCorner
-        )
-        drawRoundRect(
-            brush = fillBrush,
-            cornerRadius = cardCorner
-        )
-        drawRoundRect(
-            brush = rimBrush,
-            topLeft = rimTopLeft,
-            size = rimSize,
-            cornerRadius = rimCorner,
-            style = rimStroke
-        )
+        if (lipPx > 0f) {
+            val pressPx = lipPx * (pressProgressProvider?.invoke()?.coerceIn(0f, 1f) ?: 0f)
+            // Stationary Duolingo-style solid bottom lip
+            drawRoundRect(
+                color = lipSolidColor,
+                topLeft = Offset(0f, lipPx),
+                size = faceSize,
+                cornerRadius = cardCorner
+            )
+            // Flat top face shifting down onto the lip on press
+            drawRoundRect(
+                color = solidFill,
+                topLeft = Offset(0f, pressPx),
+                size = faceSize,
+                cornerRadius = cardCorner
+            )
+            if (borderStroke != null) {
+                drawRoundRect(
+                    color = resolvedBorder,
+                    topLeft = Offset(borderInset, pressPx + borderInset),
+                    size = borderSize,
+                    cornerRadius = borderCorner,
+                    style = borderStroke
+                )
+            }
+        } else {
+            drawRoundRect(
+                color = solidFill,
+                size = size,
+                cornerRadius = cardCorner
+            )
+            if (borderStroke != null) {
+                drawRoundRect(
+                    color = resolvedBorder,
+                    topLeft = Offset(borderInset, borderInset),
+                    size = borderSize,
+                    cornerRadius = borderCorner,
+                    style = borderStroke
+                )
+            }
+        }
     }
 }
 
 /**
- * Tactile 3D Claymorphism Card with soft tinted outer bloom, milky top-left inner glow,
- * and curved bottom inner clay cushion.
+ * Hybrid Tactile Flat Card:
+ * - Non-clickable: GitHub/Google pure flat surface (1 solid fill + crisp 1.dp border, zero shadow/lip).
+ * - Clickable: Duolingo-style solid bottom lip that stays stationary while the face presses down.
  */
 @Composable
 fun ClayCard(
@@ -382,9 +306,18 @@ fun ClayCard(
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val isLightSurface = remember(topColor) { (topColor.red + topColor.green + topColor.blue) / 3f > 0.72f }
-    val outerGlowTint = if (lipColor == ClayWhiteLip) DefaultClaySkyTint else lipColor
-    val bottomPadding = (lipHeight * 0.7f).coerceAtLeast(3.dp)
+    val isLightSurface = remember(topColor, bottomColor) {
+        val sample = if (topColor == ClayWhite && bottomColor == ClayCardBottom) ClayWhite else bottomColor
+        (sample.red + sample.green + sample.blue) / 3f > 0.72f
+    }
+    val isDark = activeClayPalette.isDark
+    val resolvedBorderColor = remember(borderColor, isDark) {
+        when {
+            borderColor == Color.White -> ClayBorder
+            borderColor == ClayCardBorder && !isDark -> ClayBorder
+            else -> borderColor
+        }
+    }
 
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
@@ -395,54 +328,60 @@ fun ClayCard(
             animationSpec = clayPressSpec(pressActive),
             label = "clay_card_press"
         )
+        val tactileLip = lipHeight.coerceIn(0.dp, 3.dp)
+        val density = LocalDensity.current
+        val lipPx = with(density) { tactileLip.toPx() }
+        val pressProvider = remember { { pressProgress } }
+
         Column(
             modifier = modifier
-                .graphicsLayer {
-                    val scale = 1f - 0.032f * pressProgress
-                    scaleX = scale
-                    scaleY = scale
-                    translationY = (2.5.dp * pressProgress).toPx()
-                }
-                .padding(bottom = bottomPadding)
                 .fillMaxWidth()
                 .claySurface(
                     cornerRadius = cornerRadius,
                     topColor = topColor,
                     bottomColor = bottomColor,
-                    shadowColor = outerGlowTint,
-                    borderColor = borderColor,
-                    shadowBlurRadius = 14.dp,
-                    shadowOffsetY = 6.dp,
-                    shadowAlpha = if (isLightSurface) 0.36f else 0.30f,
-                    bottomShadeAlpha = if (isLightSurface) 0.44f else 0.52f,
-                    topHighlightAlpha = if (isLightSurface) 0.92f else 0.42f,
-                    isLightFill = isLightSurface
+                    shadowColor = lipColor,
+                    borderColor = resolvedBorderColor,
+                    shadowBlurRadius = 0.dp,
+                    shadowOffsetY = 0.dp,
+                    shadowAlpha = 0f,
+                    bottomShadeAlpha = 0f,
+                    topHighlightAlpha = 0f,
+                    isLightFill = isLightSurface,
+                    borderWidth = 1.dp,
+                    lipHeight = tactileLip,
+                    pressProgressProvider = pressProvider
                 )
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
                     enabled = enabled,
                     onClick = onClick
-                ),
+                )
+                .padding(bottom = tactileLip)
+                .graphicsLayer {
+                    translationY = lipPx * pressProgress
+                },
             content = content
         )
     } else {
         Column(
             modifier = modifier
-                .padding(bottom = bottomPadding)
                 .fillMaxWidth()
                 .claySurface(
                     cornerRadius = cornerRadius,
                     topColor = topColor,
                     bottomColor = bottomColor,
-                    shadowColor = outerGlowTint,
-                    borderColor = borderColor,
-                    shadowBlurRadius = 14.dp,
-                    shadowOffsetY = 6.dp,
-                    shadowAlpha = if (isLightSurface) 0.36f else 0.30f,
-                    bottomShadeAlpha = if (isLightSurface) 0.44f else 0.52f,
-                    topHighlightAlpha = if (isLightSurface) 0.92f else 0.42f,
-                    isLightFill = isLightSurface
+                    shadowColor = lipColor,
+                    borderColor = resolvedBorderColor,
+                    shadowBlurRadius = 0.dp,
+                    shadowOffsetY = 0.dp,
+                    shadowAlpha = 0f,
+                    bottomShadeAlpha = 0f,
+                    topHighlightAlpha = 0f,
+                    isLightFill = isLightSurface,
+                    borderWidth = 1.dp,
+                    lipHeight = 0.dp
                 ),
             content = content
         )
@@ -450,7 +389,8 @@ fun ClayCard(
 }
 
 /**
- * Squishy 3D Puffy Clay Button with Google 4-color support and spring press physics.
+ * Duolingo-style Tactile Flat Button: solid flat face with a stationary darker bottom lip
+ * that the face presses cleanly down into on tap. Zero gradients, zero shadow halos.
  */
 @Composable
 fun ClayButton(
@@ -461,8 +401,8 @@ fun ClayButton(
     lipColor: Color = ClayBlueLip,
     contentColor: Color = Color.White,
     enabled: Boolean = true,
-    cornerRadius: Dp = 24.dp,
-    lipHeight: Dp = 5.dp,
+    cornerRadius: Dp = 20.dp,
+    lipHeight: Dp = 4.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -474,37 +414,35 @@ fun ClayButton(
         label = "clay_btn_press"
     )
 
-    val actualTop = if (enabled) topColor else ClaySoftTray
-    val actualBase = if (enabled) baseColor else ClayBorder
-    val actualLip = if (enabled) lipColor else ClayWhiteLip
-    val bottomPadding = (lipHeight * 0.6f).coerceAtLeast(3.dp)
-    val buttonBorderColor = if (enabled) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.75f)
+    val actualBase = if (enabled) baseColor else ClaySoftTray
+    val actualLip = if (enabled) lipColor else ClayBorder
+    val tactileLip = lipHeight.coerceIn(2.dp, 4.dp)
+    val isLightButton = !enabled || (actualBase.red + actualBase.green + actualBase.blue) / 3f > 0.72f
+    val buttonBorderColor = if (isLightButton) ClayBorder else Color.Transparent
+    val density = LocalDensity.current
+    val lipPx = with(density) { tactileLip.toPx() }
+    val pressProvider = remember { { pressProgress } }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = 52.dp)
-            .graphicsLayer {
-                val scale = 1f - 0.04f * pressProgress
-                scaleX = scale
-                scaleY = scale
-                translationY = (2.5.dp * pressProgress).toPx()
-            }
-            .padding(bottom = bottomPadding)
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
             .claySurface(
                 cornerRadius = cornerRadius,
-                topColor = actualTop,
+                topColor = actualBase,
                 bottomColor = actualBase,
                 shadowColor = actualLip,
                 borderColor = buttonBorderColor,
-                shadowBlurRadius = 13.dp,
-                shadowOffsetY = 6.dp,
-                shadowAlpha = if (enabled) 0.38f else 0.20f,
-                bottomShadeAlpha = if (enabled) 0.65f else 0.35f,
-                topHighlightAlpha = if (enabled) 0.48f else 0.72f,
-                isLightFill = false
+                shadowBlurRadius = 0.dp,
+                shadowOffsetY = 0.dp,
+                shadowAlpha = 0f,
+                bottomShadeAlpha = 0f,
+                topHighlightAlpha = 0f,
+                isLightFill = isLightButton,
+                borderWidth = if (isLightButton) 1.dp else 0.dp,
+                lipHeight = tactileLip,
+                pressProgressProvider = pressProvider
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -512,15 +450,21 @@ fun ClayButton(
                 enabled = enabled,
                 onClick = onClick
             )
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(bottom = tactileLip)
+            .padding(horizontal = 18.dp, vertical = 11.dp)
     ) {
-        content()
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.graphicsLayer {
+                translationY = lipPx * pressProgress
+            },
+            content = content
+        )
     }
 }
 
 /**
- * Compact circular 3D puffy clay icon button (no ripple, soft spring press)
- * without ClayButton's forced full-width layout or wide horizontal padding.
+ * Compact circular Duolingo-style Tactile Flat icon button with stationary bottom lip.
  */
 @Composable
 fun ClayIconButton(
@@ -531,7 +475,7 @@ fun ClayIconButton(
     lipColor: Color = ClayBlueLip,
     enabled: Boolean = true,
     size: Dp = 48.dp,
-    lipHeight: Dp = 4.dp,
+    lipHeight: Dp = 3.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -543,35 +487,35 @@ fun ClayIconButton(
         label = "clay_icon_btn_press"
     )
 
-    val actualTop = if (enabled) topColor else ClaySoftTray
-    val actualBase = if (enabled) baseColor else ClayBorder
-    val actualLip = if (enabled) lipColor else ClayWhiteLip
-    val bottomPadding = (lipHeight * 0.6f).coerceAtLeast(2.5.dp)
+    val actualBase = if (enabled) baseColor else ClaySoftTray
+    val actualLip = if (enabled) lipColor else ClayBorder
+    val tactileLip = lipHeight.coerceIn(2.dp, 3.5.dp)
+    val isLightButton = !enabled || (actualBase.red + actualBase.green + actualBase.blue) / 3f > 0.72f
+    val buttonBorderColor = if (isLightButton) ClayBorder else Color.Transparent
+    val density = LocalDensity.current
+    val lipPx = with(density) { tactileLip.toPx() }
+    val pressProvider = remember { { pressProgress } }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .graphicsLayer {
-                val scale = 1f - 0.06f * pressProgress
-                scaleX = scale
-                scaleY = scale
-                translationY = (2.dp * pressProgress).toPx()
-            }
-            .padding(bottom = bottomPadding)
             .size(size)
             .claySurface(
                 cornerRadius = 999.dp,
-                topColor = actualTop,
+                topColor = actualBase,
                 bottomColor = actualBase,
                 shadowColor = actualLip,
-                borderColor = Color.White.copy(alpha = if (enabled) 0.55f else 0.75f),
-                shadowBlurRadius = 11.dp,
-                shadowOffsetY = 5.dp,
-                shadowAlpha = if (enabled) 0.36f else 0.20f,
-                bottomShadeAlpha = if (enabled) 0.62f else 0.35f,
-                topHighlightAlpha = if (enabled) 0.48f else 0.72f,
-                isLightFill = false
+                borderColor = buttonBorderColor,
+                shadowBlurRadius = 0.dp,
+                shadowOffsetY = 0.dp,
+                shadowAlpha = 0f,
+                bottomShadeAlpha = 0f,
+                topHighlightAlpha = 0f,
+                isLightFill = isLightButton,
+                borderWidth = if (isLightButton) 1.dp else 0.dp,
+                lipHeight = tactileLip,
+                pressProgressProvider = pressProvider
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -580,8 +524,15 @@ fun ClayIconButton(
                 enabled = enabled,
                 onClick = onClick
             )
+            .padding(bottom = tactileLip)
     ) {
-        content()
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.graphicsLayer {
+                translationY = lipPx * pressProgress
+            },
+            content = content
+        )
     }
 }
 
@@ -711,20 +662,15 @@ fun ClayCurrencyPill(
         shownExactLabel
     }
     val semanticLabel = if (isDiamond) "$trueExactLabel Diamonds" else "$trueExactLabel Coins"
-    val containerTop = if (isDiamond) ClayDiamondPillTop else ClayCoinPillTop
-    val containerBottom = if (isDiamond) ClayBlueContainer else ClayYellowContainer
-    val borderTint = if (isDiamond) ClayBlue.copy(alpha = 0.28f) else ClayYellow.copy(alpha = 0.42f)
-    val lipTint = if (isDiamond) ClayBlueLip.copy(alpha = 0.22f) else ClayYellowLip.copy(alpha = 0.24f)
+    val containerColor = if (isDiamond) ClayBlueContainer else ClayYellowContainer
+    val borderTint = if (isDiamond) ClayBlue.copy(alpha = 0.32f) else ClayYellow.copy(alpha = 0.48f)
     val textColor = if (isDiamond) OnClayBlueContainer else OnClayYellowContainer
-    val pillBrush = remember(containerTop, containerBottom) {
-        Brush.verticalGradient(listOf(containerTop, containerBottom))
-    }
     val iconSize = if (compact) 16.dp else 19.dp
     val fontSize = if (compact) 11.5.sp else 13.sp
 
     Surface(
         shape = CircleShape,
-        color = containerBottom,
+        color = containerColor,
         border = BorderStroke(1.dp, borderTint),
         modifier = modifier
             .then(if (registerFxAnchor) Modifier.rewardFxAnchor(fx, currencyType) else Modifier)
@@ -738,22 +684,9 @@ fun ClayCurrencyPill(
             .semantics(mergeDescendants = true) {
                 contentDescription = semanticLabel
             }
-            .drawWithCache {
-                val lipOffsetY = 1.5.dp.toPx()
-                val cr = CornerRadius(size.height / 2f, size.height / 2f)
-                onDrawBehind {
-                    drawRoundRect(
-                        color = lipTint,
-                        topLeft = Offset(0f, lipOffsetY),
-                        size = size,
-                        cornerRadius = cr
-                    )
-                }
-            }
     ) {
         Row(
             modifier = Modifier
-                .background(pillBrush)
                 .padding(
                     start = if (compact) 5.dp else 7.dp,
                     end = if (compact) 8.dp else 10.dp,
@@ -959,25 +892,18 @@ fun NewspaperMasthead(
 
 @Composable
 fun GoogleClayBeads(modifier: Modifier = Modifier) {
-    val beadColors = listOf(
-        ClayBlue to ClayBlueTop,
-        ClayRed to ClayRedTop,
-        ClayYellow to ClayYellowTop,
-        ClayGreen to ClayGreenTop
-    )
+    val beadColors = listOf(ClayBlue, ClayRed, ClayYellow, ClayGreen)
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        beadColors.forEach { (base, top) ->
+        beadColors.forEach { base ->
             Box(
                 modifier = Modifier
-                    .size(10.dp)
-                    .shadow(2.dp, CircleShape)
+                    .size(9.dp)
                     .clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(top, base)))
-                    .border(0.6.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                    .background(base)
             )
         }
     }
@@ -1281,8 +1207,6 @@ fun FloatingNewspaperDock(
     )
     val latestPagerProgress by rememberUpdatedState(pagerProgress)
     val latestPagerProgressProvider by rememberUpdatedState(pagerProgressProvider)
-    val dockScope = rememberCoroutineScope()
-    var releaseHandoffJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // Read only inside draw/graphicsLayer phases so pager swiping causes ZERO dock recompositions.
     val fractionProvider: () -> Float = remember(items.size) {
@@ -1327,16 +1251,17 @@ fun FloatingNewspaperDock(
                 .claySurface(
                     cornerRadius = dockRadius,
                     topColor = ClayWhite,
-                    bottomColor = ClayCardBottom,
-                    shadowColor = DefaultClaySkyTint,
-                    borderColor = ClayCardBorder,
-                    shadowBlurRadius = 16.dp,
-                    shadowOffsetY = 7.dp,
-                    shadowAlpha = 0.42f,
-                    bottomShadeAlpha = 0.42f,
-                    topHighlightAlpha = 0.94f,
+                    bottomColor = ClayWhite,
+                    shadowColor = ClayBorder,
+                    borderColor = ClayBorder,
+                    shadowBlurRadius = 0.dp,
+                    shadowOffsetY = 0.dp,
+                    shadowAlpha = 0f,
+                    bottomShadeAlpha = 0f,
+                    topHighlightAlpha = 0f,
                     isLightFill = true,
-                    borderWidth = 1.2.dp
+                    borderWidth = 1.dp,
+                    lipHeight = 0.dp
                 )
                 .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
@@ -1346,12 +1271,10 @@ fun FloatingNewspaperDock(
                     .onSizeChanged { rowWidthPx = it.width }
                     .pointerInput(items.size) {
                         if (items.isEmpty()) return@pointerInput
-                        val activeDragSlopPx = viewConfiguration.touchSlop.coerceAtLeast(10.dp.toPx())
-                        val inactiveDragSlopPx = 22.dp.toPx()
-                        val flickPx = 24.dp.toPx()
+                        val dragSlopPx = 4.dp.toPx()
+                        val flickPx = 20.dp.toPx()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            releaseHandoffJob?.cancel()
                             val startX = down.position.x
                             val startY = down.position.y
                             val widthPx = rowWidthPx.toFloat().coerceAtLeast(1f)
@@ -1361,9 +1284,7 @@ fun FloatingNewspaperDock(
                             val touchedIdx = ((startX / widthPx) * items.size)
                                 .toInt()
                                 .coerceIn(0, items.lastIndex)
-                            val isOnActiveTab = touchedIdx == startSelected
-                            val dragSlopPx = if (isOnActiveTab) activeDragSlopPx else inactiveDragSlopPx
-                            val anchorFraction = if (isOnActiveTab) {
+                            val anchorFraction = if (touchedIdx == startSelected) {
                                 startSelected.toFloat()
                             } else {
                                 ((startX - segW / 2f) / step).coerceIn(0f, items.lastIndex.toFloat())
@@ -1407,13 +1328,8 @@ fun FloatingNewspaperDock(
                                         (startSelected - 1).coerceAtLeast(0)
                                     }
                                 }
-                                latestOnScrub?.invoke(dragFraction)
+                                isDragging = false
                                 latestOnSelect(targetIdx)
-                                releaseHandoffJob?.cancel()
-                                releaseHandoffJob = dockScope.launch {
-                                    androidx.compose.runtime.withFrameNanos { }
-                                    isDragging = false
-                                }
                             } else {
                                 isDragging = false
                                 latestOnSelect(touchedIdx)
@@ -1440,7 +1356,6 @@ fun FloatingNewspaperDock(
                                 }
                                 drawRect(color = pillColor)
                             }
-                            .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
                     )
                 }
 
@@ -1547,10 +1462,10 @@ fun ClayTopicTile(
     modifier: Modifier = Modifier
 ) {
     val palette = clayPaletteForTheme(theme)
-    val topColor = if (selected) palette.topColor else ClayWhite
-    val bottomColor = if (selected) palette.baseColor else palette.containerColor.copy(alpha = 0.45f)
+    val topColor = if (selected) palette.baseColor else ClayWhite
+    val bottomColor = if (selected) palette.baseColor else ClayWhite
     val lipColor = if (selected) palette.lipColor else ClayWhiteLip
-    val borderColor = if (selected) Color.White.copy(alpha = 0.7f) else Color.White
+    val borderColor = if (selected) palette.lipColor else ClayBorder
     val titleColor = when {
         selected && palette.useDarkTextOnFilled -> ClayInk
         selected -> Color.White
@@ -1619,23 +1534,15 @@ fun ClayThemeBadgeIcon(
     selected: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val topColor = if (selected) Color.White.copy(alpha = 0.95f) else palette.topColor
-    val baseColor = if (selected) Color.White.copy(alpha = 0.80f) else palette.baseColor
+    val baseColor = if (selected) Color.White else palette.baseColor
     val iconPrimary = if (selected) palette.baseColor else Color.White
     val iconHighlight = if (selected) palette.topColor else Color.White.copy(alpha = 0.9f)
 
     Box(
         modifier = modifier.drawWithCache {
             val badgeCorner = CornerRadius(14.dp.toPx())
-            val shadowOffsetY = 2.dp.toPx()
-            val shadowColor = Color.Black.copy(alpha = 0.14f)
             val borderStroke = Stroke(width = 1.dp.toPx())
-            val borderColor = Color.White.copy(alpha = 0.7f)
-            val bgBrush = Brush.radialGradient(
-                colors = listOf(topColor, baseColor),
-                center = Offset(size.width * 0.5f, size.height * 0.5f),
-                radius = maxOf(size.width, size.height) * 0.68f
-            )
+            val borderColor = if (selected) palette.lipColor else Color.Transparent
 
             // Match the original centered 24.dp icon glyph coordinate space.
             val iconSizePx = 24.dp.toPx()
@@ -1647,20 +1554,6 @@ fun ClayThemeBadgeIcon(
             val cy = h * 0.5f
 
             val mixedR = w * 0.21f
-            val saturnBrush = if (theme == PassageTheme.ASTRONOMY) {
-                Brush.radialGradient(
-                    colors = listOf(iconHighlight, iconPrimary),
-                    center = Offset(cx - w * 0.12f, cy - h * 0.12f),
-                    radius = w * 0.34f
-                )
-            } else null
-            val worldBrush = if (theme == PassageTheme.WORLD) {
-                Brush.radialGradient(
-                    colors = listOf(iconHighlight, iconPrimary),
-                    center = Offset(cx, cy),
-                    radius = w * 0.38f
-                )
-            } else null
             val leafPath = if (theme == PassageTheme.BIOLOGY) {
                 Path().apply {
                     moveTo(cx - w * 0.32f, cy + h * 0.28f)
@@ -1687,26 +1580,21 @@ fun ClayThemeBadgeIcon(
             val redLip = ClayRedLip
 
             onDrawBehind {
-                // Soft offset shadow replaces hardware RenderNode .shadow() for fast list scrolling.
                 drawRoundRect(
-                    color = shadowColor,
-                    topLeft = Offset(0f, shadowOffsetY),
-                    size = size,
-                    cornerRadius = badgeCorner
-                )
-                drawRoundRect(
-                    brush = bgBrush,
+                    color = baseColor,
                     topLeft = Offset.Zero,
                     size = size,
                     cornerRadius = badgeCorner
                 )
-                drawRoundRect(
-                    color = borderColor,
-                    topLeft = Offset.Zero,
-                    size = size,
-                    cornerRadius = badgeCorner,
-                    style = borderStroke
-                )
+                if (borderColor.alpha > 0f) {
+                    drawRoundRect(
+                        color = borderColor,
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = badgeCorner,
+                        style = borderStroke
+                    )
+                }
 
                 val prevTranslate = drawContext.transform
                 prevTranslate.translate(iconLeft, iconTop)
@@ -1720,7 +1608,7 @@ fun ClayThemeBadgeIcon(
                         }
                         PassageTheme.ASTRONOMY -> {
                             drawCircle(
-                                brush = saturnBrush!!,
+                                color = iconPrimary,
                                 radius = w * 0.28f,
                                 center = centerPivot
                             )
@@ -1794,7 +1682,7 @@ fun ClayThemeBadgeIcon(
                         }
                         PassageTheme.WORLD -> {
                             drawCircle(
-                                brush = worldBrush!!,
+                                color = iconPrimary,
                                 radius = w * 0.36f,
                                 center = centerPivot
                             )
@@ -1873,7 +1761,7 @@ fun ClayThemeBadgeIcon(
 }
 
 /**
- * Tactile clay back button for secondary pages (e.g., Paste Your Text).
+ * Duolingo-style Tactile Flat back/corner button for top mastheads and secondary pages.
  */
 @Composable
 fun HeaderBackButton(
@@ -1888,37 +1776,46 @@ fun HeaderBackButton(
         animationSpec = clayPressSpec(isPressed),
         label = "back_btn_press"
     )
+    val tactileLip = 2.5.dp
+    val density = LocalDensity.current
+    val lipPx = with(density) { tactileLip.toPx() }
+    val pressProvider = remember { { pressProgress } }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
-            .graphicsLayer {
-                val scale = 1f - 0.08f * pressProgress
-                scaleX = scale
-                scaleY = scale
-                translationY = (2.dp * pressProgress).toPx()
-            }
             .claySurface(
-                cornerRadius = 18.dp,
+                cornerRadius = 16.dp,
                 topColor = ClayWhite,
-                bottomColor = ClayCardBottom,
-                shadowColor = DefaultClaySkyTint,
-                borderColor = ClayCardBorder,
-                shadowBlurRadius = 10.dp,
-                shadowOffsetY = 4.dp,
-                shadowAlpha = 0.34f,
-                bottomShadeAlpha = 0.38f,
-                topHighlightAlpha = 0.90f,
+                bottomColor = ClayWhite,
+                shadowColor = ClayWhiteLip,
+                borderColor = ClayBorder,
+                shadowBlurRadius = 0.dp,
+                shadowOffsetY = 0.dp,
+                shadowAlpha = 0f,
+                bottomShadeAlpha = 0f,
+                topHighlightAlpha = 0f,
                 isLightFill = true,
-                borderWidth = 1.dp
+                borderWidth = 1.dp,
+                lipHeight = tactileLip,
+                pressProgressProvider = pressProvider
             )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
-            ),
-        content = content
-    )
+            )
+            .padding(bottom = tactileLip)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.graphicsLayer {
+                translationY = lipPx * pressProgress
+            },
+            content = content
+        )
+    }
 }
 
 /**

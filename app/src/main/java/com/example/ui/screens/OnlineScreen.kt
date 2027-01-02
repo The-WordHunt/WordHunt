@@ -68,12 +68,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -226,15 +224,9 @@ fun OnlineTabContent(
     val liveDateKey = remember(nowTickMs, todayDateKey) {
         GlobalChallengeSpec.localDateKey(nowTickMs).ifBlank { todayDateKey }
     }
+    var isLeaderboardExpanded by remember { mutableStateOf(false) }
+
     val rolledOverToNewDay = todayDateKey.isNotBlank() && liveDateKey != todayDateKey
-
-    var isLeaderboardExpanded by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(isLeaderboardExpanded, authUser?.uid, liveDateKey) {
-        if (isLeaderboardExpanded && authUser != null) {
-            onRefreshGlobalLeaderboard(false, GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT)
-        }
-    }
 
     val solvedToday = !rolledOverToNewDay && (
         globalAttemptAccess.isAlreadyCompleted ||
@@ -580,17 +572,30 @@ fun OnlineTabContent(
                     }
                 }
 
-                val currentLeaderboardLimit = (globalLeaderboardState as? GlobalLeaderboardUiState.Loaded)?.loadedLimit
-                    ?: GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT
                 GlobalLeaderboardCard(
                     isSignedIn = authUser != null,
                     currentUid = authUser?.uid,
                     utcDateKey = liveDateKey,
                     state = globalLeaderboardState,
                     isExpanded = isLeaderboardExpanded,
-                    onToggleExpanded = { isLeaderboardExpanded = !isLeaderboardExpanded },
-                    onRefresh = { onRefreshGlobalLeaderboard(true, currentLeaderboardLimit) },
-                    onExpandToTop50 = { onRefreshGlobalLeaderboard(false, GlobalChallengeSpec.LEADERBOARD_TOP_LIMIT) },
+                    onToggleExpanded = {
+                        val next = !isLeaderboardExpanded
+                        isLeaderboardExpanded = next
+                        if (next && authUser != null) {
+                            onRefreshGlobalLeaderboard(false, GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT)
+                        }
+                    },
+                    onRefresh = {
+                        val activeLimit = when (val st = globalLeaderboardState) {
+                            is GlobalLeaderboardUiState.Loaded -> st.loadedLimit
+                            is GlobalLeaderboardUiState.Loading -> st.requestedLimit
+                            else -> GlobalChallengeSpec.LEADERBOARD_DEFAULT_LIMIT
+                        }
+                        onRefreshGlobalLeaderboard(true, activeLimit)
+                    },
+                    onExpandToTop50 = {
+                        onRefreshGlobalLeaderboard(false, GlobalChallengeSpec.LEADERBOARD_TOP_LIMIT)
+                    },
                     onSignInClick = onOpenProfile
                 )
             }
@@ -762,8 +767,8 @@ internal fun OnlineSignInCard(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Brush.verticalGradient(listOf(ClayRedTop, ClayRed)))
-                        .border(1.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(16.dp)),
+                        .background(ClayRed)
+                        .border(1.dp, ClayRedLip, RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

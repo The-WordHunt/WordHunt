@@ -104,7 +104,7 @@ fun GlobalMultiplayerInviteOverlay(
                 shape = RoundedCornerShape(18.dp),
                 color = ClayWhite,
                 border = BorderStroke(1.5.dp, accent.copy(alpha = 0.55f)),
-                shadowElevation = 6.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 520.dp)

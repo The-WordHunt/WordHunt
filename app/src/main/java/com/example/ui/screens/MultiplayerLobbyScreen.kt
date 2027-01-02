@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -535,14 +536,16 @@ fun MultiplayerLobbyScreen(
             if (room != null) {
                 Surface(
                     color = ClayWhite,
-                    shadowElevation = 8.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 12.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(thickness = 1.dp, color = ClayBorder)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 12.dp)
+                        ) {
                         if (isHost) {
                             ClayButton(
                                 onClick = onHostStartDuel,
@@ -625,6 +628,7 @@ fun MultiplayerLobbyScreen(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }

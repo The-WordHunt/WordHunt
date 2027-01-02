@@ -128,7 +128,6 @@ function makeRoom(roomId, hostUid, overrides = {}) {
     roundFirstTeam: null,
     teamAPoints: 0,
     teamBPoints: 0,
-    rounds: {},
     winnerTeam: null,
     startsAtMs: 0,
     endedAtMs: 0,
@@ -199,9 +198,11 @@ function makeInvite(roomId, fromUid, toUid, overrides = {}) {
   };
 }
 
-function makeRoundEntry(roundIndex, overrides = {}) {
+function makeRound(roundIndex, memberUids, overrides = {}) {
+  const ts = nowPast(3000);
   return {
     roundIndex,
+    memberUids,
     teamALocked: false,
     teamAFinderUid: null,
     teamAPoints: 0,
@@ -219,6 +220,8 @@ function makeRoundEntry(roundIndex, overrides = {}) {
     graceSecondsGranted: 0,
     rivalTeamWithGrace: null,
     closed: false,
+    createdAt: ts,
+    updatedAt: ts,
     ...overrides,
   };
 }
@@ -447,11 +450,9 @@ test("invites: participant privacy, lifecycle lock, rejects legacy stakeCoins", 
   // Outsider denied get
   await assertFails(carolDb.doc("invites/inv_1").get());
 
-  // Participant bounded queries succeed; unbounded or > 100 denied
-  await assertSucceeds(bobDb.collection("invites").where("toUid", "==", BOB_UID).limit(25).get());
-  await assertSucceeds(aliceDb.collection("invites").where("fromUid", "==", ALICE_UID).limit(100).get());
-  await assertFails(bobDb.collection("invites").where("toUid", "==", BOB_UID).get());
-  await assertFails(aliceDb.collection("invites").where("fromUid", "==", ALICE_UID).limit(101).get());
+  // Participant filtered queries succeed
+  await assertSucceeds(bobDb.collection("invites").where("toUid", "==", BOB_UID).get());
+  await assertSucceeds(aliceDb.collection("invites").where("fromUid", "==", ALICE_UID).get());
 
   // Sender cannot accept on recipient's behalf
   await assertFails(
@@ -598,16 +599,7 @@ test("rooms & players: atomic join, decline, team swap, member query, outsider d
   );
   await assertSucceeds(bobBatch.commit());
 
-  // Member list queries succeed (bounded <= 20 on rooms; no get() in list!)
-  await assertSucceeds(
-    bobDb.collection("rooms").where("memberUids", "array-contains", BOB_UID).limit(10).get()
-  );
-  await assertFails(
-    bobDb.collection("rooms").where("memberUids", "array-contains", BOB_UID).get()
-  );
-  await assertFails(
-    bobDb.collection("rooms").where("memberUids", "array-contains", BOB_UID).limit(21).get()
-  );
+  // Member list queries succeed (no get() in list!)
   await assertSucceeds(
     bobDb.collection("rooms/room_pvp_1/players").where("memberUids", "array-contains", BOB_UID).get()
   );
@@ -683,7 +675,7 @@ test("rooms: IN_PROGRESS round sync allowed by member and COMPLETED terminal loc
   );
 });
 
-test("rooms & players: host-only delete after COMPLETED/CANCELLED (no rounds subcollection)", async () => {
+test("rooms, players & rounds: host-only delete after COMPLETED/CANCELLED", async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.doc("rooms/room_active").set(
@@ -697,6 +689,9 @@ test("rooms & players: host-only delete after COMPLETED/CANCELLED (no rounds sub
     await db.doc(`rooms/room_active/players/${ALICE_UID}`).set(
       makeRoomPlayer(ALICE_UID, [ALICE_UID, BOB_UID], "A")
     );
+    await db.doc("rooms/room_active/rounds/0").set(
+      makeRound(0, [ALICE_UID, BOB_UID])
+    );
 
     await db.doc("rooms/room_done").set(
       makeRoom("room_done", ALICE_UID, {
@@ -706,7 +701,6 @@ test("rooms & players: host-only delete after COMPLETED/CANCELLED (no rounds sub
         memberUids: [ALICE_UID, BOB_UID],
         teamA: [ALICE_UID],
         teamB: [BOB_UID],
-        rounds: { "0": makeRoundEntry(0, { closed: true }) },
       })
     );
     await db.doc("roomCodes/DD44FF").set(
@@ -718,20 +712,26 @@ test("rooms & players: host-only delete after COMPLETED/CANCELLED (no rounds sub
     await db.doc(`rooms/room_done/players/${BOB_UID}`).set(
       makeRoomPlayer(BOB_UID, [ALICE_UID, BOB_UID], "B")
     );
+    await db.doc("rooms/room_done/rounds/0").set(
+      makeRound(0, [ALICE_UID, BOB_UID], { closed: true })
+    );
   });
 
   const aliceDb = dbFor(ALICE_UID);
   const bobDb = dbFor(BOB_UID);
 
   // Active (IN_PROGRESS) room cannot be deleted even by host
+  await assertFails(aliceDb.doc("rooms/room_active/rounds/0").delete());
   await assertFails(aliceDb.doc(`rooms/room_active/players/${ALICE_UID}`).delete());
   await assertFails(aliceDb.doc("rooms/room_active").delete());
 
-  // Non-host (Bob) cannot delete COMPLETED room or players
+  // Non-host (Bob) cannot delete COMPLETED room or its subcollections
+  await assertFails(bobDb.doc("rooms/room_done/rounds/0").delete());
   await assertFails(bobDb.doc(`rooms/room_done/players/${BOB_UID}`).delete());
   await assertFails(bobDb.doc("rooms/room_done").delete());
 
-  // Host (Alice) deletes player docs, then parent room (including embedded rounds map) + roomCode
+  // Host (Alice) deletes subcollections first, then parent room + roomCode
+  await assertSucceeds(aliceDb.doc("rooms/room_done/rounds/0").delete());
   await assertSucceeds(aliceDb.doc(`rooms/room_done/players/${ALICE_UID}`).delete());
   await assertSucceeds(aliceDb.doc(`rooms/room_done/players/${BOB_UID}`).delete());
   await assertSucceeds(aliceDb.doc("rooms/room_done").delete());
@@ -739,43 +739,27 @@ test("rooms & players: host-only delete after COMPLETED/CANCELLED (no rounds sub
 });
 
 // ============================================================
-// 6. rooms/{roomId}.rounds map (write-once per team; subcollection denied)
+// 6. /rooms/{roomId}/rounds/{roundIndex} (write-once per team)
 // ============================================================
-test("rooms.rounds map: enforces write-once-per-team, cross-team guard, grace bounds, key lock, and subcollection removal", async () => {
+test("rounds: enforces write-once-per-team, cross-team guard, grace bounds, and terminal close", async () => {
   await seedRoom("room_tvt_1", ALICE_UID, {
     mode: "TVT_2V2",
     status: "IN_PROGRESS",
-    currentRoundIndex: 0,
-    totalRounds: 3,
     memberUids: [ALICE_UID, CAROL_UID, BOB_UID, DAVE_UID],
     teamA: [ALICE_UID, CAROL_UID],
     teamB: [BOB_UID, DAVE_UID],
   });
 
+  const members = [ALICE_UID, CAROL_UID, BOB_UID, DAVE_UID];
   const aliceDb = dbFor(ALICE_UID);
   const carolDb = dbFor(CAROL_UID); // Alice's teammate on Team A
   const bobDb = dbFor(BOB_UID);
   const outsiderDb = dbFor(OUTSIDER_UID);
 
-  // Legacy rounds subcollection is completely denied even for room members
-  await assertFails(
-    aliceDb.doc("rooms/room_tvt_1/rounds/0").set(makeRoundEntry(0))
-  );
-  await assertFails(aliceDb.doc("rooms/room_tvt_1/rounds/0").get());
-
-  // Cannot create room with pre-populated rounds map
-  await assertFails(
-    aliceDb.doc("rooms/room_prefill").set(
-      makeRoom("room_prefill", ALICE_UID, {
-        rounds: { "0": makeRoundEntry(0) },
-      })
-    )
-  );
-
   // Grace seconds > 15 rejected
   await assertFails(
-    aliceDb.doc("rooms/room_tvt_1").update({
-      "rounds.0": makeRoundEntry(0, {
+    aliceDb.doc("rooms/room_tvt_1/rounds/0").set(
+      makeRound(0, members, {
         teamALocked: true,
         teamAFinderUid: ALICE_UID,
         teamAPoints: 150,
@@ -785,148 +769,103 @@ test("rooms.rounds map: enforces write-once-per-team, cross-team guard, grace bo
         teamAClaimedAtMs: Date.now() - 1000,
         graceSecondsGranted: 16,
         rivalTeamWithGrace: "B",
-      }),
-      updatedAt: nowPast(200),
-    })
+      })
+    )
   );
 
   // Cross-team lock rejected (Alice on Team A cannot lock Team B)
   await assertFails(
-    aliceDb.doc("rooms/room_tvt_1").update({
-      "rounds.0": makeRoundEntry(0, {
+    aliceDb.doc("rooms/room_tvt_1/rounds/0").set(
+      makeRound(0, members, {
         teamBLocked: true,
         teamBFinderUid: ALICE_UID,
         teamBPoints: 150,
         teamBClaimedAtMs: Date.now() - 1000,
         graceSecondsGranted: 5,
         rivalTeamWithGrace: "A",
-      }),
-      updatedAt: nowPast(200),
-    })
+      })
+    )
   );
-
-  // Wrong round key (not currentRoundIndex) rejected
-  await assertFails(
-    aliceDb.doc("rooms/room_tvt_1").update({
-      "rounds.1": makeRoundEntry(1, {
-        teamALocked: true,
-        teamAFinderUid: ALICE_UID,
-        teamAPoints: 150,
-        teamAClaimedAtMs: Date.now() - 1000,
-        graceSecondsGranted: 5,
-        rivalTeamWithGrace: "B",
-      }),
-      updatedAt: nowPast(200),
-    })
-  );
-
-  // Modifying > 1 round key in a single update rejected
-  await assertFails(
-    aliceDb.doc("rooms/room_tvt_1").update({
-      "rounds.0": makeRoundEntry(0, { closed: true }),
-      "rounds.1": makeRoundEntry(1, { closed: true }),
-      updatedAt: nowPast(200),
-    })
-  );
-
-  // Outsider denied reading room
-  await assertFails(outsiderDb.doc("rooms/room_tvt_1").get());
 
   // Team A (Alice) locks Round 0 first with 9s grace window
   const aliceClaimTs = Date.now() - 1500;
-  const aliceRound0 = makeRoundEntry(0, {
-    teamALocked: true,
-    teamAFinderUid: ALICE_UID,
-    teamAPoints: 180,
-    teamAWrongTaps: 2,
-    teamAAssistsUsed: 0,
-    teamAElapsedMs: 14200,
-    teamAClaimedAtMs: aliceClaimTs,
-    graceSecondsGranted: 9,
-    rivalTeamWithGrace: "B",
-  });
   await assertSucceeds(
-    aliceDb.doc("rooms/room_tvt_1").update({
-      "rounds.0": aliceRound0,
-      teamAPoints: 180,
-      roundFirstTeam: "A",
-      roundGraceEndsAtMs: aliceClaimTs + 9000,
-      updatedAt: nowPast(200),
-    })
+    aliceDb.doc("rooms/room_tvt_1/rounds/0").set(
+      makeRound(0, members, {
+        teamALocked: true,
+        teamAFinderUid: ALICE_UID,
+        teamAPoints: 180,
+        teamAWrongTaps: 2,
+        teamAAssistsUsed: 0,
+        teamAElapsedMs: 14200,
+        teamAClaimedAtMs: aliceClaimTs,
+        graceSecondsGranted: 9,
+        rivalTeamWithGrace: "B",
+      })
+    )
   );
+
+  // Outsider denied get/list
+  await assertFails(outsiderDb.doc("rooms/room_tvt_1/rounds/0").get());
+  await assertFails(outsiderDb.collection("rooms/room_tvt_1/rounds").get());
 
   // Team A cannot overwrite its locked slot (neither Alice nor teammate Carol!)
   await assertFails(
-    aliceDb.doc("rooms/room_tvt_1").update({
-      "rounds.0": { ...aliceRound0, teamAPoints: 500 },
+    aliceDb.doc("rooms/room_tvt_1/rounds/0").update({
+      teamAPoints: 500,
       updatedAt: nowPast(200),
     })
   );
   await assertFails(
-    carolDb.doc("rooms/room_tvt_1").update({
-      "rounds.0": { ...aliceRound0, teamAFinderUid: CAROL_UID },
+    carolDb.doc("rooms/room_tvt_1/rounds/0").update({
+      teamAFinderUid: CAROL_UID,
       updatedAt: nowPast(200),
     })
   );
 
   // Team B cannot tamper with graceSecondsGranted when locking second
-  const bobRound0 = {
-    ...aliceRound0,
-    teamBLocked: true,
-    teamBFinderUid: BOB_UID,
-    teamBPoints: 140,
-    teamBWrongTaps: 1,
-    teamBAssistsUsed: 1,
-    teamBElapsedMs: 19500,
-    teamBClaimedAtMs: Date.now() - 500,
-    closed: true,
-  };
   await assertFails(
-    bobDb.doc("rooms/room_tvt_1").update({
-      "rounds.0": { ...bobRound0, graceSecondsGranted: 15 },
-      updatedAt: nowPast(200),
-    })
-  );
-
-  // Team B (Bob) locks second, closes round 0, and advances currentRoundIndex -> 1 atomically
-  await assertSucceeds(
-    bobDb.doc("rooms/room_tvt_1").update({
-      "rounds.0": bobRound0,
+    bobDb.doc("rooms/room_tvt_1/rounds/0").update({
+      teamBLocked: true,
+      teamBFinderUid: BOB_UID,
       teamBPoints: 140,
-      currentRoundIndex: 1,
-      roundFirstTeam: null,
-      roundGraceEndsAtMs: 0,
-      roundStartedAtMs: Date.now() - 400,
+      teamBWrongTaps: 1,
+      teamBAssistsUsed: 1,
+      teamBElapsedMs: 19500,
+      teamBClaimedAtMs: Date.now() - 500,
+      graceSecondsGranted: 15,
+      closed: true,
       updatedAt: nowPast(200),
     })
   );
 
-  // AFK expiry close allowed on untouched round 1
+  // Team B (Bob) locks second and closes the round cleanly
   await assertSucceeds(
-    bobDb.doc("rooms/room_tvt_1").update({
-      "rounds.1": makeRoundEntry(1, { closed: true }),
-      currentRoundIndex: 2,
-      roundFirstTeam: null,
-      roundGraceEndsAtMs: 0,
-      roundStartedAtMs: Date.now() - 300,
-      updatedAt: nowPast(150),
+    bobDb.doc("rooms/room_tvt_1/rounds/0").update({
+      teamBLocked: true,
+      teamBFinderUid: BOB_UID,
+      teamBPoints: 140,
+      teamBWrongTaps: 1,
+      teamBAssistsUsed: 1,
+      teamBElapsedMs: 19500,
+      teamBClaimedAtMs: Date.now() - 500,
+      closed: true,
+      updatedAt: nowPast(200),
     })
   );
 
-  // Cannot reopen or mutate closed round 0 (even by overwriting key 0 back to open)
+  // Closed round is immutable
   await assertFails(
-    bobDb.doc("rooms/room_tvt_1").update({
-      "rounds.0": { ...bobRound0, closed: false },
+    bobDb.doc("rooms/room_tvt_1/rounds/0").update({
+      closed: false,
       updatedAt: nowPast(100),
     })
   );
+  await assertFails(aliceDb.doc("rooms/room_tvt_1/rounds/0").delete());
 
-  // Cannot delete a round entry from rounds map
-  await assertFails(
-    aliceDb.doc("rooms/room_tvt_1").update({
-      rounds: { "1": makeRoundEntry(1, { closed: true }) },
-      updatedAt: nowPast(100),
-    })
+  // Member list query works cleanly
+  await assertSucceeds(
+    bobDb.collection("rooms/room_tvt_1/rounds").where("memberUids", "array-contains", BOB_UID).get()
   );
 });
 

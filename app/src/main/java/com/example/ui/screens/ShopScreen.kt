@@ -55,7 +55,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -106,7 +105,6 @@ import com.example.ui.theme.ClayGreen
 import com.example.ui.theme.ClayGreenContainer
 import com.example.ui.theme.ClayGreenLip
 import com.example.ui.theme.ClayGreenTileLip
-import com.example.ui.theme.ClayGreenTop
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClaySoftTray
@@ -479,7 +477,7 @@ fun ShopScreen(
                                         modifier = Modifier
                                             .size(40.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(Brush.verticalGradient(listOf(ClayGreenTop, ClayGreen))),
+                                            .background(ClayGreen),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(

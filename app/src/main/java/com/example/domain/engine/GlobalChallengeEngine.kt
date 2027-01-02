@@ -28,7 +28,7 @@ object GlobalChallengeSpec {
     const val COMPLETION_ONLINE_POINTS = 100
     const val LEADERBOARD_DEFAULT_LIMIT = 20
     const val LEADERBOARD_TOP_LIMIT = 50
-    const val LEADERBOARD_CACHE_TTL_MS = 20L * 60L * 1_000L
+    const val LEADERBOARD_CACHE_TTL_MS = 20 * 60_000L
     const val MAX_SCORE = 100_000
     const val ACCURACY_MAX_PTS = 55_000
     const val ACCURACY_PTS_PER_PCT = 550

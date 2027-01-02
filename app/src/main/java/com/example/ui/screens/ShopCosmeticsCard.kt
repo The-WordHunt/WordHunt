@@ -322,7 +322,7 @@ private fun CosmeticTabPill(
         shape = RoundedCornerShape(12.dp),
         color = if (selected) ClayWhite else Color.Transparent,
         border = if (selected) BorderStroke(1.dp, ClayBorder) else null,
-        shadowElevation = if (selected) 2.dp else 0.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))

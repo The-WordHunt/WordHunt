@@ -558,6 +558,74 @@
 
 ---
 
+## Hybrid Tactile Flat UI Migration (Option B — Google/GitHub Flat Cards + Duolingo Flat Lip Buttons/Tiles)
+
+> **Design Goal:** Keep 100% of existing brand colors (`#4285F4`, `#EA4335`, `#FBBC05`, `#34A853`), Light (`#F3F7FF`) / Dark (`#0E1420`) palettes, rounded shapes (`LexiHuntShapes`), and all cat/profession avatars. Cut GPU overdraw by ~60–75% by removing outer shadow halos, 6-stop fill gradients, inner rim glow strokes, and post-content cushion overdraw.
+> **Explicitly Preserved:** `HighlighterStylePicker.kt` (user-selectable cosmetic highlighter gradients), `ReadingCosmetics.kt` paper themes, all 56+ Scottish Fold cat & profession avatars, `testTag`s, `48.dp` touch targets, `applicationId = "com.english.thewordhunt"`, `namespace = "com.example"`, signing configs, and release `versionCode`/`versionName`.
+
+- [x] **Step 36 — Core Flat Engine in `TactileComponents.kt` (Preserve All Component Signatures)**
+  - **Files:** `app/src/main/java/com/example/ui/components/TactileComponents.kt`
+  - **Changes:**
+    - Refactor `claySurface(...)` from 4 layered passes (halo + core shadow + 6-stop vertical gradient + gradient rim stroke) to **max 1–2 flat GPU passes**:
+      - **Flat container mode** (`ClayCard` default / static surfaces): **1 solid fill** + **1 crisp `1.dp` border** (`ClayBorder` / `borderColor`). Zero outer shadow, zero gradient, zero inner bevel glow.
+      - **Duolingo tactile-lip mode** (`ClayButton`, `ClayIconButton`, `HeaderBackButton`, `ClayDialogPill`, and tactile clickable pills): **solid darker bottom lip** (`lipColor`, `3–4.dp`) + **solid flat top face** (plus crisp `1.dp` border on light surfaces). On press, only the top face translates down onto the lip (`translationY`).
+    - Simplify `puffyOuterShadow(...)` (remove halo/core bloom passes; keep signature intact as lightweight no-op so zero callers break).
+    - Simplify `puffyInnerClayShading(...)` (remove the 2 post-content alpha shader overdraw passes on top of child text/icons).
+    - Flatten internal gradient fills inside `TactileComponents.kt` (`~718`, `~977`, `~1323`, and topic badge radial gradients at `1621–1650`) into crisp solid theme fills.
+    - Keep `graphicsLayer` press animation minimal and only on interactive buttons/pills (no idle layer overhead on static cards).
+  - **Acceptance:** `compile_applet` and unit tests green; zero signature breakage across all screens; GPU draw passes dropped from `4–6` to `1–2`.
+
+- [x] **Step 37 — Flatten `NativeLevelsGrid.kt` Level Tiles (Biggest Scroll-Lag Fix)**
+  - **Files:** `app/src/main/java/com/example/ui/screens/NativeLevelsGrid.kt`
+  - **Changes:**
+    - Replace the 5-pass tile renderer (`haloShadowPaint`, `coreShadowPaint`, `fillPaint`, `cushionPaint`, `rimPaint` around lines `838–849`) with **2 flat Duolingo-style passes**: solid darker bottom lip + solid flat top face (plus crisp `1.dp` border for neutral/locked tiles).
+    - Zero shadow halo, zero core shadow, zero gradient cushion, zero inner bevel rim.
+    - Preserve completed/current/locked colors, corner radii, icons/stars, typography, `testTag`s, and fling physics.
+  - **Acceptance:** Max 2 flat `drawRoundRect` passes per tile during 120Hz scrolling; `compile_applet` green.
+
+- [x] **Step 38 — Remove Residual `shadowElevation` & UI Surface Gradients Across Screens**
+  - **Files:**
+    - `app/src/main/java/com/example/ui/screens/GameScreen.kt` (`shadowElevation` at lines `467, 524, 2538` + `FloatingCornerCircleButton` at `1061`)
+    - `app/src/main/java/com/example/ui/components/VsModeStickyClueBar.kt` (`124, 149, 229, 253`)
+    - `app/src/main/java/com/example/ui/screens/MultiplayerLobbyScreen.kt` (`538`)
+    - `app/src/main/java/com/example/ui/screens/GlobalMultiplayerInviteOverlay.kt` (`107`)
+    - `app/src/main/java/com/example/ui/screens/ShopMonthlyCalendarCard.kt` (`150, 401`)
+    - `app/src/main/java/com/example/ui/screens/ShopCosmeticsCard.kt` (`325`)
+    - `app/src/main/java/com/example/ui/screens/HomeScreen.kt` (`718, 1044`)
+    - `app/src/main/java/com/example/ui/screens/ShopScreen.kt` (`482`)
+    - `app/src/main/java/com/example/ui/screens/OnlineScreen.kt` (`757`)
+    - `app/src/main/java/com/example/ui/screens/DeleteAccountScreen.kt` (`558, 576, 1079, 1246`)
+  - **Changes:**
+    - Set card/bar/overlay `shadowElevation = 0.dp` and replace elevation separation with crisp `1.dp` `BorderStroke(..., ClayBorder)`.
+    - Swap decorative multi-stop UI gradients (buttons, badges, promo tiles) to crisp solid theme tokens (`ClayBlue`, `ClayGreen`, `ClayYellow`, `ClayRed`, `ClaySoftTray`, etc.).
+    - **Do NOT touch** `HighlighterStylePicker.kt` (user cosmetic highlighter gradients) or avatar drawables.
+  - **Acceptance:** No heavy `shadowElevation` left on cards/bars/overlays; `compile_applet` green.
+
+- [ ] **Step 39 — Light & Dark Palette Contrast, Border & Lip-Clipping Audit**
+  - **Files:** `app/src/main/java/com/example/ui/theme/Color.kt` (only if contrast tweak needed) + touched UI components
+  - **Changes:**
+    - Verify flat Light (`#FFFFFF` cards on `#F3F7FF` canvas) and Dark (`#1A2333` cards on `#0E1420` canvas) surfaces separate cleanly via crisp `1.dp` borders (especially `cardBorder` which is currently semi-transparent white in Light mode — update to crisp `outline`/`border` token if white cards blend into `#F3F7FF`).
+    - Verify Duolingo bottom lips on `ClayButton`, `ClayIconButton`, `HeaderBackButton`, `ClayDialogPill`, and `NativeLevelsGrid` never clip inside parent bounds, have clear Light & Dark contrast, and keep snappy tap-down/release feedback.
+    - Check disabled states, selected chips, and `48.dp` minimum touch targets across interactive controls.
+  - **Acceptance:** Crisp flat contrast in both Light and Dark modes; zero clipped lips or invisible borders; `compile_applet` green.
+
+- [ ] **Step 40 — Idle Animation & Splash Sanity Check**
+  - **Files:** `app/src/main/java/com/example/ui/screens/SettingsScreen.kt` (`cloud_arrow_loop` `rememberInfiniteTransition`), `app/src/main/java/com/example/ui/components/ClaySplashOverlay.kt`, `app/src/main/java/com/example/ui/components/HuntLevelArcDial.kt`
+  - **Changes:**
+    - Confirm `cloud_arrow_loop` only runs while download/sync is visibly active (never idle in background).
+    - Simplify `ClaySplashOverlay.kt` gradients only if needed so startup matches the flat aesthetic cleanly.
+    - Keep `HuntLevelArcDial.kt` odometer dial crisp and readable; trim only unnecessary heavy gradient overdraw if present without hurting the mechanical dial look.
+  - **Acceptance:** Zero always-running idle transitions; cohesive visual feel from splash to game; `compile_applet` green.
+
+- [ ] **Step 41 — Full Build, Unit Tests & On-Device Visual/FPS QA**
+  - **Verification:**
+    - Run `compile_applet`, `./gradlew :app:testDebugUnitTest`, and `:app:compileReleaseKotlin` (`0` errors).
+    - Confirm `testTag`s, accessibility `contentDescription`s, and `48.dp` targets remain intact.
+    - User smoke-tests FPS smoothness + Light/Dark flat visual polish across `Home`, `Hunt`, `Levels` (fast fling), `Game`, `Online`, `Daily Challenge`, `Multiplayer Lobby/Result`, `Shop`, `Settings`, `Profile`, `Username Setup`, and `Delete Account`.
+  - **Acceptance:** All builds & tests green; user confirms smoother UI with zero visual bugs or clipped elements.
+
+---
+
 ## Progress Log
 - `2026-12-27`: Replaced previous completed Topics/RAM `plan.md` with this clean-slate **Firebase `(default)` Rebuild, Google OAuth & Online System Plan (Steps 1–9)** based on the design locked in `onlinetabdiscussion.md`. No code or Firebase config files modified yet.
 - `2026-12-27`: **Completed Step 1** — Switched `firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml` and `database` in `firebase.json` to `(default)`. Updated `FirestoreDatabaseProvider.get(context)` in `FirestoreErrorHandler.kt` to call `FirebaseFirestore.getInstance()` for `(default)`/blank IDs (keeping named fallback otherwise). Added `AuthRepository.mapAuthError` for `NoCredentialException`, `GetCredentialProviderConfigurationException`, offline/network errors, `DEVELOPER_ERROR`/SHA-1 mismatch, and invalid credentials; kept `CredentialManager` + `GetSignInWithGoogleOption` + `default_web_client_id` lookup intact with zero prohibited auth fallbacks. Verified `app/google-services.json` targets `gen-lang-client-0530616075` / `com.english.thewordhunt` (Web OAuth client present; **1** Android SHA-1 currently listed — add Release/Play App Signing SHA-1 in Firebase Console if separate). Verified `compile_applet` and `./gradlew :app:testDebugUnitTest` both passed.
@@ -649,6 +717,11 @@
 
 - `2027-01-01`: **CDN-First Campaign Levels & Settings "Refresh Content Data" Button** — Flipped `OfflineLevelsSource.loadLevelPassage` so live CDN (`cdnPackManager?.getOrFetchCampaignLevel`) is **Layer 1**, bundled v2 Batch 1 `app/src/main/assets/levels/` (`Animals`) is **Layer 2 offline fallback**, and deterministic generator is **Layer 3**. Updated `CdnPackManager.kt` so forced manifest refreshes bypass TTL, `If-None-Match`, and edge caches (`?t=<ms>` + `Cache-Control: no-cache`), clear parsed in-memory pack caches on success, and added `getCachedManifestVersion()` + `forceRefreshManifestFromNetwork()`. Added `CdnRefreshUiState` + `refreshCdnDataFromSettings()` in `LexiHuntViewModel.kt`, localized strings in `strings.xml`, and `CdnRefreshCard` (below `OfflineDictionaryCard`) in `SettingsScreen.kt` wired in `LexiHuntApp.kt`. Added `forceRefreshManifestFromNetwork_bypassesEtagAndCacheAndReportsErrors` in `CdnPackManagerTest.kt` and aligned `PuzzleEngineTest.bundledBatch1Assets_all100LevelsExistWithValidHeadlinesAndWordCounts` (`>= 900`, matching `Step11VerificationTest.kt` for v2 Batch 1 level 33 = `979w`). Verified `compile_applet` and unit tests (`CdnPackManagerTest`, `Step11VerificationTest`, `PuzzleEngineTest`) green.
 - `2027-01-01`: **jsDelivr Stale-Cache Fix (`CdnPackManager.kt`)** — Diagnosed why Admin-app update to Batch 1 Level 1 (`Wolf` → `Dog`, `contentVersion: 2027.01.02.0347`) did not appear after Settings refresh: jsDelivr ignores `?t=` on `@main` URLs and served stale `manifest.json` (`2027.01.02.1`, old SHA `d95a099c...`) while `raw.githubusercontent.com` already served `2027.01.02.0347` (`a135d5b5...`). Added `deriveRawGitHubBaseUrl()` in `CdnPackManager.kt`: forced manifest refreshes now query `raw.githubusercontent.com` first (falling back to jsDelivr), and `ensureLocalPackFile()` retries SHA-verified downloads from `raw.githubusercontent.com` if jsDelivr returns stale bytes/SHA mismatch. Added `jsDelivrStaleCache_forceRefreshAndPackFallbackUseRawGitHub` in `CdnPackManagerTest.kt`.
+- `2027-01-02`: **Added Hybrid Tactile Flat UI Plan (`Steps 36–41`)** — Audited all claymorphism/shadow/gradient call sites across `app/src/main/java/com/example/ui/` and added stepwise `[ ]` migration steps for **Option B** (GitHub/Google pure flat cards + Duolingo flat bottom-lip buttons/tiles) preserving all brand colors, shapes, avatars, and `HighlighterStylePicker` cosmetic gradients. Plan file only — no app code modified yet.
+- `2027-01-02`: **Step 36 Code Complete (`TactileComponents.kt`); Full Build Blocked by Pre-Existing Partial-Pull Mismatches** — Refactored `TactileComponents.kt` to Option B Hybrid Tactile Flat UI (zero errors in `TactileComponents.kt`): `puffyOuterShadow` & `puffyInnerClayShading` converted to no-ops; `claySurface` rewritten into Pure Flat (1 solid fill + crisp theme-aware `1.dp` border) and Duolingo Tactile Lip (stationary solid bottom lip + flat face translating smoothly onto lip on press); updated `ClayCard` (flat when static, subtle `<= 3.dp` lip when clickable), `ClayButton` (`2–4.dp` lip), `ClayIconButton` (`2–3.5.dp` lip), `HeaderBackButton` (`2.5.dp` lip), `ClayCurrencyPill`, `GoogleClayBeads`, `FloatingNewspaperDock`, `ClayTopicTile`, and `ClayThemeBadgeIcon` (all signatures preserved). `compile_applet` failed on **unrelated pre-existing files** from the pulled snapshot (`MultiplayerModels.kt`, `PreferencesRepository.kt`, `MultiplayerCoordinator.kt`, `CloudSyncRepository.kt`, `DailyChallengeRepository.kt`, `LexiHuntApp.kt`, `HomeScreen.kt`, `OnlineScreen.kt` missing Steps 10/14/17/18/19 symbols — matching the earlier `firestore.rules` mismatch). Step 36 stays `[ ]` until the full build passes green.
+- `2027-01-02`: **Completed Step 36 & Reconciled Pre-Existing Partial-Pull Compile Errors** — Fixed all 8 mismatched files from the pulled snapshot (`MultiplayerModels.kt`, `GlobalChallengeEngine.kt`, `DailyChallengeRepository.kt`, `CloudSyncRepository.kt`, `PreferencesRepository.kt`, `MultiplayerCoordinator.kt`, `LexiHuntApp.kt`, `OnlineScreen.kt`) to restore Steps 10/14/17/18/19 contracts alongside the Option B flat `TactileComponents.kt` refactor. Verified **`compile_applet` (`Build succeeded`)** and **`./gradlew :app:compileReleaseKotlin :app:testDebugUnitTest` (`BUILD SUCCESSFUL in 3m 10s`)**. Marked Step 36 `[x]`. *(Note: `firestore.rules` remains unmodified on disk and still needs alignment for embedded `rooms/{roomId}.rounds` + bounded `invites`/`rooms` list caps before publishing rules in Console.)*
+- `2027-01-02`: **Completed Step 37 (`NativeLevelsGrid.kt` Flat Duolingo-Style Level Tiles)** — Replaced the 5-pass tile renderer (`haloShadowPaint`, `coreShadowPaint`, `LinearGradient` `fillPaint`, 6-stop `cushionPaint`, gradient `rimPaint`) with 2 flat Duolingo-style passes (`lipPaint` stationary bottom lip + solid flat `fillPaint` face, plus crisp `1.dp` solid `borderPaint` on `DEFAULT`/`CLEARED` tiles; zero shadows, zero gradients, zero blur). Switched tile press animation from `View.animate()` scale/translate to a lightweight `ValueAnimator` (`pressProgress`, `55ms` down / `85ms` release, cancelled on `bind()` & `onDetachedFromWindow()`) so only the flat face + text/stars shift down onto the stationary bottom lip. Added `darkenColor` for Dark mode `CLEARED` lip contrast and cleaned unused imports/`badgeLabelPaint`. Verified **`compile_applet` (`Build succeeded`)** and **`./gradlew :app:compileReleaseKotlin :app:testDebugUnitTest` (`BUILD SUCCESSFUL in 43s`)**.
+- `2027-01-02`: **Completed Step 38 (Removed Residual `shadowElevation` & UI Gradients Across 10 Screens)** — Zeroed all residual `shadowElevation` and replaced decorative `Brush.*` gradients with crisp flat solid fills + `1.dp` borders across `VsModeStickyClueBar.kt`, `GlobalMultiplayerInviteOverlay.kt`, `MultiplayerLobbyScreen.kt` (added `1.dp` `ClayBorder` `HorizontalDivider` above bottom CTA bar), `ShopCosmeticsCard.kt`, `ShopMonthlyCalendarCard.kt`, `ShopScreen.kt`, `HomeScreen.kt`, `OnlineScreen.kt`, `GameScreen.kt` (also flattened `FloatingCornerCircleButton` to stationary `2.5.dp` lip + `1.dp` `ClayBorder` and added `1.dp` `ClayBorder` on Victory dialog), and `DeleteAccountScreen.kt` (`HighlighterStylePicker.kt` & avatars untouched; `HuntLevelArcDial.kt`/`ClaySplashOverlay.kt` reserved for Step 40). Verified grep confirms `0` non-zero `shadowElevation`/`.shadow(`/non-deferred `Brush.`, **`compile_applet` (`Build succeeded`)**, and **`./gradlew :app:compileReleaseKotlin :app:testDebugUnitTest` (`BUILD SUCCESSFUL in 1m 22s`)**.
 
 
 

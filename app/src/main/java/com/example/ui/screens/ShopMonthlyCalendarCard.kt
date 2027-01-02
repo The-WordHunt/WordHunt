@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -73,14 +72,12 @@ import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClayRed
 import com.example.ui.theme.ClayRedContainer
 import com.example.ui.theme.ClaySoftTray
-import com.example.ui.theme.ClaySurfaceHigh
 import com.example.ui.theme.ClayWhite
 import com.example.ui.theme.ClayYellow
 import com.example.ui.theme.ClayYellowContainer
 import com.example.ui.theme.ClayYellowLip
 import com.example.ui.theme.ClayYellowTileBottom
 import com.example.ui.theme.ClayYellowTileLip
-import com.example.ui.theme.ClayYellowTop
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.OnClayGreenContainer
 import com.example.ui.theme.OnClayRedContainer
@@ -146,13 +143,12 @@ internal fun ShopMonthlyCalendarCard(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                if (canClaim) listOf(ClayYellowTop, ClayYellow)
-                                else listOf(ClaySoftTray, ClaySurfaceHigh)
-                            )
-                        )
-                        .border(1.dp, ClayCardBorder, RoundedCornerShape(16.dp)),
+                        .background(if (canClaim) ClayYellow else ClaySoftTray)
+                        .border(
+                            width = 1.dp,
+                            color = if (canClaim) ClayYellowLip else ClayBorder,
+                            shape = RoundedCornerShape(16.dp)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -398,7 +394,7 @@ private fun MonthlyCalendarDayTile(
         shape = RoundedCornerShape(14.dp),
         color = containerColor,
         border = BorderStroke(borderWidth, borderColor),
-        shadowElevation = if (state == CalendarDayState.TODAY) 2.dp else 0.dp,
+        shadowElevation = 0.dp,
         modifier = tileModifier
     ) {
         Column(

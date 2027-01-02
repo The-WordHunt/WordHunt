@@ -464,7 +464,7 @@ fun GameScreen(
                     shape = CircleShape,
                     color = ClayGreen,
                     border = BorderStroke(1.5.dp, Color.White),
-                    shadowElevation = 6.dp
+                    shadowElevation = 0.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -521,7 +521,7 @@ fun GameScreen(
                     shape = RoundedCornerShape(50),
                     color = ClayWhite.copy(alpha = 0.97f),
                     border = BorderStroke(1.2.dp, ClayBorder),
-                    shadowElevation = 6.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("game_status_banner")
@@ -1036,47 +1036,42 @@ private fun FloatingCornerCircleButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.91f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "floating_clay_circle_scale"
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = tween(durationMillis = if (isPressed) 55 else 85),
+        label = "floating_flat_circle_press"
     )
-    val pressOffsetY by animateDpAsState(
-        targetValue = if (isPressed) 2.dp else 0.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "floating_clay_circle_offset"
-    )
-    val skyTint = remember { Color(0xFF91C0FF) }
-    val clayTint = remember(accentTint) { lerp(skyTint, accentTint, 0.24f) }
+    val lipHeight = 2.5.dp
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationY = pressOffsetY.toPx()
-            }
             .claySurface(
                 cornerRadius = 24.dp,
                 topColor = ClayWhite,
-                bottomColor = ClayCanvas,
-                shadowColor = clayTint,
-                borderColor = ClayCardBorder,
-                shadowBlurRadius = 12.dp,
-                shadowOffsetY = 5.dp,
-                shadowAlpha = 0.38f,
-                bottomShadeAlpha = 0.44f,
-                topHighlightAlpha = 0.92f,
+                bottomColor = ClayWhite,
+                shadowColor = ClayWhiteLip,
+                borderColor = ClayBorder,
+                shadowBlurRadius = 0.dp,
+                shadowOffsetY = 0.dp,
+                shadowAlpha = 0f,
+                bottomShadeAlpha = 0f,
+                topHighlightAlpha = 0f,
                 isLightFill = true,
-                borderWidth = 1.1.dp
+                borderWidth = 1.dp,
+                lipHeight = lipHeight,
+                pressProgressProvider = { pressProgress }
             )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
+            .padding(bottom = lipHeight)
+            .graphicsLayer {
+                translationY = lipHeight.toPx() * pressProgress
+            }
     ) {
         content()
     }
@@ -2535,7 +2530,8 @@ private fun VictoryDialog(
                 Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = ClayWhite,
-                    shadowElevation = 12.dp,
+                    border = BorderStroke(1.dp, ClayBorder),
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 420.dp)

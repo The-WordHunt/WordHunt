@@ -65,7 +65,7 @@ data class OnlineRewardSnapshot(
     val opponentWinsToday: Int
 )
 
-data class CachedLeaderboardRecord(
+data class CachedGlobalLeaderboard(
     val dateKey: String,
     val limit: Int,
     val fetchedAtMs: Long,
@@ -215,10 +215,10 @@ class PreferencesRepository(private val context: Context) {
         val GLOBAL_CHALLENGE_ATTEMPTS = intPreferencesKey("global_challenge_attempts")
         val GLOBAL_CHALLENGE_COMPLETED = booleanPreferencesKey("global_challenge_completed")
         val GLOBAL_CHALLENGE_BEST_SCORE = intPreferencesKey("global_challenge_best_score")
-        val GLOBAL_LEADERBOARD_CACHE_DATE = stringPreferencesKey("global_leaderboard_cache_date")
-        val GLOBAL_LEADERBOARD_CACHE_LIMIT = intPreferencesKey("global_leaderboard_cache_limit")
-        val GLOBAL_LEADERBOARD_CACHE_FETCHED_AT_MS = longPreferencesKey("global_leaderboard_cache_fetched_at_ms")
-        val GLOBAL_LEADERBOARD_CACHE_JSON = stringPreferencesKey("global_leaderboard_cache_json")
+        val GLOBAL_LB_CACHE_DATE = stringPreferencesKey("global_lb_cache_date")
+        val GLOBAL_LB_CACHE_LIMIT = intPreferencesKey("global_lb_cache_limit")
+        val GLOBAL_LB_CACHE_FETCHED_MS = longPreferencesKey("global_lb_cache_fetched_ms")
+        val GLOBAL_LB_CACHE_JSON = stringPreferencesKey("global_lb_cache_json")
         val HAS_MAYBE_STALE_HOSTED_ROOM = booleanPreferencesKey("has_maybe_stale_hosted_room")
     }
 
@@ -1892,14 +1892,14 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun getCachedGlobalLeaderboard(): CachedLeaderboardRecord? {
+    suspend fun getCachedGlobalLeaderboard(): CachedGlobalLeaderboard? {
         val prefs = context.readingPrefsDataStore.data.first()
-        val dateKey = prefs[Keys.GLOBAL_LEADERBOARD_CACHE_DATE].orEmpty().trim()
-        val json = prefs[Keys.GLOBAL_LEADERBOARD_CACHE_JSON].orEmpty()
-        val limit = prefs[Keys.GLOBAL_LEADERBOARD_CACHE_LIMIT] ?: 0
-        val fetchedAtMs = prefs[Keys.GLOBAL_LEADERBOARD_CACHE_FETCHED_AT_MS] ?: 0L
+        val dateKey = prefs[Keys.GLOBAL_LB_CACHE_DATE].orEmpty().trim()
+        val json = prefs[Keys.GLOBAL_LB_CACHE_JSON].orEmpty()
+        val limit = prefs[Keys.GLOBAL_LB_CACHE_LIMIT] ?: 0
+        val fetchedAtMs = prefs[Keys.GLOBAL_LB_CACHE_FETCHED_MS] ?: 0L
         if (dateKey.isEmpty() || json.isEmpty() || limit <= 0 || fetchedAtMs <= 0L) return null
-        return CachedLeaderboardRecord(
+        return CachedGlobalLeaderboard(
             dateKey = dateKey,
             limit = limit,
             fetchedAtMs = fetchedAtMs,
@@ -1913,30 +1913,28 @@ class PreferencesRepository(private val context: Context) {
         fetchedAtMs: Long,
         payloadJson: String
     ) {
-        val safeDate = dateKey.trim()
-        if (safeDate.isEmpty() || payloadJson.isEmpty()) return
         context.readingPrefsDataStore.edit { prefs ->
-            prefs[Keys.GLOBAL_LEADERBOARD_CACHE_DATE] = safeDate
-            prefs[Keys.GLOBAL_LEADERBOARD_CACHE_LIMIT] = limit.coerceIn(1, 100)
-            prefs[Keys.GLOBAL_LEADERBOARD_CACHE_FETCHED_AT_MS] = fetchedAtMs.coerceAtLeast(1L)
-            prefs[Keys.GLOBAL_LEADERBOARD_CACHE_JSON] = payloadJson
+            prefs[Keys.GLOBAL_LB_CACHE_DATE] = dateKey.trim().take(16)
+            prefs[Keys.GLOBAL_LB_CACHE_LIMIT] = limit.coerceIn(1, 100)
+            prefs[Keys.GLOBAL_LB_CACHE_FETCHED_MS] = fetchedAtMs.coerceAtLeast(0L)
+            prefs[Keys.GLOBAL_LB_CACHE_JSON] = payloadJson
         }
     }
 
     suspend fun clearCachedGlobalLeaderboard() {
         context.readingPrefsDataStore.edit { prefs ->
-            prefs.remove(Keys.GLOBAL_LEADERBOARD_CACHE_DATE)
-            prefs.remove(Keys.GLOBAL_LEADERBOARD_CACHE_LIMIT)
-            prefs.remove(Keys.GLOBAL_LEADERBOARD_CACHE_FETCHED_AT_MS)
-            prefs.remove(Keys.GLOBAL_LEADERBOARD_CACHE_JSON)
+            prefs.remove(Keys.GLOBAL_LB_CACHE_DATE)
+            prefs.remove(Keys.GLOBAL_LB_CACHE_LIMIT)
+            prefs.remove(Keys.GLOBAL_LB_CACHE_FETCHED_MS)
+            prefs.remove(Keys.GLOBAL_LB_CACHE_JSON)
         }
     }
 
-    suspend fun hasMaybeStaleHostedRoom(): Boolean {
-        val prefs = context.readingPrefsDataStore.data.first()
-        return prefs[Keys.HAS_MAYBE_STALE_HOSTED_ROOM] ?: false
-    }
+    /** Device-local only — never marks cloud sync dirty. */
+    suspend fun hasMaybeStaleHostedRoom(): Boolean =
+        context.readingPrefsDataStore.data.first()[Keys.HAS_MAYBE_STALE_HOSTED_ROOM] ?: false
 
+    /** Device-local only — never marks cloud sync dirty. */
     suspend fun setHasMaybeStaleHostedRoom(value: Boolean) {
         context.readingPrefsDataStore.edit { prefs ->
             prefs[Keys.HAS_MAYBE_STALE_HOSTED_ROOM] = value

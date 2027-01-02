@@ -87,7 +87,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -715,8 +714,8 @@ private fun HuntTabContent(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Brush.verticalGradient(listOf(ClayYellowTop, ClayYellow)))
-                                .border(1.2.dp, ClayCardBorder, RoundedCornerShape(14.dp)),
+                                .background(ClayYellow)
+                                .border(1.2.dp, ClayYellowLip, RoundedCornerShape(14.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -1041,7 +1040,7 @@ private fun ClayArchiveRow(
                 modifier = Modifier
                     .size(12.dp)
                     .clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(palette.topColor, palette.baseColor)))
+                    .background(palette.baseColor)
             )
             Column(
                 modifier = Modifier.weight(1f),

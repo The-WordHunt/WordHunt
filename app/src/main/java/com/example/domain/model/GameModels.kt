@@ -249,9 +249,9 @@ object VsModeConstants {
     const val DRAW_CONSOLATION_COINS_FACTOR = 0.35
 
     // Lean sync & passage bounds (aligned with firestore.rules)
-    const val IDLE_HEARTBEAT_INTERVAL_MS = 60_000L
+    const val IDLE_HEARTBEAT_INTERVAL_MS = 30_000L
     const val INVITE_EXPIRY_MS = 5L * 60L * 1_000L
-    const val RECONNECT_GRACE_MS = 120_000L
+    const val RECONNECT_GRACE_MS = 90_000L
     const val MAX_TOTAL_ROUNDS = 60
     const val MAX_PASSAGE_SEGMENT_IDS = 50
     const val MAX_SHARED_CLUES = 60
