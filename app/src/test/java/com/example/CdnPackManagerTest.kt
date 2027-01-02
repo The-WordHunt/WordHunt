@@ -1240,6 +1240,92 @@ class CdnPackManagerTest {
         }
     }
 
+    @Test
+    fun jsDelivrStaleCache_forceRefreshAndPackFallbackUseRawGitHub() = runBlocking {
+        assertEquals(
+            "https://raw.githubusercontent.com/The-WordHunt/wordhunt-cdn-data/main",
+            CdnPackManager.deriveRawGitHubBaseUrl("https://cdn.jsdelivr.net/gh/The-WordHunt/wordhunt-cdn-data@main")
+        )
+        assertNull(CdnPackManager.deriveRawGitHubBaseUrl("https://example.invalid/cdn"))
+
+        val tempDir = Files.createTempDirectory("cdn_jsdelivr_raw_fallback_test").toFile()
+        try {
+            val store = createStateStore(tempDir)
+            val cacheDir = File(tempDir, "cdn_packs")
+            val bodyText = (1..120).joinToString(" ") { "word$it" }
+            val oldBatchGz = gzipUtf8("""{"batchIndex":0,"levels":[{"level":1,"title":"Wolf","theme":"BIOLOGY","body":"$bodyText","wordCount":120}]}""")
+            val newBatchGz = gzipUtf8("""{"batchIndex":0,"levels":[{"level":1,"title":"Dog","theme":"BIOLOGY","body":"$bodyText","wordCount":120}]}""")
+            val oldSha = sha256Hex(oldBatchGz)
+            val newSha = sha256Hex(newBatchGz)
+
+            fun manifestJson(version: String, sha: String, size: Int) = """
+                {
+                  "schemaVersion": 1,
+                  "contentVersion": "$version",
+                  "generatedAtUtc": "2027-01-02T03:47:00Z",
+                  "dictionaryPacks": [],
+                  "levelBatches": [
+                    {"id":"levels_0001_0100","batchIndex":0,"startLevel":1,"endLevel":100,"path":"levels/levels_0001_0100.json.gz","sha256":"$sha","compressedBytes":$size,"levelCount":100}
+                  ],
+                  "newsPacks": [],
+                  "topicPacks": []
+                }
+            """.trimIndent()
+
+            val requestedUrls = mutableListOf<String>()
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    val urlStr = req.url.toString()
+                    requestedUrls.add(urlStr)
+                    val host = req.url.host
+                    val path = req.url.encodedPath
+                    val (code, bytes, ct) = when {
+                        host == "cdn.jsdelivr.net" && path.endsWith("/manifest.json") ->
+                            Triple(200, manifestJson("2027.01.02.1", oldSha, oldBatchGz.size).toByteArray(Charsets.UTF_8), "application/json")
+                        host == "raw.githubusercontent.com" && path.endsWith("/manifest.json") ->
+                            Triple(200, manifestJson("2027.01.02.0347", newSha, newBatchGz.size).toByteArray(Charsets.UTF_8), "application/json")
+                        host == "cdn.jsdelivr.net" && path.endsWith("/levels/levels_0001_0100.json.gz") ->
+                            Triple(200, oldBatchGz, "application/gzip") // stale edge cache -> SHA mismatch
+                        host == "raw.githubusercontent.com" && path.endsWith("/levels/levels_0001_0100.json.gz") ->
+                            Triple(200, newBatchGz, "application/gzip") // fresh pack matches new SHA
+                        else -> Triple(404, ByteArray(0), "text/plain")
+                    }
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(code)
+                        .message("OK")
+                        .body(bytes.toResponseBody(ct.toMediaType()))
+                        .build()
+                }
+                .build()
+
+            val manager = CdnPackManager(
+                context = null,
+                client = client,
+                cdnStateStore = store,
+                baseUrlProvider = { "https://cdn.jsdelivr.net/gh/The-WordHunt/wordhunt-cdn-data@main" },
+                cacheRootDir = cacheDir
+            )
+
+            // 1. Forced refresh hits raw.githubusercontent.com first and bypasses stale jsDelivr manifest
+            val refreshed = manager.forceRefreshManifestFromNetwork()
+            assertTrue(refreshed.isSuccess)
+            assertEquals("2027.01.02.0347", refreshed.getOrNull()?.contentVersion)
+            assertTrue(requestedUrls.first().startsWith("https://raw.githubusercontent.com/The-WordHunt/wordhunt-cdn-data/main/manifest.json?t="))
+
+            // 2. Pack download sees SHA mismatch on stale jsDelivr, retries from raw, and returns Dog
+            val lv1 = manager.getOrFetchCampaignLevel(1)
+            assertNotNull(lv1)
+            assertEquals("Dog", lv1!!.title)
+            assertTrue(requestedUrls.any { it == "https://cdn.jsdelivr.net/gh/The-WordHunt/wordhunt-cdn-data@main/levels/levels_0001_0100.json.gz" })
+            assertTrue(requestedUrls.any { it == "https://raw.githubusercontent.com/The-WordHunt/wordhunt-cdn-data/main/levels/levels_0001_0100.json.gz" })
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
     private fun createStateStore(dir: File): CdnStateStore {
         val ds = PreferenceDataStoreFactory.create(
             produceFile = { File(dir, "wordhunt_cdn_prefs.preferences_pb") }

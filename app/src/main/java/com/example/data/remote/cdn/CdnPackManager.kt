@@ -157,6 +157,9 @@ class CdnPackManager(
      * Strictly fetches a fresh `manifest.json` from the network (bypassing TTL, ETag, and HTTP
      * caches), clears parsed in-memory pack caches on success, and returns a [Result] so Settings
      * can report success vs. offline/error explicitly instead of silently serving stale cache.
+     *
+     * For jsDelivr `@branch` URLs, jsDelivr ignores `?t=` query params and caches `manifest.json`
+     * until purged, so we query `raw.githubusercontent.com` first and fall back to [baseUrl].
      */
     suspend fun forceRefreshManifestFromNetwork(): Result<CdnManifest> = manifestMutex.withLock {
         val baseUrl = resolveBaseUrl()
@@ -165,34 +168,43 @@ class CdnPackManager(
         }
 
         val nowMs = clockMs()
+        val candidateUrls = buildManifestRefreshUrls(baseUrl = baseUrl, nowMs = nowMs, force = true)
         withContext(Dispatchers.IO) {
-            val req = Request.Builder()
-                .url("$baseUrl/manifest.json?t=$nowMs")
-                .header("Cache-Control", "no-cache")
-                .get()
-                .build()
+            var lastError: Throwable? = null
+            for (url in candidateUrls) {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Cache-Control", "no-cache")
+                    .get()
+                    .build()
 
-            runCatching {
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        error("HTTP ${resp.code}")
+                val attempt = runCatching {
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            error("HTTP ${resp.code}")
+                        }
+                        val bodyJson = resp.body?.string().orEmpty()
+                        val parsed = parseManifestJson(bodyJson)
+                            ?: error("Invalid manifest response")
+                        if (parsed.schemaVersion != SUPPORTED_SCHEMA_VERSION) {
+                            error("Unsupported manifest schema v${parsed.schemaVersion}")
+                        }
+                        val newEtag = resp.header("ETag")
+                        cdnStateStore.saveManifest(
+                            manifestJson = bodyJson,
+                            etag = newEtag,
+                            checkedAtMs = nowMs
+                        )
+                        clearMemoryCaches()
+                        parsed
                     }
-                    val bodyJson = resp.body?.string().orEmpty()
-                    val parsed = parseManifestJson(bodyJson)
-                        ?: error("Invalid manifest response")
-                    if (parsed.schemaVersion != SUPPORTED_SCHEMA_VERSION) {
-                        error("Unsupported manifest schema v${parsed.schemaVersion}")
-                    }
-                    val newEtag = resp.header("ETag")
-                    cdnStateStore.saveManifest(
-                        manifestJson = bodyJson,
-                        etag = newEtag,
-                        checkedAtMs = nowMs
-                    )
-                    clearMemoryCaches()
-                    parsed
                 }
+                if (attempt.isSuccess) {
+                    return@withContext attempt
+                }
+                lastError = attempt.exceptionOrNull()
             }
+            Result.failure(lastError ?: IllegalStateException("Failed to refresh manifest."))
         }
     }
 
@@ -220,49 +232,50 @@ class CdnPackManager(
             null
         }
 
+        val candidateUrls = buildManifestRefreshUrls(baseUrl = baseUrl, nowMs = nowMs, force = force)
         return@withLock withContext(Dispatchers.IO) {
-            val manifestUrl = if (force) {
-                "$baseUrl/manifest.json?t=$nowMs"
-            } else {
-                "$baseUrl/manifest.json"
-            }
-            val reqBuilder = Request.Builder()
-                .url(manifestUrl)
-                .get()
-            if (force) {
-                reqBuilder.header("Cache-Control", "no-cache")
-            } else if (!cachedEtag.isNullOrBlank()) {
-                reqBuilder.header("If-None-Match", cachedEtag)
-            }
-
-            runCatching {
-                client.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (!force && resp.code == 304 && cachedManifest != null) {
-                        cdnStateStore.updateManifestLastChecked(nowMs)
-                        return@use cachedManifest
-                    }
-                    if (!resp.isSuccessful) {
-                        return@use cachedManifest
-                    }
-                    val bodyJson = resp.body?.string().orEmpty()
-                    val parsed = parseManifestJson(bodyJson) ?: return@use cachedManifest
-                    if (parsed.schemaVersion != SUPPORTED_SCHEMA_VERSION) {
-                        return@use cachedManifest
-                    }
-                    val newEtag = resp.header("ETag")
-                    cdnStateStore.saveManifest(
-                        manifestJson = bodyJson,
-                        etag = newEtag,
-                        checkedAtMs = nowMs
-                    )
-                    if (force) {
-                        clearMemoryCaches()
-                    }
-                    parsed
+            for (manifestUrl in candidateUrls) {
+                val reqBuilder = Request.Builder()
+                    .url(manifestUrl)
+                    .get()
+                if (force) {
+                    reqBuilder.header("Cache-Control", "no-cache")
+                } else if (!cachedEtag.isNullOrBlank()) {
+                    reqBuilder.header("If-None-Match", cachedEtag)
                 }
-            }.getOrElse {
-                cachedManifest
+
+                val fetched = runCatching {
+                    client.newCall(reqBuilder.build()).execute().use { resp ->
+                        if (!force && resp.code == 304 && cachedManifest != null) {
+                            cdnStateStore.updateManifestLastChecked(nowMs)
+                            return@use cachedManifest
+                        }
+                        if (!resp.isSuccessful) {
+                            return@use null
+                        }
+                        val bodyJson = resp.body?.string().orEmpty()
+                        val parsed = parseManifestJson(bodyJson) ?: return@use null
+                        if (parsed.schemaVersion != SUPPORTED_SCHEMA_VERSION) {
+                            return@use null
+                        }
+                        val newEtag = resp.header("ETag")
+                        cdnStateStore.saveManifest(
+                            manifestJson = bodyJson,
+                            etag = newEtag,
+                            checkedAtMs = nowMs
+                        )
+                        if (force) {
+                            clearMemoryCaches()
+                        }
+                        parsed
+                    }
+                }.getOrNull()
+
+                if (fetched != null) {
+                    return@withContext fetched
+                }
             }
+            cachedManifest
         }
     }
 
@@ -1615,13 +1628,27 @@ class CdnPackManager(
             return hasVerifiedDiskFile
         }
 
+        val cleanRemotePath = remotePath.trimStart('/')
+        val rawBaseUrl = deriveRawGitHubBaseUrl(baseUrl)
         val downloadSucceeded = withContext(Dispatchers.IO) {
-            downloadAndVerifyAtomically(
-                url = "$baseUrl/${remotePath.trimStart('/')}",
+            val primaryOk = downloadAndVerifyAtomically(
+                url = "$baseUrl/$cleanRemotePath",
                 targetFile = localFile,
                 expectedSha256 = expectedSha256,
                 trackForDictCancel = trackForDictCancel
             )
+            if (primaryOk || rawBaseUrl == null || (trackForDictCancel && dictCancelRequested.get())) {
+                primaryOk
+            } else {
+                // jsDelivr can lag behind GitHub after an Admin edit; retry SHA-verified from raw.
+                downloadAndVerifyAtomically(
+                    url = "$rawBaseUrl/$cleanRemotePath",
+                    targetFile = localFile,
+                    expectedSha256 = expectedSha256,
+                    trackForDictCancel = trackForDictCancel,
+                    noCache = true
+                )
+            }
         }
 
         if (downloadSucceeded) {
@@ -1637,7 +1664,8 @@ class CdnPackManager(
         url: String,
         targetFile: File,
         expectedSha256: String,
-        trackForDictCancel: Boolean = false
+        trackForDictCancel: Boolean = false,
+        noCache: Boolean = false
     ): Boolean {
         if (trackForDictCancel && dictCancelRequested.get()) return false
         val parent = targetFile.parentFile ?: return false
@@ -1649,11 +1677,15 @@ class CdnPackManager(
 
         var trackedCall: Call? = null
         return runCatching {
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(url)
                 // CRITICAL: prevent OkHttp from auto-injecting Accept-Encoding: gzip and gunzipping
                 // before we verify the manifest SHA-256 against the raw .json.gz bytes.
                 .header("Accept-Encoding", "identity")
+            if (noCache) {
+                reqBuilder.header("Cache-Control", "no-cache")
+            }
+            val req = reqBuilder
                 .get()
                 .build()
 
@@ -2118,5 +2150,33 @@ class CdnPackManager(
         private const val DICT_DOWNLOAD_CONCURRENCY = 3
         private const val DEFAULT_DICT_PACK_COUNT = 26
         private const val COMMON_LETTER_ORDER = "scpabmrtdefilghnouwjkqvxyz"
+        private val JSDELIVR_GH_REGEX = Regex(
+            "^https://cdn\\.jsdelivr\\.net/gh/([^/]+)/([^/@]+)@([^/]+)$",
+            RegexOption.IGNORE_CASE
+        )
+
+        internal fun deriveRawGitHubBaseUrl(baseUrl: String): String? {
+            val match = JSDELIVR_GH_REGEX.matchEntire(baseUrl.trim().trimEnd('/')) ?: return null
+            val (owner, repo, branch) = match.destructured
+            return "https://raw.githubusercontent.com/$owner/$repo/$branch"
+        }
+
+        private fun buildManifestRefreshUrls(
+            baseUrl: String,
+            nowMs: Long,
+            force: Boolean
+        ): List<String> {
+            val cleanBase = baseUrl.trim().trimEnd('/')
+            if (!force) {
+                return listOf("$cleanBase/manifest.json")
+            }
+            val rawBase = deriveRawGitHubBaseUrl(cleanBase)
+            return buildList {
+                if (rawBase != null) {
+                    add("$rawBase/manifest.json?t=$nowMs")
+                }
+                add("$cleanBase/manifest.json?t=$nowMs")
+            }
+        }
     }
 }
